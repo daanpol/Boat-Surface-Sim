@@ -39,6 +39,30 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 }
 
 #cameraDepth{color:var(--a);font:500 12px Plex,monospace;white-space:nowrap}
+#options{color:#d5e0e9}
+#colourPrecision{font:500 13px/1.5 Plex,monospace;color:var(--a)}
+#blurPresets button.on{color:var(--a);background:#19393f}
+#set-blur{height:24px;margin:0;background-size:100% 4px;background-position:center;background-repeat:no-repeat;touch-action:pan-y}
+#set-blur::-webkit-slider-thumb{height:16px;width:16px}
+#set-blur::-moz-range-thumb{height:16px;width:16px}
+@media(max-width:1100px){
+ #options span{display:none}
+ #options,#help{padding:0;width:36px}
+}
+@media(min-width:881px) and (max-width:1000px){
+ #name{max-width:10vw}
+}
+@media(min-width:741px) and (max-width:780px){
+ #name{max-width:10vw}
+}
+@media(max-width:740px){
+ #import span,#transport .time{display:none}
+}
+@media(max-width:365px){
+ header{padding:0 6px}
+ #options,#help,#import{width:33px;padding:0}
+ #name{max-width:16vw}
+}
 /* Quick camera controls stay accessible without scrolling the picker. */
 #brand #buildNo{font:500 11px Plex,monospace;letter-spacing:0;border:1px solid #65edd86b;color:var(--a);border-radius:4px;padding:1px 5px}
 #skybar #flyby{color:#c4fff5;border-color:#76dfd195}

@@ -1,9 +1,10 @@
 import * as T from 'three';
-import {createElement,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2} from 'lucide';
+import {createElement,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2} from 'lucide';
 import {makeVessel} from './vessel.js';
 import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
 import {HullLighting} from './illumination.js';
+import {Cinema} from './cinema.js';
 import {Ocean} from './ocean.js';
 import {Drives,makeDrive} from './drives.js';
 import {Wake} from './wake.js';
@@ -14,12 +15,12 @@ import {Pilot,views} from './pilot.js';
 import {setupImport} from './import-ui.js';
 import {drivesEditor} from './drives-ui.js';
 import {massEditor} from './mass-ui.js';
-import {waves,lights,dataEditor} from './editors.js';
+import {waves,lights,dataEditor,renderOptions} from './editors.js';
 import {defaults,exportProject,importProject} from './storage.js';
 import {Survey,createDials,instruments,readings,Recorder} from './instruments.js';
 
 const $=id=>document.getElementById(id);
-const icons={ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2};
+const icons={ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2};
 function icon(k){
   if(!k)return '';
   const svg=createElement(icons[k]);svg.setAttribute('class','i'+(k==='ChevronDown'?' chev':''));
@@ -57,9 +58,10 @@ document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.targ
 
 const scene=new T.Scene(),group=new T.Group();scene.add(group);
 const camera=new T.PerspectiveCamera(38,1,.05,15000);
-const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:true,powerPreference:'high-performance',alpha:false});
+const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false});
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
-const sea=new Ocean(scene),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
+const cine=new Cinema(renderer);
+const sea=new Ocean(scene,cine.format),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
 const spray=new BowSpray(scene),hullLight=new HullLighting(sea);
 const pilot=new Pilot($('scene'),action,modal),rec=new Recorder(),survey=new Survey(scene,group);
 const drives=new Drives(group);
@@ -75,6 +77,7 @@ const panels=[
   ['data','Data','ChartNoAxesCombined','Trial data']
 ];
 function resize(){
+  cine.reset();
   const w=$('stage').clientWidth,h=$('stage').clientHeight;
   camera.viewportWidth=w;camera.viewportHeight=h;camera.aspect=w/h;
   const ratio=Math.min(devicePixelRatio,clouds.software?1:1.75,Math.sqrt((clouds.software?950000:3300000)/(w*h)));
@@ -127,6 +130,7 @@ function applyMass(values){
   }catch(e){notify(e.message)}
 }
 function reset(){
+  cine.reset();
   pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
   sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();rec.reset();external.reset();environment();
   drives.update(0,body,sea,pilot.input);rec.add(readings(body,pilot.input,0,drives,env));syncHull();
@@ -187,14 +191,17 @@ function panel(key){
   active=key;tickUI=null;drives.select(-1);
   document.body.classList.toggle('editing',!!key);
   $('panel').hidden=!key;
+  $('options').classList.toggle('active',key==='options');
+  $('options').setAttribute('aria-expanded',String(key==='options'));
   for(const btn of $('rail').children){btn.classList.toggle('active',btn.dataset.id===key);btn.setAttribute('aria-pressed',btn.dataset.id===key?'true':'false')}
   $('editor').replaceChildren();if(!key)return;
-  $('panelTitle').textContent=panels.find(x=>x[0]===key)[3];
+  $('panelTitle').textContent=key==='options'?'Options':panels.find(x=>x[0]===key)[3];
   const callbacks={boat,body,showDialog,closeDialog,notify,escape};
   if(key==='drives')tickUI=drivesEditor({...callbacks,drives,items});
   if(key==='vessel')massEditor({...callbacks,apply:applyMass});
   if(key==='waves')waves(env,sea,environment,external,body);
   if(key==='light')tickUI=lights(env,()=>{initialHour=env.hour;environment()});
+  if(key==='options')tickUI=renderOptions(env,cine);
   if(key==='data')tickUI=dataEditor({...callbacks,rec,env,sea,xray:toggleXray,clockNow:()=>elapsed,
     isMap:()=>env.xray&&pilot.mode===5,
     wakeMap:()=>{
@@ -289,6 +296,7 @@ function action(name){
 }
 $('play').onclick=()=>action('pause');$('restart').onclick=()=>action('reset');
 $('step').onclick=()=>action('step');$('help').onclick=help;
+$('options').onclick=()=>panel(active==='options'?'':'options');
 $('speed').onclick=()=>menu($('speed'),[.25,.5,1,2].map(n=>[n+'× speed',rate===n?'Check':'',()=>{rate=n;$('speed').innerHTML=n+'×'+icon('ChevronDown')},rate===n]));
 $('conditions').onclick=()=>panel(active==='waves'?'':'waves');
 $('xray').onclick=toggleXray;$('full').onclick=()=>action('full');$('close').onclick=()=>panel('');
@@ -346,6 +354,7 @@ function frame(now){
   syncHull();
   wake.visible=!env.xray;wake.update(count*dt,body,sea,boat);
   const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
+  if(pilot.snap)cine.reset();
   pilot.aim(camera,real,group,body,boat,cover,env.xray,sea);
   clouds.update(env,elapsed,now);
   spray.draw(sea,renderer.domElement.height,env.xray,env.sprayGain);
@@ -355,7 +364,10 @@ function frame(now){
   sea.draw(camera,body.pos,renderer,boat);
   const depth=sea.uniforms.eyeDepth.value;
   if(depth>0)spray.mesh.visible=false;
-  sea.render(camera,renderer);
+  cine.render(renderer,sea,camera,group,{
+    time:elapsed,delta:real,mode:pilot.mode,shot:pilot.mode===6?pilot.shot:null,
+    cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur
+  });
   const card=$('wakeReadout');
   card.hidden=!sea.uniforms.contourWake.value||depth>0;
   if(!card.hidden&&!active&&now-lastPanel>63){
@@ -400,5 +412,5 @@ function launchTrial(){
   syncHull();
 }
 launchTrial();
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pilot.idle();lastFrame=0});
+document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();lastFrame=0});
 requestAnimationFrame(frame);

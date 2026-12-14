@@ -1,0 +1,208 @@
+import * as T from 'three';
+
+// Colour precision is the number of bits PER component. Blended particles
+// and glass require EXT_float_blend in addition to colour renderability.
+// Some WebGL 2 drivers expose float render targets without float filtering.
+export function candidateFormats(gl){
+  const fp=gl.getExtension('EXT_color_buffer_float');
+  const half=fp||gl.getExtension('EXT_color_buffer_half_float');
+  const choices=[];
+  if(fp&&gl.getExtension('EXT_float_blend')){
+    const filter=gl.getExtension('OES_texture_float_linear')?T.LinearFilter:T.NearestFilter;
+    choices.push({type:T.FloatType,filter,label:'RGBA32F · 32-bit float per channel'});
+  }
+  if(half)choices.push({type:T.HalfFloatType,filter:T.LinearFilter,label:'RGBA16F · 16-bit float fallback'});
+  choices.push({type:T.UnsignedByteType,filter:T.LinearFilter,label:'RGBA8 · 8-bit per channel fallback'});
+  return choices;
+}
+
+export function colourTarget(w,h,format,withDepth=false){
+  const {type,filter}=format;
+  const target=new T.WebGLRenderTarget(w,h,{
+    type,format:T.RGBAFormat,colorSpace:T.LinearSRGBColorSpace,
+    minFilter:filter,magFilter:filter,generateMipmaps:false,
+    depthTexture:withDepth?new T.DepthTexture(w,h,T.FloatType):null
+  });
+  return target;
+}
+
+// Validate the real colour + depth configuration before using it. A failure
+// here leaves a lower precision path available instead of a black screen.
+export function chooseFormat(renderer){
+  const gl=renderer.getContext(),prior=renderer.getRenderTarget();
+  for(const f of candidateFormats(gl)){
+    const probe=colourTarget(4,4,f,true);
+    try{
+      renderer.setRenderTarget(probe);
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE)return f;
+    }finally{
+      renderer.setRenderTarget(prior);
+      probe.dispose();
+    }
+  }
+  throw Error('A WebGL 2 colour and depth buffer is required.');
+}
+
+const vertex=/* glsl */`
+varying vec2 tex;
+void main(){
+  tex=position.xy*.5+.5;
+  gl_Position=vec4(position.xy,0.,1.);
+}`;
+const fragment=/* glsl */`
+varying vec2 tex;
+uniform sampler2D linearFrame,sceneDepth;
+uniform mat4 worldMotion,boatMotion;
+uniform vec4 verticalMotion,worldW;
+uniform vec2 pixels;
+uniform float shutterScale;
+uniform bool inspectView;
+
+// A short edge-aware filter for silhouettes on devices without multisampled
+// RGBA32F. Leave the fine ocean spectrum untouched away from hull edges.
+float marineLuma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+vec3 antialias(vec4 c,vec2 stepUV){
+  vec4 a=texture2D(linearFrame,tex+vec2(stepUV.x,0.));
+  vec4 b=texture2D(linearFrame,tex-vec2(stepUV.x,0.));
+  vec4 d=texture2D(linearFrame,tex+vec2(0.,stepUV.y));
+  vec4 e=texture2D(linearFrame,tex-vec2(0.,stepUV.y));
+  if(!inspectView&&max(c.a,max(max(a.a,b.a),max(d.a,e.a)))<.60)return c.rgb;
+  vec2 gradient=vec2(marineLuma(a.rgb-b.rgb),marineLuma(d.rgb-e.rgb));
+  float contrast=length(gradient);
+  if(contrast<.033)return c.rgb;
+  vec2 along=vec2(-gradient.y,gradient.x)/contrast;
+  vec2 offset=along*stepUV*.87;
+  vec3 aa=.5*(texture2D(linearFrame,tex+offset).rgb+texture2D(linearFrame,tex-offset).rgb);
+  vec3 avg=.25*(a.rgb+b.rgb+d.rgb+e.rgb);
+  return mix(c.rgb,mix(aa,avg,.25),.57*smoothstep(.03,.20,contrast));
+}
+void main(){
+  vec4 centre=texture2D(linearFrame,tex);
+  vec2 stepUV=1./pixels;
+  vec3 base=antialias(centre,stepUV);
+  vec3 colour=base;
+  if(shutterScale>0.){
+    float z=texture2D(sceneDepth,tex).r;
+    vec4 clip=vec4(tex*2.-1.,z*2.-1.,1.);
+    // The alpha channel is only an internal tag. The opaque hull and
+    // hardware use 1, the sea encodes vertical motion around .25, sky 0.
+    float hull=smoothstep(.52,.96,centre.a);
+    vec4 prior=mix(worldMotion*clip,boatMotion*clip,hull);
+    if(centre.a>.015 && centre.a<.49 && z<1.){
+      // A shutter integrates vertical water motion in addition to the camera.
+      prior+=verticalMotion*((centre.a-.25)*25.*dot(worldW,clip));
+    }
+    vec2 delta=prior.w>.001?.5*(prior.xy/prior.w-clip.xy)*shutterScale:vec2(0.);
+    float span=length(delta*pixels);
+    float maxTrail=min(42.,.038*pixels.y);
+    if(span>.48){
+      delta*=min(1.,maxTrail/span);
+      int taps=int(clamp(ceil(min(span,maxTrail)*.56),2.,9.));
+      vec3 sum=base;
+      float weight=1.;
+      // Integrate a symmetric shutter in linear light. Reject samples
+      // belonging to another surface or separated by a depth discontinuity.
+      float scale=max(2e-6,1.-z);
+      for(int i=1;i<=9;i++){
+        if(i>taps)break;
+        float q=float(i)/float(taps);
+        float falloff=1.-.42*q*q;
+        for(int j=0;j<2;j++){
+          vec2 uv=tex+delta*((float(j)-.5)*q);
+          if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))continue;
+          vec4 tap=texture2D(linearFrame,uv);
+          float depth=texture2D(sceneDepth,uv).r;
+          float surface=1.-abs(hull-smoothstep(.52,.96,tap.a));
+          float gate=1.-smoothstep(.055,.34,abs(depth-z)/scale);
+          float w=falloff*surface*gate;
+          sum+=w*tap.rgb;weight+=w;
+        }
+      }
+      colour=mix(base,sum/weight,smoothstep(.48,1.58,span));
+    }
+  }
+  gl_FragColor=vec4(max(colour,vec3(.0)),1.);
+  #include <colorspace_fragment>
+}`;
+
+// Build two transforms from this frame's homogeneous clip space to the
+// preceding exposure. Combining matrices on the CPU avoids subtracting
+// large world coordinates in a fragment shader far from the origin.
+export class Exposure {
+  constructor(){
+    this.priorVP=new T.Matrix4();this.priorHull=new T.Matrix4();
+    this.world=new T.Matrix4();this.boat=new T.Matrix4();this.vertical=new T.Vector4();this.worldW=new T.Vector4();
+    this.clipToWorld=new T.Matrix4();this.pose=new T.Matrix4();
+    this.lastRotation=new T.Quaternion();
+    this.reset();
+  }
+  reset(){this.ready=false;this.shot=null;this.scale=0}
+  measure(camera,hull,{time,delta,mode,shot,cover,submerged,paused,inspect,blur}){
+    const step=time-this.time;
+    const valid=this.ready && !paused && !inspect && this.mode===mode && this.cover===cover &&
+      this.submerged===submerged && this.shot===shot && step>=0 && step<.26 && delta>0 && delta<.25 &&
+      Math.abs(camera.quaternion.dot(this.lastRotation))>.95;
+    this.scale=0;
+    if(valid&&blur>0){
+      this.clipToWorld.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
+      this.world.multiplyMatrices(this.priorVP,this.clipToWorld);
+      this.pose.copy(hull).invert().multiply(this.clipToWorld);
+      this.boat.multiplyMatrices(this.priorVP,this.priorHull).multiply(this.pose);
+      // The previous clip position needs a homogeneous world-space offset.
+      this.vertical.set(0,-step,0,0).applyMatrix4(this.priorVP);
+      const e=this.clipToWorld.elements;
+      this.worldW.set(e[3],e[7],e[11],e[15]);
+      this.scale=Math.min(2.,T.MathUtils.clamp(blur,0,2)*.01/delta);
+    }
+    this.priorVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    this.priorHull.copy(hull);
+    this.lastRotation.copy(camera.quaternion);
+    this.time=time;this.mode=mode;this.shot=shot;this.cover=cover;this.submerged=submerged;
+    this.ready=!paused&&!inspect;
+    return this.scale;
+  }
+}
+
+export class Cinema {
+  constructor(renderer){
+    this.format=chooseFormat(renderer);
+    this.formatLabel=this.format.label;
+    this.target=colourTarget(1,1,this.format,true);
+    this.target.texture.name='Linear scene';
+    this.size=new T.Vector2();
+    const m=this.motion=new Exposure();
+    const U=value=>({value});
+    this.uniforms={linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
+      worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
+      pixels:U(this.size),shutterScale:U(0),inspectView:U(false)};
+    const tri=new T.BufferGeometry();
+    tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
+    this.screen=new T.Mesh(tri,new T.ShaderMaterial({name:'Linear shutter resolve',
+      vertexShader:vertex,fragmentShader:fragment,uniforms:this.uniforms,
+      depthTest:false,depthWrite:false,toneMapped:false,blending:T.NoBlending}));
+    this.screen.frustumCulled=false;
+    this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
+  }
+  reset(){this.motion.reset()}
+  render(renderer,sea,camera,group,state){
+    renderer.getDrawingBufferSize(this.size);
+    if(this.target.width!==this.size.x||this.target.height!==this.size.y){
+      this.target.setSize(this.size.x,this.size.y);this.reset();
+    }
+    const previous=renderer.getRenderTarget();
+    try{
+      renderer.setRenderTarget(this.target);
+      sea.render(camera,renderer);
+    }finally{renderer.setRenderTarget(previous)}
+    const submerged=sea.uniforms.eyeDepth.value>0;
+    const u=this.uniforms;
+    u.sceneDepth.value=submerged?sea.column.target.depthTexture:this.target.depthTexture;
+    u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,{...state,submerged});
+    u.inspectView.value=state.inspect;
+    renderer.render(this.screen,this.camera);
+  }
+  dispose(){
+    this.target.dispose();
+    this.screen.geometry.dispose();this.screen.material.dispose();
+  }
+}

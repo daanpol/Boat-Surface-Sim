@@ -1,3 +1,4 @@
+import {colourTarget} from './cinema.js';
 import * as THREE from 'three';
 import {SpectralDetail} from './spectral.js';
 import {foamTexture,CrestHistory} from './foam.js';
@@ -231,7 +232,7 @@ void main() {
       c=mix(c,cloud,a*.75);
     }
   }
-  gl_FragColor=vec4(c,1.);
+  gl_FragColor=vec4(c,0.);
   #include <colorspace_fragment>
 }
 `;
@@ -249,6 +250,7 @@ uniform sampler2D swellMap, windMap;
 uniform float mirrorLevel;
 varying vec2 materialXZ;
 varying vec4 resolvedSwell;
+varying float waterSpeed;
 varying float compression;
 varying vec3 hullWave;
 uniform sampler2D hostMap;
@@ -262,6 +264,7 @@ void main() {
   vec2 p=position.xz+modelMatrix[3].xz;
   materialXZ=p;
   float eta=0.;
+  waterSpeed=0.;
   vec2 slope=vec2(0.), offset=vec2(0.);
   vec3 jac=vec3(1.,0.,1.);
   for(int i=0; i<${BINS.length}; i++) {
@@ -271,6 +274,7 @@ void main() {
     float c=amplitude*cos(theta), s=amplitude*sin(theta);
     vec2 d=normalize(k.xy);
     eta+=c;
+    waterSpeed+=sqrt(9.80665*length(k.xy))*s;
     slope-=k.xy*s;
     offset-=d*(chop*s);
     jac-=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(chop*c);
@@ -293,6 +297,7 @@ void main() {
       float d=texelFetch(hostMap,ij+ivec2(1,1),0).r;
       float h=mix(mix(a,b,t.x),mix(c,d,t.x),t.y);
       vec2 g=vec2(mix(b-a,d-c,t.y),mix(c-a,d-b,t.x))*(hostRect.w-1.)/hostRect.z;
+      waterSpeed*=1.-blend;
       eta=mix(eta,h,blend);
       slope=mix(slope,g,blend);
       compression*=1.-blend;
@@ -368,7 +373,8 @@ function bilinear(g,x,z,data) {
 }
 
 export class Ocean {
-  constructor(scene) {
+  constructor(scene,format={type:THREE.UnsignedByteType,filter:THREE.LinearFilter}) {
+    this.format=format;
     this.scene=scene;
     this.time=0;
     this.conditions={wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
@@ -385,7 +391,9 @@ export class Ocean {
     shadow.mapSize.set(1024,1024);
     shadow.bias=-.00015; shadow.normalBias=.015;
     scene.add(this.skyLight,this.light,this.light.target);
-    if(!scene.environment) {
+    // Three prefilters the probe into an RGBA16F target. A system that
+    // fell all the way back to RGBA8 may be unable to build that target.
+    if(!scene.environment && format.type!==THREE.UnsignedByteType) {
       this.probe=horizonProbe();
       scene.environment=this.probe;
     }
@@ -638,10 +646,10 @@ export class Ocean {
     const side=u.eyeDepth.value>0?-1:1;
     if((camera.position.y-level)*side<=.05)return;
     if(!this.target) {
-      this.target=this.hardware?new THREE.WebGLRenderTarget(896,560):new THREE.WebGLRenderTarget(448,280);
+      this.target=colourTarget(this.hardware?896:448,this.hardware?560:280,this.format);
       u.mirrorMap.value=this.target.texture;
       const w=this.hardware?640:384,h=this.hardware?384:224;
-      this.underwater=new THREE.WebGLRenderTarget(w,h,{depthTexture:new THREE.DepthTexture(w,h)});
+      this.underwater=colourTarget(w,h,this.format,true);
       u.underMap.value=this.underwater.texture;
       u.underDepth.value=this.underwater.depthTexture;
     }
@@ -714,7 +722,7 @@ export class Ocean {
 
   render(camera,renderer){
     if(this.uniforms.eyeDepth.value>0){
-      this.column??=new WaterColumn(this.uniforms);
+      this.column??=new WaterColumn(this.uniforms,this.format);
       this.column.render(renderer,this.scene,camera,this.sky);
     }else renderer.render(this.scene,camera);
   }

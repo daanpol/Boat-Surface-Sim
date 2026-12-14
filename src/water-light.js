@@ -12,6 +12,10 @@ export function waterFragment(atmosphere){
 `+atmosphere+/* glsl */`
 varying vec3 world, waveN;
 varying vec2 materialXZ;
+varying float waterSpeed;
+// The resolve pass reads this tag from the opaque scene buffer. The
+// inspection view retains its real opacity and never uses shutter blur.
+float seaTag(){return .25+.04*clamp(waterSpeed,-5.,5.);}
 varying float compression;
 varying vec3 hullWave;
 varying vec4 reprojection,cameraClip;
@@ -216,7 +220,7 @@ void main(){
       result*=.66+.34*shadow;
       float froth=clamp(entrained*(.79+.58*eddies.r),0.,1.);
       result=mix(result,vec3(.24,.56,.64)*(.08+.92*day)*(.5+.5*shadow),froth);
-      gl_FragColor=vec4(result,1.);
+      gl_FragColor=vec4(result,seaTag());
     }else{
     float nv=dot(n,eye);
     // Fine detail on the far face of a wave is hidden by the near face.
@@ -342,7 +346,7 @@ void main(){
     haze=max(haze,smoothstep(1250.,4000.,dist));
     vec3 horizon=skyColor(normalize(vec3(-eye.x,.035,-eye.z)));
     color=mix(color,horizon*.46,.92*haze);
-    gl_FragColor=vec4(max(vec3(0.),color),1.);
+    gl_FragColor=vec4(max(vec3(0.),color),seaTag());
     }
   }
   #include <colorspace_fragment>

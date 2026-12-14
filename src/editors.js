@@ -2,7 +2,7 @@ import {hours,download} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {Vector3} from 'three';
 import {levelProperties} from './mass-ui.js';
-import {waterColors} from './storage.js';
+import {defaults,waterColors} from './storage.js';
 const $=id=>document.getElementById(id);
 const slider=(key,label,min,max,step,value)=>`<label class="slider"><span>${label}<output id="out-${key}"></output></span><input id="set-${key}" aria-label="${label}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
 const option=(id,label,pairs,current)=>`<label class="field">${label}<select id="${id}">${pairs.map(([value,name])=>`<option value="${value}" ${value===current?'selected':''}>${name}</option>`).join('')}</select></label>`;
@@ -18,6 +18,35 @@ function bind(key,env,update,format){
   };
   el.oninput=()=>{env[key]=Number(el.value);refresh();update(key)};
   refresh();return refresh;
+}
+export function renderOptions(env,cine){
+  $('editor').innerHTML=`
+    <h3>Camera effects</h3>
+    ${slider('blur','Motion blur strength',0,2,.05,env.blur)}
+    <div class="seg" id="blurPresets" role="group" aria-label="Motion blur presets">
+      <button>Off</button><button>Default</button><button>Strong</button>
+    </div>
+    <p>Adjust from 0% to 200% while underway. The instruments stay sharp. Save the project to keep this setting.</p>
+    <hr><h3>Colour precision</h3>
+    <output id="colourPrecision"></output>
+    <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
+  const presets=[0,defaults.blur,1.5];
+  const buttons=$('blurPresets').querySelectorAll('button');
+  const select=()=>buttons.forEach((button,i)=>{
+    const active=env.blur===presets[i];
+    button.classList.toggle('on',active);
+    button.setAttribute('aria-pressed',String(active));
+  });
+  const refresh=bind('blur',env,select,value=>Math.round(value*100)+'%');
+  buttons.forEach((button,i)=>{
+    button.title=Math.round(presets[i]*100)+'%';
+    button.onclick=()=>{env.blur=presets[i];refresh();select()};
+  });
+  select();
+  const precision=$('colourPrecision');
+  const update=()=>{if(precision.textContent!==cine.formatLabel)precision.textContent=cine.formatLabel};
+  update();
+  return update;
 }
 export function waves(env,sea,change,external,body){
   const presets=[['Flat',0,4,0,0],['Breeze',.3,4.7,4,.5],['Swell',1.5,8,7,.2],['Storm',4.5,9,23,.9]];

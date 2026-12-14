@@ -1,3 +1,4 @@
+import {colourTarget} from './cinema.js';
 import * as T from 'three';
 
 // Depth-resolved water-column lighting. Use the actual scene depth so a hull
@@ -50,7 +51,8 @@ void main(){
   vec3 fog=(seaTint*(.056+.98*viewUp)+crestTint*(.009+.094*viewUp))
           *(.054+.946*day)*(.10+.90*trans)*vec3(.79,.81,1.23);
   fog+=(.002+.24*veil)*(.10+.90*viewUp+1.8*forward)*sun*trans*vec3(.18,.76,.96);
-  vec3 rgb=texture2D(frame,screen).rgb;
+  vec4 raw=texture2D(frame,screen);
+  vec3 rgb=raw.rgb;
   vec2 caustic=illum(point.xz+down*project,clamp(log2(max(.05,path)*.097),.0,5.));
   float focus=(.68*caustic.x+.46*caustic.y)*exp(-.24*down)*sun*smoothstep(.04,.44,down);
   rgb*=exp(-down*vec3(.14,.059,.038))*(1.+focus*vec3(.58,.94,1.05));
@@ -58,16 +60,16 @@ void main(){
   vec3 tau=attenuation*.043+vec3(.028,.014,.011);
   vec3 light=depth>.999999?vec3(0.):exp(-tau*path);
   vec3 result=mix(fog,rgb,light);
-  gl_FragColor=vec4(result,1.);
+  gl_FragColor=vec4(result,depth<1.?raw.a:0.);
   #include <colorspace_fragment>
 }`;
 
 export class WaterColumn{
-  constructor(shared){
+  constructor(shared,format){
     const uniforms={};
     for(const k of ['foamMap','keyDir','keyRGB','seaTint','crestTint','attenuation','time','day','eyeDepth','mirrorLevel'])
       uniforms[k]=shared[k];
-    this.target=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),colorSpace:T.SRGBColorSpace});
+    this.target=colourTarget(1,1,format,true);
     this.size=new T.Vector2();
     Object.assign(uniforms,{
       frame:{value:this.target.texture},depthMap:{value:this.target.depthTexture},
@@ -81,10 +83,6 @@ export class WaterColumn{
     this.screen.frustumCulled=false;
   }
   render(renderer,scene,camera,sky){
-    if(!this.initialized){
-      this.target.samples=Math.min(2,renderer.capabilities.maxSamples||0);
-      this.initialized=true;
-    }
     renderer.getDrawingBufferSize(this.size);
     this.target.setSize(this.size.x,this.size.y);
     const u=this.screen.material.uniforms;

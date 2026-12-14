@@ -23,16 +23,20 @@ try {
       return request(fn);
     };
     window.t=1000;
-    // Generate a silhouette mask with one extra frame. Suppress only the
-    // standard PBR meshes on the final pass. Reflections, shadow maps and
-    // refraction still include the boat, so they cannot extend this mask.
+    // Generate a silhouette mask with one extra frame. The main scene may
+    // render to a floating-point target before display. Suppress lit hull
+    // draws only at full resolution, keeping the smaller reflection and
+    // refraction targets, shadow maps and postprocessing intact.
     const gl=WebGL2RenderingContext.prototype;
     for(const key of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
       const draw=gl[key];
       gl[key]=function(...args){
-        if(window.maskFrame&&this.canvas.id==='scene'&&!this.getParameter(this.DRAW_FRAMEBUFFER_BINDING)){
+        if(window.maskFrame&&this.canvas.id==='scene'){
           const program=this.getParameter(this.CURRENT_PROGRAM);
-          if(this.getUniformLocation(program,'metalness')&&this.getUniformLocation(program,'roughness'))return;
+          if(this.getUniformLocation(program,'hullVolume')){
+            const [, ,width,height]=this.getParameter(this.VIEWPORT);
+            if(width===this.drawingBufferWidth&&height===this.drawingBufferHeight)return;
+          }
         }
         return draw.apply(this,args);
       };

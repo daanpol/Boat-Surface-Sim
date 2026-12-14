@@ -1,6 +1,6 @@
-# KEEL 7 · Methods behind the estimates
+# KEEL 8 · Methods behind the estimates
 
-KEEL 7 retains the KEEL 6 equations and adds rendering and camera controls. The version 6 steering results below apply to this build as well.
+KEEL 8 retains the KEEL 6 equations and adds rendering and camera controls. The version 6 steering results below apply to this build as well.
 
 The Aster 12 examples are engineering estimates for comparing settings. No model-basin trials, hull pressure sensors or measured turn records were supplied for Aster. The program does not establish structural design loads, local pressures or safe operating limits.
 

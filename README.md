@@ -1,10 +1,12 @@
-# Keel 7 · Boat simulator
+# Keel 8 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
-**To see the new rendering**, choose **Waves → Water appearance → Clear lagoon** and set **Distant waves** to 135%. Toggle **Wake** to hide the contour overlay. Press **G** for a long flyby. **Lighting → Hull lighting** controls the shadowing in recesses and the light reflected from the water and nearby parts of the boat. The [lagoon project](examples/Aster-Lagoon.keel) includes these water settings.
+**Options → Motion blur strength** runs from 0% to 200% in steps of 5%. The gear in the top bar opens Options. Choose Off (0%), Default (75%) or Strong (150%). The slider takes effect immediately. Save the project to keep the value. Older projects start at 75%. The same panel shows the active colour precision.
+
+**To see the ocean and hull lighting**, choose **Waves → Water appearance → Clear lagoon** and set **Distant waves** to 135%. Toggle **Wake** to hide the contour overlay. Press **G** for a long flyby. **Lighting → Hull lighting** controls the shadowing in recesses and the light reflected from the water and nearby parts of the boat. The [lagoon project](examples/Aster-Lagoon.keel) includes these water settings.
 
 ## Start a sea trial
 
@@ -123,6 +125,16 @@ The submerged view uses depth-dependent colour absorption, water-column scatteri
 
 Select **Bow wave** in the live readout or **Bow view** in the camera menu. Drag to orbit and zoom to inspect the shoulder crest, breaking foam and spray. The camera follows the first wet section as the hull trims and moves. It uses a forward reference point while the bow is clear of the water. Use **Wake** to remove the contour overlay while keeping the camera on the bow. Select the reading again to return to the previous view.
 
+### Motion blur and colour precision
+
+KEEL derives motion from the previous camera and hull transforms, the current depth buffer and the vertical velocity of the Gerstner surface. A follow camera can keep a moving hull sharp while water streaks past. Flyby applies motion according to the pan. A depth check and a hull mask limit colour bleeding across the silhouette. At 100% the nominal exposure is 10 ms. Very fast motion is limited to 42 pixels or 3.8% of the frame height, whichever is smaller.
+
+Only the current 3D image is sampled. The instruments, editor and controls stay sharp. The effect turns off for pause, single stepping and X-ray. A new camera, flyby cut, water crossing, reset or window resize starts with a sharp frame. The method approximates motion in screen space, so newly revealed surfaces, transparent objects and moving drive parts can have less accurate blur.
+
+The main scene, planar reflection, refraction and underwater colour buffers use linear light. The engine tests a colour and depth framebuffer at startup, starting with **RGBA32F**. This stores 32 floating-point bits for each of red, green, blue and alpha. When a GPU lacks full-float rendering or blending, the engine tries RGBA16F and then RGBA8. The active precision is shown under Options. A short edge filter smooths high-contrast silhouettes before the image reaches the browser. Output precision is limited by the browser and display. The source textures and physics calculations keep their existing formats.
+
+The implementation uses depth reprojection as described in [GPU Gems 3, chapter 27](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect), with separate vessel and wave motion. WebGL checks include [EXT_color_buffer_float](https://developer.mozilla.org/en-US/docs/Web/API/EXT_color_buffer_float) and [EXT_float_blend](https://developer.mozilla.org/en-US/docs/Web/API/EXT_float_blend).
+
 ### Flyby
 
 Use the **Flyby** button at the top or press G. The camera follows the boat as it approaches, passes and recedes. On small screens the adjacent **Views** button also opens the full camera list. At speed the camera looks back from ahead and to one side of the current course. It pans as the boat passes, lets the wake recede and then moves to the opposite side. A typical pass at 7–12 m/s lasts about 13 s. The camera holds each view for 12–28 s unless the boat gets too close. It eases sideways if a turn brings the hull toward the camera. The unzoomed vertical field of view opens to 54° at the beam and narrows toward 30° at long range. Zoom changes the lens while keeping the observation point in place. If the vessel reverses, the next shot follows its actual travel direction. The camera rises for waves. At rest or very low speed, the camera moves past the boat. The pass follows simulation time, freezes on pause and restarts on double-click.
@@ -141,7 +153,7 @@ The built-in surface uses 16 directional Gerstner components with deep-water dis
 
 **Waves → Lateral grip** scales the additional water-relative side force from 0% to 200%. It accounts for yaw and the shape and area of the immersed hull. At 0% normal pressure and skin friction still act. At 100% the extra force uses the baseline estimate. Very low grip can cause a spin in a hard turn. Steering response and sideways resistance are separate settings. **Data** reports leeway and additional side force separately. Positive sideways motion is to starboard.
 
-[Estimation methods](ESTIMATES.md) describes the published data, equations, reference tests, conventions and limits. It compares the KEEL 5 and KEEL 6 steering models. KEEL 7 retains the KEEL 6 force equations.
+[Estimation methods](ESTIMATES.md) describes the published data, equations, reference tests, conventions and limits. It compares the KEEL 5 and KEEL 6 steering models. KEEL 8 retains the KEEL 6 force equations.
 
 ### Hull-generated waves
 
@@ -271,6 +283,8 @@ node tests/steer-editor.mjs
 node tests/ripples.mjs
 node tests/horizon.mjs
 node tests/illumination.mjs
+node tests/motion.mjs
+node tests/precision.mjs
 node tests/estimates.mjs
 node tests/bow-render.mjs
 node tests/interaction.mjs

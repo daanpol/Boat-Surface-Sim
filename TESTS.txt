@@ -1,17 +1,18 @@
-Keel 7 verification
+Keel 8 verification
 
 Test platform
   Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2
   C++17 reference adapter compiled with g++
 
 Automated suite
-  113 passed, 0 failed, 0 skipped
+  119 passed, 0 failed, 0 skipped
     10 rigid-body, hydrostatics and hydrodynamics
     15 propulsion, immersion, steering symmetry, torque and energy
      8 import, transformation and geometry
      7 wave and surface sampling
      3 spectral tile statistics, dispersion and temporal continuity
      4 crest history, display settings, distance detail and shader integration
+     6 colour targets, format selection, motion reprojection and shutter timing
      4 hull voxel coverage, transforms, colour and model data
      2 camera framing checks for the bow and deepest running trough
      2 bow camera tracking, framing, orbit and water clearance
@@ -30,6 +31,15 @@ Optional native reference adapter
   2 passed, 0 failed, 0 skipped with KEEL_REFERENCE set
 
 Browser verification
+  tests/motion.mjs queries the actual framebuffer during the ocean draw.
+  Chromium reported four floating-point channels with 32 bits each.
+  Comparing the same input frame at 200% versus 0% shutter, 28,744 of
+  160,256 sampled pixels changed by more than two green-channel levels.
+  The test also covers presets, camera cuts, pause, single-step, X-ray,
+  saving a project and applying defaults to a pre-8 project.
+  tests/precision.mjs hides selected WebGL extensions in two browser
+  contexts. Both RGBA16F and RGBA8 fallback scenes rendered without
+  WebGL errors. These checks simulated missing features on SwiftShader.
   tests/browser.mjs exercises the single HTML file with a controlled animation
   clock and synthetic standard gamepad values. It includes local OBJ and STEP
   import, vessel setup, manual weight changes, keyboard and simulated analog
@@ -37,20 +47,20 @@ Browser verification
   waterline coordinates and project save and reload.
   tests/loads.mjs checks the Head seas button, paused spray comparison,
   independent wind, air coefficients, grip, telemetry, trial CSV, saved
-  settings and older files. The paused comparison brightened 7,528 out
+  settings and older files. The paused comparison brightened 8,263 out
   of 82,500 sampled pixels when the spray control rose from 0% to 200%.
   tests/steer-editor.mjs checks keyboard turns under power and in neutral,
   leg area and span, zero area, signed forces, CSV, save and legacy loading.
   tests/ripples.mjs compares a real WebGL frame with and without the new
   wave layer. The ocean always used 165,888 triangles. The full scene
   triangle count was unchanged. All 16,384 exported wake samples matched
-  byte for byte. Of 31,464 sampled pixels, 21,368 changed during animation,
+  byte for byte. Of 31,464 sampled pixels, 21,351 changed during animation,
   with no changes in the zero-gain control. Paused frames were identical.
   tests/horizon.mjs uses a separate colour mask to select fragments by
   actual camera distance. Changing Distant waves from 0% to 100% in Swell
-  changed 6,762 of 8,186 samples at 120-260 m and 3,540 of 4,275 samples
+  changed 6,314 of 7,601 samples at 120-260 m and 3,051 of 3,687 samples
   at 260-620 m. The sum of horizontal green-channel contrast increased
-  by 35% and 130% respectively. Returning the slider to zero restored
+  by 36% and 162% respectively. Returning the slider to zero restored
   the test pixels. These are framebuffer comparisons for one viewpoint.
   tests/illumination.mjs isolates the boat silhouette, checks ambient
   occlusion and indirect light independently, verifies that the same

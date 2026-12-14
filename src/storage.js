@@ -10,7 +10,7 @@ export const waterColors=[
   ['atlantic','Atlantic blue'],['coastal','Coastal jade'],
   ['tropical','Tropical turquoise'],['lagoon','Clear lagoon'],['nordic','Nordic slate']
 ];
-const surfaceDefaults={ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1};
+const surfaceDefaults={blur:.75,ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1};
 const loadDefaults={grip:1,sprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 export const defaults={...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults};
 export async function exportProject(boat,items,env){
@@ -37,6 +37,7 @@ export async function importProject(file){
   // Only backfill controls introduced after v1. Older projects have a 50% spectrum.
   const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...spec.env};
   if(env.windLinked)env.windDirection=env.direction;
+  if(!Number.isFinite(env.blur)||env.blur<0||env.blur>2)throw Error('Invalid motion blur strength.');
   for(const key of ['ao','gi','reach','grip','sprayGain','airCdFront','airCdAft','airCdSide']){
     if(env[key]<0||env[key]>2)throw Error('Invalid load, light or surface setting.');
   }
