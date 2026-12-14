@@ -1,7 +1,8 @@
 import {scene} from '../vendor/cloud-lab/index.mjs';
-export const cloudCamera=type=>({position:['sea','stratocumulus'].includes(type)?[0,-0.65,0]:[19,.04,10],yaw:0,pitch:0,fov:65});
-export function cloudState(type,hour,wind,seed=18){
-  const day=Math.abs(hour-12);
-  const lighting=day>6.7?'moon':day>5.85?'ember':day>4.7?(hour<12?'dawn':'gold'):'alpine';
-  return scene({cloud:type,seed,lighting,bearing:hour>12?-128:128,elevation:day>6.7?22:Math.round(Math.max(2,55*Math.cos(day*Math.PI/12))/3)*3,wind:wind*.22,haze:0.72,density:0.72,erosion:1.55,scattering:1.05,rays:0.33,exposure:lighting==='moon'?-1.35:0.15});
+
+// White reference light. The texture stores scattering coefficients, not
+// display colour. Time-of-day lighting is applied every frame in the sky.
+export function cloudState(cloud,seed=18){
+  return scene({cloud,seed,lighting:'alpine',bearing:-58,elevation:41,
+    wind:1,density:.84,erosion:1.55,scattering:1,rays:0,exposure:0});
 }

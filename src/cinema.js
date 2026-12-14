@@ -57,6 +57,19 @@ uniform vec4 verticalMotion,worldW;
 uniform vec2 pixels;
 uniform float shutterScale;
 uniform bool inspectView;
+uniform int displayCurve;
+// Three supplies the reference AgX and Khronos PBR Neutral transforms.
+// Keep the exposure uniform separate from the renderer's material lighting.
+#define toneMappingExposure photoScale
+#include <tonemapping_pars_fragment>
+#undef toneMappingExposure
+vec3 displayColour(vec3 linearRGB){
+  vec3 c=max(linearRGB,vec3(0.));
+  if(inspectView)return c;
+  if(displayCurve==1)return AgXToneMapping(c);
+  if(displayCurve==2)return NeutralToneMapping(c);
+  return c*photoScale;
+}
 
 // A short edge-aware filter for silhouettes on devices without multisampled
 // RGBA32F. Leave the fine ocean spectrum untouched away from hull edges.
@@ -121,7 +134,9 @@ void main(){
       colour=mix(base,sum/weight,smoothstep(.48,1.58,span));
     }
   }
-  gl_FragColor=vec4(max(colour,vec3(.0)),1.);
+  // Integrate light before compressing highlights. The following chunk is
+  // the single conversion from linear display RGB to the output transfer.
+  gl_FragColor=vec4(displayColour(colour),1.);
   #include <colorspace_fragment>
 }`;
 
@@ -174,7 +189,7 @@ export class Cinema {
     const U=value=>({value});
     this.uniforms={linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
       worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
-      pixels:U(this.size),shutterScale:U(0),inspectView:U(false)};
+      pixels:U(this.size),shutterScale:U(0),inspectView:U(false),displayCurve:U(1),photoScale:U(1)};
     const tri=new T.BufferGeometry();
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     this.screen=new T.Mesh(tri,new T.ShaderMaterial({name:'Linear shutter resolve',
@@ -199,6 +214,8 @@ export class Cinema {
     u.sceneDepth.value=submerged?sea.column.target.depthTexture:this.target.depthTexture;
     u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,{...state,submerged});
     u.inspectView.value=state.inspect;
+    u.displayCurve.value=state.toneMap==='off'?0:state.toneMap==='neutral'?2:1;
+    u.photoScale.value=2**T.MathUtils.clamp(state.exposure??0,-3,3);
     renderer.render(this.screen,this.camera);
   }
   dispose(){

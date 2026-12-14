@@ -11,6 +11,7 @@ import {Wake} from './wake.js';
 import {wakeDisplay} from './wake-display.js';
 import {MarineSound} from './sound.js';
 import {DriveSpray} from './drive-spray.js';
+import {Spindrift} from './spindrift.js';
 import {BowSpray} from './spray.js';
 import {CloudLayer} from './clouds.js';
 import {Pilot,views} from './pilot.js';
@@ -65,6 +66,7 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);
 const sea=new Ocean(scene,cine.format),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
 const spray=new BowSpray(scene),driveSpray=new DriveSpray(scene),hullLight=new HullLighting(sea);
+const spindrift=new Spindrift(scene);
 const sound=new MarineSound();
 function unlockSound(event){
   if(!event.isTrusted||navigator.userActivation?.isActive===false)return;
@@ -143,7 +145,7 @@ function applyMass(values){
 function reset(){
   cine.reset();
   pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
-  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();sound.reset();rec.reset();external.reset();environment();
+  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sound.reset();rec.reset();external.reset();environment();
   drives.update(0,body,sea,pilot.input);rec.add(readings(body,pilot.input,0,drives,env));syncHull();
 }
 function syncHull(){
@@ -274,7 +276,7 @@ function help(){
   <div class="helpgrid"><h3>Action</h3><h3>Keyboard</h3><h3>Xbox</h3>${rows.map(([a,b,c])=>'<span>'+a+'</span><div>'+b+'</div><div>'+c+'</div>').join('')}</div>
   <p>W and S work while held. T holds the current throttle. B deploys the reverse bucket on waterjets. Reverse also deploys it automatically. Lateral thrust needs a transverse electric thruster.</p>
   <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
-  <p>For a spray test, select Waves → Head seas while underway, then Bow view. Choose Stern view to inspect a drive or open the Waterjet demo in the vessel menu. Both spray sliders affect visibility only. Data shows impact loads, wind forces and sideslip.</p>
+  <p>For a spray test, select Waves → Head seas while underway, then Bow view. Choose Stern view to inspect a drive or open the Waterjet demo in the vessel menu. Storm strips spray from wave crests. The three spray sliders affect visibility only. Data shows impact loads, wind forces and sideslip.</p>
   <p>Tap Enable sound or press a control key. Options has separate volume controls for engines, water and wind. Pause silences the simulator.</p>
   <p>Orbit can cross the waterline. Underwater stays submerged. Drag vertically to change depth and horizontally to circle the boat. Right-drag or slide two fingers to pan. I and K move toward bow and stern. J and L move toward port and starboard.</p>
   <p>Flyby tracks each pass and alternates sides. Double-click to restart the shot or reset the view.</p>
@@ -285,7 +287,7 @@ function about(){
   <h3>Water and motion</h3><p>The six-axis hull model uses clipped triangles for buoyancy, skin friction, pressure drag and slamming, following Jacques Kerner’s two articles. A local wave solver adds the moving hull’s effect to 16 Gerstner components. The resulting water height and velocity feed back into hull loads. No NVIDIA runtime is included.</p>
   <p>Waves → Hull interaction controls this effect. Data → Wake map shows how the hull raises or depresses the surface. The simulation uses a finite deep-water patch and empirical pressure estimates.</p>
   <p>Drive loads, windage, drag, slamming and the default inertia are estimates. This program does not predict flooding, ventilation in detail or certified stability. Validate assumptions against measured data.</p>
-  <h3>Graphics</h3><p>Three.js and Cloud Lab by Lovis Odin. The sky uses cached hemispherical renders and periodic volume updates. CAD import uses Open CASCADE through occt-import-js.</p>
+  <h3>Graphics</h3><p>Three.js and Cloud Lab by Lovis Odin. Cloud volumes respond to wind and sunlight. Lighting controls sky detail, coverage, exposure and tone mapping. CAD import uses Open CASCADE through occt-import-js.</p>
   <button id="licence" class="soft">Third-party notices</button>`);
   $('licence').onclick=()=>{showDialog('Third-party notices','<pre id="credits"></pre>');$('credits').textContent=$('licences').content.textContent};
 }
@@ -381,12 +383,15 @@ function frame(now){
   if(!env.xray)sea.cutout.update(body,boat);
   sea.uniforms.contourWake.value=contours&&env.interaction&&!env.xray;
   hullLight.update(env);
+  spindrift.mesh.visible=false;
   sea.draw(camera,body.pos,renderer,boat);
   const depth=sea.uniforms.eyeDepth.value;
   if(depth>0)spray.mesh.visible=driveSpray.mesh.visible=false;
+  else spindrift.update(sea,camera,env,renderer.domElement.height);
   cine.render(renderer,sea,camera,group,{
     time:elapsed,delta:real,mode:pilot.mode,shot:pilot.mode===6?pilot.shot:null,
-    cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur
+    cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,
+    exposure:env.exposure,toneMap:env.toneMap
   });
   sound.update({body,boat,drives,sea,env,camera,pilot,dt:real,paused:paused||modal.open,driveSpray});
   const card=$('wakeReadout');

@@ -2,7 +2,7 @@ import {hours,download} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {Vector3} from 'three';
 import {levelProperties} from './mass-ui.js';
-import {defaults,waterColors} from './storage.js';
+import {defaults,waterColors,toneMaps,cloudDetails} from './storage.js';
 const $=id=>document.getElementById(id);
 const slider=(key,label,min,max,step,value)=>`<label class="slider"><span>${label}<output id="out-${key}"></output></span><input id="set-${key}" aria-label="${label}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
 const option=(id,label,pairs,current)=>`<label class="field">${label}<select id="${id}">${pairs.map(([value,name])=>`<option value="${value}" ${value===current?'selected':''}>${name}</option>`).join('')}</select></label>`;
@@ -98,6 +98,7 @@ export function waves(env,sea,change,external,body){
     <button class="soft" id="headSeas">Head seas · Spray test</button>
     ${slider('sprayGain','Bow spray',0,2,.05,env.sprayGain)}
     ${slider('driveSprayGain','Stern spray &amp; rooster tail',0,2,.05,env.driveSprayGain)}
+    ${slider('crestSprayGain','Wind-blown crest spray',0,2,.05,env.crestSprayGain)}
     ${slider('wave','Significant height',0,8,.05,env.wave)}
     ${slider('period','Peak period',1.5,18,.1,env.period)}
     ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
@@ -106,7 +107,7 @@ export function waves(env,sea,change,external,body){
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}
     <p id="slipAlert" class="warn" hidden>Low grip can let the stern slide out in hard turns. Aster 12 uses 100% as its baseline.</p>
-    <p>Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Both spray sliders affect visibility only.</p>
+    <p>Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>
     <hr><h3>Wind &amp; direction</h3>
     ${slider('wind','Wind speed',0,40,.1,env.wind)}
     ${slider('direction','Wave travel bearing',0,359,1,env.direction)}
@@ -145,6 +146,7 @@ export function waves(env,sea,change,external,body){
   $('set-windDirection').disabled=env.windLinked;
   bind('sprayGain',env,()=>{},percent);
   bind('driveSprayGain',env,()=>{},percent);
+  bind('crestSprayGain',env,()=>{},percent);
   bind('grip',env,input,percent);
   bind('airCdFront',env,input,v=>v.toFixed(2));
   bind('airCdAft',env,input,v=>v.toFixed(2));
@@ -174,29 +176,58 @@ export function waves(env,sea,change,external,body){
   reflect();
 }
 export function lights(env,change){
+  const presets=[['Day',15.5],['Sunset',17.8],['Night',23]];
   $('editor').innerHTML=`
-    <h3>Light presets</h3>
-    <div class="seg"><button>Day</button><button>Sunset</button><button>Night</button></div>
-    ${slider('hour','Local time',0,23.99,.01,env.hour)}
-    ${option('cycle','24-hour cycle',[[0,'Manual time'],[1,'Real time'],[60,'24 minutes per day'],[240,'6 minutes per day'],[1440,'1 minute per day']],env.cycle)}
+    <div id="lightControls">
+      <h3>Light presets</h3>
+      <div class="seg" id="lightPresets">${presets.map(([name])=>'<button>'+name+'</button>').join('')}</div>
+      ${slider('hour','Local time',0,23.99,.01,env.hour)}
+      <div class="grid2">
+        ${option('cycle','24-hour cycle',[[0,'Manual time'],[1,'Real time'],[60,'24 minutes per day'],[240,'6 minutes per day'],[1440,'1 minute per day']],env.cycle)}
+        ${option('toneMap','Tone mapping',toneMaps,env.toneMap)}
+      </div>
+      <div class="row" id="exposureRow">
+        ${slider('exposure','Exposure',-3,3,.1,env.exposure)}
+        <button class="soft" id="resetExposure" aria-label="Reset exposure" title="Reset exposure to 0 EV">Reset</button>
+      </div>
+      <p>+1 EV doubles the light before tone mapping.</p>
+      <hr><h3 title="Volume rendering by Lovis Odin">Cloud Lab</h3>
+      <div class="grid2">
+        ${option('formation','Cloud formation',[['clear','Clear sky'],...cloudList],env.cloud)}
+        ${option('cloudDetail','Cloud detail',cloudDetails,env.cloudDetail)}
+      </div>
+      ${slider('cloudCover','Cloud coverage',0,1.5,.05,env.cloudCover)}
+      <div class="row"><label class="field" style="flex:1">Formation seed<input id="seed" type="number" value="${env.seed}" min="0" max="4294967295" step="1"></label><button class="soft" style="align-self:end" id="newSeed">Randomise</button></div>
+      <p>100% keeps the selected formation’s coverage. Ultra adds fine detail and takes longer to render.</p>
+    </div>
     <hr><h3>Hull lighting</h3>
     ${slider('ao','Ambient occlusion',0,2,.05,env.ao)}
     ${slider('gi','Global illumination',0,2,.05,env.gi)}
-    <p>Ambient occlusion shades recesses. Global illumination adds reflected colour from nearby surfaces and water. Set either to zero for comparison.</p>
-    <hr><h3>Cloud Lab</h3>
-    ${option('formation','Cloud formation',[['clear','Clear sky'],...cloudList],env.cloud)}
-    <div class="row"><label class="field" style="flex:1">Formation seed<input id="seed" type="number" value="${env.seed}" min="0" max="4294967295" step="1"></label><button class="soft" style="align-self:end" id="newSeed">Randomise</button></div>
-    <p>Volume rendering by Lovis Odin. The wind moves the cloud layer. New formations take a moment to render.</p>`;
+    <p>Ambient occlusion shades recesses. Global illumination adds reflected colour from nearby surfaces and water. Set either to zero for comparison.</p>`;
   for(const key of ['ao','gi'])bind(key,env,()=>{},v=>Math.round(v*100)+'%');
-  const manually=()=>{env.cycle=0;$('cycle').value=0;change()};
+  const manually=()=>{env.cycle=0;$('cycle').value=0;refresh();change()};
   const time=bind('hour',env,manually,hours);
-  const buttons=$('editor').querySelectorAll('.seg button');
-  buttons.forEach((b,i)=>b.onclick=()=>{env.hour=[15.5,17.8,23][i];time();manually()});
+  const buttons=$('lightPresets').querySelectorAll('button');
+  buttons.forEach((b,i)=>b.onclick=()=>{env.hour=presets[i][1];manually()});
   $('cycle').onchange=e=>env.cycle=Number(e.target.value);
+  $('toneMap').onchange=e=>env.toneMap=e.target.value;
+  const exposure=bind('exposure',env,()=>{},v=>(v>0?'+':'')+v.toFixed(1)+' EV');
+  $('resetExposure').onclick=()=>{env.exposure=defaults.exposure;exposure()};
   $('formation').onchange=e=>{env.cloud=e.target.value;change()};
+  $('cloudDetail').onchange=e=>{env.cloudDetail=Number(e.target.value);change()};
+  bind('cloudCover',env,change,v=>Math.round(v*100)+'%');
   $('newSeed').onclick=()=>{$('seed').value=env.seed=Math.floor(Math.random()*50000);change()};
   $('seed').onchange=e=>{if(e.target.value&&e.target.checkValidity())env.seed=Number(e.target.value);else e.target.value=env.seed;change()};
-  return ()=>{time();buttons.forEach((b,i)=>b.classList.toggle('on',Math.abs(env.hour-[15.5,17.8,23][i])<.01))};
+  function refresh(){
+    time();
+    buttons.forEach((b,i)=>{
+      const active=Math.abs(env.hour-presets[i][1])<.01;
+      b.classList.toggle('on',active);
+      b.setAttribute('aria-pressed',String(active));
+    });
+  }
+  refresh();
+  return refresh;
 }
 export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wakeMap,isMap}){
   const properties=levelProperties(boat.triangles,body.designDraft);

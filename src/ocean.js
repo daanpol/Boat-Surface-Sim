@@ -1,3 +1,4 @@
+import {cloudLight} from './cloud-light.js';
 import {colourTarget} from './cinema.js';
 import * as THREE from 'three';
 import {SpectralDetail} from './spectral.js';
@@ -125,58 +126,20 @@ uniform sampler2D detailMap;
 vec3 skyColor(vec3 ray) {
   float elev=max(0.,ray.y);
   float nearSun=max(dot(ray,sun),0.);
-  float rim=.54*exp(-16.5*elev)+.46*exp(-4.3*elev);
-  vec3 horizon=mix(vec3(.014,.028,.064),vec3(.62,.77,.875),day);
-  vec3 zenith=mix(vec3(.0009,.003,.014),vec3(.023,.16,.395),day);
-  float amber=dusk*(.36+.64*nearSun);
-  horizon=mix(horizon,vec3(1.,.345,.128)+nearSun*nearSun*vec3(.66,.27,.078),amber);
-  zenith=mix(zenith,vec3(.086,.119,.294),dusk*.56);
-  vec3 sky=mix(zenith,horizon,rim);
-  sky+=day*vec3(.32,.23,.145)*pow(nearSun,7.);
-  sky+=dusk*vec3(1.,.44,.095)*pow(nearSun,26.);
+  // Longer optical paths desaturate the horizon. Keep the deeper blue
+  // overhead and the compact solar aureole separate from twilight.
+  vec3 rim=.53*exp(-21.*elev)+.47*exp(-vec3(9.2,5.6,2.65)*elev);
+  vec3 horizon=mix(vec3(.014,.028,.064),vec3(.50,.83,1.08),day);
+  vec3 zenith=mix(vec3(.0009,.003,.014),vec3(.009,.099,.46),day);
+  float amber=dusk*(.42+.58*nearSun);
+  horizon=mix(horizon,vec3(1.,.26,.072)+nearSun*nearSun*vec3(.70,.27,.078),amber);
+  zenith=mix(zenith,vec3(.106,.121,.278),dusk*.56);
+  vec3 sky=mix(zenith,horizon,mix(rim,vec3(rim.y),dusk));
+  sky+=day*vec3(.185,.182,.183)*pow(nearSun,11.);
+  sky+=dusk*vec3(1.43,.46,.075)*pow(nearSun,27.);
   return sky;
 }
-uniform bool hasClouds, clearSky;
-uniform sampler2D cloudLayer;
-uniform sampler2D foamMap;
-vec3 withClouds(vec3 c,vec3 ray,float lod){
-      // Project wind onto the cloud deck, keeping the horizon continuous.
-      float drift=time*wind*.00036;
-      vec3 advected=normalize(vec3(ray.x-1.6*windDir.x*ray.y*sin(drift),
-                                  ray.y,ray.z-1.6*windDir.y*ray.y*sin(drift)));
-      vec2 uv=vec2(atan(advected.x,advected.z)/6.2831853+.5,sqrt(max(advected.y,0.)));
-      // Combine a low-lying distant bank with the near formation.
-      vec4 layer=textureLod(cloudLayer,vec2(uv.x-.039,uv.y*1.22),lod);
-      vec4 flank=textureLod(cloudLayer,vec2(.362-uv.x*1.72,uv.y*1.59+.02),lod);
-      // During a timed transition the cloud volume may still contain
-      // radiance from the previous lighting state. Bound it at night.
-      vec3 cloudLimit=mix(vec3(2.),vec3(.033,.054,.099),night);
-      layer.rgb=min(layer.rgb,cloudLimit);
-      flank.rgb=min(flank.rgb,cloudLimit);
-      float a=flank.a*(1.-smoothstep(.16,.29,ray.y));
-      c=mix(c,flank.rgb,.73*a*smoothstep(.0,.027,ray.y));
-      vec2 bankUV=vec2(uv.x*6.0+.185, uv.y*2.18+.08);
-      vec4 bank=textureLod(cloudLayer,bankUV,lod);
-      bank.rgb=min(bank.rgb,cloudLimit);
-      float bankAlpha=bank.a*.58*(1.-smoothstep(.067,.18,ray.y));
-      c=mix(c,bank.rgb,bankAlpha*smoothstep(.0,.018,ray.y));
-      // Cloud Lab already provides sun and moon lighting. A small amount
-      // of atmospheric scatter blends the distant bank into our horizon.
-      layer.rgb=mix(layer.rgb,c,.27*exp(-2.*max(0.,ray.y)));
-      c=mix(c,layer.rgb,layer.a*smoothstep(.0,.027,ray.y)*(1.-smoothstep(.55,.65,ray.y)));
-  // Thin, wind-stretched maritime cloud farther than the Cloud Lab field.
-  // Fade the cirrus towards the horizon and use it in the water probe too.
-  vec2 farUV=advected.xz/(.08+max(0.,advected.y));
-  vec2 cirrus=vec2(dot(farUV,windDir),dot(farUV,vec2(-windDir.y,windDir.x)));
-  vec4 vapour=textureLod(foamMap,cirrus*vec2(.034,.072)-time*vec2(.0013,.0002),1.25+lod);
-  float veil=smoothstep(.40,.81,.56*vapour.r+.44*vapour.b);
-  vec3 air=mix(vec3(.021,.036,.058),vec3(.79,.869,.945),day);
-  air=mix(air,vec3(.94,.49,.31),dusk*.82);
-  float bankHaze=smoothstep(.001,.036,ray.y)*(1.-smoothstep(.075,.37,ray.y));
-  c=mix(c,air,veil*bankHaze*(.19+.23*smoothstep(7.,23.,wind))*(1.-layer.a*.7));
-  return c;
-}
-`;
+`+cloudLight;
 
 const skyVertex = /* glsl */`
 varying vec3 dir;
@@ -219,9 +182,9 @@ void main() {
       float moonDot=max(0.,dot(ray,keyDir));
       c+=night*(.057*pow(moonDot,250.)+.91*smoothstep(.99987,.999903,moonDot))*vec3(.79,.85,1.);
     }
-    c+=(1.-night)*vec3(1.4,1.13,.91)*(smoothstep(.99990,.99993,sunDot)+.25*pow(sunDot,950.));
+    c+=(1.-night)*vec3(1.,.844,.63)*(13.*smoothstep(.99990,.99993,sunDot)+.9*pow(sunDot,950.));
     if(hasClouds && !clearSky) {
-      c=withClouds(c,ray,.48+night*.97);
+      c=withClouds(c,ray,.0);
     } else if (!clearSky && ray.y>.001) {
       vec2 uv=ray.xz*(2.5/(.065+ray.y))-time*windDir*wind*.0017;
       float f=cloudBank(uv);
@@ -409,6 +372,7 @@ export class Ocean {
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
       hasClouds:U(false), cloudLayer:U(null), clearSky:U(false),
+      cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),
       swellMap:U(this.spectral.large),windMap:U(this.spectral.medium),capillaryMap:U(this.spectral.fine),
       foamMap:U(foamTexture()),crestMap:U(this.crests.mask),spectrumGain:U(new THREE.Vector3()),microGain:U(0),waveReach:U(1),shallows:U(0),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),attenuation:U(new THREE.Vector3()),
@@ -448,7 +412,9 @@ export class Ocean {
     this.interaction.setEnabled(s.interaction!==false);
     u.wind.value=Math.max(s.wind,0);
     u.inspectMode.value=!!s.xray;
-    u.clearSky.value=!!s.clear;
+    u.cloudCover.value=clamp(s.cloudCover??1,0,1.5);
+    u.cloudDetail.value=s.cloudDetail??1;
+    u.clearSky.value=!!s.clear||u.cloudCover.value===0;
     u.waveHeight.value=Math.max(0,s.wave);
     u.choppiness.value=clamp(s.choppiness,0,1);
     const palette=waters[s.waterColor]??waters.atlantic;
@@ -506,7 +472,8 @@ export class Ocean {
     this._sunlight();
   }
 
-  setClouds(tex) {
+  setClouds(tex,deck=false) {
+    this.uniforms.cloudDeck.value=deck;
     if(tex && tex.wrapS!==THREE.RepeatWrapping) {
       tex.wrapS=THREE.RepeatWrapping;
       tex.needsUpdate=true;
@@ -549,6 +516,47 @@ export class Ocean {
       c.phase=(c.initial-c.omega*this.time)%TAU;
       this.harmonics[4*i+3]=c.phase;
     }
+  }
+
+  // Evaluate the Gerstner surface forward in material coordinates at
+  // emission time. This avoids an inverse solve for each spray candidate.
+  // The trace of the curvature and the horizontal Jacobian distinguish
+  // a peaked, converging ridge from a high but flat area or a trough.
+  crestPoint(qx,qz,age,out) {
+    if(this.lastTime!==this.time)this._phase();
+    const grid=this.grid;
+    if(grid&&Math.max(Math.abs(qx-grid.x),Math.abs(qz-grid.z))<grid.span*.5){
+      const step=grid.span/(grid.size-1);
+      if(Math.max(Math.abs(qx-grid.x),Math.abs(qz-grid.z))>=grid.span*.5-step)return false;
+      const h=bilinear(grid,qx,qz,grid.data);
+      const above=h-.25*(bilinear(grid,qx-step,qz,grid.data)+bilinear(grid,qx+step,qz,grid.data)
+        +bilinear(grid,qx,qz-step,grid.data)+bilinear(grid,qx,qz+step,grid.data));
+      if(h<=0||above<=0)return false;
+      out.x=qx;out.z=qz;out.h=h;
+      out.vx=grid.vx?bilinear(grid,qx,qz,grid.vx):0;
+      out.vz=grid.vz?bilinear(grid,qx,qz,grid.vz):0;
+      out.vy=grid.vy?bilinear(grid,qx,qz,grid.vy):0;
+      out.squeeze=above*3/step;out.curvature=4*above/(step*step);
+      return true;
+    }
+    const Q=this.chop;
+    let x=qx,z=qz,h=0,vx=0,vy=0,vz=0,jxx=1,jxz=0,jzz=1,curvature=0;
+    for(const c of this.components){
+      const t=(c.kx*qx+c.kz*qz+c.phase+c.omega*age)*(8192/TAU);
+      const base=Math.floor(t),f=t-base,si=base&8191,ci=(base+2048)&8191;
+      const a=c.a*(SINE[ci]+f*(SINE[ci+1]-SINE[ci]));
+      const b=c.a*(SINE[si]+f*(SINE[si+1]-SINE[si]));
+      h+=a;curvature+=a*c.k*c.k;
+      x-=Q*b*c.dx;z-=Q*b*c.dz;
+      vx+=a*c.omega*c.dx;vz+=a*c.omega*c.dz;vy+=b*c.omega;
+      jxx-=Q*a*c.kx*c.dx;jxz-=Q*a*c.kx*c.dz;jzz-=Q*a*c.kz*c.dz;
+    }
+    if(h<=0||curvature<=0)return false;
+    out.x=x;out.z=z;out.h=h;
+    out.vx=vx*Q;out.vz=vz*Q;out.vy=vy;
+    out.squeeze=1-(jxx*jzz-jxz*jxz);
+    out.curvature=curvature;
+    return true;
   }
 
   sample(x,z,out) {

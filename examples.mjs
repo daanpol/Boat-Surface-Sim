@@ -20,6 +20,11 @@ await sample('Aster-Trim',[...twin('stern',.58),...twin('ducktail',1.14).map(t=>
 await sample('Aster-Static',[],{wave:0,wind:0,choppiness:0,xray:true});
 await sample('Aster-Wake',twin('stern',.61),{wave:0,wind:0,choppiness:0,interaction:true});
 await sample('Aster-Chop',twin('stern',.61),{wave:1.15,period:4.7,wind:7,direction:166,choppiness:.92,waterColor:"coastal",whitecaps:1.28});
+await sample('Aster-Storm',twin('stern',.61),{
+  wave:4.5,period:9,choppiness:.9,wind:23,direction:32,windLinked:false,windDirection:130,
+  crestSprayGain:1.35,waterColor:'nordic',hour:16.5,cloudCover:1.4,cloudDetail:2,
+  exposure:-.3,toneMap:'agx'
+});
 await sample('Aster-Turn',twin('stern',.61),{wave:0,wind:0,windage:false,interaction:true,grip:1});
 await sample('Aster-Ripples',[],{wave:0,wind:7,windage:false,cloud:'clear',interaction:false,detail:0,whitecaps:0,microWaves:1.6});
 await sample('Aster-Lagoon',twin('stern',.61),{wave:.46,wind:5.7,period:5.1,direction:158,waterColor:'lagoon',choppiness:.63,reach:1.35,microWaves:1.1,gi:1.2});

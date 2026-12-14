@@ -117,7 +117,7 @@ try {
 
   // Steer into a short head sea, then verify both the sampled loads and
   // the ability to disable the extra lateral force without stopping the run.
-  const settings={sprayGain:1.5,driveSprayGain:1.3,airCdFront:1.1,airCdAft:.95,airCdSide:1.3,grip:1.2,windDirection:90};
+  const settings={sprayGain:1.5,driveSprayGain:1.3,crestSprayGain:.75,airCdFront:1.1,airCdAft:.95,airCdSide:1.3,grip:1.2,windDirection:90};
   for(const [k,v] of Object.entries(settings))await set(k,v);
   await click('#headSeas');
   await check('wave',1.25);await check('direction',180);await check('windDirection',90);
@@ -155,7 +155,7 @@ try {
   config.name='Legacy loads trial';files['keel.json']=strToU8(JSON.stringify(config));
   await upload(zipSync(files),config.name);
   assert.ok(await page.isChecked('#windLinked'));
-  await check('windDirection',180);await check('grip',1);await check('sprayGain',1);await check('driveSprayGain',1);
+  await check('windDirection',180);await check('grip',1);await check('sprayGain',1);await check('driveSprayGain',1);await check('crestSprayGain',1);
   await check('airCdFront',.55);await check('airCdAft',.6);await check('airCdSide',.9);
   await panel('options');
   await check('volume',.55);await check('engineVolume',.8);await check('waterVolume',.75);

@@ -51,6 +51,11 @@ void main(){
   #else
     if(velocityMist.w>1.5)streak=min(2.6*width,speed*.059);
   #endif
+  #ifdef SPINDRIFT
+    // Stretch a soft tuft along the projected wind. Viewed end-on, the
+    // same plume foreshortens to a patch instead of a horizontal streak.
+    if(velocityMist.w>.5)streak=min(6.7*width,speed*.245);
+  #endif
   float stretch=width+streak;
   coord=2.*position.xy;
   p.xy+=.5*(across*width*coord.x+along*stretch*coord.y);
@@ -96,7 +101,15 @@ void main(){
   }else if(style.z>.5){
     vec2 p=coord*3.1+style.y*177.;
     float cloud=.58*noise2(p)+.29*noise2(p*2.7)+.13*noise2(p*6.4);
-    opacity=(1.-r2)*(1.-r2)*smoothstep(.17,.70,cloud);
+    #ifdef SPINDRIFT
+      // Taper the upwind end and fray the spray downwind.
+      float rib=coord.x/(.76+.24*coord.y);
+      float filaments=noise2(vec2(rib*10.,coord.y*2.7)+style.y*40.);
+      r2=min(1.,rib*rib+coord.y*coord.y);
+      opacity=(1.-r2)*smoothstep(.31,.77,cloud*.58+.42*filaments);
+    #else
+      opacity=(1.-r2)*(1.-r2)*smoothstep(.17,.70,cloud);
+    #endif
   }else{
     opacity=1.-smoothstep(.12,1.,r2);
   }

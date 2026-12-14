@@ -40,8 +40,10 @@ try{
  await page.evaluate(()=>{window.mainTick(window.t+=100);document.querySelector('#restart').click();document.querySelector('[data-id="waves"]').click()});
  await snap('idle');
  await page.evaluate(()=>{
-   const gain=document.querySelector('#set-driveSprayGain');
-   gain.value=0;gain.dispatchEvent(new Event('input'));
+   for(const id of ['driveSprayGain','crestSprayGain']){
+     const gain=document.querySelector('#set-'+id);
+     gain.value=0;gain.dispatchEvent(new Event('input'));
+   }
    document.querySelector('#close').click();
  });
  await page.keyboard.down('w');

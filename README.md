@@ -1,8 +1,14 @@
-# Keel 9 · Boat simulator
+# Keel 10 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
+
+**Waves → Storm** sets a 4.5 m significant wave height, a 9 s peak period and 23 m/s wind. Look across the wave tops in Stern view. **Wind-blown crest spray** controls the airborne streaks and mist from 0% to 200% independently of the bow and drive spray. The [crosswind trial](examples/Aster-Storm.keel) includes these sea conditions with wind blowing across the waves.
+
+![Aster 12 climbing a wave with wind blowing spray from nearby crests](examples/Storm.png)
+
+**Lighting** controls the cloud formation, detail, coverage, exposure and tone mapping. The default is High detail with AgX filmic at 0 EV. The opening orbit sits slightly lower to show more sky.
 
 **Waterjet demo** opens from the vessel name in the top bar. Save your design first. The demo loads Aster 12 with twin jets at 90% throttle in **Stern view**. Press B on the keyboard or Xbox controller to deploy the reverse buckets. Press B again to restore the rooster tails. Press N to coast.
 
@@ -32,10 +38,11 @@ The vessel name in the top bar opens the project menu. **Save project** download
 
 ## Example projects
 
-Use **Open project** for the eight .keel files in the examples folder. Each loads paused.
+Use **Open project** for the nine .keel files in the examples folder. Each loads paused.
 
 | Project | Configuration | First check |
 | --- | --- | --- |
+| [Aster-Storm](examples/Aster-Storm.keel) | Wind blowing toward 130°, waves travelling toward 32°, 135% crest spray, Ultra clouds and AgX at −0.3 EV | Press Space with the drives idle. Pause on a crest and compare Wind-blown crest spray at 0% and 135%. |
 | Aster-Lagoon | Twin sterndrives, 0.46 m significant wave height, clear lagoon, distant waves at 135% | Press Space, hold W and press G. Hold the throttle with T. Compare the approaching and departing views. |
 | Aster-Turn | Twin sterndrives, calm water, no air load, baseline lateral grip | Press Space, hold W for ten seconds, then add D. Compare yaw rate and estimated radius in Data. Release W to coast under helm. |
 | Aster-Ripples | Still hull, 7 m/s wind, clear sky, wind loading off, no incoming swell or additional spectral textures | Press Space. Change Animated wave detail from 160% to 0%. The reflections smooth out while the hull stays level. |
@@ -137,7 +144,13 @@ Select **Stern view** in the camera menu on any vessel. Drag to orbit around the
 
 Each enabled sterndrive emits a low fan that responds to propeller immersion, trim and steering. A running waterjet throws an arcing stream with a thinner mist layer. The reverse bucket splits the intercepted fraction out to the sides. A working pump can still produce spray at the bucket position for zero net thrust. A dry intake, a disabled drive or zero power stops new emissions. Wind carries the lighter droplets farther off course. Falling water adds patches of foam to the wake.
 
-Both spray controls work while paused. They change the visibility of airborne water. The hull loads, surface foam and sound are independent of these controls. X-ray and the submerged view hide airborne spray.
+### Wind-blown crest spray
+
+Wind strips fine water off steep, converging wave tops even with the engines stopped. The moving surface gives each plume its launch position and velocity. Fine droplets accelerate downwind faster than heavy ones, which fall back sooner. To blow the spray across the swell, clear **Wind follows wave direction** in Waves and adjust **Wind travel bearing**. The bearing is the direction the spray travels toward.
+
+![Wind carrying spray off the tops of steep waves in Stern view](examples/Spindrift.png)
+
+All three spray controls work while paused. They change the visibility of airborne water. The hull loads, surface foam and sound are independent of these controls. X-ray and the submerged view hide airborne spray.
 
 ### Sound
 
@@ -150,6 +163,10 @@ Pause, opening a dialog or switching to a hidden tab fades the output to silence
 KEEL derives motion from the previous camera and hull transforms, the current depth buffer and the vertical velocity of the Gerstner surface. A follow camera can keep a moving hull sharp while water streaks past. Flyby applies motion according to the pan. A depth check and a hull mask limit colour bleeding across the silhouette. At 100% the nominal exposure is 10 ms. Very fast motion is limited to 42 pixels or 3.8% of the frame height, whichever is smaller.
 
 Only the current 3D image is sampled. The instruments, editor and controls stay sharp. The effect turns off for pause, single stepping and X-ray. A new camera, flyby cut, water crossing, reset or window resize starts with a sharp frame. The method approximates motion in screen space, so newly revealed surfaces, transparent objects and moving drive parts can have less accurate blur.
+
+### Exposure and tone mapping
+
+In **Lighting**, **AgX filmic** rolls bright highlights toward white. **Neutral** uses Khronos PBR Neutral and **Off** disables highlight compression. Exposure runs from −3 to +3 EV. Each additional stop doubles the light entering the display transform. Reset returns to 0 EV. The renderer applies exposure and the selected curve once, after the motion blur and edge filter, before converting to sRGB. X-ray colours and the interface bypass these controls. Projects save all four new lighting settings and the crest spray level.
 
 The main scene, planar reflection, refraction and underwater colour buffers use linear light. The engine tests a colour and depth framebuffer at startup, starting with **RGBA32F**. This stores 32 floating-point bits for each of red, green, blue and alpha. When a GPU lacks full-float rendering or blending, the engine tries RGBA16F and then RGBA8. The active precision is shown under Options. A short edge filter smooths high-contrast silhouettes before the image reaches the browser. Output precision is limited by the browser and display. The source textures and physics calculations keep their existing formats.
 
@@ -224,7 +241,9 @@ The renderer combines Cloud Lab reflections with a local mirror of the boat, sun
 
 The lighting volume uses static opaque geometry. It captures material and vertex colours, excludes clear glass and moving drive units, and omits texture image detail. The effect applies to opaque lit materials including standard PBR, Lambert and Phong meshes. Very thin fittings and large imported assemblies can lose detail when voxelised. The Aster volume has 64 × 56 × 192 cells. The calculation is a real-time approximation with limited spatial resolution and a single bounce. X-ray bypasses the display hull.
 
-Lighting includes manual time, sunset, night and a continuous day cycle. Cloud Lab renders seeded volumetric formations into a panoramic texture used by the sky. The first sky is cached. The hardware path updates the volume periodically while the sky shader moves it with the wind. Software graphics reuse cached formations and may run considerably slower than real time. Hardware-accelerated WebGL 2 is recommended for the spectral surface.
+Lighting includes manual time, sunset, night and a continuous day cycle. Change **Cloud detail** between Performance, High and Ultra. **Cloud coverage** runs from clear at 0% through the default at 100% to denser banks at 150%. These are relative appearance settings.
+
+Cloud Lab integrates direct light, multiple scattering, diffuse fill and opacity. The default cumulus formation uses three views stored in a 3072 × 672 texture. Overcast formations use a hemisphere. Sky, reflections and the view through the surface share the same changing light and wind. Other formations and seeds are rendered locally. Hardware graphics periodically refresh moving volumes. Software graphics trace each selected formation once and continue to animate it in the sky shader.
 
 **Data** includes a one-second bow slam peak, step impulse, impact power, leeway, sideways speed, added grip, air forces, moments and projected areas. It also displays instantaneous waterline extents, deepest sampled immersion, wetted area, pressure-derived displacement, forces, and a 30-second pitch and roll plot. **X-ray** isolates the pressure mesh, the mint waterline and amber CG marker. Two lines in a side view can be the port and starboard intersections at different heights.
 
@@ -236,7 +255,7 @@ Lighting includes manual time, sunset, night and a continuous day cycle. Cloud L
 
 The pressure shell is integrated as a rigid body with six degrees of freedom. Each step samples the displaced water surface at unique hull vertices using an inverse horizontal Gerstner mapping. The shell is clipped against the signed depths. Each original face generates zero, one or two immersed triangles. Linear pressure is integrated over each patch and applied at its depth-weighted centre of pressure. ITTC-1957 tangential friction, empirical pressure and suction, and an entry impulse based on changing normal flux act on the submerged panels. The nominal step is 1/60 s, with extra internal substeps for light hulls. A dissipative impulse limiter reduces numerical overshoot.
 
-The surface-intersection and force models follow Jacques Kerner’s [first article](https://www.gamedeveloper.com/programming/water-interaction-model-for-boats-in-video-games) and [second article](https://www.gamedeveloper.com/programming/water-interaction-model-for-boats-in-video-games-part-2). Coefficients and stabilization are implementation choices. [Cloud Lab](https://github.com/lovisdotio/cloud-lab) by Lovis Odin is integrated from commit f248776f42401642afb877dee238faee870b957b. The build embeds its shaders and noise volume, changes the view projection to a hemisphere and carries cloud opacity into the scene.
+The surface-intersection and force models follow Jacques Kerner’s [first article](https://www.gamedeveloper.com/programming/water-interaction-model-for-boats-in-video-games) and [second article](https://www.gamedeveloper.com/programming/water-interaction-model-for-boats-in-video-games-part-2). Coefficients and stabilization are implementation choices. [Cloud Lab](https://github.com/lovisdotio/cloud-lab) by Lovis Odin is integrated from commit f248776f42401642afb877dee238faee870b957b. The build embeds its shaders and noise volume, adapts the volume projection to each formation and passes linear lighting coefficients and opacity to the scene.
 
 ### How the boat generates waves
 
@@ -297,6 +316,8 @@ The optional browser tests use a locally installed Chromium executable and a sim
 
 ```sh
 npm run browser
+node tests/sky.mjs
+node tests/spindrift.mjs
 node tests/sound.mjs
 node tests/sea-controls.mjs
 node tests/loads.mjs
@@ -316,6 +337,6 @@ npm run clouds
 npm run build
 ```
 
-The clouds command regenerates the cached panorama. It is optional. Running node examples.mjs regenerates the demonstration files. The standalone HTML can also be served by running node native/serve.mjs and opening [the loopback address](http://127.0.0.1:8765/).
+The clouds command regenerates the default cloud texture. It is optional. Running node examples.mjs regenerates the demonstration files. The standalone HTML can also be served by running node native/serve.mjs and opening [the loopback address](http://127.0.0.1:8765/).
 
 The optional [native adapter guide](native/README.md) covers the separate C++17 Gerstner grid example. The local adapter switch appears under Waves when the server has an active provider. NVIDIA WaveWorks 2 is not included or connected. A licensed SDK-specific provider would need to be written and verified for that option. Third-party notices and Open CASCADE licensing details are in NOTICES.txt. The source project can be rebuilt with a replacement occt-import-js package.

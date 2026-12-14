@@ -57,6 +57,15 @@ try {
     const gl=document.querySelector('#scene').getContext('webgl2');
     const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
     function frame(reach,mask=false){
+      // A diagnostic distance mask encodes exact RGB identifiers. Bypass
+      // the display curve for this one readback, retaining AgX for the
+      // measured before, after and restored ocean images.
+      if(window.mask!==mask){
+        document.querySelector('[data-id="light"]').click();
+        const curve=document.querySelector('#toneMap');
+        curve.value=mask?'off':'agx';curve.dispatchEvent(new Event('change'));
+        document.querySelector('#close').click();
+      }
       window.mask=mask;
       document.querySelector('[data-id="waves"]').click();
       const f=document.querySelector('#set-reach');

@@ -1,39 +1,64 @@
 import * as T from 'three';
 import {createCloudRenderer,clouds} from '../vendor/cloud-lab/index.mjs';
-import {cloudCamera,cloudState} from './cloud-state.js';
+import {cloudState} from './cloud-state.js';
 import cached from './clouds.png';
+
 export const cloudList=Object.entries(clouds).map(([id,f])=>[id,f.name]);
-const init=t=>{t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.needsUpdate=true;return t};
+const deck=type=>type==='stratocumulus'||type==='sea';
+const init=t=>{
+  // The channels are linear scattering coefficients. Premultiply before
+  // mip generation to keep the fine edges bright in rough reflections.
+  t.colorSpace=T.NoColorSpace;t.premultiplyAlpha=true;
+  t.wrapS=T.RepeatWrapping;t.needsUpdate=true;
+  return t;
+};
+
 export class CloudLayer{
   constructor(sea,gl,notify){
     this.sea=sea;this.notify=notify;this.next=0;
     const info=gl.getExtension('WEBGL_debug_renderer_info');
     this.software=!!(info&&/swiftshader|llvmpipe|software renderer/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
-    new T.TextureLoader().load(cached,t=>{this.cached=init(t);if(!this.active)this.sea.setClouds(this.cached)});
+    new T.TextureLoader().load(cached,t=>{
+      this.cached=init(t);
+      if(!this.active)this.sea.setClouds(this.cached);
+    },undefined,()=>{this.cacheFailed=true});
     this.canvas=document.createElement('canvas');
-    this.canvas.width=1280;this.canvas.height=320;this.last=null;
   }
+
   async update(env,time,now){
-    if(env.xray||env.cloud==='clear'||this.failed)return;
-    const state=cloudState(env.cloud,env.hour,env.wind,env.seed);
-    const tag=state.cloud+'_'+state.seed+'_'+state.lighting;
-    const cachedDefault=tag==='cumulus_18_alpine';
-    // The local PNG is a Cloud Lab render of the initial conditions.
-    // Software WebGL uses the cached day layer until a new sky is selected.
-    if(this.software&&cachedDefault){
-      if(this.active){this.sea.setClouds(this.cached);this.active=false;this.last=null}
+    if(env.xray||env.cloud==='clear'||env.cloudCover===0){this.request=null;return}
+    const quality=env.cloudDetail??1, type=env.cloud;
+    const tag=[type,env.seed,quality].join('/');
+    this.request=tag;
+    // The full-resolution reference formation is pre-integrated. Its
+    // lighting and wind advection are evaluated live, including at night.
+    if(type==='cumulus'&&env.seed===18&&!this.cacheFailed){
+      if(this.cached&&this.active){this.sea.setClouds(this.cached);this.active=false;this.last=null}
       return;
     }
-    if(this.busy||now<this.next||this.last===tag&&(this.software||Math.abs(time-this.at)<.6||env.wind===0&&state.elevation===this.elevation))return;
+    if(this.busy||this.failed||now<this.next)return;
+    const changed=this.last!==tag;
+    if(!changed&&(this.software||Math.abs(time-this.at)<1.2||!env.wind))return;
     this.busy=true;
     try{
-      if(this.software){this.canvas.width=640;this.canvas.height=160}
       this.lab??=await createCloudRenderer(this.canvas);
-      this.lab.draw(state,cloudCamera(state.cloud),time,{quality:0,history:.35});
+      if(this.request!==tag)return;
+      // Software GL keeps one trace per formation. On a GPU use a slower
+      // volume update for billowing, plus continuous advection in the sky.
+      const width=(this.software?[672,1008,1536]:[1152,2016,3072])[quality];
+      const height=Math.round(width*(deck(type)?.25:.21875));
+      if(this.canvas.width!==width||this.canvas.height!==height){
+        this.texture?.dispose();this.texture=null;
+        this.canvas.width=width;this.canvas.height=height;
+      }
+      const state=cloudState(type,env.seed);
+      this.lab.draw(state,null,time*env.wind*.18,{quality,history:.45,accumulate:!changed&&time>this.at});
       this.texture??=init(new T.CanvasTexture(this.canvas));this.texture.needsUpdate=true;
-      this.sea.setClouds(this.texture);this.active=true;this.last=tag;this.next=now+740;this.at=time;this.elevation=state.elevation;
+      this.sea.setClouds(this.texture,deck(type));this.active=true;this.last=tag;
+      this.next=now+500;this.at=time;
     }catch(error){
-      this.failed=true;console.error(error);this.sea.setClouds(null);this.notify('Cloud Lab unavailable. Using the atmospheric sky.');
+      this.failed=true;console.warn(error);this.sea.setClouds(this.cached);
+      this.notify('Cloud Lab unavailable. Using the default sky.');
     }finally{this.busy=false}
   }
 }

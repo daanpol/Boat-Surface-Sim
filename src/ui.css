@@ -50,10 +50,17 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 #soundStatus{font-size:12px;color:var(--a)}
 #soundToggle{margin-left:auto;min-width:74px;padding:0 10px;height:32px}
 #colourPrecision{font:500 13px/1.5 Plex,monospace;color:var(--a)}
-#blurPresets button.on{color:var(--a);background:#19393f}
-:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain){height:24px;margin:0;background-size:100% 4px;background-position:center;background-repeat:no-repeat;touch-action:pan-y}
-:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain)::-webkit-slider-thumb{height:16px;width:16px}
-:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain)::-moz-range-thumb{height:16px;width:16px}
+#lightControls{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#lightControls .grid2{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+#lightControls .field{min-width:0}
+#exposureRow{gap:14px}
+#exposureRow .slider{min-width:0;flex:1}
+#resetExposure{font-size:11px;height:32px;padding:0 10px}
+@media(max-width:378px){#lightControls .grid2{grid-template-columns:minmax(0,1fr)}}
+#lightPresets button.on,#blurPresets button.on{color:var(--a);background:#19393f}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover){height:24px;margin:0;background-size:100% 4px;background-position:center;background-repeat:no-repeat;touch-action:pan-y}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover)::-webkit-slider-thumb{height:16px;width:16px}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover)::-moz-range-thumb{height:16px;width:16px}
 @media(max-width:1100px){
  #options span{display:none}
  #options,#help{padding:0;width:36px}

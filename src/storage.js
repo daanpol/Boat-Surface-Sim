@@ -10,10 +10,13 @@ export const waterColors=[
   ['atlantic','Atlantic blue'],['coastal','Coastal jade'],
   ['tropical','Tropical turquoise'],['lagoon','Clear lagoon'],['nordic','Nordic slate']
 ];
+export const toneMaps=[['agx','AgX filmic'],['neutral','Neutral'],['off','Off']];
+export const cloudDetails=[[0,'Performance'],[1,'High'],[2,'Ultra']];
+const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1};
 const surfaceDefaults={blur:.75,ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1};
-const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
+const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
-export const defaults={...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults};
+export const defaults={...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults,...lightingDefaults};
 export async function exportProject(boat,items,env){
   const {name,mass,cg,inertia,loads,rho,source}=boat;
   const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env};
@@ -36,13 +39,17 @@ export async function importProject(file){
   const spec=JSON.parse(strFromU8(files['keel.json']));
   const {version,name,mass,cg,inertia,loads,rho,items}=spec;
   // Only backfill controls introduced after v1. Older projects have a 50% spectrum.
-  const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...spec.env};
+  const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,...spec.env};
   if(env.windLinked)env.windDirection=env.direction;
   if(!Number.isFinite(env.blur)||env.blur<0||env.blur>2)throw Error('Invalid motion blur strength.');
+  if(!toneMaps.some(([id])=>id===env.toneMap)||!Number.isFinite(env.exposure)||env.exposure< -3||env.exposure>3)
+    throw Error('Invalid tone mapping or exposure.');
+  if(!cloudDetails.some(([id])=>id===env.cloudDetail)||!Number.isFinite(env.cloudCover)||env.cloudCover<0||env.cloudCover>1.5)
+    throw Error('Invalid cloud detail or coverage.');
   for(const key of Object.keys(audioDefaults)){
     if(!Number.isFinite(env[key])||env[key]<0||env[key]>1)throw Error('Invalid sound level.');
   }
-  for(const key of ['ao','gi','reach','grip','sprayGain','driveSprayGain','airCdFront','airCdAft','airCdSide']){
+  for(const key of ['ao','gi','reach','grip','sprayGain','driveSprayGain','crestSprayGain','airCdFront','airCdAft','airCdSide']){
     if(env[key]<0||env[key]>2)throw Error('Invalid load, light or surface setting.');
   }
   if(env.windDirection<0||env.windDirection>360)throw Error('Invalid wind bearing.');

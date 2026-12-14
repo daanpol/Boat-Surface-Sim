@@ -15,7 +15,7 @@ try{
   await page.keyboard.press('v');await page.waitForSelector('#wlCSV');
   assert.equal(await page.locator('#cameraName').textContent(),'Starboard view');
   console.log('Paused, viewed X-ray and trial data');
-  for(const name of ['Aster-Jets','Aster-Trim','Aster-Static','Aster-Chop','Aster-Wake','Aster-Turn','Aster-Ripples','Aster-Lagoon']){
+  for(const name of ['Aster-Jets','Aster-Trim','Aster-Static','Aster-Chop','Aster-Wake','Aster-Turn','Aster-Ripples','Aster-Lagoon','Aster-Storm']){
     await page.setInputFiles('#load',new URL('../examples/'+name+'.keel',import.meta.url).pathname);
     await page.waitForFunction(n=>document.getElementById('name').textContent===n,name,{polling:200,timeout:55000});
     console.log('Opened',name);

@@ -1,6 +1,8 @@
-# KEEL 9 · Methods behind the estimates
+# KEEL 10 · Methods behind the estimates
 
-KEEL 9 keeps the KEEL 6 hull and propulsion equations. Spray and sound use the resulting motion and loads. The version 6 steering results below apply to this build as well.
+KEEL 10 keeps the KEEL 6 hull and propulsion equations. Spray and sound use the resulting motion and loads. The version 6 steering results below apply to this build as well.
+
+Wind-blown crest spray is a visual approximation. The emitter samples the height, curvature and horizontal compression of the incoming Gerstner surface at the droplet release time. For an external grid it estimates curvature from neighbouring heights in the latest frame. The particles inherit the local water velocity and move under gravity and linear drag toward the wind velocity. The threshold for spray, launch speeds, drag, sizes and lifetimes are visual parameters. Spray does not remove mass or momentum from the wave field or contribute to hull loads.
 
 The Aster 12 examples are engineering estimates for comparing settings. No model-basin trials, hull pressure sensors or measured turn records were supplied for Aster. The program does not establish structural design loads, local pressures or safe operating limits.
 

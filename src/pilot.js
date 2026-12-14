@@ -58,7 +58,7 @@ export class Pilot{
   clear(){this.idle();this.input.trim=this.input.bucket=0;this.snap=true;this.shot=null}
   view(mode){
     this.mode=mode; this.yaw=mode===0?1.06:mode===4?Math.PI/2:mode===7?.98:mode===8?Math.PI-.52:mode===9?1.36:0;
-    this.pitch=[.19,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.082][mode];
+    this.pitch=[.134,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.082][mode];
     this.distance=1; this.returnAt=0; this.snap=true;this.offset=0;this.shot=null;
     this.panX=this.panY=this.panZ=0;
   }

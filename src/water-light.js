@@ -291,8 +291,9 @@ void main(){
     float spec=glitter(n,eye,nv,nl,alpha);
     float glint=spec*(.61+.56*highSun)*smoothstep(.002,.11,nv);
     glint*=shadow*(1.-occlusion)*(.27+.73*day);
-    float sparkle=glint/(1.+.32*glint);
-    color+=keyRGB*sparkle;
+    // Preserve specular headroom for the camera's final exposure. Bound
+    // subpixel GGX spikes to control fireflies in the shutter integration.
+    color+=keyRGB*min(32.,glint);
     float path=pow(max(0.,dot(normalize(keyDir+eye),normalize(vec3(-baseSlope.x,1.,-baseSlope.y)))),56.);
     color+=keyRGB*path*(.004+.052*rough)*(.06+.94*day)*shadow*(1.-occlusion);
 
