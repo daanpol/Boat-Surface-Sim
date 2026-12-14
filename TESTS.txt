@@ -1,0 +1,102 @@
+Keel 7 verification
+
+Test platform
+  Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2
+  C++17 reference adapter compiled with g++
+
+Automated suite
+  113 passed, 0 failed, 0 skipped
+    10 rigid-body, hydrostatics and hydrodynamics
+    15 propulsion, immersion, steering symmetry, torque and energy
+     8 import, transformation and geometry
+     7 wave and surface sampling
+     3 spectral tile statistics, dispersion and temporal continuity
+     4 crest history, display settings, distance detail and shader integration
+     4 hull voxel coverage, transforms, colour and model data
+     2 camera framing checks for the bow and deepest running trough
+     2 bow camera tracking, framing, orbit and water clearance
+     5 flyby placement, framing, pause, reversal, shot cadence and clearance
+     2 underwater positioning, panning and waterline crossing
+     8 hull radiation, pressure coupling, velocity and surface readback
+     5 bow-wave flux, speed, heading, contact gating and gauge locality
+     3 waterline cutout and mask handling
+     2 wake contact, turn history and decay
+    13 bow contact, impact energy, wedge speed, mist and spray motion
+     9 wind loads, projected silhouettes, relative flow and oblique wind
+     7 grip, yaw damping, bow impact history, drift and turning trials
+     4 integrated, mass and draft calculations
+
+Optional native reference adapter
+  2 passed, 0 failed, 0 skipped with KEEL_REFERENCE set
+
+Browser verification
+  tests/browser.mjs exercises the single HTML file with a controlled animation
+  clock and synthetic standard gamepad values. It includes local OBJ and STEP
+  import, vessel setup, manual weight changes, keyboard and simulated analog
+  control, camera switching, drive editing, X-ray inspection, trial CSV,
+  waterline coordinates and project save and reload.
+  tests/loads.mjs checks the Head seas button, paused spray comparison,
+  independent wind, air coefficients, grip, telemetry, trial CSV, saved
+  settings and older files. The paused comparison brightened 7,528 out
+  of 82,500 sampled pixels when the spray control rose from 0% to 200%.
+  tests/steer-editor.mjs checks keyboard turns under power and in neutral,
+  leg area and span, zero area, signed forces, CSV, save and legacy loading.
+  tests/ripples.mjs compares a real WebGL frame with and without the new
+  wave layer. The ocean always used 165,888 triangles. The full scene
+  triangle count was unchanged. All 16,384 exported wake samples matched
+  byte for byte. Of 31,464 sampled pixels, 21,368 changed during animation,
+  with no changes in the zero-gain control. Paused frames were identical.
+  tests/horizon.mjs uses a separate colour mask to select fragments by
+  actual camera distance. Changing Distant waves from 0% to 100% in Swell
+  changed 6,762 of 8,186 samples at 120-260 m and 3,540 of 4,275 samples
+  at 260-620 m. The sum of horizontal green-channel contrast increased
+  by 35% and 130% respectively. Returning the slider to zero restored
+  the test pixels. These are framebuffer comparisons for one viewpoint.
+  tests/illumination.mjs isolates the boat silhouette, checks ambient
+  occlusion and indirect light independently, verifies that the same
+  settings restore the same paused frame, then checks saved projects
+  and defaults in projects from earlier versions.
+  tests/sea-controls.mjs checks choppiness, water colour, wind ripples,
+  whitecap strength, presets, saved settings and older projects.
+  tests/bow-render.mjs counts the spray particles submitted to WebGL at rest,
+  at speed and in head seas. It also checks pause, X-ray and reset behaviour.
+  tests/visibility.mjs checks the Flyby, Wake and bow camera buttons, the menu
+  and mouse and touch selection across 12 desktop and mobile layouts.
+  tests/interaction.mjs checks the opening wake by comparing actual WebGL
+  pixels with the contours on and off at the same instant. The test recorded
+  a +0.29 m bow wave and -0.52 m local trough at the first controlled frame.
+  It also checks the bow gauge shortcut, calm equilibrium, running
+  wake, overhead map, signed extrema, grid velocities, CSV output, paused
+  X-ray, reset, disabled state, legacy and saved projects.
+  tests/cameras.mjs checks underwater camera depth, mouse and keyboard pan,
+  zoom, gamepad movement, crossing the surface, the underwater lighting pass,
+  X-ray view restoration, cycling all nine cameras, the bow camera and
+  paused and running flybys.
+  tests/live.mjs uses the real browser animation clock and all eight examples.
+
+Controlled simulation at t = 10.0 s
+  Aster 12, 8500 kg, twin stern drives, no waves or wind, full command.
+  Off    24.038 kn     1.532 degrees bow up     no generated waves
+  On     21.394 kn     3.604 degrees bow up     bow wave +0.382 m
+         global crest +0.387 m, global trough -0.411 m
+  The test also checks force and moment changes at an identical hull pose.
+  These numbers are regression results for the model. They do not measure
+  real vessel performance.
+
+Turning trials
+  Calm water, hull interaction on, air loads off. Full starboard helm
+  after 10 s at 100% command changed heading by 22.99 degrees in 2 s.
+  After 15 s, speed was 18.19 kn and yaw rate was 11.90 degrees/s.
+  In a separate run, a switch to neutral from an 18.5 kn approach and
+  full starboard helm changed heading by 5.59 degrees in 2 s.
+  Run node --test tests/lateral.test.js for the complete readings.
+
+Research checks
+  tests/estimates.mjs --csv generates 4,800 time steps in four runs.
+  See ESTIMATES.md for references, input assumptions and limitations.
+
+Scope
+  The test data establish properties of the simplified equations and program
+  behavior. No instrumented hull trials or measured thrust curves are included.
+  No physical gamepad, NVIDIA WaveWorks runtime or native Windows execution was
+  tested. The bundled C++17 provider generates a regular Gerstner wave.

@@ -1,0 +1,88 @@
+import {DataTexture,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three';
+
+// Periodic turbulence and irregular bubble boundaries. Bake once per process
+// so white water on the crests and on the propeller wash shares a texture.
+let tile;
+const N=512;
+function generate() {
+  let seed=970388;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  const bytes=new Uint8ClampedArray(N*N*4);
+  const lattice=Float32Array.from({length:256*256},()=>rand()-.5);
+  const value=(x,y,n)=>{
+    x*=n;y*=n;
+    const i=Math.floor(x),j=Math.floor(y),mask=n-1;
+    let u=x-i,v=y-j;u*=u*(3-2*u);v*=v*(3-2*v);
+    const a=256*(j&mask), b=256*((j+1)&mask), c=i&mask, d=(i+1)&mask;
+    return (lattice[a+c]*(1-u)+lattice[a+d]*u)*(1-v)+(lattice[b+c]*(1-u)+lattice[b+d]*u)*v;
+  };
+  function field(x,y){
+    return .57*value(x,y,8)+.39*value(x+.19,y+.33,16)+.285*value(x-.27,y,32)
+        +.21*value(x,y-.07,64)+.135*value(x+.4,y,128)+.09*value(x,y,256);
+  }
+  const centres=Float32Array.from({length:128*128*2},()=>.5+.91*(rand()-.5));
+  function bubbles(x,y,n){
+    x*=n;y*=n;
+    let a=9,b=9;
+    const cx=Math.floor(x),cy=Math.floor(y);
+    for(let j=cy-1;j<=cy+1;j++)for(let i=cx-1;i<=cx+1;i++){
+      const index=((j&(n-1))*128+(i&(n-1)))*2;
+      const dx=i+centres[index]-x,dy=j+centres[index+1]-y;
+      const r=dx*dx+dy*dy;
+      if(r<a){b=a;a=r}else if(r<b)b=r;
+    }
+    const edge=(Math.sqrt(b)-Math.sqrt(a))*5.7;
+    return Math.max(0,1-edge*edge);
+  }
+  for(let y=0,i=0;y<N;y++)for(let x=0;x<N;x++,i+=4){
+    const u=x/N,v=y/N;
+    const w=value(u,v,8),q=value(u+.417,v+.511,8);
+    const s=u+w*.085+value(u,v,32)*.013;
+    const t=v+q*.085+value(v,u,32)*.013;
+    const a=field(s,t),b=field(t-.275,.387-s);
+    bytes[i]=137+258*a;
+    bytes[i+1]=255*Math.max(bubbles(s,t,32),.62*bubbles(s+.1,t,64));
+    bytes[i+2]=137+258*b;
+    bytes[i+3]=255*rand();
+  }
+  return new Uint8Array(bytes.buffer);
+}
+export function foamTexture(){
+  const tex=new DataTexture(tile??=generate(),N,N);
+  tex.wrapS=tex.wrapT=RepeatWrapping;
+  tex.minFilter=LinearMipmapLinearFilter;
+  tex.magFilter=LinearFilter;
+  tex.generateMipmaps=true;
+  tex.needsUpdate=true;
+  return tex;
+}
+
+// Hold remnants in material space after a crest has passed. Both layers
+// decay with elapsed simulation time, independent of the display rate.
+export class CrestHistory {
+  constructor() {
+    this.values = new Float32Array(2*128*128);
+    this.mask = new DataTexture(new Uint8Array(4*128*128),128,128);
+    this.mask.wrapS=this.mask.wrapT=RepeatWrapping;
+    this.mask.magFilter=LinearFilter;this.mask.minFilter=LinearMipmapLinearFilter;
+    this.mask.generateMipmaps=true;
+  }
+  update(spectral,time) {
+    if(this.last===time)return;
+    const dt=time-this.last;
+    this.last=time;
+    const retain=dt>0&&dt<3 ? Math.exp(-dt*1.35):0;
+    const a=spectral.large.image.data,b=spectral.medium.image.data;
+    const out=this.mask.image.data,history=this.values;
+    for(let i=0,k=0;i<out.length;i+=4,k+=2) {
+      // Compression lives in the alpha channel, centred on 128.
+      const large=Math.max(history[k]*retain,Math.min(1,(a[i+3]-167)/27));
+      const small=Math.max(history[k+1]*retain*retain,Math.min(1,(b[i+3]-172)/28));
+      history[k]=large;history[k+1]=small;
+      out[i]=255*large;out[i+1]=255*small;
+    }
+    this.mask.needsUpdate=true;
+  }
+  reset(){this.last=undefined;this.values.fill(0)}
+  dispose(){this.mask.dispose()}
+}

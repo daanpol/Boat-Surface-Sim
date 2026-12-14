@@ -1,0 +1,162 @@
+import { makeDrive } from './drives.js';
+
+const names = {stern:'Sterndrive',jet:'Waterjet',electric:'Electric thruster',ducktail:'Ducktail plate'};
+const round = x => Math.round(x*1000)/1000;
+const clamp = (v,min,max) => Math.min(max,Math.max(min,v));
+const icon = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>';
+const plus = icon('M12 5v14 M5 12h14');
+const cross = icon('M3 6h18 M9 6V3h6v3 M5 6l1 14h12l1-14 M10 10v6 M14 10v6');
+const mirror = icon('M12 2v3m0 4v6m0 4v3 M8 5L2 18h6Z M16 5l6 13h-6Z');
+const side = x => x < 0 ? 'Port' : x > 0 ? 'Starboard' : 'Centre';
+const number = (d,key,name,step,min,max) =>
+  `<label class="field">${name}<input data-num="${key}" type="number" step="${step}" min="${min}" max="${max}" value="${Number(d[key])}"></label>`;
+const slider = (d,key,label,min,max,step) =>
+  `<label class="slider"><span>${label}<output></output></span><input aria-label="${label}" type="range" min="${min}" max="${max}" step="${step}" data-slider="${key}" value="${key==='bucket'?d[key]*100:Number(d[key])}"></label>`;
+
+export function drivesEditor({boat,body,items,drives,notify}) {
+  const panel = document.getElementById('editor');
+  const get = selector => panel.querySelector(selector);
+  const posLimit = Math.max(100,boat.length*4,boat.beam*4);
+  let index = 0, toAdd = 'stern', frame;
+  const newDrive = type => makeDrive(type,{...boat,designDraft:body?.designDraft || boat.designDraft});
+
+  function updateName() {
+    const d = items[index];
+    const short = names[d.type] || 'Drive';
+    const name = (index+1)+' · '+short+' · '+side(d.x);
+    get('[data-current]').options[index].textContent=name;
+    get('[data-copy]').lastChild.textContent = d.x===0 ? 'Duplicate' : 'Mirror';
+  }
+
+  function insert(item,mirrored=false) {
+    // Mirroring is exact. For additions, choose a nearby free station.
+    const spacing = Math.max(0.06,boat.beam*0.18);
+    const clear = x => !items.some(d => Math.abs(d.x-x)<spacing*0.65 &&
+      Math.abs(d.z-item.z)<spacing*0.5 && Math.abs(d.y-item.y)<spacing*0.75 &&
+      (d.type==='ducktail')===(item.type==='ducktail'));
+    if (mirrored && !clear(item.x)) {
+      notify?.('Another unit is near the mirrored mount. Check X, Y and Z.');
+    } else if (!clear(item.x)) {
+      for (let n=1;n<=items.length*2+2;n++) {
+        const newX = round(spacing * Math.ceil(n/2) * (n%2 ? 1 : -1));
+        if (clear(newX)) { item.x=newX; break; }
+      }
+      notify?.('Mount occupied. New unit at X '+item.x+' m.');
+    }
+    items.push(item);
+    index = items.length-1;
+    drives.rebuild(items,boat);
+    render();
+  }
+
+  function render() {
+    const d = items[index];
+    drives.select(d ? index : -1);
+    frame = null;
+    panel.innerHTML = `
+      <div class="row"><select aria-label="Drive type" data-kind>
+        ${Object.entries(names).map(([v,n])=>`<option value="${v}" ${v===toAdd?'selected':''}>${n}</option>`).join('')}
+      </select><button class="primary" data-add>${plus}Add</button></div>`;
+    panel.scrollTop = 0;
+    get('[data-kind]').onchange = e => { toAdd=e.target.value; };
+    get('[data-add]').onclick = () => insert(newDrive(toAdd));
+    if (!d) {
+      panel.insertAdjacentHTML('beforeend','<p>No hardware installed. Select a drive or trim plate above to fit it to the hull.</p>');
+      return;
+    }
+    const plate = d.type==='ducktail', electric=d.type==='electric', jet=d.type==='jet';
+    const mount = `<div class="grid3">${['x','y','z'].map(k=>number(d,k,k.toUpperCase()+' (m)',0.01,-posLimit,posLimit)).join('')}</div>`;
+    const rating = number(d,'thrust','Max thrust (N)',100,0,1e9);
+    const steering = number(d,'steer','Steer limit (°)',1,0,65);
+    const heading = number(d,'heading','Heading (°)',1,-360,360);
+    panel.insertAdjacentHTML('beforeend',`
+      <div style="display:grid;gap:7px"><div class="split"><h3>Installed · ${items.length}</h3>
+        <label class="check" style="font-size:12px"><input type="checkbox" data-enable ${d.enabled?'checked':''}>Enabled</label>
+      </div>
+      <select aria-label="Installed hardware" data-current>
+        ${items.map((item,i)=>`<option value="${i}" ${i===index?'selected':''}>${i+1} · ${names[item.type] || 'Drive'} · ${side(item.x)}</option>`).join('')}
+      </select></div>
+      ${mount}
+      <p>+X starboard · +Y above keel · +Z aft of midships</p>
+      ${plate ?
+        `<div class="grid2">${number(d,'width','Width (m)',0.01,0.01,posLimit)}${number(d,'chord','Chord (m)',0.01,0.01,posLimit)}</div>${slider(d,'trim','Plate angle',-30,45,0.1)}` :
+        `<div class="grid2">${rating}${electric?heading:steering}</div>
+        ${electric ? '' : jet ? slider(d,'bucket','Reverse bucket',0,100,0.1) : slider(d,'trim','Trim offset',-20,45,0.1)}`}
+      ${d.type==='stern'?`<div class="grid2">${number(d,'legArea','Leg side area (m²)',.001,0,100)}${number(d,'legSpan','Leg span (m)',.01,.01,50)}</div>`:''}
+      <p data-hint></p>
+      <div class="grid2"><button class="soft" data-copy>${mirror}Mirror</button>
+        <button class="soft" data-remove>${cross}Remove</button></div>
+      <div class="split" style="border-top:1px solid var(--line);padding-top:10px;font-size:12px">
+        <div><h3>${plate?'Plate load':'Thrust'}</h3><span data-load style="color:var(--a)">0 N</span></div>
+        <div><h3>${jet?'Intake':'Immersion'}</h3><span data-wet>0%</span></div>
+        ${plate || electric ? '' : `<div><h3>Steer · ${jet?'bucket':'trim'}</h3><span data-angle></span></div>`}
+      </div>
+      ${d.type==='stern'?`<div class="split" style="font-size:12px">
+        <div><h3>Leg side force</h3><span data-leg>0 kN</span></div>
+        <div><h3>Drive yaw</h3><span data-turn>0 kN·m</span></div>
+        <div><h3>Wet leg</h3><span data-leg-wet>0%</span></div>
+      </div>`:''}`);
+
+    function hint() {
+      const sideways = Math.abs(Math.sin(d.heading*Math.PI/180))>=Math.SQRT1_2-1e-12;
+      get('[data-hint]').textContent = plate ? 'Positive angles lower the trailing edge. The plate lifts the stern when moving forward.' :
+        jet ? 'Reverse deploys the bucket automatically. At 63.3% the jet produces near-zero thrust.' :
+        electric ? 'Heading runs clockwise from the bow. '+(sideways?'Q / E control this thruster.':'W / S control this thruster.') :
+        'Z / X adjust trim. The submerged leg steers even in neutral. Area and span describe the side profile below the mount for force calculations. Zero area disables the leg force.';
+    }
+    hint();
+    updateName();
+    get('[data-current]').onchange = e => { index=Number(e.target.value); render(); };
+    get('[data-enable]').onchange = e => { d.enabled=e.target.checked; };
+    get('[data-copy]').onclick = () => insert({...d,x:-d.x},d.x!==0);
+    get('[data-remove]').onclick = () => {
+      items.splice(index,1);
+      index = Math.max(0,Math.min(index,items.length-1));
+      drives.rebuild(items,boat);
+      render();
+    };
+    panel.querySelectorAll('[data-num]').forEach(input => {
+      const key=input.dataset.num;
+      input.onchange = () => {
+        if (Number.isFinite(input.valueAsNumber)) {
+          d[key]=clamp(input.valueAsNumber,+input.min,+input.max);
+          if(key==='width'||key==='chord') drives.rebuild(items,boat);
+          if(key==='x')updateName();
+          if(key==='heading') hint();
+        }
+        input.value=d[key];
+      };
+      input.onkeydown = e => { if(e.key==='Enter') input.blur(); };
+    });
+    panel.querySelectorAll('[data-slider]').forEach(input => {
+      const key=input.dataset.slider;
+      const paint = () => {
+        const val=input.valueAsNumber;
+        input.previousElementSibling.querySelector('output').textContent=val.toFixed(1)+(key==='bucket'?'%':'°');
+        input.style.setProperty('--val',100*(val-input.min)/(input.max-input.min)+'%');
+      };
+      input.oninput = () => {
+        d[key]=input.valueAsNumber/(key==='bucket'?100:1);
+        paint();
+      };
+      paint();
+    });
+    const leg=get('[data-leg]'),turn=get('[data-turn]'),wetLeg=get('[data-leg-wet]');
+    const load=get('[data-load]'),wet=get('[data-wet]'),angle=get('[data-angle]');
+    frame = () => {
+      const stat=drives.telemetry[index];
+      if (!stat) return;
+      load.textContent=Math.round(stat.thrust).toLocaleString('en-GB')+' N';
+      wet.textContent=Math.round(stat.immersion*100)+'%';
+      if(leg){
+        leg.textContent=(stat.legSide/1000).toFixed(2)+' kN';
+        turn.textContent=(stat.yawMoment/1000).toFixed(2)+' kN·m';
+        wetLeg.textContent=Math.round(100*stat.legWet)+'%';
+      }
+      if(angle)angle.textContent=stat.steer.toFixed(1)+'° · '+(jet ? (100*stat.bucket).toFixed(1)+'%' : stat.trim.toFixed(1)+'°');
+    };
+    frame();
+  }
+  render();
+  return () => frame?.();
+}

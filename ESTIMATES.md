@@ -1,0 +1,119 @@
+# KEEL 7 · Methods behind the estimates
+
+KEEL 7 retains the KEEL 6 equations and adds rendering and camera controls. The version 6 steering results below apply to this build as well.
+
+The Aster 12 examples are engineering estimates for comparing settings. No model-basin trials, hull pressure sensors or measured turn records were supplied for Aster. The program does not establish structural design loads, local pressures or safe operating limits.
+
+## Reproduce the numbers
+
+After installing dependencies, run the following from the source directory.
+
+```sh
+node tests/estimates.mjs --csv
+node --test tests/lateral.test.js tests/aero.test.js tests/spray.test.js
+```
+
+The first command recreates `examples/Aster-estimates.csv` with 4,800 samples. The second runs the turn, checks the wind polar and exercises the spray model. Each unsteered wave run starts at rest on the north heading. After 10 seconds of acceleration, the program records 20 seconds at 60 Hz. The twin sterndrives sit at ±0.61 m with 82% power command, no drive trim input and hull interaction enabled. Air at 8 m/s travels south. The wave runs use significant height 1.25 m, peak period 4.7 s, choppiness 90% and steepness 0.72. The calm run retains the wind. These are short, deterministic histories. No statistical return period or safety margin can be inferred from them.
+
+The **Head seas** button runs the same wave preset toward the current bow without resetting the boat. It uses the active throttle, time and heading, so manual results differ. With wind direction unlinked the button preserves the independent wind bearing.
+
+## Spray and impact
+
+[Vincent et al., Fluid dynamics of diving wedges](https://arxiv.org/html/1707.09420v2), sections 2 and 4.1, Figure 8 and Equation 6, report splash-tip kinematics for vertical wedge entry. W is downward entry speed relative to water and β is transverse deadrise. KEEL uses the following local approximation.
+
+```text
+jet-root speed    = π W / (2 tan β)
+splash-tip speed  = 1.55 × jet-root speed
+angle above water = β − asin(W cos β / splash-tip speed)    for W > 0
+```
+
+The last relation follows from the geometry of the descending face. The tip speed is a magnitude. At W = 1.6 m/s and β = 39°, the root travels at 3.10 m/s and the tip at 4.81 m/s. The lateral and vertical components are 4.39 and 1.96 m/s. The original wedge tests used openings from 60° to 120° and entry speeds up to 3.5 m/s. KEEL bounds deadrise at 30° and 60° for this calculation, suppresses the plunge component near vertical surfaces, and limits extreme spray velocities. Higher speeds, a curved bow, forward motion and droplet breakup require extrapolation.
+
+The force model still uses the clipped-panel normal entry impulse described in the README. A panel contributes only during positive, increasing water-entry flux. The solver limits the dissipative force and moment before it reports impact. Bow slam sums magnitudes on panels with their centroid forward of the model midplane. It reports the largest summed value during a simulation step. Impulse integrates the limited force over that step. Impact power averages work rate from the water-relative normal approach speed. A running start seeds panel history to avoid an artificial first hit.
+
+Spray generation uses impulse, peak load and power relative to the vessel weight. Pressure and the newly wetted area guide where the water leaves the hull. The running spray, number of visible parcels, air entrainment and breakup are empirical. The spray does not apply the slamming impulse a second time. The 3,072-parcel rendering limit can be reached in breaking seas. Spray counts are graphical quantities, not water mass.
+
+### Aster 12 runs
+
+| Significant wave height | Travel bearing | Median speed (kn) | 95th percentile bow load (kN) | Peak bow load (kN) | Time of peak (s) | Impulse at peak (N·s) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 0 m | — | 19.27 | 0.18 | 0.22 | 20.68 | 3.7 |
+| 1.25 m | 180° | 18.54 | 23.43 | 125.53 | 27.17 | 2,092 |
+| 1.25 m | 165° | 17.95 | 19.62 | 118.72 | 23.50 | 1,979 |
+| 1.25 m | 195° | 18.81 | 15.67 | 158.98 | 15.53 | 2,650 |
+
+## Air resistance
+
+[Heins, Jones and Taunton, 2017](https://eprints.whiterose.ac.uk/id/eprint/112449/1/AMM_2016.pdf), Tables 1–2 and Equations 18 and 21a–b, use speedboat coefficients from [Blendermann, 1994](https://doi.org/10.1016/0167-6105(94)90067-1) for the 11.2 m Halcyon. KEEL uses these estimates for its initial settings. Imported hulls keep the active settings. Coefficients and areas for a specific vessel should be checked independently.
+
+The code projects all visible model meshes into frontal and lateral silhouettes once, counting overlaps once. When geometry is unavailable it uses the pressure shell. It clips strips against the current water surface, adds the rotational velocity at each exposed strip and resolves the local airflow along the heading and across the boat. Profiles follow pitch and roll for immersion and lever arms but retain their upright projections. Large angles, sheltered recesses, new appendages and aerodynamic lift can introduce error.
+
+Let u be airflow toward the stern, v toward starboard and V their resultant speed. The air density is 1.225 kg/m³. A_F and A_L denote exposed front and side areas. C is 0.55 in a headwind and 0.60 in a tailwind. The side coefficient D is 0.90. The oblique correction uses δ = 0.60.
+
+```text
+K = 1 − (δ/2) (1 − C A_F / (D A_L)) (2 u v / V²)²
+aft force on frontal strip = 0.5 ρ C dA_F V u / K
+side force on lateral strip = 0.5 ρ D dA_L V v / K
+```
+
+At zero airflow the force is zero. With no side resistance or a missing projected area, K defaults to one. Each strip supplies its actual moment arm about the selected CG. The model uses geometry for the moments instead of applying a second empirical yaw or heel moment. For a level, stationary Aster, a 10 m/s headwind produces 227 N aft. A 10 m/s beam wind toward starboard produces 953 N of side force and 1,551 N·m of yaw moment. At identical area and direction, doubling apparent wind quadruples force.
+
+## Lateral grip and calibration
+
+The existing skin friction and normal pressure already oppose drift. KEEL adds a dissipative side force at each submerged patch. For context on cross-flow resistance see [The cross-flow drag on a manoeuvring ship](https://www.sciencedirect.com/science/article/pii/0029801894900043). The following additional law and constants are KEEL modelling choices.
+
+Let p be the absolute horizontal starboard component of a unit face normal. The effective side area dA is half the wet patch area times p, counting both sides once. U and v are forward and sideways speeds at the patch after including hull rotation and subtracting the water velocity. B is beam, g is gravity and G is the user grip setting as a fraction.
+
+```text
+cross flow = 1.28 (1 − p²) |v|
+lift term  = 0.86 U² / sqrt(U² + 8 v² + 10⁻⁹)
+support    = 1 / (1 + 0.70 U² / (g B))
+dF_side    = −0.5 ρ_water dA G support (cross flow + lift term) v
+```
+
+Vertical walls already feel normal panel pressure. That is why the extra cross-flow term reduces toward zero as p approaches one. The lift term subsides at large slip. The yaw and roll torques follow the application point. A long imported panel is integrated along its length so flow can change sign during a turn. In still water the work from this term is nonpositive. Motion is never forced to align with heading.
+
+[Marleaux, Simonis and Abdel-Maksoud, 2024](https://d-nb.info/1348087765/34), Figure 11 and Tables 1–2, compare computations with Brown and Klosinski's oblique towing data on a different hull. The table below uses approximate readings of the experimental points at zero heel and 5° drift. The reference hull had 20° aft deadrise and was free in heave. Each reference value is side-force magnitude divided by weight.
+
+| Beam Froude number | Trim | Reference, approximate | Aster panels only | Aster with grip |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 3° | 0.18 | 0.136 | 0.189 |
+| 3 | 6° | 0.12 | 0.094 | 0.124 |
+| 4 | 3° | 0.21 | 0.167 | 0.208 |
+| 4 | 6° | 0.15 | 0.105 | 0.125 |
+
+For Aster the benchmark fixes the trim and balances vertical force in straight motion on a flat surface. It then imposes 5° drift at the same height and speed. A coarse least-squares sweep from 0 to 2 in 0.01 increments gave 0.70 for the support coefficient. The remaining factors were held fixed. This is a scale estimate from a different hull, using four approximate points. It does not validate the independent turn simulation. In particular, the reference beam Froude numbers of 3 and 4 exceed Aster's normal operating range.
+
+The half-helm comparison in `tests/lateral.test.js` starts with 10 s straight under 82% power and continues for 15 s with 14° of starboard helm. There are no air loads or incoming waves. Hull interaction remains active. With extra grip off and at baseline respectively, the angle between heading and ground track ends at 6.72° and 4.26°. Water-relative leeway ends at −6.19° and −3.98°. The negative sign indicates motion toward port. Yaw rates are 4.05 and 4.08°/s. A separate full-helm test uses baseline grip because disabling grip can cause the boat to spin out.
+
+## Steerable lower units
+
+The earlier model rotated propeller thrust while keeping the passive side force aligned with the hull. The new calculation turns the submerged strut, gearcase and skeg with the steering joint. Their response depends on local water velocity, boat velocity, angular velocity, trim and wetting. Propeller immersion is computed independently. In neutral a wet leg can still turn a moving boat. With no relative flow the passive leg force vanishes.
+
+The starting point is the finite-aspect-ratio rudder relation in [Equations 5.19–5.20, TU Delft repository](https://repository.tudelft.nl/file/File_8c7433fb-cd67-43ef-bff8-49265d1c0006#page=64). Applying it to a sterndrive is an approximation. For one leg with projected side area A, span b and rudder slope a, the calculation uses five bands. U is water-relative speed in the two in-plane directions along and across the drive axis. Vn is the signed component perpendicular to the leg's side profile.
+
+```text
+AR = b² / A
+a  = 6.13 AR / (2.25 + AR)
+Cn = 1.2 tanh(a Vn / (1.2 U))
+Fn = −0.5 ρ U² A × band area share × wet fraction × effectiveness × Cn
+```
+
+The sign opposes motion normal to the band. Each moment uses the band position relative to the selected CG. Area shares from top to bottom are 22.5%, 22.5%, 35%, 10% and 10%. Estimated effectiveness factors are 0.21, 0.21, 0.08, 0.65 and 0.65. The rounded housing has less effective lifting area than the skeg. The coefficients, saturation at 1.2, dimensions and band distribution are modelling choices. The impulse is bounded using mass and inertia for light hulls or oversized hardware. This calculation omits detailed propeller slipstream, ventilation of the leg and interference between drives.
+
+### Turning trials
+
+Both builds start from rest with the 8,500 kg Aster, twin sterndrives at ±0.61 m, 100% grip, calm water, hull interaction on, air loads off and zero trim offset. Each run begins with 10 seconds straight ahead. The helm then moves directly to 28° starboard. In the coasting trial, throttle drops from 82% to zero at that instant. The new drive uses 0.15 m² and 0.64 m per leg.
+
+| Throttle after helm input | Version | Heading change after 2 s | Speed after 15 s (kn) | Yaw after 15 s (°/s) | Approx. radius after 15 s (m) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 100% | 5 | 10.66° | 22.25 | 3.24 | 202.5 |
+| 100% | 6 | 22.99° | 18.19 | 11.90 | 45.1 |
+| 82% | 5 | 11.21° | 17.51 | 5.30 | 97.3 |
+| 82% | 6 | 20.44° | 15.36 | 12.19 | 37.1 |
+| Neutral from 18.5 kn | 5 | 0.13° | — | — | — |
+| Neutral from 18.5 kn | 6 | 5.59° | — | — | — |
+
+The radius estimate divides horizontal speed by the magnitude of angular velocity about the vertical in radians per second. It assumes a steady turn with constant sideslip. It does not measure tactical diameter. Version 6 trades some speed for the tighter turn. At 100% throttle the largest ground-track slip during the 15 s turn is 14.49° and peak heel is 11.87°. The earlier version is included as a recorded comparison. The tests reproduce the current build.
+
+Calibration requires measured leg geometry, thrust and angle settings, heading, speed through water, heading rate, course over ground and current for turns in both directions. The results describe this simulation only.

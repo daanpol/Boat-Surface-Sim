@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark"><title>Keel 7 · Boat simulator</title><style>/*STYLES*/</style></head>
+<body>
+<div id="stage"><canvas id="scene" aria-label="Boat simulation. Drag to orbit, scroll to zoom."></canvas>
+<div id="fade"></div></div>
+<header>
+ <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">7</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
+ <div id="transport" class="row">
+ <button id="restart" class="icon" title="Reset run (R)" aria-label="Reset"><i data-i="RotateCcw"></i></button>
+ <button class="icon" id="play" title="Pause (Space)" aria-label="Pause"><i data-i="Pause"></i></button>
+ <button class="icon" id="step" title="Step one frame (.)" aria-label="Single step"><i data-i="StepForward"></i></button>
+ <span class="time"><b id="lamp"></b><span id="clock">00:00:00</span></span>
+ <button id="speed" title="Simulation speed">1×<i data-i="ChevronDown"></i></button>
+ </div>
+ <div class="right"><button id="help"><i data-i="Keyboard"></i><span>Controls</span></button><button class="primary" id="import"><i data-i="Upload"></i><span>Import model</span></button></div>
+</header>
+<section id="skybar">
+ <button id="conditions" class="float"><i data-i="Wind"></i><span id="wind">4.0 m/s</span><i class="divide"></i><i data-i="Waves"></i><span id="wave">0.30 m</span><i class="divide"></i><i data-i="Sun" id="dayIcon"></i><span id="tod">15:30</span></button>
+ <div class="row">
+ <button id="wakeView" class="float" aria-pressed="true" title="Show hull wave contours and depression"><i data-i="Waves"></i>Wake</button>
+ <button id="flyby" class="float" aria-label="Toggle flyby camera (G)" aria-pressed="false" title="Flyby camera (G)"><i data-i="Video"></i>Flyby</button>
+ <button id="camera" class="float" aria-label="Camera views" aria-expanded="false"><span id="compactCam">Views</span><i data-i="Video"></i><span id="cameraName">Orbit camera</span><span id="cameraDepth" hidden></span><i data-i="ChevronDown"></i></button>
+ <button id="xray" class="float"><i data-i="ScanLine"></i><span>X-ray</span></button><button id="full" class="float icon" title="Fullscreen" aria-label="Fullscreen"><i data-i="Maximize"></i></button></div>
+</section>
+<section id="wakeReadout" class="float" hidden aria-label="Hull-generated waves">
+  <div id="wakeNums"><span>Depression<b id="troughValue">0.00 m</b></span><button id="quickBow" aria-label="Toggle bow camera" title="Bow view" aria-pressed="false"><span>Bow wave <i data-i="Video"></i></span><b id="crestValue">0.00 m</b></button></div>
+  <div id="profile"><canvas width="440" height="90" id="wakeGraph"></canvas><div><span>Bow</span><span>Stern</span><span>Aft</span></div></div>
+  <div id="loadLine"><span>Bow slam · 1 s peak</span><strong id="bowPeak">0.0 kN</strong></div>
+  <div id="demoHint">Demo · Reset to start at rest</div>
+ </section>
+<nav class="float" id="rail" aria-label="Vessel and simulation editors"></nav>
+<aside id="panel" class="float" hidden><div class="ph"><h2 id="panelTitle"></h2><button class="icon" id="close" aria-label="Close panel"><i data-i="X"></i></button></div><div id="editor"></div></aside>
+<div id="hud">
+ <div id="gauge" title="Speed over ground in knots">
+ <svg viewBox="0 0 220 171"><g id="ticks"></g><path id="arcBack"/><path id="arc" pathLength="100"/></svg>
+ <div><strong id="knots">0.0</strong><small>KN</small></div>
+ <div id="gear">NEUTRAL</div></div>
+ <div id="metrics">
+ <div><label>Throttle</label><b id="power">0</b><em>%</em><div id="bar"><i></i></div></div>
+ <div><label>Draft</label><b id="draft">0.54</b><em>m</em></div>
+ <div><label>Pitch</label><b id="pitch">0.0</b><em>°</em></div>
+ <div><label>Roll</label><b id="roll">0.0</b><em>°</em></div>
+ <div><label>Drive trim</label><b id="trim">0.0</b><em>°</em></div>
+ </div>
+ <div id="compass"><svg viewBox="0 0 182 182"><g id="rose"></g>
+ <path d="M91 52 102 81 91 75 80 81Z" fill="var(--a)"/><path d="m91 52 11 29-11-6Z" fill="#2aada7"/>
+ </svg><div id="hdg">000°</div></div>
+</div>
+<footer><span><kbd>W</kbd><kbd>S</kbd> Throttle</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>Q</kbd><kbd>E</kbd> Thrusters</span><span><kbd>Z</kbd><kbd>X</kbd> Trim</span><span><kbd>C</kbd> Camera</span><span><kbd>Space</kbd> Pause</span></footer>
+<section id="touch">
+<div class="row"><button class="float" data-hold="KeyA" aria-label="Steer left">←</button><button class="float" data-hold="KeyD" aria-label="Steer right">→</button></div>
+<div class="row"><button class="float" data-hold="KeyS" aria-label="Reverse">↓</button><button class="float" data-hold="KeyW" aria-label="Forward">↑</button></div>
+</section>
+<div id="pop" hidden class="float"></div>
+<div id="notice" role="status" hidden></div>
+<div id="warning" hidden></div>
+<input type="file" id="files" multiple hidden><input type="file" id="load" accept=".json,.keel" hidden>
+<dialog id="modal" class="float"><div class="ph"><h2 id="modalTitle"></h2><button class="icon" id="dismiss" aria-label="Close"><i data-i="X"></i></button></div><div id="content"></div></dialog>
+<div id="startup">Preparing sea trial…</div>
+<template id="licences">/*NOTICES*/</template>
+<script>window.addEventListener('error',e=>{const el=document.getElementById('startup');if(el&&!el.hidden)el.textContent='Startup failed. '+e.message})</script>
+<script>/*SIMULATOR*/</script></body></html>

@@ -1,0 +1,404 @@
+import * as T from 'three';
+import {createElement,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2} from 'lucide';
+import {makeVessel} from './vessel.js';
+import {WindLoad} from './aero.js';
+import {Hydro} from './hydro.js';
+import {HullLighting} from './illumination.js';
+import {Ocean} from './ocean.js';
+import {Drives,makeDrive} from './drives.js';
+import {Wake} from './wake.js';
+import {wakeDisplay} from './wake-display.js';
+import {BowSpray} from './spray.js';
+import {CloudLayer} from './clouds.js';
+import {Pilot,views} from './pilot.js';
+import {setupImport} from './import-ui.js';
+import {drivesEditor} from './drives-ui.js';
+import {massEditor} from './mass-ui.js';
+import {waves,lights,dataEditor} from './editors.js';
+import {defaults,exportProject,importProject} from './storage.js';
+import {Survey,createDials,instruments,readings,Recorder} from './instruments.js';
+
+const $=id=>document.getElementById(id);
+const icons={ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2};
+function icon(k){
+  if(!k)return '';
+  const svg=createElement(icons[k]);svg.setAttribute('class','i'+(k==='ChevronDown'?' chev':''));
+  svg.setAttribute('stroke-width','1.75');svg.setAttribute('aria-hidden','true');return svg.outerHTML;
+}
+document.querySelectorAll('[data-i]').forEach(i=>i.innerHTML=icon(i.dataset.i));
+createDials();
+const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+let timer;
+function notify(msg){$('notice').textContent=msg;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,3300)}
+const modal=$('modal'),pop=$('pop');
+function showDialog(title,html){
+  pop.hidden=true;pilot.idle();$('modalTitle').textContent=title;$('content').innerHTML=html;
+  $('content').querySelectorAll('[data-i]').forEach(i=>i.innerHTML=icon(i.dataset.i));
+  if(!modal.open)modal.showModal();modal.scrollTop=0;updatePlay();
+}
+function closeDialog(){modal.close();updatePlay()}
+$('dismiss').onclick=closeDialog;modal.onclose=()=>{updatePlay();document.activeElement?.blur()};
+modal.onclick=e=>{if(e.target===modal){const r=modal.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeDialog()}};
+function menu(anchor,options){
+  if(!pop.hidden&&pop.dataset.anchor===anchor.id){pop.hidden=true;return}
+  pop.dataset.anchor=anchor.id;pop.replaceChildren();
+  for(const entry of options){
+    if(!entry){pop.append(document.createElement('hr'));continue}
+    const [label,ico,click,active]=entry,b=document.createElement('button');
+    b.innerHTML=icon(ico)+escape(label);b.classList.toggle('active',!!active);
+    b.onclick=()=>{pop.hidden=true;click()};pop.append(b);
+  }
+  pop.hidden=false;
+  const r=anchor.getBoundingClientRect();
+  pop.style.top=Math.max(7,Math.min(r.bottom+8,innerHeight-pop.offsetHeight-9))+'px';
+  pop.style.left=Math.max(8,Math.min(innerWidth-pop.offsetWidth-9,r.left))+'px';
+}
+document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.target)&&!$(pop.dataset.anchor)?.contains(e.target))pop.hidden=true});
+
+const scene=new T.Scene(),group=new T.Group();scene.add(group);
+const camera=new T.PerspectiveCamera(38,1,.05,15000);
+const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:true,powerPreference:'high-performance',alpha:false});
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+const sea=new Ocean(scene),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
+const spray=new BowSpray(scene),hullLight=new HullLighting(sea);
+const pilot=new Pilot($('scene'),action,modal),rec=new Recorder(),survey=new Survey(scene,group);
+const drives=new Drives(group);
+let env={...defaults},boat,body,aero,items,paused=false,rate=1,elapsed=0,acc=0,queued=0,active='',tickUI,night=false;
+const dt=1/60;
+let contours=false,returnMode=0;
+let bowReturn=0,previousCamera=0,previousPanel='',previousView=null,lastFrame=0,lastPanel=0,initialHour=env.hour;
+const panels=[
+  ['vessel','Vessel','Ship','Mass & centre of gravity'],
+  ['drives','Drives','Fan','Propulsion & trim'],
+  ['waves','Waves','Waves','Waves & wind'],
+  ['light','Lighting','Sun','Lighting & sky'],
+  ['data','Data','ChartNoAxesCombined','Trial data']
+];
+function resize(){
+  const w=$('stage').clientWidth,h=$('stage').clientHeight;
+  camera.viewportWidth=w;camera.viewportHeight=h;camera.aspect=w/h;
+  const ratio=Math.min(devicePixelRatio,clouds.software?1:1.75,Math.sqrt((clouds.software?950000:3300000)/(w*h)));
+  renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);
+}
+window.addEventListener('resize',resize);
+document.addEventListener('fullscreenchange',()=>{$('full').innerHTML=icon(document.fullscreenElement?'Minimize':'Maximize');resize()});
+resize();
+function releaseModel(model){
+  const used=new Set();
+  model.traverse(o=>{if(o.geometry)used.add(o.geometry);for(const mat of [o.material].flat())if(mat){used.add(mat);for(const v of Object.values(mat))if(v?.isTexture)used.add(v)}});
+  used.forEach(obj=>obj.dispose());model.removeFromParent();
+}
+function makeBody(spec){
+  const sim=new Hydro(spec.triangles,spec);
+  if(!Number.isFinite(sim.capacity)||sim.capacity<=0)throw Error('Invalid displacement shell.');
+  return sim;
+}
+function install(next,config,settings){
+  next.rho??=1025;
+  const sim=makeBody(next),air=new WindLoad(next);
+  hullLight.install(next.group);
+  if(boat)releaseModel(boat.group);
+  boat=next;body=sim;aero=air;boat.designDraft=body.designDraft;
+  setContours(false);returnMode=0;
+  group.add(boat.group);survey.setup(boat);
+  $('name').textContent=boat.name;$('project').title=boat.name+' · Project menu';
+  items=config??[];
+  drives.rebuild(items,boat);
+  if(settings)env=settings;
+  else env.xray=false;
+  initialHour=env.hour;
+  view(env.xray?4:0);previousCamera=0;previousPanel='';previousView=null;
+  external.enabled=false;reset();
+  if(boat.source&&!config){paused=true;panel('vessel');notify('Model imported. Verify mass and CG, then add drives.')}
+  else panel(env.xray?'data':'');
+  if(boat.approximate)notify('This vessel uses an approximate pressure hull.');
+  updatePlay();
+}
+function demo(){
+  const vessel=makeVessel();vessel.name='Aster 12';
+  const base=makeDrive('stern',vessel);
+  install(vessel,[{...base,x:-.61},{...base,x:.61}],{...defaults});
+}
+function applyMass(values){
+  try{
+    const replacement=makeBody({...boat,...values});
+    Object.assign(boat,values,{designDraft:replacement.designDraft});body=replacement;
+    reset();panel('vessel');notify('Mass properties applied. Trial reset.');
+  }catch(e){notify(e.message)}
+}
+function reset(){
+  pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
+  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();rec.reset();external.reset();environment();
+  drives.update(0,body,sea,pilot.input);rec.add(readings(body,pilot.input,0,drives,env));syncHull();
+}
+function syncHull(){
+  group.quaternion.copy(body.q);
+  group.position.copy(body.cg).applyQuaternion(body.q).negate().add(body.pos);
+  survey.sync(boat,body,env.xray,active==='vessel');
+  boat.lightsAtDusk?.(T.MathUtils.smoothstep(Math.abs(env.hour-12),5,6.65));
+  drives.group.visible=!env.xray||active==='drives';
+}
+let externalVersion=0;
+const external={
+  enabled:false,available:false,busy:false,last:-1,
+  set(on){this.reset();this.enabled=on;panel('waves')},
+  reset(){externalVersion++;this.last=-1;sea.setGrid(null)},
+  async poll(){
+    if(!this.enabled||this.busy||elapsed===this.last)return;
+    const generation=externalVersion;
+    this.busy=true;this.last=elapsed;
+    const {wave,wind,direction,period}=env;
+    const req={x:body.pos.x,z:body.pos.z,size:128,span:Math.max(32,boat.length*4),time:elapsed,wave,wind,direction,period};
+    try{
+      const data=await fetch('/grid',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(req),signal:AbortSignal.timeout(9000)});
+      if(!data.ok)throw Error('No external heights.');
+      const heights=new Float32Array(await data.arrayBuffer());
+      if(generation===externalVersion){sea.setGrid({...req,data:heights});if(paused)body.inspect(sea)}
+    }catch{
+      if(generation===externalVersion){this.enabled=false;this.reset();notify('Local feed unavailable. Gerstner waves restored.');if(active==='waves')panel('waves')}
+    }finally{this.busy=false}
+  }
+};
+if(location.hostname==='127.0.0.1')fetch('/status').then(r=>r.json()).then(v=>{external.available=v.available===true;if(active==='waves')panel('waves')}).catch(()=>{});
+function environment(){
+  if(env.windLinked)env.windDirection=env.direction;
+  body.grip=env.grip;
+  sea.set({...env,clear:env.cloud==='clear'});
+  if(!env.interaction)setContours(false);
+  $('xray').classList.toggle('active',env.xray);$('xray').setAttribute('aria-pressed',String(env.xray));
+  body.inspect(sea);
+  aero.apply(null,body,env,sea);
+  if(external.enabled)external.last=-1;
+}
+function toggleXray(){
+  if(!env.xray){
+    previousCamera=pilot.mode;previousPanel=active;
+    const {yaw,pitch,distance,panX,panY,panZ}=pilot;
+    previousView={yaw,pitch,distance,panX,panY,panZ};
+    env.xray=true;view(4);panel('data');
+  }else{
+    env.xray=false;view(previousCamera);
+    if(previousView)Object.assign(pilot,previousView);
+    previousView=null;panel(previousPanel);
+  }
+  environment();
+}
+function panel(key){
+  active=key;tickUI=null;drives.select(-1);
+  document.body.classList.toggle('editing',!!key);
+  $('panel').hidden=!key;
+  for(const btn of $('rail').children){btn.classList.toggle('active',btn.dataset.id===key);btn.setAttribute('aria-pressed',btn.dataset.id===key?'true':'false')}
+  $('editor').replaceChildren();if(!key)return;
+  $('panelTitle').textContent=panels.find(x=>x[0]===key)[3];
+  const callbacks={boat,body,showDialog,closeDialog,notify,escape};
+  if(key==='drives')tickUI=drivesEditor({...callbacks,drives,items});
+  if(key==='vessel')massEditor({...callbacks,apply:applyMass});
+  if(key==='waves')waves(env,sea,environment,external,body);
+  if(key==='light')tickUI=lights(env,()=>{initialHour=env.hour;environment()});
+  if(key==='data')tickUI=dataEditor({...callbacks,rec,env,sea,xray:toggleXray,clockNow:()=>elapsed,
+    isMap:()=>env.xray&&pilot.mode===5,
+    wakeMap:()=>{
+      if(!env.xray)toggleXray();
+      if(pilot.mode===5)view(4);
+      else {view(5);pilot.zoom(2.6)}
+    }});
+  $('editor').scrollTop=0;lastPanel=-1000;
+}
+for(const [id,title,ico,full] of panels){
+  const btn=document.createElement('button');btn.dataset.id=id;btn.title=full;btn.innerHTML=icon(ico)+title;
+  btn.onclick=()=>panel(active===id?'':id);$('rail').append(btn);
+}
+function view(mode){
+  if(mode===6&&pilot.mode!==6)returnMode=pilot.mode;
+  if(mode===8&&pilot.mode!==8)bowReturn=pilot.mode;
+  pilot.view(mode);$('cameraName').textContent=views[mode];
+  $('flyby').setAttribute('aria-pressed',String(mode===6));
+  $('quickBow').setAttribute('aria-pressed',String(mode===8));
+  $('camera').title=views[mode];
+}
+function toggleFlyby(){
+  pop.hidden=true;
+  if(env.xray)toggleXray();
+  if(active)panel('');
+  view(pilot.mode===6?returnMode:6);
+  if(pilot.mode===6&&paused)notify('Flyby selected · Press Play to run the pass');
+}
+function setContours(on){
+  contours=on;
+  $('wakeView').setAttribute('aria-pressed',String(on));
+}
+function toggleContours(){
+  if(env.xray){toggleXray();setContours(false)}
+  if(!env.interaction){
+    notify('Enable Hull interaction in Waves to generate a wake.');
+    panel('waves');return;
+  }
+  if(active)panel('');
+  setContours(!contours);
+  if(contours&&pilot.mode===7)view(0);
+  if(contours&&!sea.interaction.active)notify('Still water · Apply throttle to generate a wake');
+}
+function updatePlay(){
+  const stop=paused||modal.open;
+  $('play').innerHTML=icon(stop?'Play':'Pause');$('play').title=stop?'Resume (Space)':'Pause (Space)';
+  $('play').setAttribute('aria-label',stop?'Resume':'Pause');$('lamp').classList.toggle('off',stop);
+}
+function help(){
+  const rows=[
+    ['Throttle / reverse','W / S','RT / LT'],['Steer','A / D','Left stick'],
+    ['Lateral thrust','Q / E','LB / RB'],['Trim down / up','Z / X','D-pad ↓ / ↑'],
+    ['Jet bucket','B','B'],['Hold throttle','T','A'],['Neutral','N','Left stick click'],
+    ['Cycle camera','C','Y'],['Flyby on / off','G','Camera cycle'],['Look around','Drag','Right stick'],['Raise / lower camera','PgUp / PgDn','Right stick ↕'],['Zoom out / in','Wheel or − / +','D-pad ← / →'],
+    ['Look back','Hold Shift','—'],['Waterline X-ray','V','X'],['Pause / resume','Space','Menu'],
+    ['Step 1/60 s','.','—'],['Reset trial','R','View'],['Hide instruments','H','—'],['Full screen','F','—']
+  ];
+  showDialog('Controls',`<div class="row">${icon('Gamepad2')}<p>${pilot.connected?'Standard controller connected':'Connect an Xbox controller and press a button to activate it.'}</p></div>
+  <div class="helpgrid"><h3>Action</h3><h3>Keyboard</h3><h3>Xbox</h3>${rows.map(([a,b,c])=>'<span>'+a+'</span><div>'+b+'</div><div>'+c+'</div>').join('')}</div>
+  <p>W and S work while held. T holds the current throttle. B deploys the reverse bucket on waterjets. Reverse also deploys it automatically. Lateral thrust needs a transverse electric thruster.</p>
+  <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
+  <p>For a spray test, select Waves → Head seas while underway, then Bow view. The spray slider affects visibility only. Data shows impact loads, wind forces and sideslip.</p>
+  <p>Orbit can cross the waterline. Underwater stays submerged. Drag vertically to change depth and horizontally to circle the boat. Right-drag or slide two fingers to pan. I and K move toward bow and stern. J and L move toward port and starboard.</p>
+  <p>Flyby tracks each pass and alternates sides. Double-click to restart the shot or reset the view.</p>
+  <p>Chase recentres automatically. Fixed follow keeps a constant offset astern. Press Escape to close an editor.</p>`);
+}
+function about(){
+  showDialog('About Keel',`<p>Keel is a real-time simulator for early boat design. It uses SI units and reports speed over ground in knots.</p>
+  <h3>Water and motion</h3><p>The six-axis hull model uses clipped triangles for buoyancy, skin friction, pressure drag and slamming, following Jacques Kerner’s two articles. A local wave solver adds the moving hull’s effect to 16 Gerstner components. The resulting water height and velocity feed back into hull loads. No NVIDIA runtime is included.</p>
+  <p>Waves → Hull interaction controls this effect. Data → Wake map shows how the hull raises or depresses the surface. The simulation uses a finite deep-water patch and empirical pressure estimates.</p>
+  <p>Drive loads, windage, drag, slamming and the default inertia are estimates. This program does not predict flooding, ventilation in detail or certified stability. Validate assumptions against measured data.</p>
+  <h3>Graphics</h3><p>Three.js and Cloud Lab by Lovis Odin. The sky uses cached hemispherical renders and periodic volume updates. CAD import uses Open CASCADE through occt-import-js.</p>
+  <button id="licence" class="soft">Third-party notices</button>`);
+  $('licence').onclick=()=>{showDialog('Third-party notices','<pre id="credits"></pre>');$('credits').textContent=$('licences').content.textContent};
+}
+function action(name){
+  switch(name){
+    case 'pause':paused=!paused;updatePlay();break;
+    case 'reset':reset();notify('Trial reset');break;
+    case 'step':paused=true;queued++;lastPanel=-1000;updatePlay();break;
+    case 'flyby':toggleFlyby();break;
+    case 'camera':view((pilot.mode+1)%views.length);break;
+    case 'xray':toggleXray();break;
+    case 'neutral':pilot.idle();notify('Neutral');break;
+    case 'hold':pilot.held=pilot.held===null&&Math.abs(pilot.input.throttle)>.02?pilot.input.throttle:null;notify(pilot.held===null?'Throttle released':'Holding '+Math.round(pilot.held*100)+'% throttle');break;
+    case 'bucket':pilot.input.bucket=1-pilot.input.bucket;notify(pilot.input.bucket?'Reverse bucket deployed':'Reverse bucket released');break;
+    case 'help':help();break;
+    case 'full':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.())?.catch(()=>notify('Fullscreen unavailable in this viewer.'));break;
+    case 'hud':document.body.classList.toggle('hidehud');resize();break;
+    case 'escape':if(document.body.classList.contains('hidehud'))action('hud');else if(!pop.hidden)pop.hidden=true;else panel('');break;
+  }
+}
+$('play').onclick=()=>action('pause');$('restart').onclick=()=>action('reset');
+$('step').onclick=()=>action('step');$('help').onclick=help;
+$('speed').onclick=()=>menu($('speed'),[.25,.5,1,2].map(n=>[n+'× speed',rate===n?'Check':'',()=>{rate=n;$('speed').innerHTML=n+'×'+icon('ChevronDown')},rate===n]));
+$('conditions').onclick=()=>panel(active==='waves'?'':'waves');
+$('xray').onclick=toggleXray;$('full').onclick=()=>action('full');$('close').onclick=()=>panel('');
+$('flyby').onclick=toggleFlyby;
+$('quickBow').onclick=()=>{pop.hidden=true;view(pilot.mode===8?bowReturn:8)};
+$('wakeView').onclick=toggleContours;
+new MutationObserver(()=>$('camera').setAttribute('aria-expanded',String(!pop.hidden&&pop.dataset.anchor==='camera')))
+  .observe(pop,{attributes:true,attributeFilter:['hidden','data-anchor']});
+$('camera').onclick=()=>menu($('camera'),views.map((v,i)=>[v,i===pilot.mode?'Check':'Video',()=>view(i),i===pilot.mode]));
+const openImport=setupImport({install,showDialog,closeDialog,notify,escape});
+async function openSaved(file){
+  showDialog('Open project','<p>Loading vessel and trial settings…</p>');
+  try{
+    const project=await importProject(file);
+    if(!modal.open)return;
+    closeDialog();paused=true;install(project.boat,project.items,project.env);notify('Project loaded and paused');
+  }catch(e){closeDialog();notify('Cannot load project. '+e.message)}
+}
+$('load').onchange=e=>{const f=e.target.files[0];if(f)openSaved(f);e.target.value=''};
+document.addEventListener('drop',e=>{if(e.dataTransfer.files.length===1&&/\.keel$/i.test(e.dataTransfer.files[0].name))openSaved(e.dataTransfer.files[0])});
+$('project').onclick=()=>menu($('project'),[
+  ['Save project','Save',async()=>{try{await exportProject(boat,items,env)}catch(e){notify('Save failed. '+e.message)}}],
+  ['Open project','FolderOpen',()=>$('load').click()],
+  ['Export trial CSV','Download',()=>rec.csv()],null,
+  ['Import model','Upload',()=>openImport()],
+  ['Restore Aster 12','RefreshCw',()=>{showDialog('Restore the demo vessel?','<p>This replaces the current vessel and resets the trial. Unsaved changes will be lost.</p><button class="primary" id="restore">Restore Aster 12</button>');$('restore').onclick=()=>{closeDialog();demo()}}],
+  null,['About Keel','Info',about]
+]);
+function driveAndWindLoads(){
+  const out=drives.update(dt,body,sea,pilot.input);
+  aero.apply(out,body,env,sea);
+  return out;
+}
+function simulate(){
+  elapsed+=dt;sea.time=elapsed;
+  if(env.cycle){env.hour=(env.hour+env.cycle*dt/3600)%24;sea.set({hour:env.hour})}
+  body.step(dt,sea,driveAndWindLoads);
+  if(!Number.isFinite(body.pos.lengthSq()+body.v.lengthSq()+body.omega.lengthSq())||body.v.length()>250||body.omega.length()>100){
+    paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
+  }
+  spray.step(dt,body,sea,boat,env);
+  if(elapsed+1e-6>=rec.next)rec.add(readings(body,pilot.input,elapsed,drives,env));
+}
+function frame(now){
+  const real=lastFrame?Math.min(.1,(now-lastFrame)/1000):1/60;lastFrame=now;
+  pilot.poll(real);
+  if(!paused&&!modal.open)acc+=real*rate;
+  let count=0;
+  while((acc+1e-9>=dt||queued>0)&&count<12&&!modal.open){
+    if(queued)queued--;else acc-=dt;
+    simulate();count++;
+  }
+  if(!count)drives.update(0,body,sea,pilot.input);
+  external.poll();
+  syncHull();
+  wake.visible=!env.xray;wake.update(count*dt,body,sea,boat);
+  const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
+  pilot.aim(camera,real,group,body,boat,cover,env.xray,sea);
+  clouds.update(env,elapsed,now);
+  spray.draw(sea,renderer.domElement.height,env.xray,env.sprayGain);
+  if(!env.xray)sea.cutout.update(body,boat);
+  sea.uniforms.contourWake.value=contours&&env.interaction&&!env.xray;
+  hullLight.update(env);
+  sea.draw(camera,body.pos,renderer,boat);
+  const depth=sea.uniforms.eyeDepth.value;
+  if(depth>0)spray.mesh.visible=false;
+  sea.render(camera,renderer);
+  const card=$('wakeReadout');
+  card.hidden=!sea.uniforms.contourWake.value||depth>0;
+  if(!card.hidden&&!active&&now-lastPanel>63){
+    const hint=$('demoHint');
+    hint.hidden=!pilot.launch&&sea.interaction.active;
+    hint.textContent=pilot.launch?'Demo · Reset to start at rest':'Apply throttle to generate a wake';
+    wakeDisplay(sea.interaction,group,boat,body);
+  }
+  const indicator=$('cameraDepth');
+  indicator.hidden=!(depth>0);
+  if(depth>0)indicator.textContent=depth.toFixed(2)+' m';
+  if(now-lastPanel>63||queued>0){
+    const r=readings(body,pilot.input,elapsed,drives,env);
+    instruments(r,pilot,env);
+    tickUI?.(r);
+    const isNight=env.hour>18.3||env.hour<5.7;
+    if(isNight!==night){night=isNight;$('dayIcon').innerHTML=icon(night?'Moon':'Sun')}
+    const warning=body.stats.overloaded?'Mass exceeds full hull displacement':boat.approximate?'Approximate hull envelope':Math.abs(r.roll_deg)>85?'Extreme heel · R to reset':'';
+    $('warning').textContent=warning;$('warning').hidden=!warning;
+    lastPanel=now;
+  }
+  $('startup').hidden=true;requestAnimationFrame(frame);
+}
+// Only the welcome demonstration starts under way. Real panel forces create
+// the initial wake. Reset, imports and opened projects start at rest.
+demo();
+function launchTrial(){
+  env.wave=.1;env.wind=2.8;
+  environment();
+  pilot.launch=true;
+  pilot.held=pilot.input.throttle=.53;
+  body.v.z=-8;
+  body.prime(sea);
+  aero.apply(null,body,env,sea);
+  rec.reset();
+  rec.add(readings(body,pilot.input,0,drives,env));
+  setContours(true);
+  for(let i=0;i<120;i++){
+    simulate();
+    if(i%6===5)wake.update(6*dt,body,sea,boat);
+  }
+  syncHull();
+}
+launchTrial();
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pilot.idle();lastFrame=0});
+requestAnimationFrame(frame);
