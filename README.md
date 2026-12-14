@@ -1,8 +1,14 @@
-# Keel 8 · Boat simulator
+# Keel 9 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
+
+**Waterjet demo** opens from the vessel name in the top bar. Save your design first. The demo loads Aster 12 with twin jets at 90% throttle in **Stern view**. Press B on the keyboard or Xbox controller to deploy the reverse buckets. Press B again to restore the rooster tails. Press N to coast.
+
+![Aster 12 with both waterjets running in Stern view](examples/Waterjet-demo.png)
+
+**Enable sound** with a click, tap or control key. A gamepad alone may leave audio locked until the browser receives that first interaction. Open **Options** for mute, master volume, engines, and water and wind. **Waves → Stern spray & rooster tail** changes drive spray from 0% to 200% independently of **Bow spray**.
 
 **Options → Motion blur strength** runs from 0% to 200% in steps of 5%. The gear in the top bar opens Options. Choose Off (0%), Default (75%) or Strong (150%). The slider takes effect immediately. Save the project to keep the value. Older projects start at 75%. The same panel shows the active colour precision.
 
@@ -14,13 +20,13 @@ Open **Keel.html** in a desktop browser with WebGL 2 and hardware acceleration. 
 
 **To check coasting steering**, press N while underway and hold D. Watch heading increase as the stern moves to port. In **Drives**, the submerged leg can generate side force even when thrust reads zero. In **Waves → Water appearance**, vary **Animated wave detail** while paused to compare reflections at the same instant.
 
-**To see an impact**, tap **Bow wave**, then choose **Waves → Head seas · Spray test** and close the editor. Watch the one-second peak next to the wake graph. Toggle **Wake** to remove the overlay. Change **Spray visibility** from 0% to 200% to compare the same paused view. The default is 100%.
+**To see an impact**, tap **Bow wave**, then choose **Waves → Head seas · Spray test** and close the editor. Watch the one-second peak next to the wake graph. Toggle **Wake** to remove the overlay. Change **Bow spray** from 0% to 200% to compare the same paused view. The default is 100%.
 
 **Aster 12 starts underway.** The opening demo has twin sterndrives at 53% throttle. It starts at 8 m/s and advances two seconds before the first rendered frame so the bow wave and stern depression are visible immediately. Use **Reset** or R to start at rest. W, S, either controller trigger or the touch throttle takes over from the demo. N selects neutral. Imports and saved projects still load paused at rest.
 
 **Flyby** and **Wake** have dedicated buttons at the top. Tap **Flyby** or press G to watch the pass and repeat to return. **Wake** shows signed 0.10 m contours on the moving surface. Blue marks the depression and orange marks raised water. Toggle Wake off for plain water with the same physical movement. **Depression** gives the deepest drop in the grid. **Bow wave** gives the local rise near the forward waterline. Select the Bow wave reading to switch to a close view of the bow. The small graph follows the centreline from the bow to one hull length aft of the stern. It scales automatically and can miss peaks away from the centreline. The live readout is hidden while editing.
 
-Hold W for forward power and A or D to steer. Release W to coast. Drag to orbit and scroll to zoom. Use the camera menu or press C to switch views, including Bow view, Underwater and Flyby. V opens the X-ray waterline view, Space pauses, and R restarts the trial. The left toolbar opens the design editors.
+Hold W for forward power and A or D to steer. Release W to coast. Drag to orbit and scroll to zoom. Use the camera menu or press C to switch views, including Bow view, Stern view, Underwater and Flyby. V opens the X-ray waterline view, Space pauses, and R restarts the trial. The left toolbar opens the design editors.
 
 The vessel name in the top bar opens the project menu. **Save project** downloads a .keel file containing the source model, companion files, import settings, mass properties, equipment and environment. **Open project** restores those settings at rest. The trial history is separate. Export the CSV before resetting the trial or changing the vessel. The program does not autosave.
 
@@ -124,6 +130,20 @@ The submerged view uses depth-dependent colour absorption, water-column scatteri
 ### Bow view
 
 Select **Bow wave** in the live readout or **Bow view** in the camera menu. Drag to orbit and zoom to inspect the shoulder crest, breaking foam and spray. The camera follows the first wet section as the hull trims and moves. It uses a forward reference point while the bow is clear of the water. Use **Wake** to remove the contour overlay while keeping the camera on the bow. Select the reading again to return to the previous view.
+
+### Stern view and drive spray
+
+Select **Stern view** in the camera menu on any vessel. Drag to orbit around the transom and the wake. Use the wheel or D-pad to zoom. The camera tracks the hull heading and stays above the local water.
+
+Each enabled sterndrive emits a low fan that responds to propeller immersion, trim and steering. A running waterjet throws an arcing stream with a thinner mist layer. The reverse bucket splits the intercepted fraction out to the sides. A working pump can still produce spray at the bucket position for zero net thrust. A dry intake, a disabled drive or zero power stops new emissions. Wind carries the lighter droplets farther off course. Falling water adds patches of foam to the wake.
+
+Both spray controls work while paused. They change the visibility of airborne water. The hull loads, surface foam and sound are independent of these controls. X-ray and the submerged view hide airborne spray.
+
+### Sound
+
+The standalone file synthesises stereo sound locally. Sterndrives have a pulsed exhaust, waterjets add impeller whine, and electric thrusters respond to their assigned control axis. Engine pitch and level vary with command and estimated load. Water noise follows wave height, speed, prop wash, spray and the strength of hull impacts. The listening position follows the camera. Flybys change pitch with relative speed, and the underwater view attenuates high frequencies.
+
+Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and wind, and 100% stern spray. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
 
 ### Motion blur and colour precision
 
@@ -277,6 +297,7 @@ The optional browser tests use a locally installed Chromium executable and a sim
 
 ```sh
 npm run browser
+node tests/sound.mjs
 node tests/sea-controls.mjs
 node tests/loads.mjs
 node tests/steer-editor.mjs

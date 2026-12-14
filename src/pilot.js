@@ -3,7 +3,7 @@ const {clamp,lerp,degToRad}=MathUtils;
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const dead=a=>Math.abs(a)<.14 ? 0 : (Math.abs(a)-.14)*Math.sign(a)/.86;
-export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view'];
+export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view','Stern view'];
 const bindings={Space:'pause',KeyC:'camera',KeyG:'flyby',KeyV:'xray',KeyR:'reset',Period:'step',KeyB:'bucket',KeyH:'hud',KeyF:'full',KeyT:'hold',Slash:'help',Escape:'escape',KeyN:'neutral'};
 const controlKeys=new Set('KeyW KeyS KeyA KeyD KeyQ KeyE KeyZ KeyX ArrowLeft ArrowRight ArrowDown ArrowUp Equal Minus ShiftLeft PageUp PageDown'.split(' '));
 const panKeys=new Set(['KeyI','KeyJ','KeyK','KeyL']);
@@ -57,14 +57,14 @@ export class Pilot{
   idle(){this.launch=false;this.keys.clear();this.held=null;Object.assign(this.input,{throttle:0,lateral:0,steer:0})}
   clear(){this.idle();this.input.trim=this.input.bucket=0;this.snap=true;this.shot=null}
   view(mode){
-    this.mode=mode; this.yaw=mode===0?1.06:mode===4?Math.PI/2:mode===7?.98:mode===8?Math.PI-.52:0;
-    this.pitch=[.19,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24][mode];
+    this.mode=mode; this.yaw=mode===0?1.06:mode===4?Math.PI/2:mode===7?.98:mode===8?Math.PI-.52:mode===9?1.36:0;
+    this.pitch=[.19,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.082][mode];
     this.distance=1; this.returnAt=0; this.snap=true;this.offset=0;this.shot=null;
     this.panX=this.panY=this.panZ=0;
   }
   orbit(dx,dy){
     if(this.mode===3){this.yaw=clamp(this.yaw+dx,-2.6,2.6);this.pitch=clamp(this.pitch-dy,-.7,.8);return}
-    if(this.mode===8){this.yaw=wrap(this.yaw+dx);this.pitch=clamp(this.pitch+dy,-.12,1.49);return}
+    if(this.mode===8||this.mode===9){this.yaw=wrap(this.yaw+dx);this.pitch=clamp(this.pitch+dy,-.12,1.49);return}
     if(this.mode!==0&&this.mode!==1&&this.mode!==7)return;
     this.yaw=wrap(this.yaw+dx);
     this.pitch=clamp(this.pitch+dy,this.mode===1?-.38:-1.56,this.mode===7?.0:1.56);
@@ -260,6 +260,19 @@ export class Pilot{
     if(mode===5&&xray)focus.addScaledVector(forward,-.76*L*clamp((this.distance-1)/1.6,0,1));
     if(mode===6){
       fov=this.flyby(camera,body,boat,aspect,sea,dt);
+    }else if(mode===9){
+      // Frame the transom and the first hull length of the jet trajectory.
+      // Centre the lens above the water, independently of running trim.
+      fov=40;
+      focus.set(0,0,.81*L).applyQuaternion(body.q).add(group.position);
+      const surface=sea?.sample(focus.x,focus.z,this.sternSample??={}).h??0;
+      focus.y=surface+.084*L;
+      const arm=L*this.distance*Math.max(1.98,3.04/aspect);
+      const flat=Math.cos(this.pitch)*arm;
+      here.set(Math.sin(bearing)*flat,Math.sin(this.pitch)*arm,Math.cos(bearing)*flat).add(focus);
+      const water=sea?.sample(here.x,here.z,this.sternSample??={}).h??0;
+      here.y=Math.max(here.y,water+clamp(.035*L,.10,.9));
+      camera.position.copy(here);camera.up.set(0,1,0);camera.lookAt(focus);
     }else if(mode===8){
       fov=40;
       this.bow(camera,group,body,boat,theta,aspect,sea,dt);

@@ -11,8 +11,9 @@ export const waterColors=[
   ['tropical','Tropical turquoise'],['lagoon','Clear lagoon'],['nordic','Nordic slate']
 ];
 const surfaceDefaults={blur:.75,ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1};
-const loadDefaults={grip:1,sprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
-export const defaults={...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults};
+const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
+const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
+export const defaults={...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults};
 export async function exportProject(boat,items,env){
   const {name,mass,cg,inertia,loads,rho,source}=boat;
   const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env};
@@ -35,10 +36,13 @@ export async function importProject(file){
   const spec=JSON.parse(strFromU8(files['keel.json']));
   const {version,name,mass,cg,inertia,loads,rho,items}=spec;
   // Only backfill controls introduced after v1. Older projects have a 50% spectrum.
-  const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...spec.env};
+  const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...spec.env};
   if(env.windLinked)env.windDirection=env.direction;
   if(!Number.isFinite(env.blur)||env.blur<0||env.blur>2)throw Error('Invalid motion blur strength.');
-  for(const key of ['ao','gi','reach','grip','sprayGain','airCdFront','airCdAft','airCdSide']){
+  for(const key of Object.keys(audioDefaults)){
+    if(!Number.isFinite(env[key])||env[key]<0||env[key]>1)throw Error('Invalid sound level.');
+  }
+  for(const key of ['ao','gi','reach','grip','sprayGain','driveSprayGain','airCdFront','airCdAft','airCdSide']){
     if(env[key]<0||env[key]>2)throw Error('Invalid load, light or surface setting.');
   }
   if(env.windDirection<0||env.windDirection>360)throw Error('Invalid wind bearing.');

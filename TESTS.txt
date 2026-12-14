@@ -1,11 +1,12 @@
-Keel 8 verification
+Keel 9 verification
 
 Test platform
   Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2
   C++17 reference adapter compiled with g++
 
 Automated suite
-  119 passed, 0 failed, 0 skipped
+  131 passed, 0 failed, 0 skipped with npm test
+  132 passed, 0 failed, 0 skipped with CHROME set for offline audio
     10 rigid-body, hydrostatics and hydrodynamics
     15 propulsion, immersion, steering symmetry, torque and energy
      8 import, transformation and geometry
@@ -23,6 +24,8 @@ Automated suite
      3 waterline cutout and mask handling
      2 wake contact, turn history and decay
     13 bow contact, impact energy, wedge speed, mist and spray motion
+     8 drive discharge, immersion, direction, wake foam, reset and capacity
+     4 engine response, jet buckets, electric drives and impact capture
      9 wind loads, projected silhouettes, relative flow and oblique wind
      7 grip, yaw damping, bow impact history, drift and turning trials
      4 integrated, mass and draft calculations
@@ -31,9 +34,15 @@ Optional native reference adapter
   2 passed, 0 failed, 0 skipped with KEEL_REFERENCE set
 
 Browser verification
+  tests/sound.mjs uses an AnalyserNode to sample the actual stereo mix at
+  the browser output. It verifies gesture activation, engine and water
+  isolation, gain changes, silence while muted or paused, resuming, and
+  switching from sterndrives to jets. With CHROME set, tests/sound.test.js
+  adds a separate eight-second offline stereo render to check the engine,
+  underwater filtering, a hull impact and fades to silence.
   tests/motion.mjs queries the actual framebuffer during the ocean draw.
   Chromium reported four floating-point channels with 32 bits each.
-  Comparing the same input frame at 200% versus 0% shutter, 28,744 of
+  Comparing the same input frame at 200% versus 0% shutter, 28,198 of
   160,256 sampled pixels changed by more than two green-channel levels.
   The test also covers presets, camera cuts, pause, single-step, X-ray,
   saving a project and applying defaults to a pre-8 project.
@@ -47,7 +56,7 @@ Browser verification
   waterline coordinates and project save and reload.
   tests/loads.mjs checks the Head seas button, paused spray comparison,
   independent wind, air coefficients, grip, telemetry, trial CSV, saved
-  settings and older files. The paused comparison brightened 8,263 out
+  sound and spray levels and older files. The paused comparison brightened 8,263 out
   of 82,500 sampled pixels when the spray control rose from 0% to 200%.
   tests/steer-editor.mjs checks keyboard turns under power and in neutral,
   leg area and span, zero area, signed forces, CSV, save and legacy loading.
@@ -69,7 +78,12 @@ Browser verification
   tests/sea-controls.mjs checks choppiness, water colour, wind ripples,
   whitecap strength, presets, saved settings and older projects.
   tests/bow-render.mjs counts the spray particles submitted to WebGL at rest,
-  at speed and in head seas. It also checks pause, X-ray and reset behaviour.
+  at speed and in head seas. With bow spray hidden, the controlled trial
+  submitted 589 sterndrive particles, then 2,209 in the separate jet demo.
+  Hiding and restoring the jets while paused produced 0 and 2,209.
+  The bucket redirected the stream and switching to neutral left zero
+  airborne drive particles after 4.2 simulated seconds. The test also
+  checks pause, X-ray and reset behaviour.
   tests/visibility.mjs checks the Flyby, Wake and bow camera buttons, the menu
   and mouse and touch selection across 12 desktop and mobile layouts.
   tests/interaction.mjs checks the opening wake by comparing actual WebGL
@@ -80,7 +94,7 @@ Browser verification
   X-ray, reset, disabled state, legacy and saved projects.
   tests/cameras.mjs checks underwater camera depth, mouse and keyboard pan,
   zoom, gamepad movement, crossing the surface, the underwater lighting pass,
-  X-ray view restoration, cycling all nine cameras, the bow camera and
+  X-ray view restoration, cycling all ten cameras, the bow and stern cameras and
   paused and running flybys.
   tests/live.mjs uses the real browser animation clock and all eight examples.
 

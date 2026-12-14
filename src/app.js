@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {createElement,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2} from 'lucide';
+import {createElement,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Volume2,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2} from 'lucide';
 import {makeVessel} from './vessel.js';
 import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
@@ -9,6 +9,8 @@ import {Ocean} from './ocean.js';
 import {Drives,makeDrive} from './drives.js';
 import {Wake} from './wake.js';
 import {wakeDisplay} from './wake-display.js';
+import {MarineSound} from './sound.js';
+import {DriveSpray} from './drive-spray.js';
 import {BowSpray} from './spray.js';
 import {CloudLayer} from './clouds.js';
 import {Pilot,views} from './pilot.js';
@@ -20,7 +22,7 @@ import {defaults,exportProject,importProject} from './storage.js';
 import {Survey,createDials,instruments,readings,Recorder} from './instruments.js';
 
 const $=id=>document.getElementById(id);
-const icons={ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2};
+const icons={ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Volume2,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2};
 function icon(k){
   if(!k)return '';
   const svg=createElement(icons[k]);svg.setAttribute('class','i'+(k==='ChevronDown'?' chev':''));
@@ -62,7 +64,15 @@ const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);
 const sea=new Ocean(scene,cine.format),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
-const spray=new BowSpray(scene),hullLight=new HullLighting(sea);
+const spray=new BowSpray(scene),driveSpray=new DriveSpray(scene),hullLight=new HullLighting(sea);
+const sound=new MarineSound();
+function unlockSound(event){
+  if(!event.isTrusted||navigator.userActivation?.isActive===false)return;
+  if(sound.state!=='running')sound.unlock();
+}
+for(const type of ['pointerdown','keydown','touchend']){
+  window.addEventListener(type,unlockSound,{passive:true,capture:true});
+}
 const pilot=new Pilot($('scene'),action,modal),rec=new Recorder(),survey=new Survey(scene,group);
 const drives=new Drives(group);
 let env={...defaults},boat,body,aero,items,paused=false,rate=1,elapsed=0,acc=0,queued=0,active='',tickUI,night=false;
@@ -117,10 +127,11 @@ function install(next,config,settings){
   if(boat.approximate)notify('This vessel uses an approximate pressure hull.');
   updatePlay();
 }
-function demo(){
-  const vessel=makeVessel();vessel.name='Aster 12';
-  const base=makeDrive('stern',vessel);
-  install(vessel,[{...base,x:-.61},{...base,x:.61}],{...defaults});
+function demo(jets=false){
+  const vessel=makeVessel();vessel.name=jets?'Aster 12 · Jets':'Aster 12';
+  const base=makeDrive(jets?'jet':'stern',vessel);
+  const {volume,engineVolume,waterVolume}=env;
+  install(vessel,[{...base,x:-.61},{...base,x:.61}],{...defaults,volume,engineVolume,waterVolume});
 }
 function applyMass(values){
   try{
@@ -132,7 +143,7 @@ function applyMass(values){
 function reset(){
   cine.reset();
   pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
-  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();rec.reset();external.reset();environment();
+  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();sound.reset();rec.reset();external.reset();environment();
   drives.update(0,body,sea,pilot.input);rec.add(readings(body,pilot.input,0,drives,env));syncHull();
 }
 function syncHull(){
@@ -201,7 +212,7 @@ function panel(key){
   if(key==='vessel')massEditor({...callbacks,apply:applyMass});
   if(key==='waves')waves(env,sea,environment,external,body);
   if(key==='light')tickUI=lights(env,()=>{initialHour=env.hour;environment()});
-  if(key==='options')tickUI=renderOptions(env,cine);
+  if(key==='options')tickUI=renderOptions(env,cine,sound);
   if(key==='data')tickUI=dataEditor({...callbacks,rec,env,sea,xray:toggleXray,clockNow:()=>elapsed,
     isMap:()=>env.xray&&pilot.mode===5,
     wakeMap:()=>{
@@ -263,7 +274,8 @@ function help(){
   <div class="helpgrid"><h3>Action</h3><h3>Keyboard</h3><h3>Xbox</h3>${rows.map(([a,b,c])=>'<span>'+a+'</span><div>'+b+'</div><div>'+c+'</div>').join('')}</div>
   <p>W and S work while held. T holds the current throttle. B deploys the reverse bucket on waterjets. Reverse also deploys it automatically. Lateral thrust needs a transverse electric thruster.</p>
   <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
-  <p>For a spray test, select Waves → Head seas while underway, then Bow view. The spray slider affects visibility only. Data shows impact loads, wind forces and sideslip.</p>
+  <p>For a spray test, select Waves → Head seas while underway, then Bow view. Choose Stern view to inspect a drive or open the Waterjet demo in the vessel menu. Both spray sliders affect visibility only. Data shows impact loads, wind forces and sideslip.</p>
+  <p>Tap Enable sound or press a control key. Options has separate volume controls for engines, water and wind. Pause silences the simulator.</p>
   <p>Orbit can cross the waterline. Underwater stays submerged. Drag vertically to change depth and horizontally to circle the boat. Right-drag or slide two fingers to pan. I and K move toward bow and stern. J and L move toward port and starboard.</p>
   <p>Flyby tracks each pass and alternates sides. Double-click to restart the shot or reset the view.</p>
   <p>Chase recentres automatically. Fixed follow keeps a constant offset astern. Press Escape to close an editor.</p>`);
@@ -297,6 +309,7 @@ function action(name){
 $('play').onclick=()=>action('pause');$('restart').onclick=()=>action('reset');
 $('step').onclick=()=>action('step');$('help').onclick=help;
 $('options').onclick=()=>panel(active==='options'?'':'options');
+$('soundPrompt').onclick=()=>sound.unlock();
 $('speed').onclick=()=>menu($('speed'),[.25,.5,1,2].map(n=>[n+'× speed',rate===n?'Check':'',()=>{rate=n;$('speed').innerHTML=n+'×'+icon('ChevronDown')},rate===n]));
 $('conditions').onclick=()=>panel(active==='waves'?'':'waves');
 $('xray').onclick=toggleXray;$('full').onclick=()=>action('full');$('close').onclick=()=>panel('');
@@ -322,6 +335,10 @@ $('project').onclick=()=>menu($('project'),[
   ['Open project','FolderOpen',()=>$('load').click()],
   ['Export trial CSV','Download',()=>rec.csv()],null,
   ['Import model','Upload',()=>openImport()],
+  ['Waterjet demo','Waves',()=>{
+    showDialog('Run the twin waterjets?','<p>See both rooster tails at 90% throttle. Press B to redirect the jets with the reverse buckets. This replaces the current vessel and discards unsaved changes.</p><button class="primary" id="startJets">Start waterjet demo</button>');
+    $('startJets').onclick=()=>{closeDialog();paused=false;demo(true);launchTrial(true)};
+  }],
   ['Restore Aster 12','RefreshCw',()=>{showDialog('Restore the demo vessel?','<p>This replaces the current vessel and resets the trial. Unsaved changes will be lost.</p><button class="primary" id="restore">Restore Aster 12</button>');$('restore').onclick=()=>{closeDialog();demo()}}],
   null,['About Keel','Info',about]
 ]);
@@ -337,7 +354,9 @@ function simulate(){
   if(!Number.isFinite(body.pos.lengthSq()+body.v.lengthSq()+body.omega.lengthSq())||body.v.length()>250||body.omega.length()>100){
     paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
   }
+  sound.capture(body);
   spray.step(dt,body,sea,boat,env);
+  driveSpray.step(dt,body,sea,drives,env);
   if(elapsed+1e-6>=rec.next)rec.add(readings(body,pilot.input,elapsed,drives,env));
 }
 function frame(now){
@@ -352,22 +371,24 @@ function frame(now){
   if(!count)drives.update(0,body,sea,pilot.input);
   external.poll();
   syncHull();
-  wake.visible=!env.xray;wake.update(count*dt,body,sea,boat);
+  wake.visible=!env.xray;wake.update(count*dt,body,sea,boat,driveSpray);
   const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
   if(pilot.snap)cine.reset();
   pilot.aim(camera,real,group,body,boat,cover,env.xray,sea);
   clouds.update(env,elapsed,now);
   spray.draw(sea,renderer.domElement.height,env.xray,env.sprayGain);
+  driveSpray.draw(sea,renderer.domElement.height,env.xray,env.driveSprayGain);
   if(!env.xray)sea.cutout.update(body,boat);
   sea.uniforms.contourWake.value=contours&&env.interaction&&!env.xray;
   hullLight.update(env);
   sea.draw(camera,body.pos,renderer,boat);
   const depth=sea.uniforms.eyeDepth.value;
-  if(depth>0)spray.mesh.visible=false;
+  if(depth>0)spray.mesh.visible=driveSpray.mesh.visible=false;
   cine.render(renderer,sea,camera,group,{
     time:elapsed,delta:real,mode:pilot.mode,shot:pilot.mode===6?pilot.shot:null,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur
   });
+  sound.update({body,boat,drives,sea,env,camera,pilot,dt:real,paused:paused||modal.open,driveSpray});
   const card=$('wakeReadout');
   card.hidden=!sea.uniforms.contourWake.value||depth>0;
   if(!card.hidden&&!active&&now-lastPanel>63){
@@ -382,6 +403,7 @@ function frame(now){
   if(now-lastPanel>63||queued>0){
     const r=readings(body,pilot.input,elapsed,drives,env);
     instruments(r,pilot,env);
+    $('soundPrompt').hidden=!['locked','suspended','interrupted'].includes(sound.state);
     tickUI?.(r);
     const isNight=env.hour>18.3||env.hour<5.7;
     if(isNight!==night){night=isNight;$('dayIcon').innerHTML=icon(night?'Moon':'Sun')}
@@ -391,23 +413,24 @@ function frame(now){
   }
   $('startup').hidden=true;requestAnimationFrame(frame);
 }
-// Only the welcome demonstration starts under way. Real panel forces create
+// Only the demonstrations start under way. Real panel forces create
 // the initial wake. Reset, imports and opened projects start at rest.
 demo();
-function launchTrial(){
+function launchTrial(jets=false){
   env.wave=.1;env.wind=2.8;
   environment();
   pilot.launch=true;
-  pilot.held=pilot.input.throttle=.53;
-  body.v.z=-8;
+  pilot.held=pilot.input.throttle=jets?.90:.53;
+  body.v.z=jets?-10:-8;
   body.prime(sea);
   aero.apply(null,body,env,sea);
   rec.reset();
   rec.add(readings(body,pilot.input,0,drives,env));
-  setContours(true);
+  setContours(!jets);
+  if(jets)view(9);
   for(let i=0;i<120;i++){
     simulate();
-    if(i%6===5)wake.update(6*dt,body,sea,boat);
+    if(i%6===5)wake.update(6*dt,body,sea,boat,driveSpray);
   }
   syncHull();
 }

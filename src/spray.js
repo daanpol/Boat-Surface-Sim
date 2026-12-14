@@ -46,7 +46,11 @@ void main(){
   float streak=velocityMist.w<.5 ? min(3.6*width,speed*.008) : 0.;
   // Thin sheets open along the projected ejection direction. When seen
   // end on they foreshorten into patches of aerated water.
-  if(velocityMist.w>1.5)streak=min(2.6*width,speed*.059);
+  #ifdef DRIVE_SPRAY
+    if(velocityMist.w>1.5)streak=min(1.2*width,speed*.033);
+  #else
+    if(velocityMist.w>1.5)streak=min(2.6*width,speed*.059);
+  #endif
   float stretch=width+streak;
   coord=2.*position.xy;
   p.xy+=.5*(across*width*coord.x+along*stretch*coord.y);
@@ -81,7 +85,14 @@ void main(){
     vec2 p=vec2(4.3*x,1.3*t)+style.y*61.;
     float jets=.62*noise2(p)+.38*noise2(2.7*p);
     float mask=(1.-smoothstep(.15,1.,abs(x)))*(1.-r2);
-    opacity=mask*(.28+.72*smoothstep(.22,.62,jets));
+    #ifdef DRIVE_SPRAY
+      // The coherent stream frays into filaments and diffuse droplets.
+      vec2 fine=vec2(12.,7.)*coord+style.y*75.;
+      float scatter=noise2(fine)*.6+noise2(fine*2.7)*.4;
+      opacity=mask*(.16+.84*smoothstep(.2,.72,jets))*smoothstep(.13,.60,scatter);
+    #else
+      opacity=mask*(.28+.72*smoothstep(.22,.62,jets));
+    #endif
   }else if(style.z>.5){
     vec2 p=coord*3.1+style.y*177.;
     float cloud=.58*noise2(p)+.29*noise2(p*2.7)+.13*noise2(p*6.4);
@@ -95,11 +106,11 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-function makeMesh(){
+function makeMesh(name,capacity){
   const geo=new T.InstancedBufferGeometry();
   const plane=new T.PlaneGeometry(1,1);
   geo.setIndex(plane.index);geo.setAttribute('position',plane.attributes.position);
-  const buffer=new T.InstancedInterleavedBuffer(new Float32Array(limit*10),10);
+  const buffer=new T.InstancedInterleavedBuffer(new Float32Array(capacity*10),10);
   buffer.setUsage(T.DynamicDrawUsage);
   geo.setAttribute('originSize',new T.InterleavedBufferAttribute(buffer,4,0));
   geo.setAttribute('velocityMist',new T.InterleavedBufferAttribute(buffer,4,4));
@@ -110,24 +121,23 @@ function makeMesh(){
     transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
     side:T.DoubleSide,forceSinglePass:true});
   const mesh=new T.Mesh(geo,mat);
-  mesh.name='Bow spray';
+  mesh.name=name;
   mesh.frustumCulled=false;mesh.renderOrder=5;
   return {mesh,buffer};
 }
 
-export class BowSpray{
-  constructor(scene){
-    const {mesh,buffer}=makeMesh();
+export class SprayPool{
+  constructor(scene,name,capacity){
+    const {mesh,buffer}=makeMesh(name,capacity);
     this.mesh=mesh;this.buffer=buffer;
     scene.add(mesh);
-    this.forward=new T.Vector3();
-    this.edges=[];
-    this.particles=Array.from({length:limit},()=>({}));
+    this.particles=Array.from({length:capacity},()=>({}));
     this.retired=[];
-    this.water={};this.jet={};this.reset();
+    this.water={};
+    this.clearPool();
   }
 
-  reset(){
+  clearPool(){
     this.seed=0x5badbeef;
     this.count=this.credit=this.emissions=0;
     this.pulse=this.intensity=0;
@@ -139,6 +149,17 @@ export class BowSpray{
   random(){
     this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
     return this.seed/4294967296;
+  }
+
+  reserve(count){
+    const excess=this.count+count-this.particles.length;
+    if(excess>0){
+      const pool=this.particles;
+      for(let i=0;i<excess;i++)this.retired[i]=pool[i];
+      pool.copyWithin(0,excess,this.count);
+      this.count-=excess;
+      for(let i=0;i<excess;i++)pool[this.count+i]=this.retired[i];
+    }
   }
 
   _advance(dt,sea,env){
@@ -162,13 +183,52 @@ export class BowSpray{
       // buffer also hides particles overtaken by a crest during ascent.
       if(d.vy<0 && d.y<d.waterY+.5*(env.wave??0)+.04){
         sea.sample(d.x,d.z,this.water);
-        if(d.y<=this.water.h)continue;
+        if(d.y<=this.water.h){this.onHit?.(d);continue}
       }
       if(live!==i){drops[i]=drops[live];drops[live]=d}
       live++;
     }
     this.count=live;
   }
+
+  draw(sea,height,xray,gain=1){
+    gain=clamp(gain,0,2);
+    this.mesh.visible=!xray && this.count>0 && gain>0;
+    this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
+    if(!this.mesh.visible)return;
+    const uniforms=this.mesh.material.uniforms;
+    const day=sea.uniforms.day.value,dusk=sea.uniforms.dusk.value;
+    uniforms.tint.value.set(.94,.988,1).multiplyScalar(.056+.98*day)
+      .lerp(sunset,dusk*.69);
+    uniforms.bufferHeight.value=height;
+    const out=this.buffer.array,size=Math.sqrt(gain);
+    for(let j=0,i=0;j<this.count;j++,i+=10){
+      const d=this.particles[j],age=d.age/d.life;
+      out[i]=d.x;out[i+1]=d.y;out[i+2]=d.z;
+      out[i+3]=d.diameter*(d.mist ? .72+age*1.48 : d.sheet ? .75+age : 1-.34*age)*size;
+      out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?2:d.mist;
+      out[i+8]=gain*d.alpha*(1-smoothstep(age,d.mist ? .10 : d.sheet ? .18 : .52,1));out[i+9]=d.seed;
+    }
+    this.buffer.clearUpdateRanges();
+    this.buffer.addUpdateRange(0,10*this.count);
+    this.buffer.needsUpdate=true;
+  }
+
+  dispose(){
+    this.mesh.removeFromParent();
+    this.mesh.geometry.dispose();this.mesh.material.dispose();
+    this.reset();
+  }
+}
+
+export class BowSpray extends SprayPool{
+  constructor(scene){
+    super(scene,'Bow spray',limit);
+    this.forward=new T.Vector3();
+    this.edges=[];
+    this.jet={};
+  }
+  reset(){this.clearPool()}
 
   // Keep the full set of wet edges in the distribution even for a very
   // detailed hull. The finite particle budget is shared among both sides.
@@ -288,14 +348,7 @@ export class BowSpray{
     const count=Math.min(208,Math.floor(this.credit));
     this.credit-=Math.floor(this.credit);
     if(!count)return;
-    const excess=this.count+count-limit;
-    if(excess>0){
-      const pool=this.particles;
-      for(let i=0;i<excess;i++)this.retired[i]=pool[i];
-      pool.copyWithin(0,excess,this.count);
-      this.count-=excess;
-      for(let i=0;i<excess;i++)pool[this.count+i]=this.retired[i];
-    }
+    this.reserve(count);
     // Stratified sampling. Include fully wetted panel loads by spreading
     // their burst across the active edges. Bias toward individual edges
     // with a high local impulse or newly immersed area.
@@ -316,33 +369,5 @@ export class BowSpray{
     }
   }
 
-  draw(sea,height,xray,gain=1){
-    gain=clamp(gain,0,2);
-    this.mesh.visible=!xray && this.count>0 && gain>0;
-    this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
-    if(!this.mesh.visible)return;
-    const uniforms=this.mesh.material.uniforms;
-    const day=sea.uniforms.day.value,dusk=sea.uniforms.dusk.value;
-    uniforms.tint.value.set(.94,.988,1).multiplyScalar(.056+.98*day)
-      .lerp(sunset,dusk*.69);
-    uniforms.bufferHeight.value=height;
-    const out=this.buffer.array,size=Math.sqrt(gain);
-    for(let j=0,i=0;j<this.count;j++,i+=10){
-      const d=this.particles[j],age=d.age/d.life;
-      out[i]=d.x;out[i+1]=d.y;out[i+2]=d.z;
-      out[i+3]=d.diameter*(d.mist ? .72+age*1.48 : d.sheet ? .75+age : 1-.34*age)*size;
-      out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?2:d.mist;
-      out[i+8]=gain*d.alpha*(1-smoothstep(age,d.mist ? .10 : d.sheet ? .18 : .52,1));out[i+9]=d.seed;
-    }
-    this.buffer.clearUpdateRanges();
-    this.buffer.addUpdateRange(0,10*this.count);
-    this.buffer.needsUpdate=true;
-  }
-
-  dispose(){
-    this.mesh.removeFromParent();
-    this.mesh.geometry.dispose();this.mesh.material.dispose();
-    this.reset();
-  }
 }
 const sunset=new T.Vector3(.97,.64,.41);

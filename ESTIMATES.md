@@ -1,6 +1,6 @@
-# KEEL 8 · Methods behind the estimates
+# KEEL 9 · Methods behind the estimates
 
-KEEL 8 retains the KEEL 6 equations and adds rendering and camera controls. The version 6 steering results below apply to this build as well.
+KEEL 9 keeps the KEEL 6 hull and propulsion equations. Spray and sound use the resulting motion and loads. The version 6 steering results below apply to this build as well.
 
 The Aster 12 examples are engineering estimates for comparing settings. No model-basin trials, hull pressure sensors or measured turn records were supplied for Aster. The program does not establish structural design loads, local pressures or safe operating limits.
 
@@ -10,7 +10,7 @@ After installing dependencies, run the following from the source directory.
 
 ```sh
 node tests/estimates.mjs --csv
-node --test tests/lateral.test.js tests/aero.test.js tests/spray.test.js
+node --test tests/lateral.test.js tests/aero.test.js tests/spray.test.js tests/drive-spray.test.js
 ```
 
 The first command recreates `examples/Aster-estimates.csv` with 4,800 samples. The second runs the turn, checks the wind polar and exercises the spray model. Each unsteered wave run starts at rest on the north heading. After 10 seconds of acceleration, the program records 20 seconds at 60 Hz. The twin sterndrives sit at ±0.61 m with 82% power command, no drive trim input and hull interaction enabled. Air at 8 m/s travels south. The wave runs use significant height 1.25 m, peak period 4.7 s, choppiness 90% and steepness 0.72. The calm run retains the wind. These are short, deterministic histories. No statistical return period or safety margin can be inferred from them.
@@ -117,3 +117,12 @@ Both builds start from rest with the 8,500 kg Aster, twin sterndrives at ±0.61 
 The radius estimate divides horizontal speed by the magnitude of angular velocity about the vertical in radians per second. It assumes a steady turn with constant sideslip. It does not measure tactical diameter. Version 6 trades some speed for the tighter turn. At 100% throttle the largest ground-track slip during the 15 s turn is 14.49° and peak heel is 11.87°. The earlier version is included as a recorded comparison. The tests reproduce the current build.
 
 Calibration requires measured leg geometry, thrust and angle settings, heading, speed through water, heading rate, course over ground and current for turns in both directions. The results describe this simulation only.
+
+## Drive discharge estimates
+
+The renderer samples water elevation and velocity at each moving outlet. The inlet immersion and thrust come from the drive calculation. The projected forward speed through that water is U, limited to non-negative values. The effective outlet area A uses the model's nozzle radius of 0.153 m or propeller radius of 0.194 m, scaled with the drive hardware. Water density ρ is the project setting.
+
+- For the jet, a uniform axial outlet velocity V gives a mass flow of ρ A V. Solving T = ρ A V (V − U) for the positive root gives V = U/2 + √(U²/4 + T/(ρ A)). The estimate uses the pump thrust before bucket deflection. The bucket redirects a fraction of this stream.
+- For the sterndrive, the ideal actuator disk velocity is (V + U)/2. Substitution gives a far wake velocity V = √(U² + 2T/(ρ A)). Here T is the magnitude of the propeller thrust.
+
+These speeds set the scale for particle launch. Plume angle, break-up, entrainment, immersion attenuation, drag, visual density and the split into reverse fans are empirical. The emission rate is bounded across all drives. World-space droplets inherit the outlet motion, then follow gravity and linear drag toward the wind. A sample of re-entry events seeds short-lived foam. The renderer does not resolve real jet geometry, cavitation or a two-phase free surface. The discharge adds no second thrust or pressure load to the hull. No plume dimensions have been validated against a physical boat.

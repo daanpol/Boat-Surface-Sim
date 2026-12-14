@@ -40,11 +40,20 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 
 #cameraDepth{color:var(--a);font:500 12px Plex,monospace;white-space:nowrap}
 #options{color:#d5e0e9}
+#skybar #soundPrompt{color:var(--a);border-color:#64edd86b}
+@media(max-width:510px),(min-width:741px) and (max-width:1060px){
+ #soundPrompt span{display:none}
+ #skybar #soundPrompt{width:36px;padding:0}
+}
+#soundHeader{justify-content:flex-start;gap:10px}
+#panel #soundHeader h3{margin:0}
+#soundStatus{font-size:12px;color:var(--a)}
+#soundToggle{margin-left:auto;min-width:74px;padding:0 10px;height:32px}
 #colourPrecision{font:500 13px/1.5 Plex,monospace;color:var(--a)}
 #blurPresets button.on{color:var(--a);background:#19393f}
-#set-blur{height:24px;margin:0;background-size:100% 4px;background-position:center;background-repeat:no-repeat;touch-action:pan-y}
-#set-blur::-webkit-slider-thumb{height:16px;width:16px}
-#set-blur::-moz-range-thumb{height:16px;width:16px}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain){height:24px;margin:0;background-size:100% 4px;background-position:center;background-repeat:no-repeat;touch-action:pan-y}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain)::-webkit-slider-thumb{height:16px;width:16px}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain)::-moz-range-thumb{height:16px;width:16px}
 @media(max-width:1100px){
  #options span{display:none}
  #options,#help{padding:0;width:36px}

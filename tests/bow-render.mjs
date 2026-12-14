@@ -31,7 +31,7 @@ const snap=async(name,steps=1)=>{
     return [document.querySelector('#clock').textContent,document.querySelector('#knots').textContent,window.particles]
   },steps);
   console.log(name,data);
-  if(['idle','inspection','reset'].includes(name))assert.equal(data[2],0);
+  if(['idle','inspection','reset','hidden drives','coasting'].includes(name))assert.equal(data[2],0);
   else assert.ok(data[2]>50&&data[2]<=3072);
   return data[2];
 };
@@ -39,7 +39,11 @@ try{
  await page.goto(new URL('../Keel.html',import.meta.url).href);
  await page.evaluate(()=>{window.mainTick(window.t+=100);document.querySelector('#restart').click();document.querySelector('[data-id="waves"]').click()});
  await snap('idle');
- await page.evaluate(()=>{document.querySelector('#close').click()});
+ await page.evaluate(()=>{
+   const gain=document.querySelector('#set-driveSprayGain');
+   gain.value=0;gain.dispatchEvent(new Event('input'));
+   document.querySelector('#close').click();
+ });
  await page.keyboard.down('w');
  await snap('cruise',87);
  await page.evaluate(()=>{document.querySelector('[data-id="waves"]').click();
@@ -59,5 +63,29 @@ try{
  assert.equal(await snap('resumed view'),sailing);
  await page.keyboard.press('r');
  await snap('reset');
+ // Isolate each emitter so an unrelated instanced draw cannot pass this test.
+ const spray=async(bow,drive)=>page.evaluate(([bow,drive])=>{
+   document.querySelector('[data-id="waves"]').click();
+   for(const [key,value] of [['sprayGain',bow],['driveSprayGain',drive]]){
+     const f=document.querySelector('#set-'+key);f.value=value;f.dispatchEvent(new Event('input'));
+   }
+   document.querySelector('#close').click();
+ },[bow,drive]);
+ await spray(0,1);
+ await page.keyboard.press('Space');await page.keyboard.down('w');
+ await snap('sterndrives',38);await page.keyboard.up('w');
+ await page.locator('#project').click();
+ await page.getByRole('button',{name:'Waterjet demo',exact:true}).click();
+ await page.locator('#startJets').click();
+ assert.equal(await page.locator('#cameraName').textContent(),'Stern view');
+ await page.keyboard.press('Space');
+ await spray(0,1);
+ const jets=await snap('twin jets');
+ assert.ok(jets>900);
+ await spray(0,0);await snap('hidden drives');
+ await spray(0,2);assert.equal(await snap('restored jets'),jets);
+ await page.keyboard.press('Space');await page.keyboard.press('b');
+ await snap('bucket',20);
+ await page.keyboard.press('n');await snap('coasting',42);
  assert.deepEqual(errors,[]);
 }finally {await b.close()}

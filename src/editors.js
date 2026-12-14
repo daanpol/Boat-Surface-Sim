@@ -19,17 +19,56 @@ function bind(key,env,update,format){
   el.oninput=()=>{env[key]=Number(el.value);refresh();update(key)};
   refresh();return refresh;
 }
-export function renderOptions(env,cine){
+const unmutedLevels=new WeakMap();
+export function renderOptions(env,cine,sound){
   $('editor').innerHTML=`
-    <h3>Camera effects</h3>
+    <div class="split" id="soundHeader">
+      <h3>Sound</h3><output id="soundStatus"></output>
+      <button class="soft" id="soundToggle">Enable sound</button>
+    </div>
+    ${slider('volume','Master volume',0,1,.01,env.volume)}
+    ${slider('engineVolume','Engines',0,1,.01,env.engineVolume)}
+    ${slider('waterVolume','Water &amp; wind',0,1,.01,env.waterVolume)}
+    <hr><h3>Camera effects</h3>
     ${slider('blur','Motion blur strength',0,2,.05,env.blur)}
     <div class="seg" id="blurPresets" role="group" aria-label="Motion blur presets">
       <button>Off</button><button>Default</button><button>Strong</button>
     </div>
-    <p>Adjust from 0% to 200% while underway. The instruments stay sharp. Save the project to keep this setting.</p>
+    <p>Blur affects the view, keeping instruments sharp. Save the project to keep your settings.</p>
     <hr><h3>Colour precision</h3>
     <output id="colourPrecision"></output>
     <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
+  const toggle=$('soundToggle'),status=$('soundStatus');
+  let willMute=false;
+  function updateSound(){
+    const state=sound.state,muted=!env.volume||(!env.engineVolume&&!env.waterVolume);
+    const label=state==='unavailable'?'Unavailable':muted?'Muted':
+      state==='running'?'On':state==='locked'?'Off':'Paused';
+    if(status.textContent!==label)status.textContent=label;
+    // Audio can unlock on pointerdown. Keep the original action until click.
+    if(toggle.matches(':active'))return;
+    willMute=state==='running'&&!muted;
+    const action=muted?'Unmute':willMute?'Mute':'Enable sound';
+    if(toggle.textContent!==action)toggle.textContent=action;
+    toggle.hidden=state==='unavailable';
+  }
+  const levels=['volume','engineVolume','waterVolume'].map(key=>
+    bind(key,env,updateSound,v=>Math.round(v*100)+'%'));
+  toggle.onclick=()=>{
+    if(willMute){
+      unmutedLevels.set(env,env.volume);
+      env.volume=0;
+    }else{
+      if(!env.volume)env.volume=unmutedLevels.get(env)??defaults.volume;
+      if(!env.engineVolume&&!env.waterVolume){
+        env.engineVolume=defaults.engineVolume;
+        env.waterVolume=defaults.waterVolume;
+      }
+      sound.unlock();
+    }
+    levels.forEach(refresh=>refresh());
+    updateSound();
+  };
   const presets=[0,defaults.blur,1.5];
   const buttons=$('blurPresets').querySelectorAll('button');
   const select=()=>buttons.forEach((button,i)=>{
@@ -44,7 +83,10 @@ export function renderOptions(env,cine){
   });
   select();
   const precision=$('colourPrecision');
-  const update=()=>{if(precision.textContent!==cine.formatLabel)precision.textContent=cine.formatLabel};
+  const update=()=>{
+    updateSound();
+    if(precision.textContent!==cine.formatLabel)precision.textContent=cine.formatLabel;
+  };
   update();
   return update;
 }
@@ -54,7 +96,8 @@ export function waves(env,sea,change,external,body){
     <div class="split"><h3>Sea state</h3><span style="color:var(--a);font-size:12px">${external.enabled?'External grid':'Gerstner waves'}</span></div>
     <div class="seg">${presets.map(([n])=>'<button>'+n+'</button>').join('')}</div>
     <button class="soft" id="headSeas">Head seas · Spray test</button>
-    ${slider('sprayGain','Spray visibility',0,2,.05,env.sprayGain)}
+    ${slider('sprayGain','Bow spray',0,2,.05,env.sprayGain)}
+    ${slider('driveSprayGain','Stern spray &amp; rooster tail',0,2,.05,env.driveSprayGain)}
     ${slider('wave','Significant height',0,8,.05,env.wave)}
     ${slider('period','Peak period',1.5,18,.1,env.period)}
     ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
@@ -63,7 +106,7 @@ export function waves(env,sea,change,external,body){
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}
     <p id="slipAlert" class="warn" hidden>Low grip can let the stern slide out in hard turns. Aster 12 uses 100% as its baseline.</p>
-    <p>Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray visibility leaves the forces unchanged.</p>
+    <p>Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Both spray sliders affect visibility only.</p>
     <hr><h3>Wind &amp; direction</h3>
     ${slider('wind','Wind speed',0,40,.1,env.wind)}
     ${slider('direction','Wave travel bearing',0,359,1,env.direction)}
@@ -101,6 +144,7 @@ export function waves(env,sea,change,external,body){
   const refreshWind=bind('windDirection',env,input,bearing);
   $('set-windDirection').disabled=env.windLinked;
   bind('sprayGain',env,()=>{},percent);
+  bind('driveSprayGain',env,()=>{},percent);
   bind('grip',env,input,percent);
   bind('airCdFront',env,input,v=>v.toFixed(2));
   bind('airCdAft',env,input,v=>v.toFixed(2));

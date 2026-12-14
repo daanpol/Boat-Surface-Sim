@@ -145,6 +145,10 @@ try{
   await page.mouse.move(580,450,{steps:4});await page.mouse.up();
   const angled=await frame(2);
   assert.ok(distance(angled.look,bow.look)>.1,'Bow view can orbit the contact point');
+  await key('c');
+  const stern=await frame(1,true);
+  assert.equal(stern.mode,'Stern view');
+  assert.ok(stern.pos[1]>0&&Math.abs(stern.fov-40)<.001);
   await key('c');assert.equal((await frame()).mode,'Orbit camera');
   await page.keyboard.down('PageDown');
   const below=await frame(7,true);
@@ -160,6 +164,8 @@ try{
   await page.evaluate(()=>{window.pad.buttons[3].value=1});
   assert.equal((await frame()).mode,'Bow view');
   await page.evaluate(()=>{window.pad.buttons[3].value=0});await frame();
+  await key('c');
+  assert.equal((await frame()).mode,'Stern view');
   await key('c');assert.equal((await frame()).mode,'Orbit camera');
   await pick('Flyby');
   const paused=await frame(1,true);

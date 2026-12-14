@@ -226,7 +226,9 @@ function buildUnit(parent, d, scale, materials) {
   fixed.add(arrow);
   root.position.set(d.x,d.y,d.z);
   marker.visible = arrow.visible = false;
-  return { root, joint, rotor, gate, arrow, marker, scale };
+  // Keep force application and the spray source on the same joint.
+  const outlet=d.type==='jet' ? v(0,0,.323) : d.type==='stern' ? rotor.position : v();
+  return { root, joint, rotor, gate, arrow, marker, scale, outlet };
 }
 
 function finishes() {
@@ -295,7 +297,7 @@ export class Drives {
     this._clear();
     this.items = items;
     this.units = items.map(d => buildUnit(this.group,d,scaleOf(boat),this.materials));
-    this.telemetry = items.map(() => ({thrust:0,immersion:0,bucket:0,trim:0,steer:0,legSide:0,legWet:0,yawMoment:0}));
+    this.telemetry = items.map(() => ({thrust:0,streamThrust:0,immersion:0,bucket:0,trim:0,steer:0,legSide:0,legWet:0,yawMoment:0}));
     this.select(this.selected);
   }
 
@@ -409,7 +411,7 @@ export class Drives {
       const d = this.items[i], g = this.units[i], t = this.telemetry[i];
       const plate = d.type==='ducktail', jet=d.type==='jet', motor=d.type==='electric';
       this.stat=t;
-      t.thrust=t.immersion=t.legSide=t.legWet=t.yawMoment=0;
+      t.thrust=t.streamThrust=t.immersion=t.legSide=t.legWet=t.yawMoment=0;
       t.steer = (plate || motor) ? 0 : clamp(d.steer * steering,-65,65);
       t.trim = plate ? clamp(d.trim,-30,45) :
         d.type==='stern' ? clamp(d.trim+(input.trim || 0),-20,45) : 0;
@@ -436,7 +438,7 @@ export class Drives {
       if (!jet && !motor && demand < 0) demand *= 0.72;
       axis.set(0,0,-1).applyQuaternion(g.joint.quaternion);
       if (motor) localPoint.set(0,0,0);
-      else localPoint.set(0,jet ? 0 : -0.51, jet ? 0.323 : 0.403)
+      else localPoint.copy(g.outlet)
         .applyQuaternion(g.joint.quaternion).add(g.joint.position);
       if(g.marker.visible) {
         g.arrow.position.copy(localPoint);
@@ -453,6 +455,10 @@ export class Drives {
       // Smooth disk wetting and ventilation approximation at the free surface.
       t.immersion = smoothstep(depth, -radius, 1.15*radius);
       if (jet && d.enabled && t.immersion) {
+        // A running impeller still discharges at the bucket's neutral
+        // position. Keep the gross flow estimate separate from net force.
+        t.streamThrust = Math.max(0,d.thrust)*Math.abs(command)*t.immersion /
+          Math.hypot(1,Math.max(0,deltaV.dot(axis))/11);
         // A jet turns its nozzle. Its intake stays aligned with the hull.
         const sideSpeed = deltaV.dot(this.transverse);
         const speed = Math.hypot(sideSpeed,deltaV.dot(this.longitudinal));
@@ -472,6 +478,7 @@ export class Drives {
       const crossFlow = side ? Math.max(0,deltaV.lengthSq()-deltaV.dot(axis)**2) : 0;
       const factor = 1 / Math.sqrt(1 + (advance/u0)**2 + crossFlow/16);
       t.thrust = Math.max(0,d.thrust) * demand * factor * t.immersion;
+      if(d.type==='stern')t.streamThrust=Math.abs(t.thrust);
       arm.copy(localPoint);
       this._apply(t.thrust);
     }

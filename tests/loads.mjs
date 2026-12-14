@@ -117,7 +117,7 @@ try {
 
   // Steer into a short head sea, then verify both the sampled loads and
   // the ability to disable the extra lateral force without stopping the run.
-  const settings={sprayGain:1.5,airCdFront:1.1,airCdAft:.95,airCdSide:1.3,grip:1.2,windDirection:90};
+  const settings={sprayGain:1.5,driveSprayGain:1.3,airCdFront:1.1,airCdAft:.95,airCdSide:1.3,grip:1.2,windDirection:90};
   for(const [k,v] of Object.entries(settings))await set(k,v);
   await click('#headSeas');
   await check('wave',1.25);await check('direction',180);await check('windDirection',90);
@@ -143,20 +143,27 @@ try {
   assert.equal(rows.at(-1).grip_N,0);
 
   await panel('waves');await set('grip',settings.grip);
+  const levels={volume:.42,engineVolume:.87,waterVolume:.29};
+  await panel('options');
+  for(const [k,v] of Object.entries(levels))await set(k,v);
   await click('#project');
   const bytes=await download(()=>page.getByRole('button',{name:'Save project',exact:true}).click());
   const files=unzipSync(bytes),config=JSON.parse(strFromU8(files['keel.json']));
   assert.equal(config.env.windLinked,false);
-  for(const [k,v] of Object.entries(settings))assert.equal(config.env[k],v,k);
-  for(const k of [...Object.keys(settings),'windLinked'])delete config.env[k];
+  for(const [k,v] of Object.entries({...settings,...levels}))assert.equal(config.env[k],v,k);
+  for(const k of [...Object.keys(settings),...Object.keys(levels),'windLinked'])delete config.env[k];
   config.name='Legacy loads trial';files['keel.json']=strToU8(JSON.stringify(config));
   await upload(zipSync(files),config.name);
   assert.ok(await page.isChecked('#windLinked'));
-  await check('windDirection',180);await check('grip',1);await check('sprayGain',1);
+  await check('windDirection',180);await check('grip',1);await check('sprayGain',1);await check('driveSprayGain',1);
   await check('airCdFront',.55);await check('airCdAft',.6);await check('airCdSide',.9);
+  await panel('options');
+  await check('volume',.55);await check('engineVolume',.8);await check('waterVolume',.75);
   await upload(bytes,'Aster 12');
   assert.equal(await page.isChecked('#windLinked'),false);
   for(const [k,v] of Object.entries(settings))await check(k,v);
+  await panel('options');
+  for(const [k,v] of Object.entries(levels))await check(k,v);
   assert.deepEqual(errors,[]);
   console.log('Spray pixels brightened',brighter,'of',clear.length);
   console.log('Apparent wind, aerodynamic forces, lateral grip, bow loads, CSV and project compatibility passed.');

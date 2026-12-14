@@ -233,7 +233,7 @@ export class Wake {
     }
   }
 
-  update(dt,body,sea,boat){
+  update(dt,body,sea,boat,driveSpray){
     const material=sea.water?.material;
     if(material!==this.material)this._install(material);
     this.rect.z=this.visible&&this.span?1/this.span:0;
@@ -276,7 +276,7 @@ export class Wake {
     for(let i=0;!this.used&&i<body.bowCount;i++){
       if(body.bowContacts[i].vy<-.32*Math.sqrt(clamp(b/3.5,.13,4))){strike=true;break}
     }
-    if(!this.used&&!strike){
+    if(!this.used&&!strike&&!driveSpray?.active){
       this.rect.z=this.span=0;
       this.dirty=false;
       return;
@@ -312,6 +312,7 @@ export class Wake {
             glow*(.53+.27*Math.cos(5.8*u)),glow*.84,glow*.85,glow*.74);
       }
     }
+    driveSpray?.stampWake(this);
     this.mask.needsUpdate=true;
   }
 
