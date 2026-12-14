@@ -33,6 +33,16 @@ try {
       }
       return source.call(this,shader,code);
     };
+    const arrays=gl.drawArrays;
+    gl.drawArrays=function(...args){
+      // Keep diagnostic mask values exact through the final atmospheric
+      // composite. The measured frames still include the full fog pass.
+      if(args[2]===3){
+        const loc=this.getUniformLocation(this.getParameter(this.CURRENT_PROGRAM),'airEnabled');
+        if(loc)this.uniform1i(loc,window.mask?0:1);
+      }
+      return arrays.apply(this,args);
+    };
     gl.drawElements=function(...args){
       if(args[1]===3*165888){
         const loc=this.getUniformLocation(this.getParameter(this.CURRENT_PROGRAM),'rangeTest');

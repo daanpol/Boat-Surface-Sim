@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {AirVolume,airResolve} from './air-volume.js';
 
 // Colour precision is the number of bits PER component. Blended particles
 // and glass require EXT_float_blend in addition to colour renderability.
@@ -58,6 +59,7 @@ uniform vec2 pixels;
 uniform float shutterScale;
 uniform bool inspectView;
 uniform int displayCurve;
+${airResolve}
 // Three supplies the reference AgX and Khronos PBR Neutral transforms.
 // Keep the exposure uniform separate from the renderer's material lighting.
 #define toneMappingExposure photoScale
@@ -136,7 +138,7 @@ void main(){
   }
   // Integrate light before compressing highlights. The following chunk is
   // the single conversion from linear display RGB to the output transfer.
-  gl_FragColor=vec4(displayColour(colour),1.);
+  gl_FragColor=vec4(displayColour(aerial(colour)),1.);
   #include <colorspace_fragment>
 }`;
 
@@ -189,6 +191,7 @@ export class Cinema {
     const U=value=>({value});
     this.uniforms={linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
       worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
+      airEnabled:U(false),airVolume:U(null),airSize:U(new T.Vector2()),nearOverRange:U(0),
       pixels:U(this.size),shutterScale:U(0),inspectView:U(false),displayCurve:U(1),photoScale:U(1)};
     const tri=new T.BufferGeometry();
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
@@ -212,6 +215,14 @@ export class Cinema {
     const submerged=sea.uniforms.eyeDepth.value>0;
     const u=this.uniforms;
     u.sceneDepth.value=submerged?sea.column.target.depthTexture:this.target.depthTexture;
+    u.airEnabled.value=!state.inspect&&!submerged;
+    if(u.airEnabled.value){
+      this.air??=new AirVolume(this.format,sea.uniforms);
+      this.air.render(renderer,camera,u.sceneDepth.value,this.size,sea);
+      u.airVolume.value=this.air.target.texture;
+      u.airSize.value.set(this.air.target.width,this.air.target.height);
+      u.nearOverRange.value=camera.near/(camera.far-camera.near);
+    }
     u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,{...state,submerged});
     u.inspectView.value=state.inspect;
     u.displayCurve.value=state.toneMap==='off'?0:state.toneMap==='neutral'?2:1;
@@ -219,7 +230,7 @@ export class Cinema {
     renderer.render(this.screen,this.camera);
   }
   dispose(){
-    this.target.dispose();
+    this.air?.dispose();this.target.dispose();
     this.screen.geometry.dispose();this.screen.material.dispose();
   }
 }

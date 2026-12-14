@@ -1,20 +1,28 @@
-# Keel 10 · Boat simulator
+# Keel 11 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
+**Lighting → Atmosphere → Sun shafts** moves the sun to 17:30, selects broken cumulus and sets a light layer of sea fog. Look toward the setting sun in Orbit. For a comparison at the same instant, pause with Space and change **God rays** from 160% to 0%. The [sun shafts trial](examples/Aster-Sunshafts.keel) starts with these atmospheric conditions.
+
+![Sun shafts through the clouds above Aster 12](examples/Sunshafts.png)
+
+**Lighting → Weather** offers Dry, Drizzle, Rain and Thunderstorm. The [thunderstorm trial](examples/Aster-Thunderstorm.keel) includes 48 mm/h rain and 17 m/s wind across the swell. It opens paused. **Thunderstorm includes intermittent flashes.** Lightning starts off in the default scene. Set Lightning to 0% to retain rain without flashes or thunder.
+
+![A lightning strike over the water](examples/Thunderstorm.png)
+
 **Waves → Storm** sets a 4.5 m significant wave height, a 9 s peak period and 23 m/s wind. Look across the wave tops in Stern view. **Wind-blown crest spray** controls the airborne streaks and mist from 0% to 200% independently of the bow and drive spray. The [crosswind trial](examples/Aster-Storm.keel) includes these sea conditions with wind blowing across the waves.
 
 ![Aster 12 climbing a wave with wind blowing spray from nearby crests](examples/Storm.png)
 
-**Lighting** controls the cloud formation, detail, coverage, exposure and tone mapping. The default is High detail with AgX filmic at 0 EV. The opening orbit sits slightly lower to show more sky.
+**Lighting** controls the cloud formation, detail, coverage, exposure and tone mapping. The default is High detail with AgX filmic at 0 EV. The weather presets preserve the wave height, period and wind settings.
 
 **Waterjet demo** opens from the vessel name in the top bar. Save your design first. The demo loads Aster 12 with twin jets at 90% throttle in **Stern view**. Press B on the keyboard or Xbox controller to deploy the reverse buckets. Press B again to restore the rooster tails. Press N to coast.
 
 ![Aster 12 with both waterjets running in Stern view](examples/Waterjet-demo.png)
 
-**Enable sound** with a click, tap or control key. A gamepad alone may leave audio locked until the browser receives that first interaction. Open **Options** for mute, master volume, engines, and water and wind. **Waves → Stern spray & rooster tail** changes drive spray from 0% to 200% independently of **Bow spray**.
+**Enable sound** with a click, tap or control key. A gamepad alone may leave audio locked until the browser receives that first interaction. Open **Options** for mute, master volume, engines, and water and weather. **Waves → Stern spray & rooster tail** changes drive spray from 0% to 200% independently of **Bow spray**.
 
 **Options → Motion blur strength** runs from 0% to 200% in steps of 5%. The gear in the top bar opens Options. Choose Off (0%), Default (75%) or Strong (150%). The slider takes effect immediately. Save the project to keep the value. Older projects start at 75%. The same panel shows the active colour precision.
 
@@ -38,10 +46,12 @@ The vessel name in the top bar opens the project menu. **Save project** download
 
 ## Example projects
 
-Use **Open project** for the nine .keel files in the examples folder. Each loads paused.
+Use **Open project** for the eleven .keel files in the examples folder. Each loads paused.
 
 | Project | Configuration | First check |
 | --- | --- | --- |
+| [Aster-Sunshafts](examples/Aster-Sunshafts.keel) | Sunset, 0.82 m swell, cloud coverage 120%, god rays 160% | Hold Page Down briefly to bring more sky into view. Compare Mist and Fog without moving the boat. |
+| [Aster-Thunderstorm](examples/Aster-Thunderstorm.keel) | Crosswind, rain, lightning and 2.65 m significant wave height | Press Space to start. The first strike occurs after 1.25 simulated seconds. Thunder arrives several seconds later. |
 | [Aster-Storm](examples/Aster-Storm.keel) | Wind blowing toward 130°, waves travelling toward 32°, 135% crest spray, Ultra clouds and AgX at −0.3 EV | Press Space with the drives idle. Pause on a crest and compare Wind-blown crest spray at 0% and 135%. |
 | Aster-Lagoon | Twin sterndrives, 0.46 m significant wave height, clear lagoon, distant waves at 135% | Press Space, hold W and press G. Hold the throttle with T. Compare the approaching and departing views. |
 | Aster-Turn | Twin sterndrives, calm water, no air load, baseline lateral grip | Press Space, hold W for ten seconds, then add D. Compare yaw rate and estimated radius in Data. Release W to coast under helm. |
@@ -156,7 +166,7 @@ All three spray controls work while paused. They change the visibility of airbor
 
 The standalone file synthesises stereo sound locally. Sterndrives have a pulsed exhaust, waterjets add impeller whine, and electric thrusters respond to their assigned control axis. Engine pitch and level vary with command and estimated load. Water noise follows wave height, speed, prop wash, spray and the strength of hull impacts. The listening position follows the camera. Flybys change pitch with relative speed, and the underwater view attenuates high frequencies.
 
-Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and wind, and 100% stern spray. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
+Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and weather, and 100% stern spray. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
 
 ### Motion blur and colour precision
 
@@ -164,9 +174,28 @@ KEEL derives motion from the previous camera and hull transforms, the current de
 
 Only the current 3D image is sampled. The instruments, editor and controls stay sharp. The effect turns off for pause, single stepping and X-ray. A new camera, flyby cut, water crossing, reset or window resize starts with a sharp frame. The method approximates motion in screen space, so newly revealed surfaces, transparent objects and moving drive parts can have less accurate blur.
 
+### Atmosphere and visibility
+
+The **Lighting** panel saves these settings with the project. Older projects start dry, with no lightning.
+
+| Control | Range | What changes |
+| --- | --- | --- |
+| Aerosol haze | 0–300% | Scattering and absorption by suspended particles. Molecular scattering remains at 0%. |
+| Sea fog density | 0–100% | Extinction in the marine fog layer. The control is cubic to allow fine changes at the clear end. |
+| Fog scale height | 5–250 m | The mean fog density falls to about 37% of the sea-level value at this height. Wind carries denser patches across the sea. |
+| God rays | 0–200% | Contrast of sunlight passing through openings between clouds. Clear sky and night disable the effect. |
+| Rain rate | 0–100 mm/h | Wind-driven drops, small rings, short-wave roughness, low cloud, visibility and rain sound. |
+| Lightning | 0–100% | Flash strength and frequency. At zero, the thunder also stops. |
+
+The sky model integrates RGB Rayleigh and Mie scattering, ozone absorption and extinction on a spherical Earth. A small sky texture stores the separate scattering terms for the selected sun elevation and haze. The shader evaluates the angular scattering functions for each camera and reflected ray. Higher-order scattering uses a diffuse approximation. The model uses the atmospheric profiles in [Hillaire, 2020](https://doi.org/10.1111/cgf.14050) and the [spherical ray geometry described by Bruneton](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl.html).
+
+Above the water the renderer integrates a wind-advected 3D density field along each viewing ray up to the water or hull. It projects the visible Cloud Lab formations onto an assumed 550 m cloud base to estimate sunlight along the path and on the water. Integration runs at reduced resolution with depth-aware upsampling before tone mapping. X-ray bypasses this pass and the underwater camera uses separate water optics.
+
+Lightning generates a branching channel and lights the sky, fog, vessel, rain and water. Thunder follows at the simulated strike distance divided by 343 m/s. **Options → Water & weather** adjusts the rain and thunder mix. The rainfall rates, strike distances and optical effects are illustrative. No weather observation, certified visibility estimate or additional structural load is implied.
+
 ### Exposure and tone mapping
 
-In **Lighting**, **AgX filmic** rolls bright highlights toward white. **Neutral** uses Khronos PBR Neutral and **Off** disables highlight compression. Exposure runs from −3 to +3 EV. Each additional stop doubles the light entering the display transform. Reset returns to 0 EV. The renderer applies exposure and the selected curve once, after the motion blur and edge filter, before converting to sRGB. X-ray colours and the interface bypass these controls. Projects save all four new lighting settings and the crest spray level.
+In **Lighting**, **AgX filmic** rolls bright highlights toward white. **Neutral** uses Khronos PBR Neutral and **Off** disables highlight compression. Exposure runs from −3 to +3 EV. Each additional stop doubles the light entering the display transform. Reset returns to 0 EV. The renderer applies exposure and the selected curve once, after the motion blur and edge filter, before converting to sRGB. X-ray colours and the interface bypass these controls. Projects save these settings and the crest spray level.
 
 The main scene, planar reflection, refraction and underwater colour buffers use linear light. The engine tests a colour and depth framebuffer at startup, starting with **RGBA32F**. This stores 32 floating-point bits for each of red, green, blue and alpha. When a GPU lacks full-float rendering or blending, the engine tries RGBA16F and then RGBA8. The active precision is shown under Options. A short edge filter smooths high-contrast silhouettes before the image reaches the browser. Output precision is limited by the browser and display. The source textures and physics calculations keep their existing formats.
 
@@ -213,12 +242,14 @@ Switching off hull interaction clears the local wave field. The boat still respo
 | Control | Effect |
 | --- | --- |
 | Water colour | Atlantic blue, Coastal jade, Tropical turquoise, Clear lagoon and Nordic slate change the light returned by the water, the tint of the crests and the visibility of submerged surfaces. |
-| Distant waves | From 0% to 200%. Recovers the swell visible between coarse mesh vertices, shows distant wind waves and reduces haze. Zero keeps the base swell and the normal distance filtering. |
+| Distant waves | From 0% to 200%. Recovers swell between coarse mesh vertices and shows distant wind waves. Atmospheric haze is controlled separately in Lighting. Zero keeps the base swell and the normal distance filtering. |
 | Animated wave detail | From 0% to 200%. Wind and swell excite small moving facets. Zoom in to see reflections move in real time. At zero wind and zero wave height this layer is still. |
 | Wind ripples | From 0% to 150%. Controls the separate spectral detail layers. Zero leaves the Gerstner waves and the independently adjustable animated detail. |
 | Whitecaps | From 0% to 200%. Changes the amount of foam on compressed crests. The boat can still produce wake foam and spray with whitecaps disabled. |
 
 At a distance, the shader evaluates the 16 incident Gerstner phases again at the visible water point, subtracts the part already present in the mesh and restores the missing slope, compression and shading height. The correction fades in from 23 to 119 m and stays off with an external height grid. Twelve additional directional wind components with wavelengths from 7.6 to 109 m supply small visual variations in the wave groups. Filtering accounts for how much each phase changes over one pixel. Haze eventually blends the sea into the horizon. The shader does not change buoyancy, waterline measurements or mesh size.
+
+The wind waves use filtered second harmonics to sharpen crests and broaden troughs. Large sets vary across the ocean. The lee of a steep wave shelters fine ripples. Grazing light passes through thin crests and troughs reflect less of the sky. Fresh foam builds on the advancing face, breaks into open patches and stretches downwind. The independent wake mask retains the propeller wash and turn history.
 
 The tropical colours simulate light returned from shallow patches. Clear lagoon has the strongest effect. The simulated water depth, underwater view and collision model contain no seabed. The colour is purely visual.
 
@@ -316,6 +347,8 @@ The optional browser tests use a locally installed Chromium executable and a sim
 
 ```sh
 npm run browser
+node tests/atmosphere.mjs
+node tests/weather.mjs
 node tests/sky.mjs
 node tests/spindrift.mjs
 node tests/sound.mjs

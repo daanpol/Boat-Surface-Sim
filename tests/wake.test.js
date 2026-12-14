@@ -6,7 +6,7 @@ import {makeVessel} from '../src/vessel.js';
 import {Vector3} from 'three';
 const hull=makeVessel();
 function setup(t){
-  const material={uniforms:{},fragmentShader:'// Wake bends the local normal\n// Distant waves lose contrast'};
+  const material={uniforms:{},fragmentShader:'/* KEEL_WAKE_NORMAL */\n/* KEEL_WAKE_COLOUR */'};
   const sea={water:{material}},wake=new Wake(),body=new Hydro(hull.triangles,hull);
   const advance=(dt=1/60)=>{
     body.inspect();

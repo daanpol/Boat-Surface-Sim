@@ -73,7 +73,7 @@ export class Wake {
   _install(material){
     this._uninstall();
     if(!material)return;
-    const normal='// Wake bends the local normal', color='// Distant waves lose contrast';
+    const normal='/* KEEL_WAKE_NORMAL */',color='/* KEEL_WAKE_COLOUR */';
     if(!material.fragmentShader.includes(normal)||!material.fragmentShader.includes(color))return;
     this.material=material;
     // Geometry now comes from the same interaction grid as the hull forces.

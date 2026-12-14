@@ -11,6 +11,7 @@ import {Wake} from './wake.js';
 import {wakeDisplay} from './wake-display.js';
 import {MarineSound} from './sound.js';
 import {DriveSpray} from './drive-spray.js';
+import {Rain} from './rain.js';
 import {Spindrift} from './spindrift.js';
 import {BowSpray} from './spray.js';
 import {CloudLayer} from './clouds.js';
@@ -66,7 +67,7 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);
 const sea=new Ocean(scene,cine.format),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
 const spray=new BowSpray(scene),driveSpray=new DriveSpray(scene),hullLight=new HullLighting(sea);
-const spindrift=new Spindrift(scene);
+const spindrift=new Spindrift(scene),rain=new Rain(scene);
 const sound=new MarineSound();
 function unlockSound(event){
   if(!event.isTrusted||navigator.userActivation?.isActive===false)return;
@@ -145,7 +146,7 @@ function applyMass(values){
 function reset(){
   cine.reset();
   pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
-  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sound.reset();rec.reset();external.reset();environment();
+  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
   drives.update(0,body,sea,pilot.input);rec.add(readings(body,pilot.input,0,drives,env));syncHull();
 }
 function syncHull(){
@@ -287,7 +288,7 @@ function about(){
   <h3>Water and motion</h3><p>The six-axis hull model uses clipped triangles for buoyancy, skin friction, pressure drag and slamming, following Jacques Kerner’s two articles. A local wave solver adds the moving hull’s effect to 16 Gerstner components. The resulting water height and velocity feed back into hull loads. No NVIDIA runtime is included.</p>
   <p>Waves → Hull interaction controls this effect. Data → Wake map shows how the hull raises or depresses the surface. The simulation uses a finite deep-water patch and empirical pressure estimates.</p>
   <p>Drive loads, windage, drag, slamming and the default inertia are estimates. This program does not predict flooding, ventilation in detail or certified stability. Validate assumptions against measured data.</p>
-  <h3>Graphics</h3><p>Three.js and Cloud Lab by Lovis Odin. Cloud volumes respond to wind and sunlight. Lighting controls sky detail, coverage, exposure and tone mapping. CAD import uses Open CASCADE through occt-import-js.</p>
+  <h3>Graphics</h3><p>Three.js and Cloud Lab by Lovis Odin. Cloud volumes respond to wind and sunlight. Lighting controls atmospheric scattering, fog, cloud shadows, rain, lightning, exposure and tone mapping. Lightning is off by default. Thunder follows the flash after a distance delay. CAD import uses Open CASCADE through occt-import-js.</p>
   <button id="licence" class="soft">Third-party notices</button>`);
   $('licence').onclick=()=>{showDialog('Third-party notices','<pre id="credits"></pre>');$('credits').textContent=$('licences').content.textContent};
 }
@@ -383,11 +384,12 @@ function frame(now){
   if(!env.xray)sea.cutout.update(body,boat);
   sea.uniforms.contourWake.value=contours&&env.interaction&&!env.xray;
   hullLight.update(env);
-  spindrift.mesh.visible=false;
+  rain.mesh.visible=spindrift.mesh.visible=false;
   sea.draw(camera,body.pos,renderer,boat);
   const depth=sea.uniforms.eyeDepth.value;
   if(depth>0)spray.mesh.visible=driveSpray.mesh.visible=false;
   else spindrift.update(sea,camera,env,renderer.domElement.height);
+  rain.update(sea,camera,env,renderer.domElement.height);
   cine.render(renderer,sea,camera,group,{
     time:elapsed,delta:real,mode:pilot.mode,shot:pilot.mode===6?pilot.shot:null,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,

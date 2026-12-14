@@ -24,7 +24,11 @@ float resolvePhase(vec2 k,vec2 dx,vec2 dy) {
 void windBand(inout vec3 w,vec2 uv,vec2 dx,vec2 dy,vec2 k,float rate,float a,float offset) {
   float t=dot(k,uv)-time*rate+offset;
   float weight=resolvePhase(k,dx,dy)*a;
-  w+=weight*vec3(-sin(t)*normalize(k),cos(t));
+  // Bound harmonics concentrate energy near the lip and broaden the
+  // trough. Attenuate the second harmonic before it becomes subpixel.
+  float c=cos(t),s=sin(t);
+  float steep=(.07+.16*choppiness)*resolvePhase(2.*k,dx,dy);
+  w+=weight*vec3(-s*(1.+4.*steep*c)*normalize(k),c+steep*(2.*c*c-1.));
 }
 vec3 windSea(vec2 uv,vec2 dx,vec2 dy) {
   vec3 w=vec3(0.);

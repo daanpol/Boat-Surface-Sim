@@ -26,7 +26,7 @@ vec4 cloudBand(vec2 skyUV,float count,float offset,float base,float extent,float
 
 // R is single-scatter visibility, G is multiple scattering and B the
 // diffuse sky and sea fill. All are premultiplied by cloud opacity.
-vec3 lightVolume(vec3 sky,vec4 cloud,vec3 ray,float visibility){
+vec3 lightVolume(vec3 sky,vec4 cloud,vec3 ray,float visibility,inout float transmission){
   float mu=dot(ray,keyDir),facing=max(0.,mu);
   float phase=.23+.095/pow(max(.065,1.38-1.23*mu),1.5)+3.6*pow(facing,96.);
   vec3 beam=keyRGB*mix(2.38,.42,night);
@@ -36,10 +36,12 @@ vec3 lightVolume(vec3 sky,vec4 cloud,vec3 ray,float visibility){
   fill=mix(fill,vec3(.085,.044,.059),dusk);
   vec3 lit=beam*(cloud.r*phase+cloud.g)+ambient*cloud.b+fill*cloud.a;
   float alpha=visibility*min(1.,cloudCover);
+  transmission*=1.-alpha*cloud.a;
   return sky*(1.-alpha*cloud.a)+alpha*lit;
 }
 
-vec3 withClouds(vec3 sky,vec3 ray,float lod){
+vec3 traceClouds(vec3 sky,vec3 ray,float lod,out float transmission){
+  transmission=1.;
   if(ray.y<=0.||cloudCover<=0.)return sky;
   float t=time*wind;
   float y=ray.y;
@@ -57,7 +59,9 @@ vec3 withClouds(vec3 sky,vec3 ray,float lod){
   }
   vec3 pale=mix(vec3(.022,.038,.079),vec3(1.,1.12,1.25),day);
   pale=mix(pale,vec3(1.38,.63,.36),dusk*.84);
-  sky=mix(sky,pale,veil*smoothstep(.015,.16,y)*(.26+.12*smoothstep(7.,23.,wind))*cloudCover);
+  float veilOpacity=veil*smoothstep(.015,.16,y)*(.26+.12*smoothstep(7.,23.,wind))*cloudCover;
+  transmission*=1.-veilOpacity;
+  sky=mix(sky,pale,veilOpacity);
 
   vec2 axis=ray.xz-1.75*windDir*max(y,.09)*sin(t*.00033);
   float azimuth=atan(axis.x,axis.y)/6.28318530718+.5;
@@ -65,11 +69,11 @@ vec3 withClouds(vec3 sky,vec3 ray,float lod){
   float edge=smoothstep(.002,.032,y);
   if(cloudDeck){
     vec2 uv=vec2(azimuth,sqrt(y*inversesqrt(dot(axis,axis)+y*y)));
-    return lightVolume(sky,textureLod(cloudLayer,uv,mip),ray,edge);
+    return lightVolume(sky,textureLod(cloudLayer,uv,mip),ray,edge,transmission);
   }
   if(y>.68)return sky;
 
-  vec2 coord=vec2(azimuth,y);
+  vec2 coord=vec2(azimuth+.098,y);
   vec2 turbulence=vec2(0.);
   if(cloudDetail>0){
     // Use the unwrapped ray for the noise vectors, including across north.
@@ -80,19 +84,37 @@ vec3 withClouds(vec3 sky,vec3 ray,float lod){
   }
   if(y<.17){
     vec4 farBank=cloudBand(coord,23.,.29,.004,.123,mip+1.);
-    sky=lightVolume(sky,farBank,ray,edge*.49);
+    sky=lightVolume(sky,farBank,ray,edge*.49,transmission);
   }
   if(y<.34){
     vec4 middle=cloudBand(coord,12.,.81,.024,.263,mip+.67);
-    sky=lightVolume(sky,middle,ray,edge*.76);
+    sky=lightVolume(sky,middle,ray,edge*.76,transmission);
   }
   vec4 nearBank=cloudBand(coord,7.,.55,.055,.52,mip);
-  sky=lightVolume(sky,nearBank,ray,edge*(.77+.22*smoothstep(.035,.18,y)));
+  sky=lightVolume(sky,nearBank,ray,edge*(.77+.22*smoothstep(.035,.18,y)),transmission);
   // A second line of towers enters the clear gaps as coverage increases.
   if(cloudCover>1.){
     vec4 towers=cloudBand(coord,5.,.226,.075,.65,mip);
-    sky=lightVolume(sky,towers,ray,edge*smoothstep(1.,1.5,cloudCover)*(1.-smoothstep(.59,.68,y)));
+    sky=lightVolume(sky,towers,ray,edge*smoothstep(1.,1.5,cloudCover)*(1.-smoothstep(.59,.68,y)),transmission);
+    // Wind frays the underside of a broken low deck. Use the same holes
+    // for the sunlight entering the air volume and the visible cloud edge.
+    vec2 p=plane*vec2(.302,.45)-windDir*t*.00020;
+    vec2 strata=textureLod(foamMap,p,lod+1.).rb;
+    vec2 detail=textureLod(foamMap,p*2.9+strata*.056,lod+.5).rb;
+    float density=dot(vec4(strata,detail),vec4(.38,.31,.20,.11));
+    float low=smoothstep(.03,.11,y)*(1.-smoothstep(.24,.57,y))*smoothstep(1.,1.24,cloudCover);
+    float amount=low*smoothstep(.49,.59,density);
+    vec3 fill=mix(vec3(.022,.035,.067),vec3(.28,.37,.52),day);
+    float facing=pow(max(0.,dot(ray,keyDir)),12.);
+    vec3 silver=keyRGB*(.26+1.5*facing)*(1.-smoothstep(.47,.69,density));
+    sky=mix(sky,fill*(1.9-1.6*density)+silver,amount);
+    transmission*=1.-amount;
   }
   return sky;
+}
+
+vec3 withClouds(vec3 sky,vec3 ray,float lod){
+  float transmission;
+  return traceClouds(sky,ray,lod,transmission);
 }
 `;

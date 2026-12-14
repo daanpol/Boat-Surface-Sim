@@ -1,3 +1,6 @@
+import {Weather,weatherSky} from './weather.js';
+import {SkyRadiance,skyGLSL,solarTransmission} from './atmosphere.js';
+import {SunMask,sunVisibility} from './sun-mask.js';
 import {cloudLight} from './cloud-light.js';
 import {colourTarget} from './cinema.js';
 import * as THREE from 'three';
@@ -123,23 +126,7 @@ uniform float time, day, dusk, wind, night;
 uniform vec2 windDir;
 uniform bool inspectMode;
 uniform sampler2D detailMap;
-vec3 skyColor(vec3 ray) {
-  float elev=max(0.,ray.y);
-  float nearSun=max(dot(ray,sun),0.);
-  // Longer optical paths desaturate the horizon. Keep the deeper blue
-  // overhead and the compact solar aureole separate from twilight.
-  vec3 rim=.53*exp(-21.*elev)+.47*exp(-vec3(9.2,5.6,2.65)*elev);
-  vec3 horizon=mix(vec3(.014,.028,.064),vec3(.50,.83,1.08),day);
-  vec3 zenith=mix(vec3(.0009,.003,.014),vec3(.009,.099,.46),day);
-  float amber=dusk*(.42+.58*nearSun);
-  horizon=mix(horizon,vec3(1.,.26,.072)+nearSun*nearSun*vec3(.70,.27,.078),amber);
-  zenith=mix(zenith,vec3(.106,.121,.278),dusk*.56);
-  vec3 sky=mix(zenith,horizon,mix(rim,vec3(rim.y),dusk));
-  sky+=day*vec3(.185,.182,.183)*pow(nearSun,11.);
-  sky+=dusk*vec3(1.43,.46,.075)*pow(nearSun,27.);
-  return sky;
-}
-`+cloudLight;
+`+skyGLSL+cloudLight+sunVisibility+weatherSky;
 
 const skyVertex = /* glsl */`
 varying vec3 dir;
@@ -182,7 +169,9 @@ void main() {
       float moonDot=max(0.,dot(ray,keyDir));
       c+=night*(.057*pow(moonDot,250.)+.91*smoothstep(.99987,.999903,moonDot))*vec3(.79,.85,1.);
     }
-    c+=(1.-night)*vec3(1.,.844,.63)*(13.*smoothstep(.99990,.99993,sunDot)+.9*pow(sunDot,950.));
+    // Half-angle of the solar disc is about 0.27 degrees.
+    float edge=max(.000001, .6*fwidth(sunDot));
+    c+=solarBeam*(46.*smoothstep(.999989-edge,.999989+edge,sunDot)+.34*pow(sunDot,2200.));
     if(hasClouds && !clearSky) {
       c=withClouds(c,ray,.0);
     } else if (!clearSky && ray.y>.001) {
@@ -194,6 +183,7 @@ void main() {
       cloud*=1.13-.42*smoothstep(.54,.77,f);
       c=mix(c,cloud,a*.75);
     }
+    c=weatherLight(c,ray,0.);
   }
   gl_FragColor=vec4(c,0.);
   #include <colorspace_fragment>
@@ -345,6 +335,7 @@ export class Ocean {
     this.lastTime=NaN;
     this.components=[];
     this.harmonics=new Float32Array(4*BINS.length);
+    this.air=new SkyRadiance();this.weather=new Weather();
     this.skyLight=new THREE.HemisphereLight(0xd9edff,0x6995b4,1.3);
     this.light=new THREE.DirectionalLight();
     this.light.castShadow=true;
@@ -367,6 +358,8 @@ export class Ocean {
     this.level={};
     const U=value=>({value});
     this.uniforms={
+      ...this.weather.uniforms,skyRadiance:U(this.air.texture),solarBeam:U(this.air.sunlight),
+      sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
@@ -409,6 +402,7 @@ export class Ocean {
     const spectrumChanged=!this.components.length || ['wind','direction','wave','period','steepness','choppiness']
        .some(k=>k in settings && settings[k]!==s[k]);
     Object.assign(s,settings);
+    this.weather.set(s,this.time);
     this.interaction.setEnabled(s.interaction!==false);
     u.wind.value=Math.max(s.wind,0);
     u.inspectMode.value=!!s.xray;
@@ -619,15 +613,22 @@ export class Ocean {
     const key=u.keyDir.value.copy(sun);
     if(h<0) key.y=-h;
     key.y=Math.max(.055,key.y); key.normalize();
-    const rgb=u.keyRGB.value.set(1,1-.48*dusk,1-.77*dusk);
-    rgb.lerp(new THREE.Vector3(.26,.47,.86),night);
+    const beam=solarTransmission(h,this.conditions.haze??1,this.air.sunlight);
+    const rgb=u.keyRGB.value;
+    // Keep twilight diffuse fill as the solar disc sinks below the horizon.
+    const beamWeight=smoothstep(h,-.075,.15);
+    rgb.set(.65,.245,.097).lerp(beam,beamWeight);
+    rgb.multiplyScalar(1.13).lerp(new THREE.Vector3(.26,.47,.86),night);
+    if(xray)rgb.set(1,.95,.90);
     this.light.color.setRGB(rgb.x,rgb.y,rgb.z);
     rgb.multiplyScalar(.26+.82*day);
-    this.light.intensity=xray?.8:.46+2.06*day;
+    this.directBase=xray?.8:(.46+2.06*day)*(1.-.86*u.overcast.value);
+    this.light.intensity=this.directBase;
     const sky=this.skyLight;
     sky.color.setRGB(.59+.14*day,.72+.12*day,1);
     sky.groundColor.setRGB(.23,.36,.46);
-    sky.intensity=xray?1.34:.19+1.23*day;
+    this.skyBase=xray?1.34:(.19+1.23*day)*(1.-.36*u.overcast.value);
+    sky.intensity=this.skyBase;
     if(this.scene.environment===this.probe) {
       this.scene.environmentIntensity=xray?.12:.08+.61*day;
       this.scene.environmentRotation.y=a;
@@ -725,7 +726,17 @@ export class Ocean {
     // The driving light above the water retains its physical direction.
     if(u.eyeDepth.value>0)this.skyLight.groundColor.setRGB(1.,1.64,1.96);
     else this.skyLight.groundColor.setRGB(.23,.36,.46);
+    this.weather.update(this.time,this.conditions.xray);
+    this.skyLight.intensity=this.skyBase+3.1*u.flash.value;
+    this.light.intensity=this.directBase+1.1*u.flash.value;
+    if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
     this._reflect(camera,renderer);
+    u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);
+    if(u.cloudShadow.value){
+      this.occlusion??=new SunMask(u,this.hardware);
+      this.occlusion.render(renderer);
+      u.sunMask.value=this.occlusion.target.texture;
+    }
   }
 
   render(camera,renderer){
@@ -740,6 +751,7 @@ export class Ocean {
     if(this.scene.environment===this.probe) this.scene.environment=null;
     this.underwater?.dispose();
     this.column?.dispose();
+    this.occlusion?.dispose();this.air.dispose();this.weather.dispose();
     this.interaction.dispose();this.cutout.dispose();
     this.spectral.dispose();
     this.crests.dispose();

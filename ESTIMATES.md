@@ -1,6 +1,6 @@
-# KEEL 10 · Methods behind the estimates
+# KEEL 11 · Methods behind the estimates
 
-KEEL 10 keeps the KEEL 6 hull and propulsion equations. Spray and sound use the resulting motion and loads. The version 6 steering results below apply to this build as well.
+KEEL 11 keeps the KEEL 6 hull and propulsion equations. Spray and sound use the resulting motion and loads. Atmosphere, rain impacts, lightning and the added wind-wave detail affect rendering and sound only. The wind and incident wave controls retain their existing effect on the hull. The version 6 steering results below apply to this build as well.
 
 Wind-blown crest spray is a visual approximation. The emitter samples the height, curvature and horizontal compression of the incoming Gerstner surface at the droplet release time. For an external grid it estimates curvature from neighbouring heights in the latest frame. The particles inherit the local water velocity and move under gravity and linear drag toward the wind velocity. The threshold for spray, launch speeds, drag, sizes and lifetimes are visual parameters. Spray does not remove mass or momentum from the wave field or contribute to hull loads.
 

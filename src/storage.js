@@ -12,7 +12,8 @@ export const waterColors=[
 ];
 export const toneMaps=[['agx','AgX filmic'],['neutral','Neutral'],['off','Off']];
 export const cloudDetails=[[0,'Performance'],[1,'High'],[2,'Ultra']];
-const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1};
+const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
+  haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0};
 const surfaceDefaults={blur:.75,ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1};
 const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
@@ -46,6 +47,12 @@ export async function importProject(file){
     throw Error('Invalid tone mapping or exposure.');
   if(!cloudDetails.some(([id])=>id===env.cloudDetail)||!Number.isFinite(env.cloudCover)||env.cloudCover<0||env.cloudCover>1.5)
     throw Error('Invalid cloud detail or coverage.');
+  for(const [key,min,max] of [['haze',0,3],['fog',0,1],['fogHeight',5,250],['rays',0,2]]){
+    if(!Number.isFinite(env[key])||env[key]<min||env[key]>max)throw Error('Invalid atmosphere setting.');
+  }
+  if(!Number.isFinite(env.rain)||env.rain<0||env.rain>100||
+     !Number.isFinite(env.lightning)||env.lightning<0||env.lightning>1)
+    throw Error('Invalid rain or lightning setting.');
   for(const key of Object.keys(audioDefaults)){
     if(!Number.isFinite(env[key])||env[key]<0||env[key]>1)throw Error('Invalid sound level.');
   }

@@ -28,7 +28,7 @@ export function renderOptions(env,cine,sound){
     </div>
     ${slider('volume','Master volume',0,1,.01,env.volume)}
     ${slider('engineVolume','Engines',0,1,.01,env.engineVolume)}
-    ${slider('waterVolume','Water &amp; wind',0,1,.01,env.waterVolume)}
+    ${slider('waterVolume','Water &amp; weather',0,1,.01,env.waterVolume)}
     <hr><h3>Camera effects</h3>
     ${slider('blur','Motion blur strength',0,2,.05,env.blur)}
     <div class="seg" id="blurPresets" role="group" aria-label="Motion blur presets">
@@ -177,6 +177,16 @@ export function waves(env,sea,change,external,body){
 }
 export function lights(env,change){
   const presets=[['Day',15.5],['Sunset',17.8],['Night',23]];
+  const airPresets=[
+    ['Clear',{haze:.55,fog:0,fogHeight:55,rays:1}],
+    ['Mist',{haze:1.3,fog:.34,fogHeight:65,rays:1}],
+    ['Fog',{haze:1.1,fog:.78,fogHeight:45,rays:1}],
+    ['Sun shafts',{haze:.95,fog:.2,fogHeight:110,rays:1.6,hour:17.5,cycle:0,cloud:'cumulus',seed:18,cloudCover:1.2}]
+  ];
+  const weatherPresets=[
+    ['Dry',{rain:0,lightning:0}],['Drizzle',{rain:2,lightning:0}],
+    ['Rain',{rain:18,lightning:0}],['Thunderstorm',{rain:48,lightning:.8}]
+  ];
   $('editor').innerHTML=`
     <div id="lightControls">
       <h3>Light presets</h3>
@@ -191,6 +201,26 @@ export function lights(env,change){
         <button class="soft" id="resetExposure" aria-label="Reset exposure" title="Reset exposure to 0 EV">Reset</button>
       </div>
       <p>+1 EV doubles the light before tone mapping.</p>
+      <hr><h3>Atmosphere</h3>
+      <div class="seg" id="airPresets" role="group" aria-label="Atmosphere presets">
+        ${airPresets.map(([name])=>'<button>'+name+'</button>').join('')}
+      </div>
+      <div id="airControls">
+        ${slider('haze','Aerosol haze',0,3,.05,env.haze)}
+        ${slider('fog','Sea fog density',0,1,.01,env.fog)}
+        ${slider('fogHeight','Fog scale height',5,250,5,env.fogHeight)}
+        ${slider('rays','God rays',0,2,.05,env.rays)}
+      </div>
+      <p>Lower scale heights keep fog close to the sea. The Sun shafts preset sets manual time to 17:30 with cumulus clouds at 120% coverage.</p>
+      <hr><h3>Weather</h3>
+      <div class="seg" id="weatherPresets" role="group" aria-label="Weather presets">
+        ${weatherPresets.map(([name])=>'<button>'+name+'</button>').join('')}
+      </div>
+      <div id="weatherControls">
+        ${slider('rain','Rain rate',0,100,1,env.rain)}
+        ${slider('lightning','Lightning',0,1,.05,env.lightning)}
+      </div>
+      <p id="weatherHelp">Thunderstorm darkens the sky and keeps your wave and wind settings. Lightning causes intermittent flashes. Set it to zero to disable flashes and thunder.</p>
       <hr><h3 title="Volume rendering by Lovis Odin">Cloud Lab</h3>
       <div class="grid2">
         ${option('formation','Cloud formation',[['clear','Clear sky'],...cloudList],env.cloud)}
@@ -215,9 +245,43 @@ export function lights(env,change){
   $('resetExposure').onclick=()=>{env.exposure=defaults.exposure;exposure()};
   $('formation').onchange=e=>{env.cloud=e.target.value;change()};
   $('cloudDetail').onchange=e=>{env.cloudDetail=Number(e.target.value);change()};
-  bind('cloudCover',env,change,v=>Math.round(v*100)+'%');
+  const percent=v=>Math.round(v*100)+'%';
+  const cover=bind('cloudCover',env,change,percent);
   $('newSeed').onclick=()=>{$('seed').value=env.seed=Math.floor(Math.random()*50000);change()};
   $('seed').onchange=e=>{if(e.target.value&&e.target.checkValidity())env.seed=Number(e.target.value);else e.target.value=env.seed;change()};
+  function presetGroup(id,choices,formats){
+    const buttons=$(id).querySelectorAll('button');
+    const sliders=Object.entries(formats).map(([key,format])=>bind(key,env,()=>{refresh();change()},format));
+    buttons.forEach((button,i)=>{
+      const [,settings]=choices[i];
+      if(settings.cloud)button.title='Set manual time to 17:30, cumulus seed 18 and 120% cloud coverage';
+      button.onclick=()=>{
+        Object.assign(env,settings);
+        sliders.forEach(update=>update());
+        if(settings.cloud){
+          $('cycle').value=env.cycle;
+          $('formation').value=env.cloud;
+          $('seed').value=env.seed;
+          cover();
+        }
+        refresh();change();
+      };
+    });
+    return ()=>buttons.forEach((button,i)=>{
+      const settings=choices[i][1];
+      const active=Object.keys(settings).every(key=>env[key]===settings[key]);
+      button.classList.toggle('on',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+  }
+  const refreshAir=presetGroup('airPresets',airPresets,{
+    haze:percent,fog:percent,fogHeight:v=>v+' m',rays:percent
+  });
+  const refreshWeather=presetGroup('weatherPresets',weatherPresets,{
+    rain:v=>v+' mm/h',lightning:v=>v?percent(v):'Off'
+  });
+  $('set-lightning').setAttribute('aria-describedby','weatherHelp');
+  $('weatherPresets').lastElementChild.setAttribute('aria-describedby','weatherHelp');
   function refresh(){
     time();
     buttons.forEach((b,i)=>{
@@ -225,6 +289,8 @@ export function lights(env,change){
       b.classList.toggle('on',active);
       b.setAttribute('aria-pressed',String(active));
     });
+    refreshAir();
+    refreshWeather();
   }
   refresh();
   return refresh;

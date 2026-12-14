@@ -1,16 +1,19 @@
-Keel 10 verification
+Keel 11 verification
 
 Test platform
   Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2
   C++17 reference adapter compiled with g++
 
 Automated suite
-  136 passed, 0 failed, 0 skipped with npm test
-  137 passed, 0 failed, 0 skipped with CHROME set for offline audio
+  148 core tests passed with npm test. Node also counts the empty
+  weather audio test module as a pass when CHROME is unset.
+  150 passed, 0 failed, 0 skipped with CHROME set for offline audio
     10 rigid-body, hydrostatics and hydrodynamics
     15 propulsion, immersion, steering symmetry, torque and energy
      8 import, transformation and geometry
      7 wave and surface sampling
+     7 atmospheric optics, aerosol extinction, solar angles and fog
+     5 rain, lightning, sound delay, replay and unchanged sea samples
      3 spectral tile statistics, dispersion and temporal continuity
      4 crest history, display settings, distance detail and shader integration
      6 colour targets, format selection, motion reprojection and shutter timing
@@ -35,14 +38,27 @@ Optional native reference adapter
   2 passed, 0 failed, 0 skipped with KEEL_REFERENCE set
 
 Browser verification
+  tests/atmosphere.mjs checks the Sun shafts preset and the independent
+  haze, density, height and light controls. The shaft control changed
+  42,463 of 126,768 samples. With a clear sky, at night and in X-ray
+  it changed zero. Restoring settings reproduced the original image.
+  tests/weather.mjs checks Dry, Drizzle, Rain and Thunderstorm, paused
+  weather, X-ray, project save and reload and defaults in legacy projects.
+  At the same simulation time, returning to the same rain rate reproduced
+  every pixel. Changing rain from 0 to 100 mm/h in X-ray changed none.
+  During the first lightning strike 113,003 of 126,768 samples rose by
+  more than 15 blue-channel levels. Pausing held the flash unchanged.
+  With CHROME set, tests/weather-audio.test.js renders eight seconds of
+  stereo sound. It checks drizzle, heavy rain, submerged filtering,
+  thunder, independent volume, pause and mute.
   tests/spindrift.mjs isolates the Storm preset with both boat spray
-  controls at zero. At 100% crest spray, 39,666 of 133,440 pixels
-  brightened by over three levels, including 17,903 in the outer quarters.
-  That rose to 51,306 at 200%. Returning to zero restored the same paused
+  controls at zero. At 100% crest spray, 37,397 of 133,440 pixels
+  brightened by over three levels, including 16,400 in the outer quarters.
+  That rose to 48,850 at 200%. Returning to zero restored the same paused
   frame. X-ray, zero wind in high waves and Flat gave identical frames
   with crest spray at both 0% and 200%.
   tests/sky.mjs compares cloud detail and coverage, clear sky, AgX,
-  Neutral, Off and exposure. Mean display luma was 102, 132 and 161
+  Neutral, Off and exposure. Mean display luma was 112, 142 and 171
   at -1, 0 and +1 EV in the test scene. It also checks X-ray, paused
   frames, project saving, restored settings and older files.
   tests/sound.mjs uses an AnalyserNode to sample the actual stereo mix at
@@ -53,7 +69,7 @@ Browser verification
   underwater filtering, a hull impact and fades to silence.
   tests/motion.mjs queries the actual framebuffer during the ocean draw.
   Chromium reported four floating-point channels with 32 bits each.
-  Comparing the same input frame at 200% versus 0% shutter, 43,226 of
+  Comparing the same input frame at 200% versus 0% shutter, 36,562 of
   160,256 sampled pixels changed by more than two green-channel levels.
   The test also covers presets, camera cuts, pause, single-step, X-ray,
   saving a project and applying defaults to a pre-8 project.
@@ -67,20 +83,20 @@ Browser verification
   waterline coordinates and project save and reload.
   tests/loads.mjs checks the Head seas button, paused spray comparison,
   independent wind, air coefficients, grip, telemetry, trial CSV, saved
-  sound and spray levels and older files. The paused comparison brightened 8,236 out
+  sound and spray levels and older files. The paused comparison brightened 7,942 out
   of 82,500 sampled pixels when the spray control rose from 0% to 200%.
   tests/steer-editor.mjs checks keyboard turns under power and in neutral,
   leg area and span, zero area, signed forces, CSV, save and legacy loading.
   tests/ripples.mjs compares a real WebGL frame with and without the new
   wave layer. The ocean always used 165,888 triangles. The full scene
   triangle count was unchanged. All 16,384 exported wake samples matched
-  byte for byte. Of 31,464 sampled pixels, 23,464 changed during animation,
+  byte for byte. Of 31,464 sampled pixels, 26,220 changed during animation,
   with no changes in the zero-gain control. Paused frames were identical.
   tests/horizon.mjs uses a separate colour mask to select fragments by
   actual camera distance. Changing Distant waves from 0% to 100% in Swell
-  changed 4,467 of 5,752 samples at 120-260 m and 1,924 of 2,682 samples
+  changed 4,731 of 5,752 samples at 120-260 m and 1,749 of 2,682 samples
   at 260-620 m. The sum of horizontal green-channel contrast increased
-  by 30% and 153% respectively. Returning the slider to zero restored
+  by 12% and 85% respectively. Returning the slider to zero restored
   the test pixels. These are framebuffer comparisons for one viewpoint.
   tests/illumination.mjs isolates the boat silhouette, checks ambient
   occlusion and indirect light independently, verifies that the same
@@ -104,10 +120,10 @@ Browser verification
   wake, overhead map, signed extrema, grid velocities, CSV output, paused
   X-ray, reset, disabled state, legacy and saved projects.
   tests/cameras.mjs checks underwater camera depth, mouse and keyboard pan,
-  zoom, gamepad movement, crossing the surface, the underwater lighting pass,
+  zoom, gamepad movement, crossing the surface, the air and underwater passes,
   X-ray view restoration, cycling all ten cameras, the bow and stern cameras and
   paused and running flybys.
-  tests/live.mjs uses the real browser animation clock and all nine examples.
+  tests/live.mjs uses the real browser animation clock and all eleven examples.
 
 Controlled simulation at t = 10.0 s
   Aster 12, 8500 kg, twin stern drives, no waves or wind, full command.

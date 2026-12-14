@@ -25,6 +25,16 @@ await sample('Aster-Storm',twin('stern',.61),{
   crestSprayGain:1.35,waterColor:'nordic',hour:16.5,cloudCover:1.4,cloudDetail:2,
   exposure:-.3,toneMap:'agx'
 });
+await sample('Aster-Sunshafts',twin('stern',.61),{
+  wave:.82,period:6,choppiness:.63,wind:6,direction:32,
+  hour:17.5,cloudCover:1.2,cloudDetail:2,haze:.95,fog:.20,fogHeight:110,rays:1.6,
+  toneMap:'agx',exposure:-.3
+});
+await sample('Aster-Thunderstorm',twin('stern',.61),{
+  wave:2.65,period:7.8,choppiness:.9,wind:17,direction:32,windLinked:false,windDirection:105,
+  rain:48,lightning:.8,hour:17.45,exposure:-.8,waterColor:'nordic',fog:.10,fogHeight:95,
+  crestSprayGain:1.30,cloudCover:1.25,cloudDetail:1,toneMap:'agx'
+});
 await sample('Aster-Turn',twin('stern',.61),{wave:0,wind:0,windage:false,interaction:true,grip:1});
 await sample('Aster-Ripples',[],{wave:0,wind:7,windage:false,cloud:'clear',interaction:false,detail:0,whitecaps:0,microWaves:1.6});
 await sample('Aster-Lagoon',twin('stern',.61),{wave:.46,wind:5.7,period:5.1,direction:158,waterColor:'lagoon',choppiness:.63,reach:1.35,microWaves:1.1,gi:1.2});

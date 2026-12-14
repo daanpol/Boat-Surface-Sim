@@ -123,11 +123,27 @@ function sources(ctx) {
       if (i>=0) x[i]=a+b+c+.45*n;
     }
   });
+  // A short broadband tick followed by the rising, damped resonance of
+  // an entrained bubble. Vary size and onset independently in each ear.
+  function rainfall(x) {
+    for (let k=0;k<88*x.length/rate;k++) {
+      const start=Math.floor(.5*(noise()+1)*x.length);
+      const size=.5+.5*noise(), strength=.22+.78*size*size;
+      const freq=4600-3160*size, decay=370+freq*.092;
+      for (let j=0;j<rate*.014;j++) {
+        const t=j/rate;
+        const tick=noise()*Math.exp(-1200*t);
+        const ring=Math.sin(TAU*freq*t*(1+4.5*t))*Math.exp(-decay*t);
+        x[(start+j)%x.length]+=strength*(tick+.57*ring);
+      }
+    }
+  }
   return {
     sea,
     stern:stereo(3,x=>combustion(x,false)),
     jet:stereo(3,x=>{combustion(x,true);rotor(x,true)}),
-    electric:stereo(3,x=>rotor(x,false))
+    electric:stereo(3,x=>rotor(x,false)),
+    rain:stereo(5,rainfall)
   };
 }
 
@@ -204,6 +220,10 @@ function mixer(ctx) {
     wind:layer(ctx,b.sea,water.bus,'bandpass',3.3,.77),
     swell:layer(ctx,b.sea,water.bus,'bandpass',4.2,.96),
     hiss:layer(ctx,b.sea,water.bus,'bandpass',5.1,1.17),
+    drops:layer(ctx,b.rain,water.bus,'lowpass',0,1,.085),
+    downpour:layer(ctx,b.sea,water.bus,'bandpass',.18,1.24,.11),
+    thunder:layer(ctx,b.sea,water.bus,'bandpass',3.65,.53,.012),
+    peal:layer(ctx,b.sea,water.bus,'bandpass',1.73,.79,.006),
     spray:layer(ctx,b.sea,water.bus,'bandpass',5.8,1.04),
     crack:layer(ctx,b.sea,water.bus,'bandpass',1.8,.91,.013),
     thud:layer(ctx,b.sea,water.bus,'bandpass',2.8,.68,.005)
@@ -311,6 +331,16 @@ export class MarineSound {
     m.swell((.035+.13*swell)*heave,175+270*swell);
     m.wash(near*flow*.23*heave,295+810*flow);
     m.hiss((.008+.058*swell)*heave+near*flow*.075,2400+1400*flow);
+    // Close impacts stand out in drizzle. The sum of more distant impacts
+    // forms a continuous hiss at high rainfall. Both follow camera depth.
+    const rain=Math.sqrt(unit((env.rain??0)/100));
+    m.drops(.058*Math.sqrt(rain)*(helm?1.26:1),5400-1550*rain,0,1.08-.23*rain);
+    m.downpour(.22*rain,3200-1250*rain);
+    // The weather model accounts for sound travel time. A hard onset has
+    // more high-frequency energy than the tail of the rolling pressure wave.
+    const thunder=unit(sea.weather?.thunder??0);
+    m.thunder(.68*thunder,66+39*thunder);
+    m.peal(.32*thunder*thunder,204+686*thunder);
     const plume=.14*(driveSpray.sternIntensity||0)+.26*(driveSpray.jetIntensity||0);
     m.spray(near*plume+.15*bucket,1700+1750*(driveSpray.intensity||0),aft);
 

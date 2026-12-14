@@ -1,3 +1,4 @@
+import {rainWater} from './weather.js';
 import {distantSurface} from './sea-distance.js';
 import {waveletShader} from './wavelets.js';
 // The same atmospheric radiance and Cloud Lab layers illuminate the sky
@@ -31,6 +32,7 @@ uniform sampler2D hullMask;
 uniform sampler2D swellMap,windMap,capillaryMap,crestMap;
 ${waveletShader}
 ${distantSurface}
+${rainWater}
 
 float gridLines(vec2 p,float width) {
   vec2 delta=max(fwidth(p),vec2(.0001));
@@ -137,7 +139,10 @@ void main(){
     vec2 high=p/1.57+waves.rg*.239+crossSea.rg*.059;
     vec4 fine=textureLod(capillaryMap,high,l2)-128./255.;
     vec2 eddies=texture2D(foamMap,p*vec2(.005,.011)-time*vec2(.012,.002)).rb-.5;
-    float shelter=clamp(.97+.62*eddies.r+.27*eddies.g+.92*compression,.44,1.48);
+    // The lee of a steep wave shelters the capillary field. Windward
+    // faces and the lip carry shorter creases and brighter glints.
+    float lee=smoothstep(.03,.46,-dot(windDir,baseSlope));
+    float shelter=clamp(.90+.66*eddies.r+.31*eddies.g+1.22*resolvedCompression-.40*lee,.27,1.49);
     vec3 gain=min(spectrumGain,vec3(1.43,1.73,1.36))*vec3(1.02,1.09*shelter,1.01*shelter);
     // Retain the short crosswind reflections on the near faces.
     vec2 fineCross=textureLod(capillaryMap,mat2(.785,.62,-.62,.785)*high+.41,l2).rg-128./255.;
@@ -148,8 +153,11 @@ void main(){
     vec3 groups=vec3(0.);
     if(waveReach>0. && seaway>.001 && dist>12.){
       float visibility=smoothstep(12.,60.,dist)*(1.-smoothstep(560.,2100.,dist));
-      groups=windSea(p+eddies*.47,dx,dy)*(visibility*seaway*waveReach);
-      baseSlope+=1.38*(windDir*groups.x+axis*groups.y);
+      // Group the wind sea into uneven sets. Use low-frequency
+      // material-space modulation to break up the repeating FFT tiles.
+      float envelope=clamp(1.17+.54*eddies.r+.74*eddies.g,.67,1.53);
+      groups=windSea(p+eddies*.47,dx,dy)*(envelope*visibility*seaway*waveReach);
+      baseSlope+=1.44*(windDir*groups.x+axis*groups.y);
     }
     float squeeze=resolvedCompression+waves.a*gain.x+.54*crossSea.a*gain.y+.83*groups.z;
     float steep=clamp(1.+squeeze*(.84+.51*choppiness),.57,1.61);
@@ -177,8 +185,14 @@ void main(){
       slope+=agitation*(.108*d0+.16*d1);
     }
 
+    float impacts=0.;
+    if(rainRate>0. && pixel<.096 && dist<95.){
+      vec3 drops=dropRing(p*3.75,.32,pixel)+dropRing(mat2(.8,.6,-.6,.8)*p*5.73+.37,.84,pixel);
+      slope+=windDir*drops.x+axis*drops.y;
+      impacts=drops.z;
+    }
     float entrained=0.;
-    // Wake bends the local normal
+    /* KEEL_WAKE_NORMAL */
     vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
     if(eyeDepth>0.){
       // Below water the interface normal points towards the eye. Beyond
@@ -207,6 +221,7 @@ void main(){
         light=skyColor(through);
         if(hasClouds&&!clearSky)light=withClouds(light,through,.65);
         light+=keyRGB*pow(max(0.,dot(through,keyDir)),380.)*1.75;
+        light=weatherLight(light,through,.65);
         if(underOn){
           vec3 ray=mat3(viewMatrix)*through;
           vec2 uv=.5+.5*cameraClip.xy/cameraClip.w+.46*ray.xy/max(cameraClip.w,1.);
@@ -215,7 +230,8 @@ void main(){
           light=light*(1.-visible*o.a)+visible*o.rgb;
         }
       }
-      float shadow=getShadowMask();
+      float skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
+    float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
       vec3 result=mix(below,light*vec3(.71,.95,1.),transmission);
       result*=.66+.34*shadow;
       float froth=clamp(entrained*(.79+.58*eddies.r),0.,1.);
@@ -228,7 +244,8 @@ void main(){
     nv=clamp(dot(n,eye),.001,1.);
     float nl=max(0.,dot(n,keyDir));
     vec3 reflected=reflect(-eye,n);
-    float shadow=getShadowMask();
+    float skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
+    float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
     float highSun=smoothstep(.02,.40,keyDir.y);
     float peak=clamp(.47+waterHeight/(.08+waveHeight+.34*abs(hullWave.x))+.87*waves.b*gain.x+.38*microCrest+1.82*groups.z,.0,1.);
     float sunThrough=pow(max(0.,dot(-eye,keyDir)),4.);
@@ -246,7 +263,15 @@ void main(){
     float causticLight=day*highSun*(.35+.65*nl);
     depthTint=waterColumnColor(depthTint,eye,n,max(.001,pixel),dist,causticLight);
     depthTint*=vec3(.9,.89,.97)*(.76+.46*peak);
-    depthTint+=crestTint*ridge*sheen*day*.53;
+    // A grazing ray through a thin, converging lip sees light from
+    // the sunward face. Use the longer wave slope for the optical path,
+    // keeping the short ripples out of the absorption length.
+    vec3 faceNormal=normalize(vec3(-baseSlope.x,1.,-baseSlope.y));
+    float lipWidth=1.-smoothstep(.06,.68,dot(faceNormal,eye));
+    float transmission=ridge*lipWidth*(.22+.78*sunThrough)*day;
+    vec3 lipLight=exp(-attenuation*(.44+.80*(1.-peak)));
+    depthTint+=crestTint*ridge*sheen*day*.63+transmission*lipLight*vec3(.11,.39,.33);
+    depthTint*=.71+.29*smoothstep(-.35,.73,dot(faceNormal,keyDir));
     depthTint*=(.29+.71*shadow);
     if(underOn && dist<95.)depthTint=refraction(depthTint,-eye,n);
 
@@ -257,10 +282,9 @@ void main(){
     float rough=clamp(length(gain)*.61+.28*agitation,.0,1.65);
     vec3 reflection=skyColor(ray);
     if(hasClouds && !clearSky)reflection=withClouds(reflection,ray,.35+1.32*rough+1.42*unresolved);
+    reflection=weatherLight(reflection,ray,1.+2.*unresolved);
     float grazing=smoothstep(-.027,.1+.052*rough,reflected.y);
     float interreflection=mix(.086+.13*unresolved,.88,grazing);
-    float airy=1.-exp(-dist*mix(.012,.0028,rangeWeight));
-    reflection=mix(reflection,vec3(.16,.33,.51)*(.04+.96*day),.33*airy*(1.-dusk));
     reflection*=mix(vec3(.39,.735,.98),vec3(1.,.959,.936),dusk)*interreflection;
     float occlusion=0.;
     if(mirrorOn && reprojection.w>0.){
@@ -278,16 +302,22 @@ void main(){
     // Resolve the backlit lip and shadowed face together on the distant
     // surface. Limit contrast against the last strip of sky.
     float face=dot(baseSlope,eye.xz);
-    float relief=clamp(2.5*groups.z+1.4*face+.83*resolvedCompression,-.52,.62);
-    color*=1.+distant*relief*(1.-smoothstep(620.,1800.,dist));
-    color+=crestTint*(.21*ridge+.18*max(0.,groups.z))*day*distant;
+    float flank=dot(baseSlope,keyDir.xz);
+    float relief=clamp(3.13*groups.z+1.84*face-.68*flank+.93*resolvedCompression,-.57,.74);
+    // Long waves hide the reflected sky in their troughs. Estimated
+    // horizon masking uses the wave-scale normal, so short highlights
+    // can still sparkle on an exposed shoulder.
+    float hollow=smoothstep(.02,.38,-2.1*groups.z-.80*face-.60*resolvedCompression);
+    color*=(1.+distant*relief*(1.-smoothstep(620.,1800.,dist)))
+          *(1.-.48*distant*hollow);
+    color+=crestTint*(.25*ridge+.24*max(0.,groups.z))*day*distant*(.43+.57*shadow);
     // Let less skylight into the hollow behind the transom and brighten
     // the forward faces of the raised shoulders. No change to elevation.
     float shelterWake=smoothstep(.025,.93,-hullWave.x);
     color*=mix(vec3(1.),vec3(.31,.43,.58),shelterWake);
     color+=crestTint*max(0.,hullWave.x)*(.13+.54*nl)*(.03+.97*day)*shadow;
     float alpha=.0048+rough*(.010+.043*unresolved)+.081*sqrt(microVariance);
-    alpha+=.013*distant;
+    alpha+=.013*distant+.031*sqrt(rainRate);
     float spec=glitter(n,eye,nv,nl,alpha);
     float glint=spec*(.61+.56*highSun)*smoothstep(.002,.11,nv);
     glint*=shadow*(1.-occlusion)*(.27+.73*day);
@@ -297,41 +327,65 @@ void main(){
     float path=pow(max(0.,dot(normalize(keyDir+eye),normalize(vec3(-baseSlope.x,1.,-baseSlope.y)))),56.);
     color+=keyRGB*path*(.004+.052*rough)*(.06+.94*day)*shadow*(1.-occlusion);
 
-    // Horizontal compression locates the active crests. Older, weaker
-    // foam remains in the FFT material frame and tears into cellular rafts.
+    // Horizontal compression locates the active crests. Bias the lip of
+    // short breaking waves onto the forward face of the wind sea.
     float seaEnergy=clamp(.81*smoothstep(2.,16.,wind)+.48*smoothstep(.34,3.5,waveHeight)*(.4+choppiness),0.,1.);
     if(capStrength>0. && (seaEnergy>.001 || resolvedCompression>.12)){
-      vec2 flow=p+waves.rg*1.6+crossSea.rg*.16;
-      vec4 raft=textureLod(foamMap,flow*.056+time*vec2(-.008,.001),max(0.,level-2.2));
-      vec4 lace=textureLod(foamMap,flow*.299+raft.rb*.113-time*vec2(.019,.003),max(0.,level+.05));
-      // Resolve the thin torn edges in the near field. Keep density
-      // at a distance instead of thresholding a grey mip into a white blob.
-      vec2 patches=flow*.717+raft.rb*.27+lace.rb*.11-time*vec2(.073,.008);
-      vec4 flecks=textureLod(foamMap,patches,max(0.,level+.72));
-      vec4 grains=textureLod(foamMap,2.1*patches+flecks.rb*.08,max(0.,level+1.94));
-      float residual=textureLod(crestMap,p/41.,l0).r+.36*textureLod(crestMap,middle,l1).g;
-      float pockets=.32*raft.r+.21*raft.b+.26*lace.r+.21*flecks.b-.50;
-      float white=1.10*resolvedCompression+gain.x*waves.a*.81+gain.y*crossSea.a*.41+1.44*groups.z;
-      float activation=white+.08*(peak-.5)+.53*pockets+.132*residual*gain.x;
-      float start=.318-.058*seaEnergy-.136*(capStrength-1.);
-      float holes=.51*flecks.r+.29*grains.b+.20*grains.a;
-      float heads=smoothstep(start-.055,start+.16,activation+(.26+.17*seaEnergy)*(holes-.5));
-      float streaks=smoothstep(.15,.83,residual+.79*pockets)*(.7+.30*peak)*min(1.,gain.x);
-      float rims=.34*flecks.g+.42*lace.g+.24*grains.g;
-      float broken=clamp(.43+1.8*pockets+.48*rims+1.68*(holes-.50),0.,1.);
-      float foam=clamp(capStrength*(heads+.44*streaks)*broken*(.17+.87*seaEnergy),0.,.97);
-      // Distant whitecaps occupy only a fraction of a pixel. Integrate
-      // their coverage from crest compression and the unfiltered band.
-      float sprayLine=smoothstep(.11,.34,white+.09*(peak-.5));
+      float front=clamp(-waves.r*gain.x-.42*crossSea.r*gain.y,-.24,.24);
+      float white=1.09*resolvedCompression+.82*waves.a*gain.x+.40*crossSea.a*gain.y+1.40*groups.z;
+      float start=.35-.098*seaEnergy-.115*(capStrength-1.);
+      float load=white+.081*(peak-.5)+.17*front-start;
+      // Preserve the history at its original wave coordinates. Only move
+      // the surface films downwind, shearing them into slower rafts and
+      // faster narrow streamers. The lobes deform with both FFT bands.
+      float history=textureLod(crestMap,p/41.,l0).r+.43*textureLod(crestMap,middle,l1).g;
+      float drift=time*wind*.016;
+      vec2 flow=p+waves.rg*1.12+crossSea.rg*.11;
+      vec2 raftUV=(flow-vec2(drift,0.))*vec2(.041,.077)+eddies*.036;
+      vec4 raft=textureLod(foamMap,raftUV,max(0.,level-1.82));
+      vec2 torn=flow+.53*(raft.rb-.5)+.12*eddies;
+      vec2 shear=(torn-vec2(1.47*drift,0.))*vec2(.034,.32);
+      vec4 threads=textureLod(foamMap,shear,max(0.,level+.18));
+      vec2 film=(torn-vec2(.77*drift,0.))*vec2(.142,.209)+.052*threads.rb;
+      vec4 lace=textureLod(foamMap,film,max(0.,level-.18));
+      vec4 flecks=textureLod(foamMap,film*3.47+.097*lace.rb,max(0.,level+1.5));
+
+      // Break broad swaths into connected cell walls and open pockets.
+      // Widen the transition as the pixel outgrows individual bubbles.
+      float pockets=dot(vec4(raft.r,raft.b,lace.r,threads.b)-.5,vec4(.34,.22,.28,.16));
+      float rims=.52*raft.g+.33*lace.g+.15*flecks.g;
+      float holes=.56*lace.b+.28*flecks.r+.16*flecks.a;
+      float cells=smoothstep(.32,.68,holes+.36*(rims-.37)+.52*pockets);
+      float unresolvedFoam=smoothstep(.05,.48,pixel);
+      float edgeWidth=.033+.09*unresolvedFoam;
+      float activation=load+.55*pockets+.14*(holes-.5)+.085*history*gain.x;
+      float heads=smoothstep(-edgeWidth,edgeWidth+.061,activation);
+      float lip=smoothstep(-.046-edgeWidth,.02,activation)*(1.-smoothstep(.023,.12+edgeWidth,activation));
+      float fresh=heads*(.25+.73*cells)+lip*(.26+.35*rims);
+      // The history survives the passing front. Concentrate remnants in
+      // parallel windrows, with gaps where the film has already drained.
+      float ribbons=smoothstep(.40,.74,threads.r+.34*pockets+.16*(lace.g-.37));
+      float remnants=smoothstep(.038,.57,history)*min(1.,gain.x)*(.68+.32*peak);
+      float trails=remnants*(.12+.66*ribbons)*(.24+.54*cells+.43*rims);
+      float foam=clamp(capStrength*(fresh+trails*(1.-heads))*(.12+.96*seaEnergy),0.,.97);
+      float openWater=smoothstep(.22,.62,.44*threads.r+.31*flecks.b+.25*raft.b);
+      foam*=.48+.38*openWater+.24*rims;
+
+      // At grazing angles retain fractional coverage instead of a solid
+      // painted stripe where the projected crest becomes subpixel.
+      float sprayLine=smoothstep(.11,.35,white+.09*(peak-.5));
       float coverage=clamp(sprayLine*seaEnergy*capStrength*distant,0.,.65);
-      foam=max(foam,coverage*(.27+.32*raft.b));
-      float foamLight=(.058+.942*day)*(.57+.43*shadow)*(.72+.27*nl)*(.83+.32*grains.r+.17*rims);
-      float bubbles=clamp((heads+.69*streaks)*seaEnergy*(.52+.47*holes)*capStrength,0.,1.);
-      color=mix(color,crestTint*(.07+.97*day)*(.5+.5*shadow),.53*bubbles);
+      foam=max(foam,coverage*(.20+.40*raft.b));
+      float bubbles=clamp((.73*heads+.51*remnants)*seaEnergy*(.45+.56*holes)*capStrength,0.,1.);
+      color=mix(color,crestTint*(.07+.97*day)*(.5+.5*shadow),.55*bubbles);
+      float foamLight=(.058+.942*day)*(.57+.43*shadow)*(.72+.27*nl);
+      foamLight*=.73+.27*flecks.r+.21*rims+.20*lip;
       vec3 whiteWater=vec3(.86,.95,1.)*foamLight*vec3(1.,1.-.25*dusk,1.-.39*dusk);
       color=mix(color,whiteWater,foam);
     }
-    // Distant waves lose contrast through sea spray and atmospheric haze.
+    color+=vec3(.69,.85,.98)*impacts*(.065+.65*day+flash)*(.38+.62*nv);
+    color+=vec3(.11,.18,.28)*flash*(.38+.62*peak);
+    /* KEEL_WAKE_COLOUR */
     if(contourWake){
       // Bathymetric-style lines are measured from the incoming surface
       // at each fragment. They track real 10 cm steps on the model grid.
@@ -343,10 +397,10 @@ void main(){
       color=mix(color,tint,amount*.37);
       color=mix(color,mix(tint,vec3(1.),.60),.87*contour);
     }
-    float haze=1.-exp(-dist*(.0011+wind*.000062)/(1.+.87*waveReach));
-    haze=max(haze,smoothstep(1250.,4000.,dist));
-    vec3 horizon=skyColor(normalize(vec3(-eye.x,.035,-eye.z)));
-    color=mix(color,horizon*.46,.92*haze);
+    // Fade only the finite edge of the ocean mesh. The depth-aware
+    // volume handles atmospheric attenuation over every surface.
+    float boundary=smoothstep(2200.,5400.,dist);
+    if(boundary>0.)color=mix(color,skyColor(normalize(vec3(-eye.x,.001,-eye.z))),boundary);
     gl_FragColor=vec4(max(vec3(0.),color),seaTag());
     }
   }

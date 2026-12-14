@@ -26,12 +26,15 @@ try{
       buttons:Array.from({length:17},()=>({value:0}))};
     Object.defineProperty(navigator,'getGamepads',{value:()=>[window.pad]});
     const proto=WebGL2RenderingContext.prototype;
-    const programs=new WeakSet(),columns=new WeakSet();
+    const programs=new WeakSet(),columns=new WeakSet(),air=new WeakSet();
     const lookup=proto.getUniformLocation,bind=proto.useProgram;
     proto.getUniformLocation=function(p,name){
       const location=lookup.call(this,p,name);
       if(name==='responseMap'&&location)programs.add(p);
-      if(name==='invProject'&&location)columns.add(p);
+      // Air and water both reconstruct a world ray. Distinguish their
+      // depth buffers and require exactly the pass for the active medium.
+      if(name==='invProject'&&location&&lookup.call(this,p,'depthMap'))columns.add(p);
+      if(name==='opaqueDepth'&&location)air.add(p);
       return location;
     };
     const active=new WeakMap();
@@ -44,6 +47,7 @@ try{
           if(!window.skipRaster)window.oceanDraws++;
         }
         if(this.canvas.id==='scene'&&columns.has(active.get(this)))window.waterColumn=true;
+        if(this.canvas.id==='scene'&&air.has(active.get(this)))window.airPass=true;
         if(!window.skipRaster)return fn.apply(this,args);
       };
     }
@@ -57,7 +61,7 @@ try{
       for(let i=0;i<n;i++){
         window.skipRaster=!visible||i<n-1;
         window.oceanProgram=null;
-        window.waterColumn=false;
+        window.waterColumn=window.airPass=false;
         window.trialFrame(window.t+=100);
       }
       window.skipRaster=false;
@@ -81,12 +85,13 @@ try{
         range=hi-lo;
       }
       const text=id=>document.getElementById(id).textContent;
-      return {pos,depth,fov,column:window.waterColumn,look:[-m[2],-m[6],-m[10]],clock:text('clock'),speed:Number(text('knots')),
+      return {pos,depth,fov,column:window.waterColumn,air:window.airPass,inspect:gl.getUniform(p,gl.getUniformLocation(p,'inspectMode')),look:[-m[2],-m[6],-m[10]],clock:text('clock'),speed:Number(text('knots')),
         mode:text('cameraName'),draws:window.oceanDraws,range,error:gl.getError()};
     },[steps,render]);
     assert.deepEqual(errors,[]);
     assert.equal(state.error,0);
     assert.equal(state.column,state.depth>0,'Submerged views require the depth-resolved lighting pass');
+    assert.equal(state.air,state.depth===0&&!state.inspect,'Air volume only above water and outside X-ray');
     assert.ok([...state.pos,...state.look].every(Number.isFinite));
     assert.ok(Math.abs(Math.hypot(...state.look)-1)<1e-5);
     if(render)assert.ok(state.draws>0&&state.range>12,'Expected a rendered, nonuniform '+state.mode+' frame');
