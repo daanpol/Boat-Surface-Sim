@@ -52,7 +52,7 @@ try {
       return draw.apply(this,args);
     };
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await page.evaluate(()=>{
     window.trialFrame(window.t+=100);
     document.querySelector('#play').click();

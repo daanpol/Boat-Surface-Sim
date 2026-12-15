@@ -7,6 +7,19 @@ const {sin,cos}=Math;
 const {smoothstep}=MathUtils;
 const wet=new Color(0xb19465),dry=new Color(0xffedc4),grass=new Color(0x87a33a),shade=new Color(0x314920);
 
+// Opaque moving hardware and static land need different reprojection.
+// Only tag the main temporal pass. The secondary views use real opacity.
+function markShore(material,enabled){
+  const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+  material.onBeforeCompile=function(shader,renderer){
+    compile.call(this,shader,renderer);
+    shader.uniforms.temporalShore=enabled;
+    shader.fragmentShader='uniform bool temporalShore;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>', '#include <opaque_fragment>\nif(temporalShore)gl_FragColor.a=.5;');
+  };
+  material.customProgramCacheKey=()=>key+'-temporal-shore';
+}
+
 // Coordinates at the same texel centres as the surface shader. Extend
 // below low water to overlap the optically traced, submerged shelf.
 function beach({x,z,rx,rz,seed},material){
@@ -39,11 +52,14 @@ function beach({x,z,rx,rz,seed},material){
 
 export class Archipelago{
   constructor(scene){
+    this.shoreTag={value:false};
     this.root=new Group();
     this.root.name='Tropical islands';
     this.root.visible=false;
     scene.add(this.root);
   }
+  get temporal(){return this.shoreTag.value}
+  set temporal(enabled){this.shoreTag.value=enabled}
   build(){
     const sand=new MeshStandardMaterial({vertexColors:true,roughness:.96});
     // Stop rasterizing the skirt just below the tideline. Deeper sand
@@ -59,9 +75,12 @@ export class Archipelago{
         float sand=1.-smoothstep(.72,1.52,shore.y);
         diffuseColor.rgb*=1.+sand*(.045*band+.16*(grain-.5));`);
     };
+    markShore(sand,this.shoreTag);
     this.groves=islands.map(island=>{
       const land=new Group();
-      land.add(beach(island,sand),islandForest(island,islandHeight));
+      const trees=islandForest(island,islandHeight);
+      trees.traverse(o=>{if(o.isMesh)markShore(o.material,this.shoreTag)});
+      land.add(beach(island,sand),trees);
       // Reuse the same geometry in all four nearby quadrants. No instance
       // changes tile until its previous location is beyond the view radius.
       const copies=[land,land.clone(),land.clone(),land.clone()];

@@ -1,0 +1,24 @@
+// Display controls live outside waterResolution. The latter still sets the
+// output pixel budget, reflection maps, spectra and geometry independently.
+export const graphicsDefaults={antiAliasing:'taa',rayShadows:'medium',upscaler:'native',fsrSharpness:.6};
+export const legacyGraphics={...graphicsDefaults,antiAliasing:'edge',rayShadows:'off'};
+export const shadowOptions=[['off','Shadow maps'],['medium','Ray traced · Medium'],['high','Ray traced · High']];
+export const aaOptions=[['off','Off'],['edge','Edge filter'],['fxaa','FXAA'],['smaa','SMAA'],['taa','TAA'],
+  ['msaa2','MSAA 2×'],['msaa4','MSAA 4×'],['msaa8','MSAA 8×']];
+export const upscaleOptions=[['native','Native',1],['ultra','FSR 1 · Ultra Quality',1.3],
+  ['quality','FSR 1 · Quality',1.5],['balanced','FSR 1 · Balanced',1.7],['performance','FSR 1 · Performance',2]];
+export function renderScale(key){
+  return 1/(upscaleOptions.find(([value])=>key===value)?.[2]??1);
+}
+export function checkGraphics(env){
+  for(const [key,choices] of [['antiAliasing',aaOptions],['rayShadows',shadowOptions],['upscaler',upscaleOptions]]){
+    if(!choices.some(([id])=>id===env[key]))throw Error('Invalid graphics setting.');
+  }
+  if(!Number.isFinite(env.fsrSharpness)||env.fsrSharpness<0||env.fsrSharpness>1)throw Error('Invalid FSR sharpness.');
+}
+export function multisampleCounts(gl,format){
+  // The framebuffer needs a compatible depth resolve as well as color.
+  const counts=f=>Array.from(gl.getInternalformatParameter(gl.RENDERBUFFER,f,gl.SAMPLES)??[]);
+  const depth=counts(gl.DEPTH_COMPONENT32F);
+  return counts(format).filter(n=>[2,4,8].includes(n)&&depth.includes(n)).sort((a,b)=>a-b);
+}

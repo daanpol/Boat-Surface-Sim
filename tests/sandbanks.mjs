@@ -23,7 +23,7 @@ try {
       return request(fn);
     };
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   const defaults={seabed:'auto',ior:1.339,bankDepth:2.2,clarity:1};
   const saved={seabed:'sand',ior:1.333,bankDepth:3.7,clarity:1.35};
   const settings=()=>page.evaluate(()=>{

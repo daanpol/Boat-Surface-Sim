@@ -99,7 +99,7 @@ try{
   };
   const distance=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));
   const key=k=>page.keyboard.press(k);
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await frame(1,true);
   await click('[data-id="waves"]');await select('Flat');await click('#close');
   await click('#restart');await click('#play');

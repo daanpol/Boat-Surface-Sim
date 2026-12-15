@@ -49,7 +49,7 @@ try{
     assert.ok(crest>.05&&trough<-.05,'Grid change erased the live wake');
     return {bytes,time,detail};
   };
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   const high=await frame('high',256);
   await click('#play');
   await click('#options');

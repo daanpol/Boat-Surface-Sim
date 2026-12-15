@@ -72,7 +72,7 @@ try {
     return Object.fromEntries(keys.map((k,i)=>[k,values[i]]));
   };
 
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await tick();await drives();
   assert.equal(await page.locator('[data-current] option').count(),2);
   await dimensions(.15,.64);

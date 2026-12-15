@@ -85,7 +85,7 @@ try {
     assert.equal(Number(await slider.inputValue()),value);
     assert.equal(await page.textContent('#out-blur'),Math.round(value*100)+'%');
   };
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   const first=await frame();
   assert.equal(first.scale,0,'First frame must not smear');
   assert.ok(first.bits,'Expected the scene to use an offscreen colour attachment');

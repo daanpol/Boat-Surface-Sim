@@ -94,7 +94,7 @@ if(cache){
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
   const html=(await fs.readFile('src/shell.html','utf8')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
   const banks=process.argv.includes('--sandbanks');
-  const file=banks?'Keel-15-Islands.html':'Keel.html';
+  const file=banks?'Keel-16-Islands.html':'Keel.html';
   await fs.writeFile(file,banks?html.replace('<body>','<body data-scene="sandbanks">'):html);
   console.log(file,Math.round(html.length/1024),'KiB');
 }

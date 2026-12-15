@@ -61,7 +61,7 @@ try{
   };
   const flat=s=>assert.ok(s.crest===0&&s.trough===0,JSON.stringify(s));
   const nonzero=s=>assert.ok(s.crest>0&&s.trough<0,JSON.stringify(s));
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await tick(1,true);
   assert.ok(Number(await page.textContent('#knots'))>10);
   assert.equal(await page.getAttribute('#wakeView','aria-pressed'),'true');

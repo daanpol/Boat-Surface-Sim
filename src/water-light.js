@@ -1,10 +1,10 @@
 import {bankGLSL} from './sandbanks.js';
 import {rainWater} from './weather.js';
-import {distantSurface} from './sea-distance.js';
+import {distantSurface,spectralDomain} from './sea-distance.js';
 import {waveletShader} from './wavelets.js';
 // The same atmospheric radiance and Cloud Lab layers illuminate the sky
 // and the sea. Water colours and offscreen buffers are in linear RGB.
-export function waterFragment(atmosphere){
+export function waterFragment(atmosphere,harmonics){
   return /* glsl */`
 #include <common>
 #include <packing>
@@ -31,7 +31,8 @@ uniform sampler2D mirrorMap,underMap,underDepth;
 uniform sampler2D swellMap,windMap,capillaryMap,crestMap;
 ${bankGLSL}
 ${waveletShader}
-${distantSurface}
+${spectralDomain}
+${distantSurface(harmonics)}
 ${rainWater}
 
 float gridLines(vec2 p,float width) {
@@ -125,8 +126,11 @@ void main(){
     // of the longer swells. Use a separate, deliberately incommensurate
     // period for each octave. None of the three wave fields are scrolled.
     vec2 axis=vec2(-windDir.y,windDir.x);
-    vec2 p=vec2(dot(materialXZ,windDir),dot(materialXZ,axis));
+    vec2 windP=vec2(dot(materialXZ,windDir),dot(materialXZ,axis));
+    vec4 domain=windDomain(windP);
+    vec2 p=domain.xy;
     vec2 dx=dFdx(p),dy=dFdy(p);
+    vec2 windDx=dFdx(windP),windDy=dFdy(windP);
     float footprint=max(length(dx),length(dy));
     float pixel=sqrt(max(length(dx)*length(dy),.0000001));
     float level=log2(max(.001,min(footprint,pixel*1.62)*100.));
@@ -169,7 +173,8 @@ void main(){
     mat2 twist=mat2(.785,.62,-.62,.785);
     vec2 fineCross=sampleSeaBand(capillaryMap,twist*high+.41+origin,l2,twist*reach/1.57,split).rg;
     vec2 capillaries=fine.rg+.63*mat2(.785,-.62,.62,.785)*fineCross;
-    vec2 ripples=waves.rg*gain.x+crossSea.rg*gain.y+capillaries*gain.z;
+    capillaries=windGradient(capillaries,domain.zw);
+    vec2 ripples=windGradient(waves.rg*gain.x+crossSea.rg*gain.y,domain.zw)+capillaries*gain.z;
     // Carry the energy of lost short waves in larger, resolved groups.
     float seaway=clamp(.65*gain.x+.23*sqrt(waveHeight),0.,1.17);
     vec3 groups=vec3(0.);
@@ -178,7 +183,7 @@ void main(){
       // Group the wind sea into uneven sets. Use low-frequency
       // material-space modulation to break up the repeating FFT tiles.
       float envelope=clamp(1.17+.54*eddies.r+.74*eddies.g,.67,1.53);
-      groups=windSea(p+eddies*.47,dx,dy)*(envelope*visibility*seaway*waveReach);
+      groups=windSea(windP+eddies*.47,windDx,windDy)*(envelope*visibility*seaway*waveReach);
       // As the finer creases disappear, preserve the longer wind-wave
       // faces that are still resolvable between the boat and the horizon.
       baseSlope+=(1.44+.58*distant)*(windDir*groups.x+axis*groups.y);
@@ -194,6 +199,7 @@ void main(){
       float blend=microGain*(1.-smoothstep(80.+44.*waveReach,190.+180.*waveReach,dist));
       vec2 warped=p+.44*waves.rg+.065*crossSea.rg+.095*eddies;
       vec4 facets=surfaceWavelets(warped,dx,dy,min(length(dx),length(dy)));
+      facets.xy=windGradient(facets.xy,domain.zw);
       float amplitude=blend*clamp(.85+.5*eddies.g+.44*squeeze,.46,1.25);
       microCrest=facets.z*amplitude;
       waveletSlope=(windDir*facets.x+axis*facets.y)*amplitude*clamp(1.+microCrest,.76,1.33);

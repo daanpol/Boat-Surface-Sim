@@ -221,3 +221,26 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 }
 
 #lamp.computing{background:#ffbb74;box-shadow:0 0 7px #ffbb7488}
+#skybar #scenery{color:#c4fff5;border-color:#76dfd195}
+#skybar #scenery.islandActive{color:var(--a);border-color:#64edd86b}
+#graphicsControls{display:grid;gap:8px;margin:10px 0}
+#graphicsControls .field{display:grid;align-items:center;grid-template-columns:42% 58%;gap:0;margin:0}
+#graphicsControls .field select{min-width:0;width:100%;margin:0}
+#graphicsControls #renderInfo{color:var(--a);font:500 11px Plex,monospace;text-align:right}
+#graphicsHeader .soft{height:30px;font-size:11px;padding:0 10px}
+#graphicsControls p{margin:4px 0}
+#graphicsControls summary{cursor:pointer;color:#aec4d4;font-size:12px}
+#graphicsHelp p{margin:8px 0}
+@media(max-width:1110px){
+  #skybar #scenery .chev,#skybar #soundPrompt span{display:none}
+  #skybar #soundPrompt{width:36px;padding:0}
+}
+@media(max-width:1000px){
+  #skybar #scenery .i{display:none}
+}
+@media(max-width:435px){
+  #skybar #conditions{display:none}
+}
+@media(max-width:370px){
+  #graphicsControls .field{grid-template-columns:100%;gap:3px}
+}

@@ -64,7 +64,7 @@ try {
     return Array.from(brightness);
   },mask);
 
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await frame();
   await click('#play');
   const time=await page.textContent('#clock');

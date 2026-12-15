@@ -97,7 +97,11 @@ export class WaterColumn{
     this.screen.frustumCulled=false;
   }
   render(renderer,scene,camera,sky){
-    renderer.getDrawingBufferSize(this.size);
+    const sceneTarget=renderer.getRenderTarget();
+    if(sceneTarget)this.size.set(sceneTarget.width,sceneTarget.height);
+    else renderer.getDrawingBufferSize(this.size);
+    const samples=sceneTarget?.samples??0;
+    if(samples!==this.target.samples){this.target.dispose();this.target.samples=samples}
     this.target.setSize(this.size.x,this.size.y);
     const u=this.screen.material.uniforms;
     u.invProject.value.copy(camera.projectionMatrixInverse);

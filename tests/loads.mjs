@@ -66,7 +66,7 @@ try {
     gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
     return Array.from(rgba.filter((_,i)=>i%4===0));
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await tick();await click('#play');
   const frozen=await page.textContent('#clock');
   const knots=Number(await page.textContent('#knots'));

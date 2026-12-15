@@ -11,6 +11,7 @@ import {foamTexture,CrestHistory} from './foam.js';
 import {HullWaves} from './interaction.js';
 import {WaterCutout} from './cutout.js';
 import {waterFragment} from './water-light.js';
+import {spectralDomain} from './sea-distance.js';
 import {waterProfile} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 
@@ -51,6 +52,17 @@ const BINS = [
   [2.228, -21, .849, .15], [2.552,  52, .296, .12],
   [2.931, -54, .595, .09], [3.375,   6, .128, .06]
 ];
+
+// A secondary train arriving from beyond the local wind fetch. The four
+// close frequencies form long sets with a narrower directional spread.
+// Each line uses the same finite-depth dispersion and orbital motion as
+// the original 16 components, including at the hull and in the spray.
+const LONG_BINS=[
+  [.857, 14,.641,.48], [.973, 25,.183,1],
+  [1.046,32,.747,.83], [1.138,21,.362,.49]
+];
+const LONG_VARIANCE=LONG_BINS.reduce((v,b)=>v+.5*b[3]**2,0);
+const MAX_WAVES=BINS.length+LONG_BINS.length;
 
 // Sample the hull cut on a fine uniform grid. Gradually widen the pitch
 // into the distance. The vertex shader filters each wavelength as its
@@ -231,8 +243,10 @@ void main() {
 const oceanVertex = /* glsl */`
 #include <common>
 #include <shadowmap_pars_vertex>
-uniform vec4 harmonics[${BINS.length}];
-uniform vec2 orbital[${BINS.length}];
+uniform vec4 harmonics[${MAX_WAVES}];
+uniform vec2 orbital[${MAX_WAVES}];
+uniform int waveCount;
+${spectralDomain}
 uniform sampler2D bankMap;
 uniform float shallows,bankDepth,localHs;
 uniform bool islandsOn;
@@ -265,7 +279,8 @@ void main() {
   waterSpeed=0.;
   vec2 slope=vec2(0.), offset=vec2(0.);
   vec3 jac=vec3(1.,0.,1.);
-  for(int i=0; i<${BINS.length}; i++) {
+  for(int i=0; i<${MAX_WAVES}; i++) {
+    if(i>=waveCount)break;
     vec4 k=harmonics[i];
     float theta=dot(p,k.xy)+k.w;
     float amplitude=k.z*(1.-smoothstep(.72,2.7,length(k.xy)*max(0.,position.y-.16)));
@@ -316,6 +331,7 @@ void main() {
     // a low-pass portion of the two larger bands also moves the silhouette.
     float fade=smoothstep(hullZone.z,hullZone.w,length(p-hullZone.xy));
     vec2 w=vec2(dot(materialXZ,windDir),dot(materialXZ,vec2(-windDir.y,windDir.x)));
+    w=windDomain(w).xy;
     float texels=float(textureSize(swellMap,0).x);
     vec2 origin=vec2(.5*(1./texels-1./128.));
     float a=textureLod(swellMap,w/41.+origin,max(0.,log2(position.y*texels/41.))).b-128./255.;
@@ -366,7 +382,7 @@ void main() {
 }
 `;
 
-const oceanFragment=waterFragment(atmosphere);
+const oceanFragment=waterFragment(atmosphere,MAX_WAVES);
 
 // Linear RGB coefficients for water-leaving light, light scattered
 // within crests, local crest thickness and RGB beam extinction per metre.
@@ -391,13 +407,13 @@ export class Ocean {
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,
+    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,
       ...opticsDefaults,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
     this.components=[];
-    this.harmonics=new Float32Array(4*BINS.length);
-    this.orbital=new Float32Array(2*BINS.length);
+    this.harmonics=new Float32Array(4*MAX_WAVES);
+    this.orbital=new Float32Array(2*MAX_WAVES);
     this._waveX=this._waveZ=this._waveRadius=0;
     this._waveTime=null;
     this.air=new SkyRadiance();this.weather=new Weather();
@@ -430,9 +446,9 @@ export class Ocean {
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
-      orbital:U(this.orbital),localHs:U(0),islandsOn:U(false),
+      orbital:U(this.orbital),waveCount:U(0),localHs:U(0),islandsOn:U(false),
       hasClouds:U(false), cloudLayer:U(null), clearSky:U(false),
-      cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),
+      cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),cloudEye:U(new THREE.Vector3()),
       swellMap:U(this.spectral.large),windMap:U(this.spectral.medium),capillaryMap:U(this.spectral.fine),
       foamMap:U(foamTexture()),crestMap:U(this.crests.mask),spectrumGain:U(new THREE.Vector3()),microGain:U(0),waveReach:U(1),shallows:U(0),
       bankMap:U(null),lensActivity:U(0),bankDepth:U(0),extinction:U(new THREE.Vector3()),waterIOR:U(0),
@@ -534,8 +550,9 @@ export class Ocean {
 
   set(settings) {
     const s=this.conditions, u=this.uniforms;
-    const spectrumChanged=!this.components.length || ['wind','direction','wave','period','steepness','choppiness']
+    const seaChanged=!this.components.length || ['wind','direction','wave','period','steepness','choppiness']
        .some(k=>k in settings && settings[k]!==s[k]);
+    const spectrumChanged=seaChanged||('swell' in settings&&settings.swell!==s.swell);
     this.setResolution(settings);
     Object.assign(s,settings);
     this.weather.set(s,this.time);
@@ -595,6 +612,7 @@ export class Ocean {
     // preserves Hs, and the same amplitudes feed the CPU and vertex shader.
     const tilt=(u.choppiness.value-.5)*3.4;
     let variance=0;
+    const prior=this.components;
     this.components=BINS.map(([ratio,offset,phase,weight],i)=>{
       const omega=peak*ratio;
       const k=omega*omega/G;
@@ -603,14 +621,39 @@ export class Ocean {
       const shortBand=smoothstep(ratio,1.02,2.95);
       const a=weight*(ratio<1.3?1:clamp(.6+s.wind*.08,.6,1.8))*Math.exp(tilt*shortBand);
       variance+=a*a*.5;
-      const shift=this.components[i]?.shift??0;
+      const shift=prior[i]?.shift??0;
       return {a,dx,dz,k,kx:k*dx,kz:k*dz,omega,initial:phase*TAU,shift};
     });
+    // At 100% the ratio of swell RMS to local wave RMS is 0.65.
+    // Repartition the requested significant height instead of raising it.
+    const relative=.65*clamp(s.swell??0,0,2);
+    if(relative>0){
+      const longPeak=TAU/(1.52*Math.max(.4,s.period)+2.6);
+      const gain=relative*Math.sqrt(variance/LONG_VARIANCE);
+      for(const [ratio,offset,phase,weight] of LONG_BINS){
+        const omega=longPeak*ratio,k=omega*omega/G;
+        const bearing=angle+offset*Math.PI/180;
+        const dx=Math.sin(bearing),dz=-Math.cos(bearing);
+        const a=gain*weight,shift=prior[this.components.length]?.shift??0;
+        this.components.push({a,dx,dz,k,kx:k*dx,kz:k*dz,omega,initial:phase*TAU,shift});
+        variance+=.5*a*a;
+      }
+    }else{
+      // Neutral entries also keep the full uniform arrays safe to inspect
+      // with the forward map, which divides by the wave number.
+      for(let i=BINS.length;i<MAX_WAVES;i++){
+        this.harmonics.set([1,0,0,0],4*i);
+        this.orbital.set([1,0],2*i);
+      }
+    }
+    u.waveCount.value=this.components.length;
     // For independent phases Hs ~= 4 sigma. The sum of |Q k a| is bounded
     // below one so x(q) is invertible, including when a user enters steep seas.
     const scale=u.waveHeight.value/(4*Math.sqrt(variance));
     for(const c of this.components)c.deepA=c.a*scale;
-    this._fitSpectrum(this._referenceDepth());
+    // Varying the swell mix changes amplitudes only. Keep the integrated
+    // phase and smoothed depth while crossing a shoal, even far offshore.
+    this._fitSpectrum(seaChanged||bedChanged?this._referenceDepth():this.waveDepth);
     this._sunlight();
   }
 
@@ -948,6 +991,7 @@ export class Ocean {
     const gridStep=this.profile.pitch;
     this.water.position.set(Math.round(p.x/gridStep)*gridStep,0,Math.round(p.z/gridStep)*gridStep);
     const u=this.uniforms;
+    if(camera?.position)u.cloudEye.value.copy(camera.position);
     const extent=boat ? Math.hypot(.5*boat.length+Math.abs(boat.cg[2]),.5*boat.beam+Math.abs(boat.cg[0])):6;
     u.hullZone.value.set(p.x,p.z,extent,extent+Math.max(4,extent*.72));
     u.eyeDepth.value=0;

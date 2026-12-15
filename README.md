@@ -1,8 +1,12 @@
-# Keel 15 · Boat simulator
+# Keel 16 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
+
+**The demo starts in the island channel.** Seven palm-covered islands share the sandbank map. Use **Islands → View nearest island** to turn the camera toward land from anywhere, including open water. This enables the lagoon seabed if needed and keeps the boat in place. **Start in island channel** resets the trial and its data, keeping your vessel edits. **Open ocean** removes the islands and seabed.
+
+**Waves → Long swell** changes the share of wave energy in slow, broad waves. **Options → Rendering** selects anti-aliasing, sun shadows and AMD FidelityFX upscaling. New trials use 100% long swell, TAA, medium ray-traced shadows and native resolution. Older projects retain their original spectrum and rendering defaults.
 
 **Waterjet roll.** Open the boat name menu, choose **Waterjet demo**, tick **Roll jets outward 15° on each side** and start the demo. In **Drives**, select either waterjet and change **Installation roll (°)**. The setting is independent for each pump. [Aster-Rolled-Jets](examples/Aster-Rolled-Jets.keel) provides the same angles in a paused project.
 
@@ -210,11 +214,27 @@ The standalone file synthesises stereo sound locally. Sterndrives have a pulsed 
 
 Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and weather, and 100% stern spray. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
 
+### Rendering
+
+The **Options → Rendering** controls are saved with the boat. Reset in this section restores the rendering defaults and leaves the water and wake grids alone.
+
+| Setting | Behaviour |
+| --- | --- |
+| Anti-aliasing | Off, the previous edge filter, FXAA, SMAA, TAA or MSAA. The available MSAA levels (2×, 4× or 8×) depend on support for both the current colour and depth formats. A saved level that is unavailable on another device falls back to FXAA with a warning. |
+| Sun shadows | Shadow maps, Ray traced · Medium or Ray traced · High. Medium tests one direction toward the sun. High tests three across the solar disc. |
+| AMD FidelityFX | Native or [FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR). Ultra Quality, Quality, Balanced and Performance divide the working width and height by 1.3, 1.5, 1.7 and 2.0 respectively. The EASU upsampling and RCAS sharpening passes work with the selected anti-aliasing. Sharpness starts at 60%. The readout shows the working and output sizes. The controls and instruments stay at display resolution. |
+
+**TAA** uses eight subpixel offsets. The renderer reprojects earlier samples using camera motion, the rigid hull pose and water velocity. It rejects inconsistent depths, limits history to nearby colours and reduces the contribution of older spray samples. Camera cuts, reset and resize discard history. The paused view uses a stable spatial filter so a paused inspection does not move. This WebGL build has no NVIDIA DLSS integration.
+
+**Ray-traced sun shadows** use a triangle acceleration structure for opaque rigid vessel geometry, including off-camera occluders. Shaders trace rays in WebGL 2. Nearby scenery and moving parts use the visible depth buffer for short contact shadows, so off-screen scenery can be missed. Transparent parts do not cast triangle shadows. For assemblies over 160,000 eligible faces the renderer retains depth rays and shadow maps and shows a warning. The additional sun pass is disabled at night, underwater and in X-ray.
+
+**Clouds** use upright projections with a common eye position for the sky, reflected views and sunlight mask. Wind moves the formation without tilting it. The cached Cloud Lab views can repeat around the horizon.
+
 ### Motion blur and colour precision
 
 KEEL derives motion from the previous camera and hull transforms, the current depth buffer and the vertical velocity of the Gerstner surface. A follow camera can keep a moving hull sharp while water streaks past. Flyby applies motion according to the pan. A depth check and a hull mask limit colour bleeding across the silhouette. At 100% the nominal exposure is 10 ms. Very fast motion is limited to 42 pixels or 3.8% of the frame height, whichever is smaller.
 
-Only the current 3D image is sampled. The instruments, editor and controls stay sharp. The effect turns off for pause, single stepping and X-ray. A new camera, flyby cut, water crossing, reset or window resize starts with a sharp frame. The method approximates motion in screen space, so newly revealed surfaces, transparent objects and moving drive parts can have less accurate blur.
+Motion blur samples only the current resolved 3D image. The instruments, editor and controls stay sharp. The effect turns off for pause, single stepping and X-ray. A new camera, flyby cut, water crossing, reset or window resize starts with a sharp frame. The method approximates motion in screen space, so newly revealed surfaces, transparent objects and moving drive parts can have less accurate blur.
 
 ### Atmosphere and visibility
 
@@ -239,7 +259,7 @@ Lightning generates a branching channel and lights the sky, fog, vessel, rain an
 
 In **Lighting**, **AgX filmic** rolls bright highlights toward white. **Neutral** uses Khronos PBR Neutral and **Off** disables highlight compression. Exposure runs from −3 to +3 EV. Each additional stop doubles the light entering the display transform. Reset returns to 0 EV. The renderer applies exposure and the selected curve once, after the motion blur and edge filter, before converting to sRGB. X-ray colours and the interface bypass these controls. Projects save these settings and the crest spray level.
 
-The main scene, planar reflection, refraction and underwater colour buffers use linear light. The engine tests a colour and depth framebuffer at startup, starting with **RGBA32F**. This stores 32 floating-point bits for each of red, green, blue and alpha. When a GPU lacks full-float rendering or blending, the engine tries RGBA16F and then RGBA8. The active precision is shown under Options. A short edge filter smooths high-contrast silhouettes before the image reaches the browser. Output precision is limited by the browser and display. The source textures and physics calculations keep their existing formats.
+The main scene, planar reflection, refraction and underwater colour buffers use linear light. The engine tests a colour and depth framebuffer at startup, starting with **RGBA32F**. This stores 32 floating-point bits for each of red, green, blue and alpha. When a GPU lacks full-float rendering or blending, the engine tries RGBA16F and then RGBA8. The active precision is shown under Options. Output precision is limited by the browser and display. The source textures and physics calculations keep their existing formats.
 
 The implementation uses depth reprojection as described in [GPU Gems 3, chapter 27](https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect), with separate vessel and wave motion. WebGL checks include [EXT_color_buffer_float](https://developer.mozilla.org/en-US/docs/Web/API/EXT_color_buffer_float) and [EXT_float_blend](https://developer.mozilla.org/en-US/docs/Web/API/EXT_float_blend).
 
@@ -251,7 +271,11 @@ Use the **Flyby** button at the top or press G. The camera follows the boat as i
 
 ## Water, sky and instruments
 
-The built-in surface uses 16 directional Gerstner components with dispersion appropriate to the selected bottom. Significant height sets the target variance. Peak period sets the dominant wavelength. The steepness limit keeps horizontal displacement invertible. Bearings are clockwise from north and describe where waves and air travel. Wind speed affects higher harmonic weights and surface roughness. Clear **Wind follows wave direction** to set a separate wind bearing. A northbound boat experiences a headwind at 180°. Zero ambient wind still leaves aerodynamic drag on a moving vessel. Switch off **Air resistance & wind loads** to disable those forces. Significant wave height and period can be selected independently of wind.
+The built-in surface uses 16 directional Gerstner components and up to four longer swell components with dispersion appropriate to the selected bottom. Significant height sets the target variance. Peak period sets the dominant wavelength. The steepness limit keeps horizontal displacement invertible. Bearings are clockwise from north and describe where waves and air travel. Wind speed affects higher harmonic weights and surface roughness. Clear **Wind follows wave direction** to set a separate wind bearing. A northbound boat experiences a headwind at 180°. Zero ambient wind still leaves aerodynamic drag on a moving vessel. Switch off **Air resistance & wind loads** to disable those forces. Significant wave height and period can be selected independently of wind.
+
+**Waves → Long swell** ranges from 0% to 200%. At 100%, about 30% of the deep-water variance goes into four longer waves with different bearings and phases. At 0% only the original 16 components remain. The combined spectrum is normalised to the requested significant height. The long waves affect displacement, water velocity and hull forces. The surface remains flat when significant height is zero. External height grids supply their own local surface.
+
+The fine wind-wave textures use two smooth changes of sampling coordinates to reduce visible repetition. These change shading only. The finite spectral textures and the separate 512 m seabed map still repeat.
 
 **Waves → Choppiness** varies from 0% to 100%. Low values favour long swell. Higher values move more energy into short crossing waves and add fine surface ripples. The target significant height and peak period stay fixed. **Steepness** separately controls crest shape. Set wave height to zero to remove the Gerstner displacement. Older projects open at 50% choppiness, preserving their original spectrum. An external provider controls its own wave field within its local grid.
 
@@ -285,7 +309,7 @@ Switching off hull interaction clears the local wave field. The boat still respo
 | --- | --- |
 | Water colour | Atlantic blue, Coastal jade, Tropical turquoise, Clear lagoon and Nordic slate change the light returned by the water, the tint of the crests and the visibility of submerged surfaces. |
 | Seabed | Automatic shows banks in Tropical turquoise and Clear lagoon. Sandbanks and Deep water override the choice in every palette. |
-| Tropical islands | Adds dry land and sloping shelves to the physical bed. Available with sandbanks enabled. |
+| Tropical islands | Adds dry land and sloping shelves to the physical bed. Checking this box enables sandbanks when needed. |
 | Offshore bank depth | 0.1–12 m below still water. Offsets the sand field. The beaches stay in place and may be shallower. Inactive in deep water. |
 | Water clarity | 25–200%. Higher clarity lowers attenuation, revealing more of the bottom and the submerged hull. |
 | Index of refraction (IOR) | 1.300–1.400. Changes reflection strength, refraction through wave faces and the underwater viewing cone. |
@@ -294,7 +318,7 @@ Switching off hull interaction clears the local wave field. The boat still respo
 | Wind ripples | From 0% to 150%. Controls the separate spectral detail layers. Zero leaves the Gerstner waves and the independently adjustable animated detail. |
 | Whitecaps | From 0% to 200%. Changes the amount of foam on compressed crests. The boat can still produce wake foam and spray with whitecaps disabled. |
 
-At a distance, the shader evaluates the 16 incident Gerstner phases again at the visible water point, subtracts the part already present in the mesh and restores the missing slope, compression and shading height. The correction fades in from 23 to 119 m and stays off with an external height grid. Twelve additional directional wind components with wavelengths from 7.6 to 109 m supply small visual variations in the wave groups. Filtering accounts for how much each phase changes over one pixel. Haze eventually blends the sea into the horizon. The shader does not change buoyancy, waterline measurements or mesh size.
+At a distance, the shader evaluates up to 20 incident Gerstner phases again at the visible water point, subtracts the part already present in the mesh and restores the missing slope, compression and shading height. The correction fades in from 23 to 119 m and stays off with an external height grid. Twelve additional directional wind components with wavelengths from 7.6 to 109 m supply small visual variations in the wave groups. Filtering accounts for how much each phase changes over one pixel. Haze eventually blends the sea into the horizon. The shader does not change buoyancy, waterline measurements or mesh size.
 
 The wind waves use filtered second harmonics to sharpen crests and broaden troughs. Large sets vary across the ocean. The lee of a steep wave shelters fine ripples. Grazing light passes through thin crests and troughs reflect less of the sky. Fresh foam builds on the advancing face, breaks into open patches and stretches downwind. The independent wake mask retains the propeller wash and turn history.
 
@@ -372,7 +396,7 @@ The surface-intersection and force models follow Jacques Kerner’s [first artic
 
 **Depth** measures the instantaneous water column at the horizontal position of the CG. **Clearance** is the smallest vertical gap over the sampled pressure shell and enabled drive tips, including the sterndrive skeg and propeller rim, trim plates, jet nozzles, buckets and electric thruster housings. Trim and steering move the contact points. The two readouts can differ substantially on a slope. **Data** and trial CSV include depth, clearance, contact state, normal load, additional resistance and downward squat force. The force columns are in newtons. Depth and clearance are blank in deep water.
 
-- **Wave propagation.** The 16 incident components conserve approximate energy flux as group speed changes. The model solves ω² = g k tanh(kh) at a smoothed representative depth near the hull. The significant height is limited to 0.60 times depth. Local wetting, breaking limits and hull wake damping use the underlying bed. The surface and the solver sample the same map. An external height grid supplies its own incident waves.
+- **Wave propagation.** Up to 20 incident components conserve approximate energy flux as group speed changes. The model solves ω² = g k tanh(kh) at a smoothed representative depth near the hull. The significant height is limited to 0.60 times depth. Local wetting, breaking limits and hull wake damping use the underlying bed. The surface and the solver sample the same map. An external height grid supplies its own incident waves.
 - **Shallow resistance.** The depth Froude number is the horizontal water-relative speed divided by √(g h). A regularised Tuck-number curve estimates squat. The downward load is limited to the hydrostatic equivalent of 30% of design draft, applied at the submerged horizontal projection centroid. Additional resistance peaks near critical speed. Both estimates fade in deep water. The force coefficients, high-speed reduction and caps are empirical choices.
 - **Ground contact.** The solver samples hull vertices and subdivides large panels to detect local ridges. Up to 28 separated contacts apply unilateral linear and angular impulses at the bed normal, with zero restitution and a friction disk. The assumed friction coefficients range from 0.56 at rest to 0.37 in sliding. The reported normal load sums the impulses over the 1/60 s step. A blocked intake loses thrust. A hull can rotate, slide, settle and refloat.
 - **Scope.** These approximations support comparative trials. The bottom is rigid. Soil penetration, equipment damage, sediment transport, full refraction and diffraction around the islands, and coupled breaking-wave flow are outside the model. The shoreline repeats and is unrelated to real navigation charts. Contact peaks depend on the time step and pressure-shell resolution. Validate squat, trim, resistance and grounding loads with measured data before using them for engineering decisions.
@@ -435,7 +459,7 @@ npm run build
 npm test
 ```
 
-Run `npm run build -- --sandbanks` to produce **Keel-15-Islands.html** with the boat already travelling across the lagoon. The standard **Keel.html** opens on the Atlantic trial. Starting it with `#sandbanks` in the URL selects the same lagoon view.
+Both **Keel.html** and the named **Keel-16-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps and 0% long swell for reference trials.
 
 Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
 
@@ -443,6 +467,8 @@ The optional browser tests use a locally installed Chromium executable and a sim
 
 ```sh
 npm run browser
+node tests/graphics.mjs
+node tests/island-demo.mjs
 node tests/resolution.mjs
 node tests/resolution-large.mjs
 node tests/jet-roll.mjs

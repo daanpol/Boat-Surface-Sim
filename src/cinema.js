@@ -1,4 +1,9 @@
 import * as T from 'three';
+import {TemporalAA} from './temporal-aa.js';
+import {SpatialAA} from './spatial-aa.js';
+import {RayShadows} from './ray-shadows.js';
+import {FidelityFX} from './fidelity.js';
+import {renderScale,multisampleCounts} from './graphics.js';
 import {AirVolume,airResolve} from './air-volume.js';
 
 // Colour precision is the number of bits PER component. Blended particles
@@ -59,7 +64,8 @@ uniform mat4 worldMotion,boatMotion;
 uniform vec4 verticalMotion,worldW;
 uniform vec2 pixels;
 uniform float shutterScale,waterSharpness;
-uniform bool inspectView;
+uniform bool inspectView,edgeFilter,encodedPass;
+uniform vec2 jitterDelta;
 uniform int displayCurve;
 ${airResolve}
 // Three supplies the reference AgX and Khronos PBR Neutral transforms.
@@ -95,6 +101,7 @@ vec3 antialias(vec4 c,vec2 stepUV){
     vec3 limit=.12*(hi-lo);
     return max(vec3(0.),c.rgb+clamp(gain*(c.rgb-avg),-limit,limit));
   }
+  if(!edgeFilter)return c.rgb;
   vec2 gradient=vec2(marineLuma(a.rgb-b.rgb),marineLuma(d.rgb-e.rgb));
   float contrast=length(gradient);
   if(contrast<.033)return c.rgb;
@@ -120,7 +127,7 @@ void main(){
       // A shutter integrates vertical water motion in addition to the camera.
       prior+=verticalMotion*((centre.a-.25)*25.*dot(worldW,clip));
     }
-    vec2 delta=prior.w>.001?.5*(prior.xy/prior.w-clip.xy)*shutterScale:vec2(0.);
+    vec2 delta=prior.w>.001?(.5*(prior.xy/prior.w-clip.xy)-jitterDelta)*shutterScale:vec2(0.);
     float span=length(delta*pixels);
     float maxTrail=min(42.,.038*pixels.y);
     if(span>.48){
@@ -171,7 +178,10 @@ void main(){
   // Integrate light before compressing highlights. The following chunk is
   // the single conversion from linear display RGB to the output transfer.
   gl_FragColor=vec4(displayColour(aerial(colour)),1.);
-  #include <colorspace_fragment>
+  if(encodedPass)gl_FragColor=sRGBTransferOETF(gl_FragColor);
+  else {
+    #include <colorspace_fragment>
+  }
 }`;
 
 // Build two transforms from this frame's homogeneous clip space to the
@@ -185,14 +195,15 @@ export class Exposure {
     this.lastRotation=new T.Quaternion();
     this.reset();
   }
-  reset(){this.ready=false;this.shot=null;this.scale=0}
+  reset(){this.valid=false;this.ready=false;this.shot=null;this.scale=0}
   measure(camera,hull,{time,delta,mode,shot,cover,submerged,paused,inspect,blur}){
     const step=time-this.time;
     const valid=this.ready && !paused && !inspect && this.mode===mode && this.cover===cover &&
       this.submerged===submerged && this.shot===shot && step>=0 && step<.26 && delta>0 && delta<.25 &&
       Math.abs(camera.quaternion.dot(this.lastRotation))>.95;
     this.scale=0;
-    if(valid&&blur>0){
+    this.valid=valid;
+    if(valid){
       this.clipToWorld.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
       this.world.multiplyMatrices(this.priorVP,this.clipToWorld);
       this.pose.copy(hull).invert().multiply(this.clipToWorld);
@@ -216,6 +227,14 @@ export class Cinema {
   constructor(renderer){
     this.format=chooseFormat(renderer);
     this.formatLabel=this.format.label;
+    const gl=renderer.getContext();
+    this.samples=multisampleCounts(gl,this.format.type===T.FloatType?gl.RGBA32F:
+      this.format.type===T.HalfFloatType?gl.RGBA16F:gl.RGBA8);
+    this.output=new T.Vector2();
+    this.spatial=new SpatialAA();
+    this.taa=new TemporalAA();
+    this.rayShadows=new RayShadows();
+    this.fidelity=new FidelityFX();
     this.target=colourTarget(1,1,this.format,true);
     this.target.texture.name='Linear scene';
     this.size=new T.Vector2();
@@ -225,6 +244,7 @@ export class Cinema {
       worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
       sprayEnabled:U(false),sprayVolume:U(null),spraySize:U(new T.Vector2()),
       airEnabled:U(false),airVolume:U(null),airSize:U(new T.Vector2()),nearOverRange:U(0),
+      edgeFilter:U(true),encodedPass:U(false),jitterDelta:U(new T.Vector2()),
       pixels:U(this.size),shutterScale:U(0),waterSharpness:U(0),inspectView:U(false),displayCurve:U(1),photoScale:U(1)};
     const tri=new T.BufferGeometry();
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
@@ -233,13 +253,39 @@ export class Cinema {
       depthTest:false,depthWrite:false,toneMapped:false,blending:T.NoBlending}));
     this.screen.frustumCulled=false;
     this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
+    this.copy=new T.Mesh(tri,new T.ShaderMaterial({name:'Present sRGB',vertexShader:vertex,
+      fragmentShader:'varying vec2 tex;uniform sampler2D imageMap;void main(){gl_FragColor=vec4(texture2D(imageMap,tex).rgb,1.);}',
+      uniforms:{imageMap:U(null)},depthTest:false,depthWrite:false,toneMapped:false,blending:T.NoBlending}));
+    this.copy.frustumCulled=false;
   }
-  reset(){this.motion.reset()}
-  render(renderer,sea,camera,group,state){
-    renderer.getDrawingBufferSize(this.size);
-    if(this.target.width!==this.size.x||this.target.height!==this.size.y){
-      this.target.setSize(this.size.x,this.size.y);this.reset();
+  reset(){this.motion.reset();this.taa.reset()}
+  supported(mode){return !mode.startsWith('msaa')||this.samples.includes(+mode.slice(4))}
+  begin(renderer,camera,state){
+    renderer.getDrawingBufferSize(this.output);
+    const requested=state.antiAliasing??'edge';
+    const mode=this.supported(requested)?requested:'fxaa';
+    const n=mode.startsWith('msaa')?+mode.slice(4):0;
+    const scale=state.inspect?1:renderScale(state.upscaler);
+    const w=Math.max(1,Math.round(this.output.x*scale)),h=Math.max(1,Math.round(this.output.y*scale));
+    const key=[mode,scale,state.rayShadows,state.inspect,w,h].join('/');
+    if(this.lastKey!==key){
+      this.reset();
+      if(this.mode==='taa'&&mode!=='taa')this.taa.dispose();
+      if(mode!=='fxaa'&&mode!=='smaa')this.spatial.dispose();
+      if(this.scaled&&scale===1)this.fidelity.dispose();
+      if(this.target.samples!==n){
+        this.target.dispose();
+        this.target=colourTarget(w,h,this.format,true);
+        this.target.samples=n;
+      }else this.target.setSize(w,h);
+      this.lastKey=key;
     }
+    this.size.set(w,h);this.mode=mode;this.scaled=scale<1;
+    this.temporal=mode==='taa'&&!state.paused&&!state.inspect;
+    this.taa.begin(camera,w,h,this.temporal);
+  }
+  end(camera){this.taa.end(camera)}
+  render(renderer,sea,camera,group,state){
     const previous=renderer.getRenderTarget();
     try{
       renderer.setRenderTarget(this.target);
@@ -262,15 +308,46 @@ export class Cinema {
       u.sprayVolume.value=this.spray.target.texture;
       u.spraySize.value.set(this.spray.target.width,this.spray.target.height);
     }
-    u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,{...state,submerged});
+    const motionState={...state,submerged};
+    u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,motionState);
+    const mode=this.mode;
+    if(this.temporal)u.jitterDelta.value.copy(this.taa.jitterDelta);
+    else u.jitterDelta.value.set(0,0);
+    u.edgeFilter.value=mode==='edge'||(mode==='taa'&&!this.temporal);
+    let frame=this.target.texture;
+    frame=this.rayShadows.render(renderer,sea,camera,state.hullRoot,frame,u.sceneDepth.value,this.size,
+      state.inspect||submerged?'off':(state.rayShadows??'off'));
+    if(this.temporal)frame=this.taa.resolve(renderer,frame,u.sceneDepth.value,this.motion,motionState);
+    u.linearFrame.value=frame;
     u.inspectView.value=state.inspect;
     u.waterSharpness.value=sea.profile?.sharpness??0;
     u.displayCurve.value=state.toneMap==='off'?0:state.toneMap==='neutral'?2:1;
     u.photoScale.value=2**T.MathUtils.clamp(state.exposure??0,-3,3);
-    renderer.render(this.screen,this.camera);
+    const spatial=mode==='fxaa'||mode==='smaa';
+    u.encodedPass.value=spatial||this.scaled;
+    if(!u.encodedPass.value){
+      if(this.display){this.display.dispose();this.display=null}
+      renderer.render(this.screen,this.camera);
+      return;
+    }
+    // Spatial AA and FSR work on display values. Perform the sRGB transfer
+    // once, then present the processed texture directly to the canvas.
+    this.display??=new T.WebGLRenderTarget(1,1,{depthBuffer:false,colorSpace:T.NoColorSpace});
+    this.display.setSize(this.size.x,this.size.y);
+    try{
+      renderer.setRenderTarget(this.display);
+      renderer.render(this.screen,this.camera);
+    }finally{renderer.setRenderTarget(previous)}
+    let result=this.display.texture;
+    if(spatial)result=this.spatial.resolve(renderer,result,mode,this.size.x,this.size.y);
+    if(this.scaled)result=this.fidelity.resolve(renderer,result,this.output.x,this.output.y,state.fsrSharpness);
+    this.copy.material.uniforms.imageMap.value=result;
+    renderer.render(this.copy,this.camera);
   }
   dispose(){
     this.spray?.dispose();this.air?.dispose();this.target.dispose();
+    this.taa.dispose();this.spatial.dispose();this.fidelity.dispose();this.rayShadows.dispose();
+    this.display?.dispose();this.copy.material.dispose();
     this.screen.geometry.dispose();this.screen.material.dispose();
   }
 }

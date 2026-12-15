@@ -24,7 +24,7 @@ try {
       return request(fn);
     };
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await page.evaluate(()=>window.trialFrame(performance.now()));
   const slider=page.locator('#set-choppiness');
   const openWaves=()=>page.locator('[data-id="waves"]').click();

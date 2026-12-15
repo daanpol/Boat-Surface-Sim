@@ -13,10 +13,33 @@ export const windGroups=[
 });
 const groupTerms=windGroups.map(({x,y,omega,amplitude,phase})=>
   'windBand(w,uv,dx,dy,vec2('+x.toFixed(7)+','+y.toFixed(7)+'),'+omega.toFixed(7)+','+amplitude.toFixed(7)+','+phase.toFixed(7)+');').join('\n');
-export const distantSurface=String.raw`
+// Two continuous shears change the sampling phase over distances much
+// larger than an FFT patch. Each shear preserves area and limits local
+// stretch to 20%. Work in wind-aligned material metres so there are no
+// tile seams, camera-relative shifts or independently scrolling layers.
+// Return the two derivatives for transforming normal-map slopes.
+export const spectralDomain=String.raw`
+vec4 windDomain(vec2 p){
+  vec2 a=p.y*vec2(.0333,.1094)+vec2(.638,2.18);
+  p.x+=dot(sin(a),vec2(3.65,.69));
+  vec2 b=p.x*vec2(.0419,.1312)+vec2(.422,4.8);
+  p.y+=dot(sin(b),vec2(2.92,.58));
+  return vec4(p,dot(cos(a),vec2(3.65*.0333,.69*.1094)),
+                dot(cos(b),vec2(2.92*.0419,.58*.1312)));
+}
+// Chain rule for windDomain's two shears. Reconstruct physical slopes
+// in the original wind basis before combining them with the longer seas.
+vec2 windGradient(vec2 grad,vec2 shear){
+  grad.x+=grad.y*shear.y;
+  grad.y+=grad.x*shear.x;
+  return grad;
+}`;
+
+export const distantSurface=harmonics=>String.raw`
 uniform float waveReach, chop;
-uniform vec4 harmonics[16],hostRect;
-uniform vec2 orbital[16];
+uniform vec4 harmonics[${harmonics}],hostRect;
+uniform vec2 orbital[${harmonics}];
+uniform int waveCount;
 varying vec4 resolvedSwell;
 varying float swellGain;
 float resolvePhase(vec2 k,vec2 dx,vec2 dy) {
@@ -41,7 +64,8 @@ vec4 resolveSwell(vec2 uv,vec2 dx,vec2 dy){
   vec2 grad=vec2(0.);
   vec3 jac=vec3(1.,0.,1.);
   float eta=0.;
-  for(int i=0;i<16;i++){
+  for(int i=0;i<${harmonics};i++){
+    if(i>=waveCount)break;
     vec4 k=harmonics[i];
     float theta=dot(uv,k.xy)+k.w;
     float a=k.z*resolvePhase(k.xy,dx,dy);

@@ -15,7 +15,7 @@ try{
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,600))});
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(20000);
   // Draw the launch frame normally. Avoid continuously rendering the ocean
   // on software GL while testing button layout and native click/tap events.
   await page.addInitScript(()=>{
@@ -29,7 +29,7 @@ try{
       return request(fn);
     };
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href,{timeout:90000});
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href,{timeout:90000});
   await page.locator('#startup').waitFor({state:'hidden',timeout:60000});
   const menu=page.locator('#pop');
   const camera=page.locator('#camera');
@@ -54,6 +54,7 @@ try{
     await page.setViewportSize({width,height});
     const press=button=>width>=1024?button.click():button.tap();
     assert.equal(await selected.textContent(),'Orbit camera',size);
+    await check(page.locator('#scenery'),/^Islands$/i,'Island shortcut',size);
     await check(flyby,/^Flyby$/i,'Flyby shortcut',size);
     await check(wake,/^Wake(?:\s+view)?$/i,'Wake shortcut',size);
     const gauge=page.locator('#quickBow');

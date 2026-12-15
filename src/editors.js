@@ -1,3 +1,4 @@
+import {aaOptions,shadowOptions,upscaleOptions,graphicsDefaults} from './graphics.js';
 import {hours,download,exportWakeGrid} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {Vector3} from 'three';
@@ -25,6 +26,24 @@ function bind(key,env,update,format){
 const unmutedLevels=new WeakMap();
 export function renderOptions(env,cine,sound,sea,changeResolution,body){
   $('editor').innerHTML=`
+    <div class="split" id="graphicsHeader">
+      <h3>Rendering</h3>
+      <button class="soft" id="graphicsReset" aria-label="Reset rendering settings">Reset</button>
+    </div>
+    <div id="graphicsControls">
+      ${option('antiAliasing','Anti-aliasing',aaOptions.filter(([id])=>cine.supported(id)||id===env.antiAliasing),env.antiAliasing)}
+      ${option('rayShadows','Sun shadows',shadowOptions,env.rayShadows)}
+      ${option('upscaler','AMD FidelityFX',upscaleOptions,env.upscaler)}
+      <div id="fsrControls">${slider('fsrSharpness','FSR sharpness',0,1,.05,env.fsrSharpness)}</div>
+      <output id="renderInfo" for="antiAliasing rayShadows upscaler"></output>
+      <p class="warn" id="graphicsWarning" role="status" hidden></p>
+      <details id="graphicsHelp"><summary>Rendering details</summary>
+        <p id="aaHelp"></p>
+        <p>Ray tracing tests the hull against sunlight and adds contact shadows for nearby scenery. High casts three rays per sample. X-ray and underwater views skip this pass.</p>
+        <p>FSR 1 renders at a lower resolution and sharpens the upscaled image. It works with the selected anti-aliasing mode. NVIDIA DLSS needs a native renderer and is unavailable in WebGL.</p>
+      </details>
+    </div>
+    <hr>
     <div class="split">
       <h3>Water &amp; wake</h3>
       <button class="soft" id="resolutionReset" aria-label="Reset water and wake settings">Reset defaults</button>
@@ -62,6 +81,28 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
     <hr><h3>Colour precision</h3>
     <output id="colourPrecision"></output>
     <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
+  const aaHelp={
+    off:'Edges are unfiltered.',
+    edge:'A light filter smooths high-contrast edges on the vessel.',
+    fxaa:'FXAA blends high-contrast edges in the current frame.',
+    smaa:'SMAA follows edge patterns to smooth sloping lines.',
+    taa:'TAA combines successive frames using camera, hull and water motion. Pausing switches to single-frame filtering for inspection.'
+  };
+  const showGraphics=()=>{
+    $('fsrControls').hidden=env.upscaler==='native';
+    $('aaHelp').textContent=(aaHelp[env.antiAliasing]??'MSAA samples triangle edges multiple times per pixel.')+
+      ' Available MSAA levels depend on colour and depth buffer support.';
+  };
+  const refreshSharpness=bind('fsrSharpness',env,()=>{},v=>Math.round(v*100)+'%');
+  for(const key of ['antiAliasing','rayShadows','upscaler']){
+    $(key).onchange=e=>{env[key]=e.target.value;cine.reset();showGraphics()};
+  }
+  $('graphicsReset').onclick=()=>{
+    Object.assign(env,graphicsDefaults);
+    for(const key of ['antiAliasing','rayShadows','upscaler'])$(key).value=env[key];
+    refreshSharpness();showGraphics();cine.reset();
+  };
+  showGraphics();
   const toggle=$('soundToggle'),status=$('soundStatus');
   let willMute=false;
   function updateSound(){
@@ -152,6 +193,19 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
   const update=()=>{
     updateSound();
     updateSpectrum();
+    const info=$('renderInfo'),warning=$('graphicsWarning');
+    if(cine.output.x){
+      const size=v=>v.x+' × '+v.y;
+      const line=(cine.scaled?size(cine.size)+' → ':'')+size(cine.output)+(cine.mode==='taa'&&!cine.temporal?' · TAA paused':'');
+      if(info.textContent!==line)info.textContent=line;
+    }
+    const warnings=[];
+    if(!cine.supported(env.antiAliasing))warnings.push('This device is using FXAA because the saved MSAA level is unavailable.');
+    if(cine.rayShadows.depthOnly)warnings.push('Using depth rays for this assembly.');
+    if(env.upscaler!=='native'&&env.antiAliasing==='off')warnings.push('FSR can accentuate jagged edges without anti-aliasing.');
+    const note=warnings.join(' ');
+    if(warning.textContent!==note)warning.textContent=note;
+    warning.hidden=!note;
     if(precision.textContent!==cine.formatLabel)precision.textContent=cine.formatLabel;
   };
   update();
@@ -172,13 +226,14 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('crestSprayGain','Wind-blown crest spray',0,2,.05,env.crestSprayGain)}
     ${slider('wave','Significant height',0,8,.01,env.wave)}
     ${slider('period','Peak period',1.5,18,.1,env.period)}
+    ${slider('swell','Long swell',0,2,.05,env.swell)}
     ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
     ${slider('steepness','Steepness',0,1,.01,env.steepness)}
     <p id="waveinfo"></p>
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}
     <p id="slipAlert" class="warn" hidden>Low grip can let the stern slide out in hard turns. Aster 12 uses 100% as its baseline.</p>
-    <p>Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>
+    <p>Long swell shifts wave energy into longer waves and changes hull motion. Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>
     <hr><h3>Wind &amp; direction</h3>
     ${slider('wind','Wind speed',0,40,.1,env.wind)}
     ${slider('direction','Wave travel bearing',0,359,1,env.direction)}
@@ -229,8 +284,8 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   }
   function reflect(){
     $('slipAlert').hidden=env.grip>=1;
-    $('islands').checked=env.islands;
-    $('islands').disabled=$('set-bankDepth').disabled=!usesSandbanks(env);
+    $('islands').checked=env.islands&&usesSandbanks(env);
+    $('set-bankDepth').disabled=!usesSandbanks(env);
     $('sandbanks').setAttribute('aria-pressed',String(Object.keys(tropical).every(k=>env[k]===tropical[k])));
     $('editor').querySelectorAll('.seg button').forEach((el,i)=>{
       const [,h,t,w,c]=presets[i];el.classList.toggle('on',env.wave===h&&env.period===t&&env.wind===w&&env.choppiness===c);
@@ -251,6 +306,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   bind('driveSprayGain',env,()=>{},percent);
   bind('crestSprayGain',env,()=>{},percent);
   bind('grip',env,input,percent);
+  bind('swell',env,input,percent);
   bind('airCdFront',env,input,v=>v.toFixed(2));
   bind('airCdAft',env,input,v=>v.toFixed(2));
   bind('airCdSide',env,input,v=>v.toFixed(2));
@@ -274,7 +330,11 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   $('windLinked').onchange=e=>{env.windLinked=e.target.checked;input()};
   const appearance=key=>{sea.set({[key]:env[key]});reflect()};
   for(const key of ['waterColor','seabed'])$(key).onchange=e=>{env[key]=e.target.value;input()};
-  $('islands').onchange=e=>{env.islands=e.target.checked;input()};
+  $('islands').onchange=e=>{
+    env.islands=e.target.checked;
+    if(env.islands&&!usesSandbanks(env)){$('seabed').value=env.seabed='sand'}
+    input();
+  };
   $('groundingTrial').onclick=()=>groundingTrial?.();
   const optics=[
     bind('bankDepth',env,input,v=>v.toFixed(1)+' m'),

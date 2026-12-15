@@ -30,7 +30,7 @@ try {
       };
     }
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   const stats=await page.evaluate(()=>{
     let time=1000;
     const frame=()=>window.trialFrame(time+=100);

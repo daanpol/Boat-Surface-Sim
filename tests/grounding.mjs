@@ -53,7 +53,7 @@ try{
     await click('[data-id="waves"]');
     return page.isChecked('#islands');
   };
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html',import.meta.url).href+'#atlantic');
   await step();
   assert.equal(await page.isVisible('#groundReadout'),false,'Open ocean has no seabed readings');
   await click('[data-id="waves"]');

@@ -79,7 +79,7 @@ try {
     return {...window.counts,green,knots:document.querySelector('#knots').textContent};
   });
 
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   await frame();
   await click('#play');await click('#wakeView');await panel('waves');
   await check(1);

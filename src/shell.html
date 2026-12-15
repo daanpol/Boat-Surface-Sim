@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><title>Keel 15 · Boat simulator</title><style>/*STYLES*/</style></head>
+<meta name="color-scheme" content="dark"><title>Keel 16 · Boat simulator</title><style>/*STYLES*/</style></head>
 <body>
 <div id="stage"><canvas id="scene" aria-label="Boat simulation. Drag to orbit, scroll to zoom."></canvas>
 <div id="fade"></div></div>
 <header>
- <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">15</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
+ <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">16</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
  <div id="transport" class="row">
  <button id="restart" class="icon" title="Reset run (R)" aria-label="Reset"><i data-i="RotateCcw"></i></button>
  <button class="icon" id="play" title="Pause (Space)" aria-label="Pause"><i data-i="Pause"></i></button>
@@ -22,6 +22,7 @@
 <section id="skybar">
  <div class="row">
  <button id="conditions" class="float"><i data-i="Wind"></i><span id="wind">4.0 m/s</span><i class="divide"></i><i data-i="Waves"></i><span id="wave">0.30 m</span><i class="divide"></i><i data-i="Sun" id="dayIcon"></i><span id="tod">15:30</span></button>
+ <button id="scenery" class="float" aria-label="Islands and open ocean" title="Islands and open ocean" aria-haspopup="menu"><i data-i="TreePalm"></i>Islands<i data-i="ChevronDown"></i></button>
  <button id="soundPrompt" class="float" aria-label="Enable sound" title="Enable sound · Adjust levels in Options"><i data-i="Volume2"></i><span>Enable sound</span></button>
  </div>
  <div class="row">

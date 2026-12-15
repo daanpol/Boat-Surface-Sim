@@ -36,7 +36,7 @@ const snap=async(name,steps=1)=>{
   return data[2];
 };
 try{
- await page.goto(new URL('../Keel.html',import.meta.url).href);
+ await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
  await page.evaluate(()=>{window.mainTick(window.t+=100);document.querySelector('#restart').click();document.querySelector('[data-id="waves"]').click()});
  await snap('idle');
  await page.evaluate(()=>{

@@ -43,7 +43,7 @@ try{
     await click('#options');
   }
 
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
   const high=await checkDraw(401408,256,256,.2);
   await click('#play');
   await click('#options');

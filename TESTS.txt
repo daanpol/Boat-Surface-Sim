@@ -1,3 +1,30 @@
+Keel 16 verification
+
+Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    243 passed, 0 failed, 0 skipped. The new tests cover cloud projection,
+    swell energy and orbital velocities, CPU/render agreement, spectral
+    coordinates, triangle shadows, temporal history, FXAA, SMAA and FSR 1.
+  * Both native relay tests passed with the C++17 reference adapter.
+  * tests/island-demo.mjs verified the unmodified launch URL in the
+    lagoon, Open ocean, nearest island framing, channel reset, persistence
+    and old projects. First frame, open water and island view respectively
+    yielded 1690, 0 and 814 vegetation-coloured pixels in the test window.
+  * tests/graphics.mjs exercised TAA camera jitter, pause, cuts, reset,
+    FXAA, SMAA, 4x MSAA, medium and high ray tracing and four FSR scales.
+    This device only offered 4x MSAA for the HDR and depth format pair.
+    Separate underwater checks combined MSAA or TAA with FSR.
+  * tests/sky.mjs restored the same paused lagoon image with zero changed
+    pixels after toggling the clouds, exposure and tone mapping. Atmosphere,
+    visibility, import, water controls and grounding browser tests passed.
+  * KEEL_TEST_4096=1 node tests/resolution-large.mjs passed in the classic
+    open-water reference scene. The renderer reported 2,000,000 triangles,
+    three 4096 x 4096 spectral textures and a 4096 x 4096 hull field at
+    2 cm. These are functional checks, not hardware frame rate estimates.
+
+Earlier release results follow for reference.
+
 Keel 15 verification
 
 Test platform
