@@ -112,17 +112,83 @@ test('Turning towards the camera or away from it does not cause rapid cuts',()=>
     const {pilot,body,sea,tick,camera}=setup();
     const axis=new Vector3(0,1,0);
     body.v.z=-10;tick();
-    let previous=pilot.shot;
+    let previous=pilot.shot,collisions=0;
     for(let i=0;i<1200;i++){
       body.q.setFromAxisAngle(axis,-rate*sea.time);
       body.v.set(0,0,-10).applyQuaternion(body.q);
       tick(1/30);
       assert.ok(camera.position.distanceTo(pilot.focus)>12);
       if(pilot.shot!==previous){
-        assert.ok(sea.time-previous.start>=12,'Each uninterrupted shot must last at least 12 s');
+        if(sea.time-previous.start<12){
+          // A true fixed station cannot sidestep a direct collision. At
+          // +.072 rad/s this course intersects the initial camera mark.
+          assert.ok(previous.tripod);
+          assert.equal(rate,.072);
+          assert.ok(previous.position.distanceTo(pilot.focus)<13);
+          collisions++;
+        }
         previous=pilot.shot;
       }
     }
     assert.ok(pilot.shot.index>=1&&pilot.shot.index<=3);
+    assert.ok(collisions<=1);
   }
+});
+
+test('Fast flybys alternate two fixed tripods with travelling passes and never bob with the waves',()=>{
+  for(const [length,speed] of [[12,24],[3.3,30],[8,60]]){
+    const {pilot,boat,body,camera,sea,tick}=setup();
+    Object.assign(boat,{length,beam:.3*length,height:.17*length});
+    body.v.z=-speed;
+    sea.conditions={wave:1.75};
+    tick();
+    const stations=[];
+    for(const fixed of [true,false,true,false]){
+      const shot=pilot.shot,at=camera.position.clone();
+      assert.equal(shot.tripod,fixed);
+      const aim=camera.getWorldDirection(new Vector3());
+      let pan=0,travel=0;
+      for(let i=0;i<30*30;i++){
+        sea.wave=1.6*Math.sin(sea.time*2.7);
+        const p=tick(1/30);
+        if(shot!==pilot.shot)break;
+        if(fixed)assert.deepEqual(p,at,'Tripod moved in world space');
+        travel=Math.max(travel,at.distanceTo(p));
+        pan=Math.max(pan,aim.angleTo(camera.getWorldDirection(new Vector3())));
+      }
+      assert.equal(pilot.shot.index,shot.index+1);
+      const duration=sea.time-shot.start;
+      assert.ok(duration>=12&&duration<=28.05);
+      assert.ok(pan>1.8,'Lens must pan as the boat crosses the station');
+      if(fixed)stations.push(at);
+      else assert.ok(travel>length);
+    }
+    assert.ok(stations[0].x>0&&stations[1].x<0);
+    assert.ok(stations[1].y>stations[0].y);
+  }
+});
+
+test('A turn away from a fixed station never drags it along to keep the vessel close',()=>{
+  const {pilot,tick,body,sea}=setup();
+  body.v.z=-24;
+  const fixed=tick(),shot=pilot.shot;
+  body.v.set(-32,0,0);
+  for(let i=0;i<110;i++){
+    sea.wave=5*Math.sin(sea.time);
+    assert.deepEqual(tick(.1),fixed);
+    assert.equal(pilot.shot,shot);
+  }
+  assert.ok(pilot.focus.distanceTo(fixed)>shot.reach);
+});
+
+test('Helm position follows the vessel-specific eye point through a turn',()=>{
+  const {pilot,body,boat,camera,group,sea}=setup();
+  pilot.view(3);
+  boat.helm=[-.24,1.19,-1.7];
+  body.q.setFromAxisAngle(new Vector3(0,1,0),1.2);
+  group.position.set(6,.2,28);
+  pilot.aim(camera,1/60,group,body,boat,0,false,sea);
+  const position=new Vector3(...boat.helm).applyQuaternion(body.q).add(group.position);
+  assert.deepEqual(camera.position,position);
+  assert.ok(camera.getWorldDirection(new Vector3()).angleTo(pilot.forward)<1e-6);
 });

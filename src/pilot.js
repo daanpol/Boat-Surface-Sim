@@ -58,7 +58,7 @@ export class Pilot{
   clear(){this.idle();this.input.trim=this.input.bucket=0;this.snap=true;this.shot=null}
   view(mode){
     this.mode=mode; this.yaw=mode===0?1.06:mode===4?Math.PI/2:mode===7?.98:mode===8?Math.PI-.52:mode===9?1.36:0;
-    this.pitch=[.134,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.082][mode];
+    this.pitch=[.134,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.009][mode];
     this.distance=1; this.returnAt=0; this.snap=true;this.offset=0;this.shot=null;
     this.panX=this.panY=this.panZ=0;
   }
@@ -119,21 +119,23 @@ export class Pilot{
     const elapsed=shot?now-shot.last:0;
     if(shot&&elapsed>0){
       const p=shot.position,age=now-shot.start;
-      // Use a planted camera at cruising speed. At rest dolly slowly past
-      // the hull. Very fast craft get a travelling shot to keep them legible.
-      const along=body.v.dot(shot.course);
-      const glide=.26*L*(1-MathUtils.smoothstep(speed,.03*L,.29*L));
-      p.addScaledVector(shot.course,elapsed*(Math.max(0,along-L)-glide));
       shot.last=now;
+      // A low-speed establishing dolly settles onto its mark when the boat
+      // gets underway. A planted camera never translates, even in a turn.
+      if(shot.plant&&speed>.03*L)shot.tripod=true;
+      if(!shot.tripod){
+        const along=body.v.dot(shot.course);
+        const glide=.26*L*(1-MathUtils.smoothstep(speed,.03*L,.29*L));
+        const track=shot.plant?0:Math.max(.26*Math.max(0,along),along-L);
+        p.addScaledVector(shot.course,elapsed*(track-glide));
+      }
       const dx=p.x-focus.x,dz=p.z-focus.z;
       const range=Math.hypot(dx,dz),ahead=dx*shot.course.x+dz*shot.course.z;
       const receding=ahead < -1.25*shot.lead||range>shot.reach;
-      // Let the stern and wake recede. A turn or throttle change must not
-      // cause a series of cuts. Only an imminent collision overrides the hold.
-      if(range<.63*L||(age>=12&&receding)||age>=28)shot.cut=true;
-      else{
-        // Ease the tripod sideways before a steered pass would clip it.
-        // Look along actual travel so the same clearance applies in reverse.
+      // A direct course into a tripod must cut to a new station before it
+      // would clip the hull. Only travelling cameras can slide out of the way.
+      if(range<(shot.tripod?1.03:.63)*L||(age>=12&&receding)||age>=28)shot.cut=true;
+      else if(!shot.tripod){
         if(speed>.03*L){
           const vx=body.v.x/speed,vz=body.v.z/speed;
           const front=dx*vx+dz*vz,cross=dz*vx-dx*vz;
@@ -144,33 +146,41 @@ export class Pilot{
             p.x-=vz*slide;p.z+=vx*slide;
           }
         }
-        // A sharp turn away from the station can exhaust the shot before
-        // the hold ends. Track the boat gently until the next cut is due.
         if(range>shot.reach){
           const k=(range-shot.reach)*(1-Math.exp(-elapsed*1.4))/range;
           p.x-=dx*k;p.z-=dz*k;
         }
       }
     }
-    if(!shot||shot.cut){
-      const index=shot?shot.index+1:0;
+    const newShot=!shot||shot.cut;
+    if(newShot){
+      // Low tripod, moving follow, elevated tripod on the opposite bank,
+      // then a low tracking pass. Stationing follows actual travel in reverse.
+      const index=shot?shot.index+1:0,slot=index%4;
+      const plant=slot%2===0,tripod=plant&&speed>.03*L;
       const course=new Vector3();
       if(speed>.025*L)course.set(body.v.x,0,body.v.z).normalize();
       else if(Math.hypot(forward.x,forward.z)>1e-5)course.set(forward.x,0,forward.z).normalize();
       else course.set(0,0,-1);
-      const sign=index%2?-1:1;
-      const side=Math.max([1.30,1.49,1.26,1.4][index%4]*L,1.56*L/Math.max(.32,aspect),1.2*boat.beam,2.4*boat.height);
-      const lead=Math.max(1.34*side,2.95*L,5.75*Math.min(L,speed));
-      const height=Math.max(.35,[.245,.56,.14,.355][index%4]*L);
+      const sign=[1,-1,-1,1][slot];
+      const width=Math.max([1.30,1.49,1.56,1.4][slot]*L,1.56*L/Math.max(.32,aspect),1.2*boat.beam,2.4*boat.height);
+      // Make room for a high-speed pan by setting the tripod farther back,
+      // then compensate with the lens. Time the crossing in seconds.
+      const side=tripod?Math.max(width,1.17*speed):width;
+      const lead=Math.max(1.34*side,2.95*L,5.75*(tripod?speed:Math.min(L,.74*speed)));
+      const height=Math.max(.35,[.245,.36,.78,.14][slot]*L,
+        plant?Math.max(1.2*(sea?.conditions?.wave??0),side*(slot===2?.46:.18)):0);
       const position=new Vector3(focus.x-sign*side*course.z,height,focus.z+sign*side*course.x);
       position.addScaledVector(course,lead);
       const reach=Math.hypot(1.26*lead,side)+.35*L;
-      shot=this.shot={index,body,position,course,side,sign,lead,height,reach,start:now,last:now,look:focus.clone(),water:{}};
+      shot=this.shot={index,body,plant,tripod,position,course,side,sign,lead,height,width,reach,start:now,last:now,look:focus.clone(),water:{}};
     }
     const p=shot.position;
-    const surface=sea?.sample(p.x,p.z,shot.water).h??0;
-    const floor=Math.max(surface+clamp(.05*L,.15,1),(sea?.bedHeight?.(p.x,p.z)??-Infinity)+.55);
-    p.y=Math.max(floor,shot.height+(p.y-shot.height)*Math.exp(-elapsed*2.6));
+    if(!shot.tripod||newShot){
+      const surface=sea?.sample(p.x,p.z,shot.water).h??0;
+      const floor=Math.max(surface+clamp(.05*L,.15,1),(sea?.bedHeight?.(p.x,p.z)??-Infinity)+.55);
+      p.y=Math.max(floor,shot.height+(p.y-shot.height)*Math.exp(-elapsed*2.6));
+    }
     // Predict translation before damping out pitch, roll and heave. At
     // steady speed this pans through the pass with no lag or horizon roll.
     if(elapsed>0&&now>shot.start){
@@ -180,11 +190,13 @@ export class Pilot{
       shot.look.y=lerp(shot.look.y,focus.y,1-Math.exp(-elapsed*4.8));
     }
     camera.position.copy(p);camera.up.set(0,1,0);camera.lookAt(shot.look);
-    // A wide 54° vertical lens at the beam, tightening gradually on the
-    // approach and departure. Keep manual zoom independent of placement.
-    const ratio=shot.side/p.distanceTo(shot.look);
+    // Widen at the beam. A closer pass after a turn also pulls out the
+    // long lens without changing the tripod or the manual zoom setting.
+    const range=Math.max(.001,p.distanceTo(shot.look));
+    const ratio=shot.side/range;
     const half=clamp(Math.tan(degToRad(27))*ratio**.39,Math.tan(degToRad(15)),Math.tan(degToRad(29)));
-    return clamp(MathUtils.radToDeg(2*Math.atan(half*this.distance)),7,98);
+    const lens=shot.width/Math.min(shot.side,range);
+    return clamp(MathUtils.radToDeg(2*Math.atan(half*lens*this.distance)),2,98);
   }
   bow(camera,group,body,boat,theta,aspect,sea,dt){
     const {length:L,beam:B,height:H}=boat,{focus,here}=this;
@@ -224,7 +236,7 @@ export class Pilot{
     here.y=Math.max(here.y,(sea?.sample(here.x,here.z,bow.sample).h??0)+clamp(.035*L,.10,.9));
     camera.position.copy(here);camera.up.set(0,1,0);camera.lookAt(focus);
   }
-  aim(camera,dt,group,body,boat,panelWidth,xray,sea){
+  aim(camera,dt,group,body,boat,panelWidth,wakeMap,sea){
     const {mode,forward,focus,here}=this,L=boat.length;
     forward.set(0,0,-1).applyQuaternion(body.q);
     const theta=Math.atan2(-forward.x,-forward.z);
@@ -240,7 +252,7 @@ export class Pilot{
     // At the original running trim the first trough sat below the bottom
     // of the Chase and Fixed follow frames. Pull back and aim aft as the
     // vessel gains headway. Leave the lens and manual orbit angles intact.
-    const fn=mode<3&&!xray?(body.v.x*forward.x+body.v.z*forward.z)/Math.sqrt(9.80665*L):0;
+    const fn=mode<3?(body.v.x*forward.x+body.v.z*forward.z)/Math.sqrt(9.80665*L):0;
     const frame=MathUtils.smoothstep(fn,.065,.41)
       *MathUtils.smoothstep(this.pitch,-.03,.16)*(1-MathUtils.smoothstep(this.pitch,.54,1.15))
       *MathUtils.smoothstep(this.distance,.35,.92);
@@ -257,12 +269,13 @@ export class Pilot{
     }
     focus.applyQuaternion(body.q).add(group.position);
     // At a wide X-ray scale, leave room for the radiated wake astern.
-    if(mode===5&&xray)focus.addScaledVector(forward,-.76*L*clamp((this.distance-1)/1.6,0,1));
+    if(mode===5&&wakeMap)focus.addScaledVector(forward,-.76*L*clamp((this.distance-1)/1.6,0,1));
     if(mode===6){
       fov=this.flyby(camera,body,boat,aspect,sea,dt);
     }else if(mode===9){
       // Frame the transom and the first hull length of the jet trajectory.
-      // Centre the lens above the water, independently of running trim.
+      // Keep the eye low enough to silhouette the jet against the sky,
+      // independently of running trim.
       fov=40;
       focus.set(0,0,.81*L).applyQuaternion(body.q).add(group.position);
       const surface=sea?.sample(focus.x,focus.z,this.sternSample??={}).h??0;
@@ -277,7 +290,9 @@ export class Pilot{
       fov=40;
       this.bow(camera,group,body,boat,theta,aspect,sea,dt);
     }else if(mode===3) {
-      here.set(.17*boat.beam,boat.height*1.30,.060*L).applyQuaternion(body.q).add(group.position);
+      if(boat.helm)here.fromArray(boat.helm);
+      else here.set(.17*boat.beam,boat.height*1.30,.060*L);
+      here.applyQuaternion(body.q).add(group.position);
       camera.position.copy(here);
       forward.set(-Math.sin(this.yaw)*Math.cos(this.pitch),Math.sin(this.pitch),-Math.cos(this.yaw)*Math.cos(this.pitch)).applyQuaternion(body.q);
       camera.up.set(0,1,0).applyQuaternion(body.q);camera.lookAt(here.add(forward));
@@ -288,9 +303,9 @@ export class Pilot{
       if(mode===7){
         const water=sea?.sample(here.x,here.z,this.diveSample??={}).h??0;
         here.y=Math.min(water-Math.max(.09,L*.016),here.y);
-      }else if(!xray&&mode!==0)here.y=Math.max(Math.min(.20,L*.025),here.y);
+      }else if(mode!==0)here.y=Math.max(Math.min(.20,L*.025),here.y);
       // A low orbit can put the eye over the beach, even at positive Y.
-      if(!xray && sea?.bedHeight){
+      if(sea?.bedHeight){
         const bed=sea.bedHeight(here.x,here.z);
         const floor=bed+(bed>-.2?.48:clamp(-bed*.33,.22,1.3));
         if(here.y<floor)here.y=floor;

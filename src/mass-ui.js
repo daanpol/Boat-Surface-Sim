@@ -65,12 +65,13 @@ export function weigh(loads) {
   return {mass:total,cg:sums.map(s=>s/total)};
 }
 
-export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape}) {
+export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape,chooseBoat}) {
   const editor=$('editor');
   const boxFactors=[boat.length**2+boat.height**2,boat.length**2+boat.beam**2,boat.beam**2+boat.height**2];
   const boxInertia=mass=>boxFactors.map(a=>mass*a/12);
   const loads=Array.isArray(boat.loads) ? boat.loads : [];
   editor.innerHTML=`
+    <button class="soft" id="chooseBoat" style="width:100%">Choose boat</button>
     <dl>
       ${row('Length × beam',fmt(boat.length,2)+' × '+fmt(boat.beam,2)+' m')}
       ${row('Level draft',body.stats.overloaded?'Overloaded':fmt(body.designDraft)+' m')}
@@ -125,6 +126,7 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
   $('commitMass').onclick=()=>commit(manual(),read('vRho'));
   checks();
 
+  $('chooseBoat').onclick=chooseBoat;
   $('weigh').onclick=()=>{
     const rho=validNumber(read('vRho')) ? read('vRho') : body.rho;
     const m=manual();

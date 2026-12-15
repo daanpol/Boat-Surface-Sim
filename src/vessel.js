@@ -91,7 +91,7 @@ export function makeHull() {
 }
 
 // Accumulate by finish to keep the full boat to one draw call per material.
-function yard(group) {
+export function yard(group) {
   const batches = new Map();
   function finish(color, roughness=.48, metalness=0, options={}) {
     const m = new THREE.MeshStandardMaterial({color, roughness, metalness, side:THREE.DoubleSide, ...options});

@@ -57,8 +57,8 @@ void main(){
 }`;
 const fragment=/* glsl */`
 varying vec2 tex;
-uniform sampler2D linearFrame,sceneDepth,sprayVolume;
-uniform bool sprayEnabled;
+uniform sampler2D linearFrame,sceneDepth,sprayVolume,sprayDrops;
+uniform bool sprayEnabled,dropsEnabled;
 uniform vec2 spraySize;
 uniform mat4 worldMotion,boatMotion;
 uniform vec4 verticalMotion,worldW;
@@ -156,6 +156,13 @@ void main(){
       colour=mix(base,sum/weight,smoothstep(.48,1.58,span));
     }
   }
+  // Atmosphere stops at the opaque surface, often kilometres behind a
+  // splash. Composite foreground droplets and mist at their own distances.
+  colour=aerial(colour);
+  if(dropsEnabled){
+    vec4 drops=texture2D(sprayDrops,tex);
+    colour=drops.rgb+(1.-drops.a)*colour;
+  }
   if(sprayEnabled){
     // Depth-guided upsampling keeps a background plume off foreground
     // hull silhouettes. RGBA contains linear premultiplied light and opacity.
@@ -177,7 +184,7 @@ void main(){
   }
   // Integrate light before compressing highlights. The following chunk is
   // the single conversion from linear display RGB to the output transfer.
-  gl_FragColor=vec4(displayColour(aerial(colour)),1.);
+  gl_FragColor=vec4(displayColour(colour),1.);
   if(encodedPass)gl_FragColor=sRGBTransferOETF(gl_FragColor);
   else {
     #include <colorspace_fragment>
@@ -242,6 +249,7 @@ export class Cinema {
     const U=value=>({value});
     this.uniforms={linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
       worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
+      dropsEnabled:U(false),sprayDrops:U(null),
       sprayEnabled:U(false),sprayVolume:U(null),spraySize:U(new T.Vector2()),
       airEnabled:U(false),airVolume:U(null),airSize:U(new T.Vector2()),nearOverRange:U(0),
       edgeFilter:U(true),encodedPass:U(false),jitterDelta:U(new T.Vector2()),
@@ -289,8 +297,12 @@ export class Cinema {
     const previous=renderer.getRenderTarget();
     try{
       renderer.setRenderTarget(this.target);
+      this.spray?.defer();
       sea.render(camera,renderer);
-    }finally{renderer.setRenderTarget(previous)}
+    }finally{
+      this.spray?.restore();
+      renderer.setRenderTarget(previous);
+    }
     const submerged=sea.uniforms.eyeDepth.value>0;
     const u=this.uniforms;
     u.sceneDepth.value=submerged?sea.column.target.depthTexture:this.target.depthTexture;
@@ -301,6 +313,11 @@ export class Cinema {
       u.airVolume.value=this.air.target.texture;
       u.airSize.value.set(this.air.target.width,this.air.target.height);
       u.nearOverRange.value=camera.near/(camera.far-camera.near);
+    }
+    u.dropsEnabled.value=u.airEnabled.value&&!!this.spray?.hasDrops;
+    if(u.dropsEnabled.value){
+      this.spray.renderDrops(renderer,camera,u.sceneDepth.value,this.size,this.air.uniforms);
+      u.sprayDrops.value=this.spray.drops.texture;
     }
     u.sprayEnabled.value=u.airEnabled.value&&!!this.spray?.active;
     if(u.sprayEnabled.value){

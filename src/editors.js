@@ -1,10 +1,11 @@
+import {engineSampleControls} from './engine-samples.js';
 import {filterSteps} from './water-filter.js';
 import {aaOptions,shadowOptions,upscaleOptions,graphicsDefaults} from './graphics.js';
 import {hours,download,exportWakeGrid} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {Vector3} from 'three';
 import {levelProperties} from './mass-ui.js';
-import {defaults,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
+import {lightFoam,originalFoam,defaults,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
   resolutionDefaults,triangleOptions,spectralResolutions,wakeSpacings} from './storage.js';
 import {waterProfile} from './water-resolution.js';
 import {tropicalPreset,seabeds,usesSandbanks} from './water-settings.js';
@@ -25,7 +26,7 @@ function bind(key,env,update,format){
   refresh();return refresh;
 }
 const unmutedLevels=new WeakMap();
-export function renderOptions(env,cine,sound,sea,changeResolution,body){
+export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   $('editor').innerHTML=`
     <div class="split" id="graphicsHeader">
       <h3>Rendering</h3>
@@ -72,6 +73,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
     ${slider('volume','Master volume',0,1,.01,env.volume)}
     ${slider('engineVolume','Engines',0,1,.01,env.engineVolume)}
     ${slider('waterVolume','Water &amp; weather',0,1,.01,env.waterVolume)}
+    <div id="engineSamples"></div>
     <hr><h3>Camera effects</h3>
     ${slider('blur','Motion blur strength',0,2,.05,env.blur)}
     <div class="seg" id="blurPresets" role="group" aria-label="Motion blur presets">
@@ -125,6 +127,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
     refreshSharpness();showGraphics();changeFilter();
   };
   showGraphics();
+  engineSampleControls($('engineSamples'),sound,boat);
   const toggle=$('soundToggle'),status=$('soundStatus');
   let willMute=false;
   function updateSound(){
@@ -296,10 +299,17 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('microWaves','Animated wave detail',0,2,.05,env.microWaves)}
     ${slider('detail','Wind ripples',0,1.5,.01,env.detail)}
     ${slider('crossRipples','Cross ripples',0,2,.05,env.crossRipples)}
+    ${slider('causticGain','Seabed caustics',0,2,.05,env.causticGain)}
+    <p>Cross ripples break up reflections near the boat and on distant water. Caustics are sunlight patterns on the seabed. The Distant waves slider exaggerates swell beyond 42 m from the camera and hull. It leaves measured heights and hull loads unchanged.</p>
+    <hr><h3>Foam</h3>
+    <div class="grid2"><button class="soft" id="lightFoam">Light</button><button class="soft" id="oldFoam">Original</button></div>
+    ${slider('foamOpacity','Overall opacity',0,1,.05,env.foamOpacity)}
+    ${slider('wakeFoam','Wake &amp; prop wash',0,2,.05,env.wakeFoam)}
+    ${slider('hullFoam','Hull waterline',0,2,.05,env.hullFoam)}
+    ${slider('foamLife','Wake foam lifetime',.5,9,.5,env.foamLife)}
     ${slider('whitecaps','Whitecaps',0,2,.01,env.whitecaps)}
     ${slider('shoreFoam','Shore foam',0,2,.05,env.shoreFoam)}
-    ${slider('causticGain','Seabed caustics',0,2,.05,env.causticGain)}
-    <p>Cross ripples break up reflections near the boat and on distant water. Caustics are sunlight patterns on the seabed. The Distant waves slider exaggerates swell beyond 42 m from the camera and hull. It leaves measured heights and hull loads unchanged.</p>`;
+    <p>Set opacity to zero to inspect the wake without froth. Spray and the physical water surface stay active.</p>`;
   function localConditions(){
     const finite=usesSandbanks(env)&&Number.isFinite(sea.waveDepth);
     const wavelength=sea.peakWavelength??9.80665*env.period**2/(2*Math.PI);
@@ -383,7 +393,15 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     input();
     showBanks?.();
   };
-  for(const key of ['reach','microWaves','detail','whitecaps','crossRipples','shoreFoam','causticGain'])bind(key,env,appearance,percent);
+  for(const key of ['reach','microWaves','detail','crossRipples','causticGain'])bind(key,env,appearance,percent);
+  const foamControls=['foamOpacity','wakeFoam','hullFoam','foamLife','whitecaps','shoreFoam'].map(k=>
+    bind(k,env,appearance,k==='foamLife'?v=>v.toFixed(1)+' s':percent));
+  for(const [id,preset] of [['lightFoam',lightFoam],['oldFoam',originalFoam]]){
+    $(id).onclick=()=>{
+      const values={...preset,whitecaps:1,shoreFoam:1};
+      Object.assign(env,values);sea.set(values);foamControls.forEach(refresh=>refresh());
+    };
+  }
   if($('provider'))$('provider').onchange=e=>external.set(e.target.checked);
   reflect();
   return localConditions;
@@ -535,14 +553,21 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     ['bow_wave_m','Bow wave','m',1,true],
     ['wake_crest_m','Generated crest','m',1,true],['wake_trough_m','Generated trough','m',1,true],
     ['displacement_m3','Displacement','m³',1],['wetted_m2','Wetted area','m²',1],['buoyancy_N','Buoyancy','kN',.001],
-    ['weight_N','Weight','kN',.001],['thrust_N','Total drive thrust','kN',.001],['friction_N','Skin friction','kN',.001],
+    ['weight_N','Weight','kN',.001],['friction_N','Skin friction','kN',.001],
     ['pressure_N','Pressure drag','kN',.001],['slamming_N','Slamming','kN',.001]
   ];
+  const propulsion=[['rated_hp','Enabled rating','hp',1],['shaft_hp','Shaft power','hp',1],['shaft_kW','Shaft power','kW',1],
+    ['static_thrust_N','Static thrust','N',1],['thrust_N','Live thrust','N',1]];
   $('editor').innerHTML=`
   <div class="split"><h3>Waterline</h3><button class="soft ${env.xray?'active':''}" id="toggleWire">X-ray</button></div>
   ${env.xray?`<p><span style="color:var(--a)">Mint line</span> · Surface intersection<br><span class="warn">Amber point</span> · Centre of gravity
     ${env.interaction?'<br><span style="color:#ff936f">Coral</span> · Raised water &nbsp; <span style="color:#839eff">Blue</span> · Depression<br>Wake map contours every 0.10 m':''}</p>`:''}
   ${env.interaction?'<div class="grid2"><button class="soft" id="wakeMap">Wake map</button><button class="soft" id="wakeCSV">Wake grid CSV</button></div>':''}
+  <h3>Propulsion</h3>
+  <dl>${propulsion.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
+  <p>Static thrust assumes full power in still water. Live thrust sums the signed loads along each drive axis. Steering, advance speed and immersion affect the result.</p>
+  <p id="directNote" class="warn" hidden>Direct-force drives use equivalent horsepower estimated from the selected thrust.</p>
+  <h3>Hull loads</h3>
   <dl>${rows.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>${env.interaction?'Bow wave measures the rise just outside the leading 12% of hull length from first contact. Generated crest and trough show the largest rise and drop caused by the hull across the local water surface, relative to the incoming waves.':'Hull interaction is off. Bow wave, crest and trough are zero.'}</p>
   <h3>Shallow water</h3>
@@ -583,8 +608,9 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     }
     download(data.join('\r\n'),'Keel-waterline.csv','text/csv');
   };
-  const parameters=[...rows,...bottom,...impacts,...winds];
+  const parameters=[...rows,...bottom,...impacts,...winds,...propulsion];
   return r=>{
+    $('directNote').hidden=!r.direct_force_drives;
     if(map)map.textContent=isMap()?'Side view':'Wake map';
     $('stat-grounded').textContent=r.water_depth_m==null?'Deep water':r.grounded?'Grounded':'Afloat';
     $('stat-grounded').classList.toggle('grounded',!!r.grounded);
@@ -592,7 +618,8 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
       if(r[key]==null||(key==='turn_rate_radius_m'&&r[key]===0)){$('stat-'+key).textContent='—';continue}
       const value=r[key]*scale;
       const label=signed ? (Math.abs(value)<.0005?'0.000':(value>0?'+':'')+value.toFixed(3)) : value.toFixed(2);
-      $('stat-'+key).textContent=label+' '+unit;
+      const formatted=propulsion.some(([k])=>k===key)?value.toLocaleString('en-GB',{maximumFractionDigits:unit==='N'?0:1}):label;
+      $('stat-'+key).textContent=formatted+' '+unit;
     }
     rec.render($('trace'));
   };

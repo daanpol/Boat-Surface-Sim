@@ -1,5 +1,6 @@
 import {Vector3,MathUtils} from 'three';
 import {SprayPool} from './spray.js';
+import {hasLeg,workingArea} from './drives.js';
 
 const {clamp,smoothstep}=MathUtils;
 const capacity=3072,patches=192,foamLife=1.35;
@@ -9,9 +10,8 @@ const source=()=>({point:new Vector3(),velocity:new Vector3(),axis:new Vector3()
 // T = rho A V (V-U) at a nozzle. For a propeller, the equivalent ideal
 // disk sees the mean of inflow and far-wake speed. These velocities seed
 // spray only. The force on the craft has already been applied by Drives.
-export function streamSpeed(jet,thrust,advance,rho,scale){
-  const r=(jet?.153:.194)*scale;
-  const u=Math.max(0,advance),q=thrust/(rho*Math.PI*r*r);
+export function streamSpeed(jet,thrust,advance,rho,scale,type=jet?'jet':'stern'){
+  const u=Math.max(0,advance),q=thrust/(rho*workingArea(type,scale));
   return jet ? .5*u+Math.sqrt(.25*u*u+q) : Math.sqrt(u*u+2*q);
 }
 
@@ -31,9 +31,9 @@ export class DriveSpray extends SprayPool{
   }
 
   _source(s,d,unit,t,body,sea){
-    const jet=d.type==='jet';
-    s.rate=s.power=0;
-    if(!d.enabled||!(t.streamThrust>0)||(!jet&&d.type!=='stern')){s.credit=0;return}
+    const jet=d.type==='jet',surface=d.type==='arneson',inboard=d.type==='shaft';
+    s.rate=s.power=s.apexTime=0;
+    if(!d.enabled||!(t.streamThrust>0)||(!jet&&!hasLeg(d))){s.credit=0;return}
     const {point:p,velocity:v,axis:a,right:r,water:w}=s;
     const {joint,root,scale}=unit;
     p.copy(unit.outlet).applyQuaternion(joint.quaternion).add(joint.position)
@@ -51,31 +51,47 @@ export class DriveSpray extends SprayPool{
     // the air. Let the visible fraction change continuously at the surface.
     const depth=(w.h-p.y)/scale;
     const exposure=1-smoothstep(depth,jet?.18:.16,jet?.81:1.04);
-    const speed=streamSpeed(jet,t.streamThrust,advance,body.rho,scale);
-    const load=Math.sqrt(t.streamThrust/(scale*scale*scale*(jet?15500:14000)));
-    s.power=Math.min(1,load)*exposure;
+    const speed=streamSpeed(jet,t.streamThrust,advance,body.rho,scale,d.type);
+    // Froude-similar installations scale thrust with L³ and shaft power
+    // with L^3.5. The stream momentum sets the speed, while the power per
+    // working area controls break-up and entrainment. Including the wet
+    // fraction prevents a ventilated propeller from throwing a solid jet.
+    const lengthScale=Math.sqrt(scale),volume=scale**3;
+    const load=Math.sqrt(t.streamThrust/(volume*(jet?15500:14000)));
+    const watts=t.shaftWatts*(t.immersion??1);
+    const energy=Number.isFinite(watts)
+      ? Math.cbrt(watts/(volume*lengthScale*(jet?237000:193000))) : load;
+    const strength=Math.sqrt(load*energy);
+    s.power=Math.min(1,strength)*exposure*(inboard?.24:1);
     if(s.power<.015){s.power=s.credit=0;return}
-    s.jet=jet;s.scale=scale;s.reverse=reverse;s.exposure=exposure;
-    s.speed=Math.min(38*Math.sqrt(scale),speed);
+    s.jet=jet;s.surface=surface;s.scale=scale;s.reverse=reverse;s.exposure=exposure;
+    // Keep sound and foam intensity bounded while taller and wider tails
+    // continue to grow above the reference rating. Smooth limits avoid
+    // unbounded flight times with extreme user-entered powers.
+    s.size=.68+.32*Math.min(3.2,energy);
+    s.lift=(.44+.56*s.power)*(.75+.25*s.size)*(inboard?.36:1);
+    s.speed=speed/Math.hypot(1,speed/(76*lengthScale));
     s.reach=Math.max(0,depth)*scale*(jet?.76:1.45);
-    s.rate=(jet?1820:1590)*s.power/Math.sqrt(scale);
+    s.rate=(jet?1820:surface?1900:1590)*s.power*Math.sqrt(s.size)/lengthScale;
+    s.apexTime=s.speed*s.lift*(surface?.50:jet?.43:.32)*(1-.55*reverse)/9.80665;
   }
 
   _emit(s,n,dt,index){
-    const {point:p,velocity:v,axis:a,right:r,water:w,scale,jet,speed,reverse,power}=s;
+    const {point:p,velocity:v,axis:a,right:r,water:w,scale,jet,surface,speed,reverse,power}=s;
     const root=Math.sqrt(scale);
+    const upLimit=30*root;
     const pulse=.98+.065*Math.sin(24*this.time+index*2)+.052*Math.sin(43*this.time+index);
     // Resolve the forward pump core or the top of the propeller wash.
     // Buckets divert the rest into the existing split, atomised plumes.
     const load=power*(1-reverse);
-    const row=load>.05&&this.film.emit(index,(jet?.35:.20)*root,scale);
+    const row=load>.05&&this.film.emit(index,(jet?.35:surface?.30:.20)*root,scale);
     if(row)for(let j=0;j<row.length;j++){
       const d=row[j],u=2*j/(row.length-1)-1;
       const aft=s.reach,side=u*scale*(jet?.136:.22);
       const ripples=Math.sin(27*this.time+index*2+u*6);
-      const along=speed*(jet?.876:.73)*(1-.085*u*u);
-      const cross=speed*u*(jet?.091:.24);
-      const lift=speed*(jet?.424-.13*u*u:.275-.10*u*u)*(.44+.56*power)
+      const along=speed*(jet?.876:surface?.81:.73)*(1-.085*u*u);
+      const cross=speed*u*(jet?.091:surface?.16:.24);
+      const lift=speed*(jet?.424-.13*u*u:surface?.49-.19*u*u:.275-.10*u*u)*s.lift
         *(.66+.34*s.exposure)*pulse*(1+.043*ripples);
       d.x=p.x+a.x*aft+r.x*side;
       d.z=p.z+a.z*aft+r.z*side;
@@ -83,8 +99,8 @@ export class DriveSpray extends SprayPool{
       d.y=Math.max(w.h,p.y+(jet?a.y*aft+r.y*side:0))+.026*scale;
       d.vx=v.x+a.x*along+r.x*cross+s.up.x*lift;
       d.vz=v.z+a.z*along+r.z*cross+s.up.z*lift;
-      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-11:.3)*root,11*root);
-      d.drag=(jet?.34:.73)/root;
+      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-upLimit:.3*root),upLimit);
+      d.drag=(jet?.34:surface?.48:.73)/root;
       d.alpha=smoothstep(load,.045,.78)*(jet?.84:.68);
     }
     for(let i=0;i<n;i++){
@@ -113,18 +129,24 @@ export class DriveSpray extends SprayPool{
         spread=radial*(core?(sheet?.074:.137):.30);
         up=core?.425+radial*.053+(this.random()-.5)*(sheet?.081:.16):.066+.26*this.random();
         up*=pulse*(.66+.34*s.exposure);
+      }else if(surface){
+        // A blade exiting the air-water interface lifts a higher, more
+        // concentrated plume above the wider spray at the disc edges.
+        axial=.67+.21*this.random();
+        spread=radial*.31;
+        up=(.36+.20*this.random()-.14*radial*radial)*pulse*(.59+.41*s.exposure);
       }else{
         axial=.50+.43*this.random();
         spread=radial*.44;
         up=(.114+.31*this.random())*(.56+.44*s.exposure)*pulse;
       }
-      const lift=speed*up*(.44+.56*power);
+      const lift=speed*up*s.lift;
       // Break away in the moving outlet frame. Once airborne each parcel
       // is independent of later throttle changes, turns and hull heave.
       const along=speed*axial,cross=speed*spread;
       d.vx=v.x+a.x*along+r.x*cross+s.up.x*lift;
       d.vz=v.z+a.z*along+r.z*cross+s.up.z*lift;
-      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-11:.3)*root,11*root);
+      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-upLimit:.3*root),upLimit);
       const age=dt*(i+this.random())/n;
       d.x=p.x+a.x*aft+r.x*lateral+(d.vx-v.x)*age;
       d.z=p.z+a.z*aft+r.z*lateral+(d.vz-v.z)*age;
@@ -134,10 +156,10 @@ export class DriveSpray extends SprayPool{
       d.y=Math.max(w.h,p.y+(jet?a.y*aft+r.y*lateral:0))+scale*(.01+.095*this.random())+(d.vy-v.y)*age;
       d.age=age;d.seed=this.random();d.sheet=+sheet;d.mist=+mist;
       // Entrained droplets travel with the core for longer than loose mist.
-      const entrained=mist&&jet&&style<.48&&!back;
+      const entrained=mist&&(jet||surface)&&style<.48&&!back;
       d.drag=(entrained?.36+.47*d.seed:mist?1.95+1.6*d.seed:sheet?.24+.29*d.seed:1.08-.72*d.seed)/root;
-      d.diameter=scale*(entrained?.29+.32*d.seed:mist?.27+.42*d.seed:sheet?.075+.12*d.seed:.009+.027*d.seed**2);
-      d.alpha=(entrained?.23:mist?.16:sheet?.53:.91)*(.8+.32*d.seed)*Math.min(1,.38+1.4*power);
+      d.diameter=scale*s.size*(entrained?.29+.32*d.seed:mist?.27+.42*d.seed:sheet?.075+.12*d.seed:.009+.027*d.seed**2);
+      d.alpha=(entrained?.30:mist?.19:sheet?.58:.93)*(.8+.32*d.seed)*Math.min(1,.38+1.4*power);
       d.life=mist&&!entrained?(.55+.55*this.random())*root:Math.min(3,.25*root+.23*Math.max(0,d.vy));
       d.foam=sheet||entrained?power:0;d.scale=scale;
       this._release(d,v.x,v.y,v.z);
@@ -186,17 +208,21 @@ export class DriveSpray extends SprayPool{
     this._advance(dt,sea,env);
     while(this.used&&this.time-this.foam[(this.next+patches-this.used)%patches].time>=foamLife)this.used--;
     this.jetIntensity=this.sternIntensity=0;
-    let rate=0;
+    let rate=0,apexTime=0;
     this.sources.length=drives.items.length;
     for(let i=0;i<drives.items.length;i++){
       const s=this.sources[i]??=source();
       this._source(s,drives.items[i],drives.units[i],drives.telemetry[i],body,sea);
       rate+=s.rate;
+      apexTime=Math.max(apexTime,s.apexTime);
       if(s.jet)this.jetIntensity=Math.max(this.jetIntensity,s.power);
       else this.sternIntensity=Math.max(this.sternIntensity,s.power);
     }
     this.intensity=Math.max(this.jetIntensity,this.sternIntensity);
-    const budget=Math.min(1,4050/Math.max(1,rate));
+    // Give fast streams time to reach their apex even when several
+    // pumps share the fixed pool. Never drop an entire outlet.
+    const limit=Math.min(4050,capacity/Math.max(.5,Math.min(3,apexTime)*1.13));
+    const budget=Math.min(1,limit/Math.max(1,rate));
     for(let i=0;i<this.sources.length;i++){
       const s=this.sources[i];
       s.credit+=s.rate*dt*budget;

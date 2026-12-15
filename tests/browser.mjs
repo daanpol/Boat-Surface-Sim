@@ -59,6 +59,9 @@ try{
   await click('#camera');await menu('Fixed follow');
   assert.equal(await text('#cameraName'),'Fixed follow');
   await click('#play');await click('#xray');await tick();
+  assert.equal(await text('#cameraName'),'Fixed follow');
+  assert.equal(await page.getAttribute('#xray','aria-pressed'),'true');
+  await click('[data-id="data"]');await tick();
   assert.ok(+((await text('#stat-wetted_m2')).split(' ')[0])>0);
   const pendingLine=page.waitForEvent('download');await click('#wlCSV');
   const crossing=await pendingLine;const coordinates=await readFile(await crossing.path(),'utf8');

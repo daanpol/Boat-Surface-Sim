@@ -1,6 +1,8 @@
-import { makeDrive } from './drives.js';
+import { makeDrive, hasLeg, bollardThrust, ratedHorsepower } from './drives.js';
 
-const names = {stern:'Sterndrive',jet:'Waterjet',electric:'Electric thruster',ducktail:'Ducktail plate'};
+const names = {stern:'Sterndrive',arneson:'Arneson surface drive',mercury:'Mercury outboard',
+  shaft:'Inboard shaft + rudder',jet:'Waterjet',electric:'Electric thruster',ducktail:'Ducktail plate'};
+const mercuryRatings=[250,300,350,400,450,500];
 const round = x => Math.round(x*1000)/1000;
 const clamp = (v,min,max) => Math.min(max,Math.max(min,v));
 const icon = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>';
@@ -18,7 +20,15 @@ export function drivesEditor({boat,body,items,drives,notify}) {
   const get = selector => panel.querySelector(selector);
   const posLimit = Math.max(100,boat.length*4,boat.beam*4);
   let index = 0, toAdd = 'stern', frame;
-  const newDrive = type => makeDrive(type,{...boat,designDraft:body?.designDraft || boat.designDraft});
+  const staticN=d=>Math.round(bollardThrust(d,boat,body?.rho));
+  const newDrive=type=>{
+    const d=makeDrive(type,{...boat,designDraft:body?.designDraft||boat.designDraft});
+    if(type!=='ducktail'){
+      d.hp??=Math.max(.1,Math.min(1e5,Math.round(ratedHorsepower(d)*10)/10));
+      d.thrust=staticN(d);
+    }
+    return d;
+  };
 
   function updateName() {
     const d = items[index];
@@ -67,7 +77,24 @@ export function drivesEditor({boat,body,items,drives,notify}) {
     const plate = d.type==='ducktail', electric=d.type==='electric', jet=d.type==='jet';
     if(jet)d.roll??=0;
     const mount = `<div class="grid3">${['x','y','z'].map(k=>number(d,k,k.toUpperCase()+' (m)',0.01,-posLimit,posLimit)).join('')}</div>`;
-    const rating = number(d,'thrust','Max thrust (N)',100,0,1e9);
+    const shaft=d.type==='shaft',mercury=d.type==='mercury';
+    const rating = plate?'':`
+      <div style="display:grid;gap:8px">
+        <div class="split"><h3>Drive rating</h3><span data-rating style="font-size:11px;color:var(--a)"></span></div>
+        ${mercury?`<label class="field">Mercury power preset
+          <select data-mercury><option value="">Custom</option>
+            ${mercuryRatings.map(hp=>`<option value="${hp}">${hp} hp</option>`).join('')}
+          </select></label>`:''}
+        <div class="grid2">
+          ${number({hp:round(ratedHorsepower(d))},'hp','Shaft power (hp)','any',0,1e5)}
+          ${number({thrust:staticN(d)},'thrust','Bollard pull (N)','any',0,1e9)}
+        </div>
+        <div class="split" style="font-size:12px">
+          <div><h3>Power now</h3><span data-drive-watts></span></div>
+          <div><h3>Thrust now</h3><span data-load style="color:var(--a)">0 N</span></div>
+        </div>
+        <p>Enter hp to estimate thrust from power, immersion and speed through water. Enter N to use the original thrust curve. The other field shows an estimate.</p>
+      </div>`;
     const steering = number(d,'steer','Steer limit (°)',1,0,65);
     const heading = number(d,'heading','Heading (°)',1,-360,360);
     panel.insertAdjacentHTML('beforeend',`
@@ -77,6 +104,7 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       <select aria-label="Installed hardware" data-current>
         ${items.map((item,i)=>`<option value="${i}" ${i===index?'selected':''}>${i+1} · ${names[item.type] || 'Drive'} · ${side(item.x)}</option>`).join('')}
       </select></div>
+      ${rating}
       ${mount}
       <p>+X starboard · +Y above keel · +Z aft of midships</p>
       ${jet?`<div class="field">
@@ -91,28 +119,50 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       </div>`:''}
       ${plate ?
         `<div class="grid2">${number(d,'width','Width (m)',0.01,0.01,posLimit)}${number(d,'chord','Chord (m)',0.01,0.01,posLimit)}</div>${slider(d,'trim','Plate angle',-30,45,0.1)}` :
-        `<div class="grid2">${rating}${electric?heading:steering}</div>
-        ${electric ? '' : jet ? slider(d,'bucket','Reverse bucket',0,100,0.1) : slider(d,'trim','Trim offset',-20,45,0.1)}`}
-      ${d.type==='stern'?`<div class="grid2">${number(d,'legArea','Leg side area (m²)',.001,0,100)}${number(d,'legSpan','Leg span (m)',.01,.01,50)}</div>`:''}
+        `${electric?heading:steering}
+        ${electric ? '' : jet ? slider(d,'bucket','Reverse bucket',0,100,0.1) : shaft ? slider(d,'trim','Shaft angle',-35,0,0.1) : slider(d,'trim','Trim offset',-20,45,0.1)}`}
+      ${hasLeg(d)?`<div class="grid2">${number(d,'legArea',shaft?'Rudder area (m²)':'Leg side area (m²)',.001,0,100)}${number(d,'legSpan',shaft?'Rudder span (m)':'Leg span (m)',.01,.01,50)}</div>`:''}
       <p data-hint></p>
       <div class="grid2"><button class="soft" data-copy>${mirror}Mirror</button>
         <button class="soft" data-remove>${cross}Remove</button></div>
       <div class="split" style="border-top:1px solid var(--line);padding-top:10px;font-size:12px">
-        <div><h3>${plate?'Plate load':'Thrust'}</h3><span data-load style="color:var(--a)">0 N</span></div>
+        ${plate?'<div><h3>Plate load</h3><span data-load style="color:var(--a)">0 N</span></div>':''}
         <div><h3>${jet?'Intake':'Immersion'}</h3><span data-wet>0%</span></div>
-        ${plate || electric ? '' : `<div><h3>Steer · ${jet?'bucket':'trim'}</h3><span data-angle></span></div>`}
+        ${plate || electric ? '' : `<div><h3>Steer · ${jet?'bucket':shaft?'shaft':'trim'}</h3><span data-angle></span></div>`}
       </div>
-      ${d.type==='stern'?`<div class="split" style="font-size:12px">
-        <div><h3>Leg side force</h3><span data-leg>0 kN</span></div>
+      ${hasLeg(d)?`<div class="split" style="font-size:12px">
+        <div><h3>${shaft?'Rudder side force':'Leg side force'}</h3><span data-leg>0 kN</span></div>
         <div><h3>Drive yaw</h3><span data-turn>0 kN·m</span></div>
-        <div><h3>Wet leg</h3><span data-leg-wet>0%</span></div>
+        <div><h3>Wet ${shaft?'rudder':'leg'}</h3><span data-leg-wet>0%</span></div>
       </div>`:''}`);
 
+    const ratingMode=get('[data-rating]'), preset=get('[data-mercury]');
+    const powerField=get('[data-num="hp"]'),forceField=get('[data-num="thrust"]');
+    function showRating(){
+      if(plate)return;
+      const powered=d.hp!==undefined;
+      ratingMode.textContent=powered?'Set by hp':'Set by N';
+      powerField.value=powered?d.hp:round(ratedHorsepower(d));
+      forceField.value=powered?staticN(d):d.thrust;
+      powerField.style.color=powered?'var(--a)':'';
+      forceField.style.color=powered?'':'var(--a)';
+      if(preset)preset.value=mercuryRatings.includes(d.hp)?d.hp:'';
+    }
+    showRating();
+    if(preset)preset.onchange=()=>{
+      if(preset.value){
+        powerField.value=preset.value;
+        powerField.onchange();
+      }else powerField.select();
+    };
     function hint() {
       const sideways = Math.abs(Math.sin(d.heading*Math.PI/180))>=Math.SQRT1_2-1e-12;
       get('[data-hint]').textContent = plate ? 'Positive angles lower the trailing edge. The plate lifts the stern when moving forward.' :
         jet ? 'Reverse deploys the bucket automatically. At 63.3% the jet produces near-zero thrust.' :
         electric ? 'Heading runs clockwise from the bow. '+(sideways?'Q / E control this thruster.':'W / S control this thruster.') :
+        shaft ? 'The shaft pivots at the hull exit. Negative angles lower the propeller. A and D steer the rudder independently.' :
+        d.type==='arneson' ? 'Z / X adjust the shaft trim. Place the propeller hub at the running waterline for half-disc immersion.' :
+        mercury ? 'Power presets set the rating per motor. The housing and leg dimensions are illustrative. Z / X adjust outboard trim.' :
         'Z / X adjust trim. The submerged leg steers even in neutral. Area and span describe the side profile below the mount for force calculations. Zero area disables the leg force.';
     }
     hint();
@@ -135,6 +185,8 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       input.onchange = () => {
         if (Number.isFinite(input.valueAsNumber)) {
           d[key]=clamp(input.valueAsNumber,+input.min,+input.max);
+          if(key==='hp')d.thrust=staticN(d);
+          if(key==='thrust')delete d.hp;
           if(key==='width'||key==='chord') drives.rebuild(items,boat);
           if(key==='x')updateName();
           if(key==='heading') hint();
@@ -144,7 +196,8 @@ export function drivesEditor({boat,body,items,drives,notify}) {
             range.oninput();
           }
         }
-        input.value=d[key];
+        if(key==='hp'||key==='thrust')showRating();
+        else input.value=d[key];
       };
       input.onkeydown = e => { if(e.key==='Enter') input.blur(); };
     });
@@ -163,10 +216,12 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       paint();
     });
     const leg=get('[data-leg]'),turn=get('[data-turn]'),wetLeg=get('[data-leg-wet]');
+    const power=get('[data-drive-watts]');
     const load=get('[data-load]'),wet=get('[data-wet]'),angle=get('[data-angle]');
     frame = () => {
       const stat=drives.telemetry[index];
       if (!stat) return;
+      if(power)power.textContent=(d.hp===undefined?'≈ ':'')+(stat.shaftWatts/1000).toFixed(1)+' kW';
       load.textContent=Math.round(stat.thrust).toLocaleString('en-GB')+' N';
       wet.textContent=Math.round(stat.immersion*100)+'%';
       if(leg){

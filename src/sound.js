@@ -1,21 +1,22 @@
-// Camera-relative marine audio. All sources are synthesized locally, with no
-// downloads, microphone, worklet or secure-origin requirement for the HTML build.
+// Offline camera-relative marine audio. The standalone file embeds field
+// recordings and combines them with generated engine and weather layers.
+import {engineProfile,engineMixer,clipDefaults} from './engine-voices.js';
 import { Vector3, MathUtils } from 'three';
 const { clamp } = MathUtils;
 const unit = x => clamp(x, 0, 1);
 const TAU = 2 * Math.PI;
 const rate = 16000;
 const referenceRPM = 2400;
-const rpm = { stern: [690, 5050], jet: [840, 5750], electric: [0, 3000] };
 
-// The physics model specifies thrust, not an engine map. Estimate shaft
-// speed from the propeller square law with an idle floor and a rev flare
-// as the propeller or intake ventilates. Group like units to bound CPU use.
-export function driveMix(drives, input) {
+// Estimate engine speed from throttle, coupling and load. A dry propeller
+// or intake lets the engine flare. Group like drives to bound CPU use.
+export function driveMix(drives, input, boat) {
   const groups = {};
   for (let i=0; i<drives.items.length; ++i) {
     const d = drives.items[i], t = drives.telemetry[i], type = d.type;
-    if (!d.enabled || !rpm[type] || !(d.thrust > 0)) continue;
+    const profile=engineProfile(type,boat);
+    const rated=d.hp??t?.ratedHp;
+    if (!d.enabled || !profile || !((d.hp??d.thrust)>0)) continue;
     const transverse = type==='electric' && Math.abs(Math.sin(d.heading*Math.PI/180)) >= Math.SQRT1_2-1e-12;
     const command = unit(Math.abs((transverse ? input.lateral : input.throttle) || 0));
     if (type==='electric' && !command) continue;
@@ -23,9 +24,15 @@ export function driveMix(drives, input) {
     // Bucket redirects the discharge, so a jet at zero *net* thrust can
     // still have full pump load. Keep this separate from reverse thrust.
     const bucket = type==='jet' ? unit(t?.bucket || 0) : 0;
-    const load = type==='jet' ? command*wet : unit(Math.abs(t?.thrust || 0)/d.thrust);
-    const weight = Math.sqrt(d.thrust/(type==='electric' ? 2200 : 14000));
-    const g = groups[type] ??= { power:0, load:0, wet:0, command:0, bucket:0, position:new Vector3() };
+    // High-speed propeller thrust falls as the advance velocity rises.
+    // Shaft power avoids interpreting that fall as an unloaded engine.
+    const loaded=rated>0 && Number.isFinite(t?.shaftWatts);
+    const load=loaded ? unit(t.shaftWatts/(745.6998715822702*rated))*wet :
+      type==='jet' ? command*wet : unit(Math.abs(t?.thrust || 0)/Math.max(1,d.thrust??t?.bollardN??1));
+    const weight = Math.sqrt(rated>0 ? rated/(type==='electric'?8:300) :
+      d.thrust/(type==='electric' ? 2200 : 14000));
+    const g = groups[type] ??= { profile,count:0, power:0, load:0, wet:0, command:0, bucket:0, position:new Vector3() };
+    g.count++;
     g.power += weight;
     g.command += weight * command;
     g.load += weight * load;
@@ -33,8 +40,8 @@ export function driveMix(drives, input) {
     g.bucket += weight * bucket;
     g.position.addScaledVector(d, weight);
   }
-  for (const [type,g] of Object.entries(groups)) {
-    const [idle, max] = rpm[type];
+  for (const g of Object.values(groups)) {
+    const {idle,max}=g.profile;
     g.load /= g.power;
     g.command /= g.power;
     g.wet /= g.power;
@@ -79,10 +86,9 @@ function sources(ctx) {
     pulse[j]=e*(Math.sin(a*108)+.46*Math.sin(a*242)+.25*Math.sin(a*387));
     rasp[j]=.87*e*e;
   }
-  function combustion(x, jet) {
+  function combustion(x, bank) {
     // Unequal port/starboard manifold paths, pressure variation and timing
     // jitter. Each ignition excites a short exhaust pulse and an intake rasp.
-    const bank = jet ? [1,.75,.9,.72,.95,.8] : [1,.56,.67,1,.61,.96,1,.57];
     const interval = 2*rate*60/referenceRPM/bank.length;
     for (let k=0; k<x.length/interval; ++k) {
       const pressure = bank[k%bank.length]*(1+.19*noise());
@@ -113,6 +119,18 @@ function sources(ctx) {
       offset=next;
     }
   }
+  function turbine(x){
+    // Broadband inlet noise, gear whine, shaft tone and compressor
+    // harmonics. All periodic terms close on the same three-second loop.
+    let low=0;
+    for(let i=0;i<x.length;i++){
+      const a=TAU*i/rate,flutter=.27*Math.sin(a*7)+.09*Math.sin(a*19);
+      const n=noise();
+      low+=.35*(n-low);
+      x[i]=.53*low+.27*(n-low)+.14*Math.sin(262*a+flutter)+.11*Math.sin(524*a)
+           +.31*Math.sin(1715*a+flutter)+.095*Math.sin(3430*a+2*flutter);
+    }
+  }
   const sea = stereo(7,x=>{
     // Approximate pink noise. Prime the filters with the end of the loop.
     for (let i=0; i<x.length; i++) x[i]=noise();
@@ -140,8 +158,11 @@ function sources(ctx) {
   }
   return {
     sea,
-    stern:stereo(3,x=>combustion(x,false)),
-    jet:stereo(3,x=>{combustion(x,true);rotor(x,true)}),
+    stern:stereo(3,x=>combustion(x,[1,.56,.67,1,.61,.96,1,.57])),
+    jet:stereo(3,x=>{combustion(x,[1,.75,.9,.72,.95,.8]);rotor(x,true)}),
+    triple:stereo(3,x=>{combustion(x,[1,.84,.93]);rotor(x,true)}),
+    four:stereo(3,x=>combustion(x,[1,.92,.97,.85])),
+    turbine:stereo(3,turbine),
     electric:stereo(3,x=>rotor(x,false)),
     rain:stereo(5,rainfall)
   };
@@ -179,7 +200,7 @@ function layer(ctx, buffer, dest, kind='lowpass', offset=0, speed=1, attack=.051
   else amp.connect(dest);
   source.start(0,offset);
   let audible=false;
-  return (gain, hz, balance=0, pitch=speed, slew=.08)=>{
+  const update=(gain, hz, balance=0, pitch=speed, slew=.08)=>{
     const now=ctx.currentTime;
     if (!gain) {
       if (audible) fade(amp.gain,0,now);
@@ -197,6 +218,12 @@ function layer(ctx, buffer, dest, kind='lowpass', offset=0, speed=1, attack=.051
     source.playbackRate.setTargetAtTime(pitch,now,slew);
     if (pan) pan.pan.setTargetAtTime(balance,now,.065);
   };
+  update.dispose=()=>{
+    update(0);
+    source.onended=()=>{source.disconnect();tone.disconnect();amp.disconnect();pan?.disconnect();};
+    source.stop(ctx.currentTime+.06);
+  };
+  return update;
 }
 
 function mixer(ctx) {
@@ -212,9 +239,7 @@ function mixer(ctx) {
   const b=sources(ctx);
   return {
     master,engines,water,filter,
-    stern:layer(ctx,b.stern,engines.bus),
-    jet:layer(ctx,b.jet,engines.bus),
-    electric:layer(ctx,b.electric,engines.bus),
+    motors:engineMixer(ctx,b,(buffer,offset=0)=>layer(ctx,buffer,engines.bus,'lowpass',offset)),
     prop:layer(ctx,b.sea,engines.bus,'bandpass',.5,.87),
     wash:layer(ctx,b.sea,water.bus,'bandpass',2,1.1),
     wind:layer(ctx,b.sea,water.bus,'bandpass',3.3,.77),
@@ -275,7 +300,12 @@ export class MarineSound {
   capture(body) {
     this.peak=Math.max(this.peak,impactLevel(body));
   }
+  sampleDefaults(boat) {
+    return clipDefaults(boat,this.boat===boat?this.primaryType:undefined);
+  }
   update({body,boat,drives,sea,env,camera,pilot,dt,paused,driveSpray={}}) {
+    this.boat=boat;
+    this.primaryType=drives.items.find(d=>d.enabled&&d.type!=='electric'&&engineProfile(d.type,boat))?.type;
     const m=this.mix;
     if (!m || paused || globalThis.document?.hidden || env.volume===0) {
       if (m) this.reset();
@@ -304,16 +334,12 @@ export class MarineSound {
     this.lastShot=flyby?pilot.shot:null;
     this.lastEye.copy(eye); this.lastTime=sea.time;
 
-    const groups=driveMix(drives,pilot.input);
+    const groups=driveMix(drives,pilot.input,boat);
+    m.motors.prune(groups);
     let churn=0, heading=0, bucket=0;
-    for (const type of Object.keys(rpm)) {
-      const g=groups[type];
-      if (!g) {m[type](0); continue;}
+    for (const [type,g] of Object.entries(groups)) {
       const {gain,pan}=sourceAt(g.position,body,eye,right);
-      const electric=type==='electric';
-      const power=electric ? .1*Math.sqrt(g.command) : .064+.074*g.command+.11*g.load;
-      const cutoff=(type==='jet'?1050:520)+1500*g.load+580*g.command;
-      m[type](gain*power*g.level,cutoff,pan,doppler*g.rpm/referenceRPM,electric?.085:.245);
+      m.motors.play(type,boat,g,gain,pan,doppler);
       const wake=gain*g.level*g.churn;
       churn+=wake; heading+=wake*pan; bucket+=wake*g.bucket;
     }

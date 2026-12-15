@@ -138,7 +138,17 @@ try{
   assert.ok(distance(aft.pos,panned.pos)>.2&&distance(aft.look,panned.look)<.001);
   const meter=parseFloat(await page.textContent('#cameraDepth'));
   assert.ok(Math.abs(meter-panned.depth)<.006);
-  await key('v');assert.equal((await frame(1,true)).mode,'Starboard view');
+  await key('v');const survey=await frame(1,true);
+  assert.equal(survey.mode,'Underwater');
+  assert.equal(survey.inspect,true);
+  assert.deepEqual(survey.look,panned.look);
+  assert.deepEqual(survey.pos,panned.pos);
+  assert.equal(await page.isVisible('#panel'),false,'X-ray must preserve the viewport');
+  await click('#flyby');const tripod=await frame();
+  assert.equal(tripod.mode,'Flyby');assert.equal(tripod.inspect,true);
+  await key('g');const back=await frame();
+  assert.equal(back.mode,'Underwater');assert.equal(back.inspect,true);
+  for(const field of ['pos','look','fov'])assert.deepEqual(back[field],survey[field]);
   await key('v');const restored=await frame(1,true);
   assert.equal(restored.mode,'Underwater');assert.ok(restored.pos[1]<0);
   assert.ok(distance(restored.pos,panned.pos)<.001,'X-ray restores the inspection position');
@@ -164,6 +174,13 @@ try{
   await page.keyboard.up('PageUp');
   assert.equal(above.depth,0);assert.ok(above.pos[1]>0);
   await pick('Overhead');
+  // X-ray cannot silently turn a custom overhead shot into the Wake map.
+  await page.keyboard.down('Minus');await frame(7);await page.keyboard.up('Minus');
+  const overhead=await frame();
+  await click('#xray');const sameOverhead=await frame();
+  assert.equal(sameOverhead.mode,'Overhead');assert.equal(sameOverhead.inspect,true);
+  for(const field of ['pos','look','fov'])assert.deepEqual(sameOverhead[field],overhead[field]);
+  await key('v');
   await key('c');assert.equal((await frame()).mode,'Flyby');
   await key('c');assert.equal((await frame()).mode,'Underwater');
   await page.evaluate(()=>{window.pad.buttons[3].value=1});
@@ -181,13 +198,35 @@ try{
   assert.equal(paused.fov,frozen.fov);
   assert.ok(distance(paused.pos,frozen.pos)<1e-4);
   assert.ok(distance(paused.look,frozen.look)<1e-4);
+  await key('v');const inspectedFlyby=await frame(1,true);
+  assert.equal(inspectedFlyby.mode,'Flyby');
+  assert.equal(inspectedFlyby.inspect,true);
+  for(const field of ['pos','look','fov'])assert.deepEqual(inspectedFlyby[field],frozen[field]);
+  await key('g');
+  const fromFlyby=await frame();
+  assert.equal(fromFlyby.mode,'Orbit camera');
+  assert.equal(fromFlyby.inspect,true);
+  await click('#flyby');
+  assert.equal((await frame()).mode,'Flyby');
+  assert.equal(await page.getAttribute('#xray','aria-pressed'),'true');
   await click('#play');await page.keyboard.down('w');
   const moving=await frame(35,true);
+  assert.equal(moving.mode,'Flyby');
+  assert.equal(moving.inspect,true);
   assert.notEqual(moving.clock,paused.clock);
   assert.ok(moving.speed>1&&moving.pos[1]>0);
   assert.ok(moving.fov>paused.fov&&moving.fov<56,'The lens widens as the boat approaches');
   assert.ok(Math.abs(moving.pos[0]-paused.pos[0])<.2,'The camera should stay on its original side');
   assert.ok(distance(paused.look,moving.look)>.01,'Flyby must track the moving vessel');
+  // Stop the clock mid-pass. Disabling inspection with the gamepad
+  // must not restart the shot, even if the boat has moved by now.
+  await click('#play');const during=await frame();
+  await page.evaluate(()=>{window.pad.buttons[2].value=1});
+  const resumed=await frame(1,true);
+  assert.equal(resumed.inspect,false);assert.equal(resumed.mode,'Flyby');
+  for(const field of ['pos','look','fov'])assert.deepEqual(resumed[field],during[field]);
+  await page.evaluate(()=>{window.pad.buttons[2].value=0});
+  await click('#play');
   await key('c');const submerged=await frame(12,true);
   assert.equal(submerged.mode,'Underwater');assert.ok(submerged.pos[1]<0);
   assert.notEqual(moving.clock,submerged.clock);

@@ -12,8 +12,8 @@ try{
   await page.waitForFunction(()=>Number(document.querySelector('#knots').textContent)>.2,null,{polling:200,timeout:65000});
   console.log('Under way',await page.locator('#knots').textContent());
   await page.keyboard.up('w');await page.keyboard.press('Space');await page.waitForSelector('#lamp.off',{timeout:45000});
-  await page.keyboard.press('v');await page.waitForSelector('#wlCSV');
-  assert.equal(await page.locator('#cameraName').textContent(),'Starboard view');
+  await page.keyboard.press('v');await page.locator('[data-id="data"]').click();await page.waitForSelector('#wlCSV');
+  assert.equal(await page.locator('#cameraName').textContent(),'Orbit camera');
   console.log('Paused, viewed X-ray and trial data');
   for(const name of ['Aster-Jets','Aster-Rolled-Jets','Aster-Trim','Aster-Static','Aster-Chop','Aster-Wake','Aster-Turn','Aster-Ripples','Aster-Lagoon','Aster-Storm','Aster-Sunshafts','Aster-Thunderstorm','Aster-Sandbanks']){
     await page.setInputFiles('#load',new URL('../examples/'+name+'.keel',import.meta.url).pathname);

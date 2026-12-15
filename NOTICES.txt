@@ -1,3 +1,31 @@
+KEEL marine engine sound recordings
+
+These field recordings from Freesound are dedicated to the public domain
+under CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
+They represent categories of boat engines. No factory or model-specific
+recording is implied. Playback RPM anchor points are estimates.
+
+  itinerantmonk108 – motor boat engine power-up
+  https://freesound.org/people/itinerantmonk108/sounds/787482/
+  itinerantmonk108 – motor boat high speed
+  https://freesound.org/people/itinerantmonk108/sounds/787484/
+  wjauch – Jetski.wav (two-stroke Sea-Doo)
+  https://freesound.org/people/wjauch/sounds/212441/
+  kyles – outboard motor boat idle or slow rattly3 quieter.flac
+  https://freesound.org/people/kyles/sounds/637742/
+  kyles – speed boat outboard motor medium high gear +waves splash.flac
+  https://freesound.org/people/kyles/sounds/454199/
+
+CC0 audio mirrors and attribution records
+  https://github.com/bob6664569/open-water/blob/285b6ce32057c70191a7fe16c31d979fa383ac64/site/assets/audio/LICENSES.md
+  https://github.com/NatusPella/GDE-Groningen/blob/1c6e667502e3f6f3816185007e241a78dde18a62/docs/AUDIO-LICENTIES.md
+
+KEEL uses short, filtered, level-matched excerpts, encoded as mono
+18 kHz differential PCM. The engine model adds firing, pump and turbine
+sounds electronically. Custom recordings in user projects are separate
+and remain subject to the rights of their respective owners.
+
+
 Cloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab
 three/LICENSE
 The MIT License

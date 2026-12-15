@@ -1,12 +1,16 @@
-# Keel 18 · Boat simulator
+# Keel 19 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
+**Choose a boat.** Open the boat name menu or **Vessel → Choose boat**. Drag the model to inspect the hull and drives. **Start trial** replaces the boat and unsaved edits. The new trial starts at rest with the current sea and weather. **Drives** sets shaft horsepower per unit. **Data → Propulsion** shows the enabled rating, commanded shaft power and estimated static and running thrust in newtons.
+
+**Watch a pass.** Press G underway. Two fixed camera positions alternate with tracking shots. Press V to inspect the waterline in the same shot. **Waves → Foam** adjusts the wake independently of the airborne spray. New trials start with lighter foam.
+
 **Inspect the hull wake.** The launch runs with hull interaction enabled. Select **Wake → Depression** for a close view of the trough astern. Toggle **Wake** off to keep that camera and hide the measurement overlay. The moving surface, forces and wake remain active. To switch back, turn on **Wake** and select **Depression** again.
 
-**Change the ocean.** Use **Waves → Directional spread** to line up the swell or make waves cross. Scroll to **Surface detail** to change the pattern of reflections, foam at the beach and sunlight on the sand. All four sliders start at 100%. For the impact view, select **Wake → Bow wave** and then **Waves → Head seas · Spray test**. For a jet plume use **Aster 12 → Waterjet demo**. Both views combine droplets, sheets and volumetric mist.
+**Change the ocean.** Use **Waves → Directional spread** to line up the swell or make waves cross. Use **Surface detail** for reflections and sunlight on the sand. **Foam** controls whitecaps, shore foam and froth around the hull. For the impact view, select **Wake → Bow wave** and then **Waves → Head seas · Spray test**. For a jet plume use **Aster 12 → Waterjet demo**. Both views combine droplets, sheets and volumetric mist.
 
 **The demo starts in the island channel.** Seven palm-covered islands share the sandbank map. Use **Islands → View nearest island** to turn the camera toward land from anywhere, including open water. This enables the lagoon seabed if needed and keeps the boat in place. **Start in island channel** resets the trial and its data, keeping your vessel edits. **Open ocean** removes the islands and seabed.
 
@@ -60,13 +64,30 @@ Open **Keel.html** in a desktop browser with WebGL 2 and hardware acceleration. 
 
 **To see an impact**, select **Bow view** in the camera menu, then choose **Waves → Head seas · Spray test** and close the editor. Watch the one-second peak next to the wake graph. Toggle **Wake** to remove the overlay. Change **Bow spray** from 0% to 200% to compare the same paused view. The default is 100%.
 
-**Aster 12 starts underway.** The opening demo has twin sterndrives at 53% throttle. It starts at 8 m/s and advances two seconds before the first rendered frame so the bow wave and stern depression are visible immediately. Use **Reset** or R to start at rest. W, S, either controller trigger or the touch throttle takes over from the demo. N selects neutral. Imports and saved projects still load paused at rest.
+**Aster 12 starts underway.** The opening demo has twin 260 hp sterndrives at 53% throttle. The waterjet demo uses two 320 hp units. It starts at 8 m/s and advances two seconds before the first rendered frame so the bow wave and stern depression are visible immediately. Use **Reset** or R to start at rest. W, S, either controller trigger or the touch throttle takes over from the demo. N selects neutral. Imports and saved projects still load paused at rest.
 
 **Flyby** and **Wake** have dedicated buttons at the top. Tap **Flyby** or press G to watch the pass and repeat to return. **Wake** shows signed 0.10 m contours on the moving surface. Blue marks the depression and orange marks raised water. Toggle Wake off for plain water with the same physical movement. **Depression** gives the deepest drop anywhere in the grid. The shortcut frames the transom and the wake behind it, so a detached trough can be outside the close-up. **Bow wave** gives the local rise near the forward waterline. Select the Bow wave reading to switch to a close view of the bow. The small graph follows the centreline from the bow to one hull length aft of the stern. It scales automatically and can miss peaks away from the centreline. The live readout is hidden while editing.
 
-Hold W for forward power and A or D to steer. Release W to coast. Drag to orbit and scroll to zoom. Use the camera menu or press C to switch views, including Bow view, Stern view, Underwater and Flyby. V opens the X-ray waterline view, Space pauses, and R restarts the trial. The left toolbar opens the design editors.
+Hold W for forward power and A or D to steer. Release W to coast. Drag to orbit and scroll to zoom. Use the camera menu or press C to switch views, including Bow view, Stern view, Underwater and Flyby. V toggles X-ray without switching cameras, Space pauses, and R restarts the trial. The left toolbar opens the design editors.
 
 The vessel name in the top bar opens the project menu. **Save project** downloads a .keel file containing the source model, companion files, import settings, mass properties, equipment and environment. **Open project** restores those settings at rest. The trial history is separate. Export the CSV before resetting the trial or changing the vessel. The program does not autosave.
+
+## Built-in boat designs
+
+| Boat | Length × beam | Trial mass | Installed propulsion |
+| --- | --- | ---: | --- |
+| Apache 41 Warpath | 12.50 × 2.49 m | 5,216 kg | 2 × 1,000 hp sterndrives |
+| Riva Aquarama | 8.02 × 2.62 m | 2,600 kg | 2 × 220 hp inboard shafts with rudders |
+| Sport 19 | 5.80 × 2.20 m | 1,180 kg | 150 hp Mercury outboard |
+| Water scooter | 3.32 × 1.24 m | 475 kg | 170 hp waterjet |
+| Vortex 38 offshore powerboat | 11.58 × 2.80 m | 4,680 kg | 2 × 700 hp Arneson surface drives |
+| Offshore tunnel cat | 10.40 × 3.20 m | 3,550 kg | 2 × 450 hp Mercury outboards |
+| Unlimited hydroplane | 9.20 × 4.35 m | 3,050 kg | 2,700 hp turbine with a surface drive approximation |
+| F1 tunnel racer | 5.20 × 2.20 m | 550 kg | 360 hp Mercury outboard |
+
+These are original study models. The hull lines, CGs, running gear, power ratings and handling are estimates. The named boats draw on the [Warpath listing](https://bringatrailer.com/listing/1984-apache-41-offshore-racing-boat-warpath/), [Riva Aquarama reference](https://www.rivarevival.co.uk/riva-boats/aquarama/) and [F1H2O class overview](https://f1h2o.net/insidef1h2o). Each design has a dedicated pressure shell and cockpit viewpoint. The tunnel hulls admit water between the sponsons. The simulator does not solve trapped air cushions or full racing aerodynamics. The Warpath preset uses 7° maximum helm to limit roll during fast turns.
+
+Selecting a different design leaves the current sea state active. Flat water is useful for comparing acceleration and turn response. Save each design as its own project to retain its edits, hardware and any imported engine recordings. Use Keel 19 or later to reopen the new designs.
 
 ## Example projects
 
@@ -117,14 +138,23 @@ In world coordinates, X points east, Y is elevation above mean water and −Z po
 
 ## Propulsion and control
 
-Drive positions are the local mount points. The resulting moments use the offset from the specified CG. The selected unit is marked in the viewport. Each unit can be disabled, duplicated, mirrored or removed. Each thrust setting is a per-unit maximum. The simulator does not check physical clearance or cut apertures in the model.
+Drive positions are the local mount points. The resulting moments use the offset from the specified CG. The selected unit is marked in the viewport. Each unit can be disabled, duplicated, mirrored or removed. Each rating applies to one unit. The simulator does not check physical clearance or cut apertures in the model.
 
 | Equipment | Response |
 | --- | --- |
 | Sterndrive | Steering and trim rotate both the thrust axis and the lower unit. The submerged leg redirects flow even in neutral. Positive trim raises the bow. Runtime trim adds to each unit’s configured trim. |
+| Arneson surface drive | Steering, trim, exposed shaft and rams. The surface propeller uses a half-disc working area with its design immersion at the shaft centreline. |
+| Mercury outboard | Steerable and trimmable lower unit. Choose a preset rating or enter custom horsepower. The geometry and performance are generic estimates. |
+| Inboard shaft + rudder | Fixed propeller axis and a separate rudder deflecting the passing water and propeller wash. |
 | Waterjet | Steerable nozzle with animated reverse bucket. Full deployment redirects thrust astern at 58% effectiveness in the model. About 63.3% deployment is neutral. Negative throttle automatically commands full deployment. |
 | Electric thruster | Enter the direction of positive force clockwise from the bow. Headings within 45° of either side use lateral controls. Other headings use forward and reverse controls. |
 | Ducktail plate | Adjustable stern extension, interpreted from “DuckTales”. Positive angle lowers the trailing edge. Local flow and wetting determine the normal load over four patches. |
+
+### Horsepower and thrust
+
+Enter **Shaft power (hp)** in **Drives** to use the power model. One mechanical horsepower represents 745.7 W. At partial throttle, the commanded shaft power is the installed rating multiplied by the absolute throttle fraction. The engine model applies an estimated loss factor. The solver then uses relative water speed, density, propeller or nozzle area and immersion to estimate thrust. Static thrust is the full-power, fully wetted estimate at zero advance. A given horsepower can produce different thrust on different drives.
+
+Entering **Bollard pull (N)** switches that unit to the older direct-force curve. Its displayed horsepower is an equivalent estimate. Existing direct-force projects keep this mode. A mixed installation shows an approximation sign on the dashboard. The displayed live thrust is a signed sum along the respective drive axes. Net acceleration also depends on steering, drag and other hull loads. The [calculation notes](ESTIMATES.md#shaft-power-and-running-thrust) give the equations and assumed losses.
 
 ### Waterjet installation roll
 
@@ -176,7 +206,7 @@ Press a controller button with the simulator focused. The Controls panel reports
 
 Choose **Underwater** in the top-right camera menu. The camera looks toward the underside of the hull and stays below the local moving surface. The number beside the camera name is the camera depth in metres. **Orbit** can travel freely through the waterline in either direction. Left-drag or use the right stick to circle the boat and change depth. The scroll wheel, pinch gesture and D-pad zoom work in both modes.
 
-For a close look at the stern, press Space to pause, hold K to move the focus aft, and zoom in. Right-drag to reposition the view. Pan follows the boat when the trial resumes. V opens the waterline inspection and V again restores the previous underwater angle, zoom and pan. Double-click to recentre. The camera can pass into an imported mesh at close range.
+For a close look at the stern, press Space to pause, hold K to move the focus aft, and zoom in. Right-drag to reposition the view. Pan follows the boat when the trial resumes. V toggles the waterline overlay while retaining the current lens, pan, angle and camera mode. Open Data separately for measurements. Double-click to recentre. The camera can pass into an imported mesh at close range.
 
 The submerged view uses depth-dependent colour absorption, water-column scattering, moving caustic patterns and reflections from the underside of the surface. The sky can be seen through the refracted cone of light overhead. On a bank the underwater camera follows the bottom relief to keep the lens clear of the sand. The optics do not change the hull loads.
 
@@ -190,7 +220,11 @@ Select **Bow wave** in the live readout or **Bow view** in the camera menu. Drag
 
 Select **Stern view** in the camera menu on any vessel. Drag to orbit around the transom and the wake. Use the wheel or D-pad to zoom. The camera tracks the hull heading and stays above the local water.
 
+Rooster tails respond to shaft power, stream thrust, outlet area, trim and submergence. Increasing power on an otherwise identical wet installation increases the discharge speed, droplet height and spray rate. Arneson drives throw an exposed plume and submerged shafts leave a lower wash. These visual estimates do not certify a particular propeller or nozzle.
+
 Each enabled sterndrive emits a low fan that responds to propeller immersion, trim and steering. A running waterjet throws an arcing stream with a thinner mist layer. The reverse bucket splits the intercepted fraction out to the sides. A working pump can still produce spray at the bucket position for zero net thrust. A dry intake, a disabled drive or zero power stops new emissions. Wind carries the lighter droplets farther off course. Falling water adds patches of foam to the wake.
+
+The scene depth clips the spray against the hull. The renderer composites mist and full-resolution droplets over the atmosphere using the distance to the spray. This keeps nearby spray visible even against a fogged sky. X-ray and underwater views hide airborne spray.
 
 ### Spray sheets and particles
 
@@ -220,7 +254,9 @@ All three spray controls work while paused. They change the visibility of airbor
 
 ### Sound
 
-The standalone file synthesises stereo sound locally. Sterndrives have a pulsed exhaust, waterjets add impeller whine, and electric thrusters respond to their assigned control axis. Engine pitch and level vary with command and estimated load. Water noise follows wave height, speed, prop wash, spray and the strength of hull impacts. The listening position follows the camera. Flybys change pitch with relative speed, and the underwater view attenuates high frequencies.
+The standalone file includes six loops from five CC0 recordings of motorboats, outboards and a two-stroke Sea-Doo. [Audio credits](src/engine-credits.txt) identify the source recordings. These are representative engine classes. The exact boats were not individually recorded. The simulator combines the loops with boat-specific firing and pump sounds. The hydroplane turbine and electric motor are synthesized. Load, camera position, relative speed and submersion affect the mix.
+
+**Options → Sound → Engine recordings** accepts one to three steady recordings for the active boat. Choose Idle, Cruise or Full power and enter the source RPM. Each clip must be 0.5–20 seconds and at most 4 MB, in an audio format the browser can decode. Enter increasing RPM values. The engine crossfades the loops as RPM changes. Saving a project embeds the processed clips locally. Remove all clips to restore the stock engine sound.
 
 Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and weather, and 100% stern spray. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
 
@@ -278,7 +314,9 @@ The implementation uses depth reprojection as described in [GPU Gems 3, chapter 
 
 ### Flyby
 
-Use the **Flyby** button at the top or press G. The camera follows the boat as it approaches, passes and recedes. On small screens the adjacent **Views** button also opens the full camera list. At speed the camera looks back from ahead and to one side of the current course. It pans as the boat passes, lets the wake recede and then moves to the opposite side. A typical pass at 7–12 m/s lasts about 13 s. The camera holds each view for 12–28 s unless the boat gets too close. It eases sideways if a turn brings the hull toward the camera. The unzoomed vertical field of view opens to 54° at the beam and narrows toward 30° at long range. Zoom changes the lens while keeping the observation point in place. If the vessel reverses, the next shot follows its actual travel direction. The camera rises for waves. At rest or very low speed, the camera moves past the boat. The pass follows simulation time, freezes on pause and restarts on double-click.
+Press **G** or tap **Flyby** to start a sequence. Underway, the first shot pans from a low fixed tripod. A tracking shot follows, then an elevated tripod on the opposite side and a low travelling pass. The tripod position stays fixed in world coordinates throughout its shot. The lens pans and zooms to follow the boat. A shot normally lasts 12–28 simulation seconds. A direct approach to the lens can trigger an earlier cut. At rest an establishing shot moves slowly until the boat gets underway. Press G again to return to the previous view.
+
+**V**, **Xbox X** or **X-ray** toggles the inspection material in any camera. It preserves Flyby timing, pan and zoom. **Data → Wake map** and **Side view** explicitly switch the view.
 
 ![Aster 12 passing a flyby camera](examples/Flyby.png)
 
@@ -371,6 +409,12 @@ Caustics come from a precomputed texture of refracted rays. Two moving projectio
 Light loses red, green and blue at different rates on the path from the surface to the sand and again on the return to the viewer. Keel uses illustrative RGB coefficients and approximates the caustics and light scattered in the water. For the distinction between bottom and water-column contributions see [Lee et al., 1998](https://www.faculty.umb.edu/zhongping.lee/Files/Lee_1998_sh1.pdf). The bathymetry is synthetic. X-ray hides the islands and seabed while retaining the depth-dependent physics.
 
 The pixel shader combines up to 16 gravity–capillary components with wavelengths from 2.9 cm to 1.32 m. They evolve with simulation time in the surface coordinates of the water and rotate with wind direction. Screen-space filtering fades unresolved slopes and broadens highlights. The normal changes reflection and refraction above and below water. No vertices are added or moved by this layer. In the browser test the ocean stays at 165,888 triangles and all 16,384 exported wake samples are unchanged. See [GPU Gems, chapter 1](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) for the separation of geometric and fine-scale surface waves.
+
+### Foam controls
+
+**Waves → Foam** provides two presets. Light starts new trials at 80% overall opacity, 75% wake and prop wash, 70% hull waterline foam and a five-second wake foam lifetime. Original restores the earlier 100% levels and nine seconds. Each preset restores whitecaps and shore foam to 100%. Older projects retain their saved whitecap and shore settings.
+
+The overall slider fades surface foam and entrained bubbles. **Wake & prop wash** and **Hull waterline** adjust their respective densities from 0% to 200%. **Wake foam lifetime** selects 0.5–9 seconds for the trailing froth. These controls affect rendering only. Turning off foam leaves the wake displacement, spray and measured loads intact.
 
 ### Water and wake resolution
 
@@ -499,7 +543,7 @@ npm run build
 npm test
 ```
 
-Both **Keel.html** and the named **Keel-18-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness and 0% long swell for reference trials.
+Both **Keel.html** and the named **Keel-19-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
 
 Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
 
@@ -507,6 +551,11 @@ The optional browser tests use a locally installed Chromium executable and a sim
 
 ```sh
 npm run browser
+node tests/fleet.mjs
+node tests/power-drives.mjs
+node tests/foam.mjs
+node tests/spray-sky.mjs
+node tests/engine-samples.mjs
 node tests/graphics.mjs
 node tests/island-demo.mjs
 node tests/coastal.mjs

@@ -87,14 +87,14 @@ const js=out.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 if(cache){
   await fs.writeFile('bake.html','<!doctype html><meta charset="utf-8"><script>'+js+'</script>');
 }else{
-  const license='Cloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab\n'+(await Promise.all(licenses.map(async path=>path+'\n'+await fs.readFile('node_modules/'+path,'utf8')))).join('\n\n');
+  const license=await fs.readFile('src/engine-credits.txt','utf8')+'\n\nCloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab\n'+(await Promise.all(licenses.map(async path=>path+'\n'+await fs.readFile('node_modules/'+path,'utf8')))).join('\n\n');
   await fs.writeFile('NOTICES.txt',license);
   let css=await fs.readFile('src/ui.css','utf8');
   for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
   const html=(await fs.readFile('src/shell.html','utf8')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
   const banks=process.argv.includes('--sandbanks');
-  const file=banks?'Keel-18-Islands.html':'Keel.html';
+  const file=banks?'Keel-19-Islands.html':'Keel.html';
   await fs.writeFile(file,banks?html.replace('<body>','<body data-scene="sandbanks">'):html);
   console.log(file,Math.round(html.length/1024),'KiB');
 }

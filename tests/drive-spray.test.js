@@ -120,3 +120,39 @@ test('Multiple units share a finite budget without starving the outer outlets',(
   assert.ok(live.some(d=>d.age<dt&&d.x< -2)&&live.some(d=>d.age<dt&&d.x>2));
   assert.ok(live.every(d=>Number.isFinite(d.x+d.y+d.z+d.vx+d.vy+d.vz)));
 });
+
+test('Increasing delivered horsepower lifts the full spray envelope at fixed vessel speed',t=>{
+  for(const type of ['jet','stern','mercury','arneson']){
+    const {body,items,drives,spray,run}=rig(type);
+    t.after(()=>{drives.dispose();spray.dispose()});
+    // Isolate horsepower from boat acceleration, trim, waves and throttle.
+    body.v.z=-14;
+    let previous=0,width=0;
+    for(const hp of [0,150,300,600,1200]){
+      spray.reset();
+      items[0].hp=hp;
+      const drops=run(140,1);
+      if(hp===0){assert.equal(drops.length,0);continue}
+      const heights=drops.map(d=>d.y).sort((a,b)=>a-b);
+      // A percentile cannot pass because of a single stray droplet.
+      const crest=heights[Math.floor(.95*heights.length)];
+      const size=spray.sources[0].size;
+      assert.ok(crest>previous*1.1,`${type} at ${hp} hp, heights ${previous} → ${crest}`);
+      assert.ok(size>width);
+      assert.ok(drops.length<=3072);
+      previous=crest;width=size;
+    }
+  }
+});
+
+test('Surface blades lift a concentrated rooster tail while a submerged shaft stays low',t=>{
+  function highWater(type){
+    const {items,drives,spray,run}=rig(type);
+    t.after(()=>{drives.dispose();spray.dispose()});
+    items[0].hp=400;
+    const drops=run(100,1);
+    return Math.max(0,...drops.map(d=>d.y));
+  }
+  const inboard=highWater('shaft'),stern=highWater('stern'),surface=highWater('arneson');
+  assert.ok(inboard<.20 && stern>.50 && surface>stern*1.5);
+});

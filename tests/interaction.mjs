@@ -105,7 +105,7 @@ try{
   await click('#play');await click('#xray');
   const paused=await tick(1,true);
   assert.equal(await page.getAttribute('#xray','aria-pressed'),'true');
-  assert.equal(await page.textContent('#cameraName'),'Starboard view');
+  assert.equal(await page.textContent('#cameraName'),'Orbit camera');
   assert.equal(paused.clock,underway.clock);
   nonzero(paused);assert.deepEqual(await tick(),paused);
   const trial=await csv('#csv');
@@ -133,7 +133,9 @@ try{
   assert.ok(Math.abs(trough-underway.trough)<.00051);
   await click('#wakeMap');await tick();
   assert.equal(await page.textContent('#cameraName'),'Starboard view');
-  await click('#xray');await panel('waves');await click('#interaction');
+  await click('#xray');
+  assert.equal(await page.textContent('#cameraName'),'Starboard view','Explicit side-view selection survives X-ray');
+  await panel('waves');await click('#interaction');
   assert.equal(await page.isChecked('#interaction'),false);
   await panel('data');flat(await tick());
   assert.equal(await page.locator('#wakeCSV').count(),0);

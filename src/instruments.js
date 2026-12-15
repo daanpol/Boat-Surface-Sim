@@ -1,3 +1,4 @@
+import {ratedHorsepower,bollardThrust,HP_WATTS} from './drives.js';
 import * as T from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
@@ -29,6 +30,23 @@ export function createDials(){
   $('ticks').innerHTML=ticks;$('rose').innerHTML=rose;
 }
 const fwd=new T.Vector3(),side=new T.Vector3(),up=new T.Vector3();
+// Sum signed propulsor loads along their individual axes. Foils, rudders
+// and appendage drag are excluded. Compare static and running thrust
+// separately, since speed, ventilation and buckets affect the latter.
+export function propulsionTotals(drives,rho=1025){
+  let rated=0,watts=0,staticN=0,thrust=0,legacy=0;
+  drives.items.forEach((unit,i)=>{
+    if(!unit.enabled||unit.type==='ducktail')return;
+    if(unit.hp===undefined)legacy++;
+    rated+=ratedHorsepower(unit);
+    staticN+=bollardThrust(unit,drives.boat,rho);
+    const t=drives.telemetry[i];
+    watts+=t?.shaftWatts??0;
+    thrust+=t?.thrust??0;
+  });
+  return {rated_hp:rated,shaft_hp:watts/HP_WATTS,shaft_kW:watts*.001,
+    static_thrust_N:staticN,thrust_N:thrust,direct_force_drives:legacy};
+}
 export function readings(body,input,time,drives,env){
   const s=body.stats;
   const coupled=env.interaction!==false;
@@ -52,7 +70,7 @@ export function readings(body,input,time,drives,env){
     air_front_m2:s.airFrontArea??0,air_side_m2:s.airSideArea??0,
     air_loads:Number(env.windage!==false),air_cd_front:env.airCdFront??.55,air_cd_aft:env.airCdAft??.6,air_cd_side:env.airCdSide??.9,
     throttle_pct:input.throttle*100,steer_pct:input.steer*100,trim_offset_deg:input.trim,bucket_override:input.bucket,
-    thrust_N:drives.telemetry.reduce((t,d,i)=>t+(drives.items[i].type==='ducktail'?0:d.thrust),0),
+    ...propulsionTotals(drives,body.rho),
     Hs_m:env.wave,Tp_s:env.period,choppiness_pct:100*(env.choppiness??.5),wind_mps:env.wind,bearing_deg:env.direction,local_hour:env.hour,
     hull_interaction:Number(coupled),bow_wave_m:coupled?(s.bowWave??0):0,wake_crest_m:coupled?(s.wakeCrest??0):0,wake_trough_m:coupled?(s.wakeTrough??0):0,
     water_depth_m:s.depth??null,under_keel_m:s.clearance??null,grounded:Number(!!s.grounded),
@@ -64,6 +82,8 @@ export function instruments(r,pilot,env){
   $('arc').style.strokeDasharray=Math.min(100,Math.max(1.25,100*n/60))+' 100';
   $('gear').textContent=pilot.held!==null?'HOLD':pilot.input.bucket?'BUCKET DOWN':r.throttle_pct>1?'FORWARD':r.throttle_pct< -1?'REVERSE':'NEUTRAL';
   $('power').textContent=Math.round(r.throttle_pct);
+  $('shaftPower').textContent=(r.direct_force_drives?'≈ ':'')+Math.round(r.shaft_hp).toLocaleString('en-GB')+' hp';
+  $('driveForce').textContent=Math.round(r.thrust_N).toLocaleString('en-GB')+' N';
   $('bar').firstElementChild.style.width=Math.abs(r.throttle_pct)+'%';
   $('draft').textContent=r.draft_m.toFixed(2);
   $('pitch').textContent=(Math.round(10*r.pitch_deg)/10).toFixed(1);

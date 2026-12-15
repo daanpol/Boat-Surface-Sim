@@ -16,6 +16,7 @@ const vec3 offset=vec3(.39,.17,.045);
 #define seconds time
 #include <cloudlab_mist>
 #include <sun_visibility>
+#include <spray_air>
 
 // A disabled volume has zero extent. Order the layers on the ray
 // and integrate overlapping regions once, irrespective of camera angle.
@@ -78,7 +79,7 @@ void main(){
   float nominal=quality==2?.048:quality==1?.081:.14;
   float ds=lengthInMist/clamp(ceil(lengthInMist/nominal),3.,maxSteps);
   vec3 advect=vec3(windDir.x,.15,windDir.y)*(.24+.14*wind)*time;
-  float T=1.;
+  float T=1.,visible=0.;
   vec3 sum=vec3(0.);
   for(int i=0;i<124;i++){
     float along=(float(i)+jitter)*ds;
@@ -107,12 +108,17 @@ void main(){
     if(quality>0)tau+=.55*density(p+.78*keyDir);
     if(quality==2)tau+=1.02*density(p+1.57*keyDir);
     #include <cloudlab_multiple>
-    float openSky=exp(-.19*tau);
-    vec3 light=direct*(.54*min(phase,4.2)*exp(-tau)+.77*multiple)
-      +ambient*(.13+.59*openSky);
+    float openSky=exp(-.42*tau);
+    vec3 light=direct*(.74*min(phase,4.2)*exp(-tau)+.70*multiple)
+      +ambient*(.09+.84*openSky);
     float w=T*(1.-exp(-local*ds));
-    sum+=w*light;
+    // A ray may end in distant cloud or on a nearby hull. Only the
+    // short camera-to-plume path attenuates this sample. Keep internal
+    // mist extinction separate from the contrast lost in the air.
+    float weight=w*sprayTransmission(eye,p,t);
+    sum+=weight*light;
+    visible+=weight;
     T-=w;
   }
-  gl_FragColor=vec4(sum,1.-T);
+  gl_FragColor=vec4(sum,visible);
 }

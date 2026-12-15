@@ -13,7 +13,7 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 @media(max-height:745px){:root{--top:56px;--pad:16px}#rail button{height:55px}#hud{bottom:42px}#gauge{width:158px;height:123px}#gauge strong{font-size:35px}#compass{width:127px;height:127px}#metrics{bottom:25px}footer{height:40px}}
 @media(max-width:1100px){#metrics>div{padding:0 17px;min-width:95px}#help span{display:none}#gauge{width:158px;height:122px}#gauge strong{font-size:35px}#compass{width:133px;height:133px}#metrics b{font-size:22px}#name{max-width:12vw}#panel{max-height:calc(100% - var(--top) - var(--pad) - 112px)}.editing #metrics,.editing #gauge{visibility:hidden}}
 @media(max-width:880px){:root{--top:56px;--pad:12px;--edge:14px}#brand{font-size:17px;gap:6px}#brand svg{width:27px}.left>.divide{margin-left:9px}#project{font-size:12px;padding:0 3px}.right{gap:0}#import{padding:0 10px}#metrics>div{padding:0 12px;min-width:78px}#metrics>div:nth-child(5),footer span:nth-child(3){display:none}#rail{width:64px}#rail button{font-size:10px;height:54px}#rail svg{width:19px}#panel{left:86px}#skybar button{font-size:11px;padding:0 10px}#skybar .row{gap:5px}#gauge{width:130px;height:101px}#gauge strong{font-size:29px}#compass{width:114px;height:114px}#hdg{font-size:16px}#hud{bottom:49px}#metrics{bottom:26px}#metrics b{font-size:19px}#metrics label{font-size:9px}}
-@media(max-width:690px){#transport .time,#step,#help span,#import span,#name+.i,.left .divide,#conditions .divide,#dayIcon,#tod,#full,#cameraName,#xray span,footer span:nth-child(4),footer span:nth-child(5),#metrics>div:first-child{display:none}#brand{font-size:0;gap:0}#project{margin-left:6px}#name{max-width:18vw}#hud{bottom:19px}#gauge{width:100px;height:78px}#gauge strong{font-size:22px}#gauge small{font-size:9px}#gauge #gear{font-size:8px}#compass{width:80px;height:80px}#hdg{font-size:12px}#metrics>div{min-width:48px;padding:0 7px}#metrics{bottom:22px}#metrics b,#metrics em{font-size:14px}#metrics label{font-size:8px}#skybar button{height:36px}#panel{width:calc(100vw - 95px);max-height:calc(100dvh - 140px);top:115px}#rail{top:42%;width:57px}#rail button{font-size:9px}#fade{background:linear-gradient(to top,#081927ef,transparent 170px)}footer{display:none}#notice{bottom:97px}#warning{top:112px}#content{padding:13px}.helpgrid,.loadrow .field{font-size:10px}#transport .icon{width:29px}#speed{padding:0 4px;gap:3px}}
+@media(max-width:690px){#transport .time,#step,#help span,#import span,#name+.i,.left .divide,#conditions .divide,#dayIcon,#tod,#full,#cameraName,#xray span,footer span:nth-child(4),footer span:nth-child(5),#metrics>div:first-of-type{display:none}#brand{font-size:0;gap:0}#project{margin-left:6px}#name{max-width:18vw}#hud{bottom:19px}#gauge{width:100px;height:78px}#gauge strong{font-size:22px}#gauge small{font-size:9px}#gauge #gear{font-size:8px}#compass{width:80px;height:80px}#hdg{font-size:12px}#metrics>div{min-width:48px;padding:0 7px}#metrics{bottom:22px}#metrics b,#metrics em{font-size:14px}#metrics label{font-size:8px}#skybar button{height:36px}#panel{width:calc(100vw - 95px);max-height:calc(100dvh - 140px);top:115px}#rail{top:42%;width:57px}#rail button{font-size:9px}#fade{background:linear-gradient(to top,#081927ef,transparent 170px)}footer{display:none}#notice{bottom:97px}#warning{top:112px}#content{padding:13px}.helpgrid,.loadrow .field{font-size:10px}#transport .icon{width:29px}#speed{padding:0 4px;gap:3px}}
 @media(max-height:540px){#rail{top:56%;width:53px}#rail button{height:36px;font-size:0;gap:0}#panel{left:77px;max-height:calc(100dvh - 72px);top:62px}#hud{bottom:4px}#skybar{top:calc(var(--top) + 6px)}footer{display:none}#gauge,#compass{transform:scale(.7);transform-origin:bottom}#metrics{bottom:22px}#metrics b{font-size:17px}#fade{background:linear-gradient(to top,#07192acf,transparent 130px)}}
 @media(min-width:1101px) and (max-width:1310px){
   body.editing #metrics{left:calc(50% + 132px)}
@@ -245,4 +245,42 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 }
 @media(max-width:370px){
   #graphicsControls .field{grid-template-columns:100%;gap:3px}
+}
+
+#propulsionBar{position:absolute;left:50%;bottom:calc(100% + 13px);transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:5px 13px;color:#f5fbff;font:500 12px Plex,monospace;letter-spacing:.01em;background:#091724ca;border:1px solid #d5e7ee38;border-radius:8px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#propulsionBar i{height:12px;width:1px;background:#d5e7ee48}
+#driveForce{color:var(--a)}
+@media(max-width:690px),(max-height:540px){#propulsionBar{font-size:10px;padding:3px 8px;bottom:calc(100% + 6px);gap:8px}}
+
+/* A single preview lets the model fill the frame without running eight views. */
+dialog:has(#fleet){width:min(856px,96vw)}
+#fleet{display:grid;grid-template-columns:215px minmax(0,1fr);gap:18px}
+#fleetList{display:grid;gap:4px}
+#fleetList button{display:grid;justify-items:start;justify-content:start;align-content:center;gap:4px;height:auto;min-height:43px;padding:8px 11px;text-align:left;background:#132435;border:1px solid transparent;border-radius:8px}
+#fleetList button:hover{background:#1b3447}
+#fleetList button[aria-pressed=true]{border-color:#64edd895;background:#15383f;color:var(--a)}
+#fleetList b{font-size:13px;font-weight:600}
+#fleet small{display:block;color:#a6bbc9;font-size:11px;font-weight:450}
+#fleetStage{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:11px;background:radial-gradient(ellipse at 50% 35%,#44637b,#162936 78%)}
+#fleetStage:before{content:'';position:absolute;inset:50% -45% -60%;transform:perspective(220px) rotateX(51deg);background:repeating-linear-gradient(90deg,#c7e4ff10 0 1px,transparent 1px 48px),repeating-linear-gradient(0deg,#c7e4ff14 0 1px,transparent 1px 48px);pointer-events:none}
+#fleetStage small{position:absolute;bottom:10px;right:13px;pointer-events:none;color:#c4d6e0}
+#boatPreview{position:relative;display:block;width:100%;height:auto;touch-action:none;cursor:grab}
+#boatPreview:active{cursor:grabbing}
+#fleetName{font-size:20px;letter-spacing:-.03em;font-weight:640;margin:15px 0}
+#fleetFacts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+#fleetFacts b{display:block;font-weight:530;font-size:14px;letter-spacing:-.025em;margin-top:5px;white-space:nowrap}
+#fleet #fleetEquipment{color:var(--a);font-size:12px}
+#fleetFoot{grid-column:1/-1;border-top:1px solid var(--line);padding-top:14px;display:flex;align-items:center;gap:22px;justify-content:space-between}
+#content #fleetFoot p{margin:0;color:#a6bbc9;font-size:12px;line-height:1.55;max-width:510px}
+#launchBoat{min-width:142px}
+@media(max-width:680px){
+ #fleet{grid-template-columns:1fr;gap:12px}
+ #fleetList{grid-template-columns:1fr 1fr}
+ #fleetList button{padding:7px;min-height:34px}
+ #fleetList b{font-size:11px}
+ #fleetList small{display:none}
+ #fleetName{font-size:16px;margin:9px 0}
+ #fleetFacts b{font-size:11px}
+ #fleetFoot{display:grid;gap:9px}
+ #content #fleetFoot p{font-size:11px}
 }

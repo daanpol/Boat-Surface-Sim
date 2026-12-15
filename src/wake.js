@@ -20,7 +20,7 @@ const normalGLSL=/* glsl */`
           wakeWarp=(.28*eddy+.086*fine)*smoothstep(.0,.32,mask.a+mask.r+mask.g+mask.b);
           vec2 adv=uv+wakeWarp*(trailRect.z/trailRect.w);
           wakeCell=mix(mask,texture2D(trailMask,adv),.84);
-          entrained=clamp(.86*wakeCell.r+.46*wakeCell.g,.0,1.);
+          entrained=clamp(foamScale.y*(.86*wakeCell.r+.46*wakeCell.g),.0,1.);
           // A dense cosmetic mask used to obscure the entire hollow. Keep
           // some prop wash in its centre but let the sloping walls show.
           float clearHollow=smoothstep(.04,.77,-hullWave.x);
@@ -36,7 +36,7 @@ const normalGLSL=/* glsl */`
     }
 `;
 const wakeGLSL=/* glsl */`
-    if(wakeCell.r+wakeCell.g>.004){
+    if(foamScale.x*foamScale.y>0. && wakeCell.r+wakeCell.g>.004){
       vec2 pLocal=wakeP+wakeWarp*.57+ripples*.036;
       float lod=log2(max(.0001,pixel*trailRect.w*512.));
       vec4 rafts=textureLod(foamMap,pLocal*.22+time*vec2(-.011,.016),max(.0,lod-2.6));
@@ -44,16 +44,16 @@ const wakeGLSL=/* glsl */`
       vec4 beads=textureLod(foamMap,pLocal*2.85-wakeWarp*.15,max(.0,lod+1.));
       float gaps=.38*rafts.r+.29*films.b+.19*films.r+.14*beads.b;
       float rims=.61*films.g+.39*beads.g;
-      float density=wakeCell.r*(.68+.54*rafts.b);
+      float density=foamScale.y*wakeCell.r*(.68+.54*rafts.b);
       float foam=smoothstep(.40,1.05,density+2.85*(gaps-.5)+.22*rims);
       float lace=smoothstep(.12,.61,density+.77*(gaps-.5))*rims;
       foam=clamp(.83*foam+.49*lace,0.,1.)*smoothstep(.008,.44,density);
-      float bubbles=clamp(wakeCell.g*(.53+.8*rafts.b+1.05*(films.b-.5)),0.,1.);
+      float bubbles=clamp(foamScale.y*wakeCell.g*(.53+.8*rafts.b+1.05*(films.b-.5)),0.,1.);
       vec3 lightWake=(.048+.952*day)*vec3(1.,1.-.20*dusk,1.-.38*dusk)*(.55+.45*shadow);
       vec3 blueWake=lightWake*vec3(.034,.32,.366);
       vec3 whiteWake=lightWake*vec3(.79,.92,.97)*(.58+.26*beads.r+.32*films.r+.26*rims);
-      color=mix(color,blueWake,.57*bubbles);
-      color=mix(color,whiteWake,min(.96,.85*foam+.13*density));
+      color=mix(color,blueWake,.57*foamScale.x*bubbles);
+      color=mix(color,whiteWake,foamScale.x*min(.96,.85*foam+.13*density));
     }
 `;
 
@@ -98,6 +98,7 @@ export class Wake {
 
   reset(){
     this.clock=this.next=this.used=this.span=0;
+    this.life=lifetime;
     this.rect.set(0,0,0,0);
     this.previous=null;
     this.dirty=false;
@@ -135,29 +136,32 @@ export class Wake {
     const fn=p.speed/Math.sqrt(9.80665*l);
     const angle=.346-.139*smoothstep(fn,.46,1.3);
     const spread=.285+.053*travel;
+    // Only the two bubble channels decay faster. The rib geometry and
+    // roughness keep the original history, even when foam is turned off.
+    const retain=this.life===lifetime?1:(1-smoothstep(age,.15,this.life))/(1-smoothstep(age,.15,lifetime));
     const wash=fade/(1+travel*.125);
     const phase=2*Math.PI*travel/(1.1+1.4*fn);
     const wave=fade/(1+.095*travel);
     const transverse=Math.max(0,Math.cos(phase))**2;
-    if(sample%2===0)this._stamp(p.x,p.z,b*(.54+.074*travel),wash*(.4+.16*transverse),
-      wash*.89,wave*.33*transverse,wash*.8);
+    if(sample%2===0)this._stamp(p.x,p.z,b*(.54+.074*travel),retain*wash*(.4+.16*transverse),
+      retain*wash*.89,wave*.33*transverse,wash*.8);
     for(let side=-1;side<=1;side+=2){
       const ux=-p.dz*side*b,uz=p.dx*side*b;
       const spin=Math.sin(phase*.69+side*2.13);
       const jet=.18+.029*travel+.054*spin;
       this._stamp(p.x+ux*jet,p.z+uz*jet,b*spread,
-        wash*(.91+.084*spin),wash,wave*.13,wash);
+        retain*wash*(.91+.084*spin),retain*wash,wave*.13,wash);
       // The leading rib sweeps outwards. Shorter curled ridges on its
       // inboard side break into packets with their own crest highlights.
       const edge=p.width+angle*travel+.078*spin;
       const rib=.177+.026*travel;
       const pulse=.5+.5*Math.cos(phase*1.12-.8+side*.21);
       this._stamp(p.x+ux*edge,p.z+uz*edge,b*rib,
-        wave*(.15+.61*pulse),wave*.59,wave*(.75+.25*pulse),wave*.61);
+        retain*wave*(.15+.61*pulse),retain*wave*.59,wave*(.75+.25*pulse),wave*.61);
       const echo=edge-(.32+.037*travel)*(.92+.36*Math.sin(phase*.73));
       const shoulder=wave*smoothstep(travel,.2,1.6);
       this._stamp(p.x+ux*echo,p.z+uz*echo,b*rib*.86,
-        shoulder*.46*(1-pulse),shoulder*.48,shoulder*(.72-.37*pulse),shoulder*.55);
+        retain*shoulder*.46*(1-pulse),retain*shoulder*.48,shoulder*(.72-.37*pulse),shoulder*.55);
     }
   }
 
@@ -246,6 +250,8 @@ export class Wake {
     }
     if(material!==this.material)this._install(material);
     this.rect.z=this.visible&&this.span?1/this.span:0;
+    const life=clamp(sea.conditions?.foamLife??lifetime,.5,lifetime);
+    if(this.life!==life){this.life=life;this.dirty=true}
     if(!(dt>0)&&!this.dirty)return;
     this.clock+=Math.max(dt,0);
     const b=boat.beam,l=boat.length;

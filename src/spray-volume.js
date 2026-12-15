@@ -4,10 +4,15 @@ import fragment from './spray-volume.glsl';
 import {sunVisibility} from './sun-mask.js';
 import {colourTarget} from './cinema.js';
 import {MistField} from './mist-field.js';
+import {sprayAirGLSL} from './spray-air.js';
 
 export class SprayVolume{
   constructor(format,shared,bow,tail,crests){
 
+    this.drops=colourTarget(1,1,format);
+    this.drops.depthBuffer=false;
+    this.drops.texture.name='Spray droplets and film';
+    this.clear=new T.Color();
     this.target=colourTarget(1,1,format);
     this.target.depthBuffer=false;
     this.target.texture.name='Spray radiance and opacity';
@@ -20,7 +25,7 @@ export class SprayVolume{
     cells.needsUpdate=true;
     const U=value=>({value});
     const u=this.uniforms={cells:U(cells),invProject:U(null),eyeToWorld:U(null),opaqueDepth:U(null),
-      quality:U(1)};
+      quality:U(1),sprayAir:U(new T.Vector3())};
     const layer=(pool,name,sampler)=>({
       pool,field:new MistField(),density:u[sampler]=U(null),
       min:u[name+'Min']=U(new T.Vector3()),extent:u[name+'Extent']=U(new T.Vector3())
@@ -32,7 +37,8 @@ export class SprayVolume{
     this.mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
       name:'Cloud Lab spray transport',uniforms:u,
       vertexShader:'varying vec2 uvSpray;void main(){uvSpray=uv;gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader:fragment.replace('#include <sun_visibility>',sunVisibility),
+      fragmentShader:fragment.replace('#include <sun_visibility>',sunVisibility)
+        .replace('#include <spray_air>',sprayAirGLSL),
       depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false
     }));
     this.mesh.frustumCulled=false;
@@ -51,6 +57,53 @@ export class SprayVolume{
       density.value=field.texture;
     }
   }
+  // Keep the splash out of the opaque scene and its depth-based fog.
+  // The secondary reflection/refraction cameras retain the original
+  // meshes, including the mist proxy, and the original alpha masks.
+  defer(){
+    this.hasDrops=false;
+    for(const layer of this.layers){
+      const mesh=layer.pool.mesh;
+      layer.visible=mesh.visible;
+      if(mesh.visible)this.hasDrops=true;
+      mesh.visible=false;
+    }
+  }
+  restore(){
+    for(const layer of this.layers)layer.pool.mesh.visible=layer.visible;
+  }
+  renderDrops(renderer,camera,depth,size,air){
+    const fog=this.uniforms.sprayAir.value.set(air.mistExt.value,air.aerosolExt.value,air.heightScale.value);
+    this.drops.setSize(size.x,size.y);
+    const previous=renderer.getRenderTarget(),automatic=renderer.autoClear,alpha=renderer.getClearAlpha();
+    renderer.getClearColor(this.clear);
+    try{
+      renderer.autoClear=false;
+      renderer.setRenderTarget(this.drops);
+      renderer.setClearColor(0,0);
+      renderer.clear(true,false,false);
+      for(const {pool} of this.layers){
+        const {mesh}=pool;
+        if(!mesh.visible)continue;
+        const u=mesh.material.uniforms;
+        u.sprayDepth.value=depth;
+        u.sprayAir.value.copy(fog);
+        // Accumulate premultiplied light and coverage. Switch back to
+        // the scene's custom alpha-preserving blend for mirror views.
+        mesh.traverse(obj=>{obj.material.blending=T.NormalBlending});
+        try{renderer.render(mesh,camera)}
+        finally{
+          mesh.traverse(obj=>{obj.material.blending=T.CustomBlending});
+          u.sprayDepth.value=null;
+          u.sprayAir.value.x=-1;
+        }
+      }
+    }finally{
+      renderer.autoClear=automatic;
+      renderer.setClearColor(this.clear,alpha);
+      renderer.setRenderTarget(previous);
+    }
+  }
   render(renderer,camera,depth,size,hardware){
     const u=this.uniforms,q=u.quality.value;
     const cap=(hardware?[170000,530000,1500000]:[58000,154000,390000])[q];
@@ -66,7 +119,7 @@ export class SprayVolume{
     }finally{renderer.setRenderTarget(previous)}
   }
   dispose(){
-    this.target.dispose();this.uniforms.cells.value.dispose();
+    this.drops.dispose();this.target.dispose();this.uniforms.cells.value.dispose();
     this.mesh.geometry.dispose();this.mesh.material.dispose();
     for(const {field} of this.layers)field.dispose();
   }

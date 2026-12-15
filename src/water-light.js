@@ -24,6 +24,7 @@ varying float compression;
 varying vec3 hullWave;
 varying vec4 reprojection,cameraClip;
 uniform float waveHeight,choppiness,capStrength,eyeDepth;
+uniform vec3 foamScale; // overall opacity, wake density, waterline density
 varying vec2 offshoreData;
 uniform bool contourWake;
 uniform vec3 spectrumGain,seaTint,crestTint,attenuation;
@@ -232,7 +233,7 @@ void main(){
     }
     float entrained=0.;
     /* KEEL_WAKE_NORMAL */
-    float contact=hullFroth(shell.g,hullWave.y,hullWave.x,pixel);
+    float contact=min(1.,foamScale.z*hullFroth(shell.g,hullWave.y,hullWave.x,pixel));
     entrained=max(entrained,contact);
     vec3 n=facetNormal(baseSlope,slope-baseSlope);
     // Transfer subpixel slope variance into specular width. Derivatives
@@ -287,7 +288,7 @@ void main(){
       float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
       vec3 result=mix(below,light*vec3(.71,.95,1.),transmission);
       result*=.66+.34*shadow;
-      float froth=clamp(entrained*(.79+.58*eddies.r),0.,1.);
+      float froth=foamScale.x*clamp(entrained*(.79+.58*eddies.r),0.,1.);
       result=mix(result,vec3(.24,.56,.64)*(.08+.92*day)*(.5+.5*shadow),froth);
       gl_FragColor=vec4(result,seaTag());
     }else{
@@ -410,7 +411,7 @@ void main(){
     // Horizontal compression locates the active crests. Bias the lip of
     // short breaking waves onto the forward face of the wind sea.
     float seaEnergy=clamp(.81*smoothstep(2.,16.,wind)+.48*smoothstep(.34,3.5,waveHeight)*(.4+choppiness),0.,1.);
-    if(capStrength>0. && (seaEnergy>.001 || resolvedCompression>.12)){
+    if(foamScale.x>0. && capStrength>0. && (seaEnergy>.001 || resolvedCompression>.12)){
       float front=clamp(-waves.r*gain.x-.42*crossSea.r*gain.y,-.24,.24);
       float white=1.09*resolvedCompression+.82*waves.a*gain.x+.40*crossSea.a*gain.y+1.40*groups.z;
       float start=.35-.098*seaEnergy-.115*(capStrength-1.);
@@ -457,11 +458,11 @@ void main(){
       float coverage=clamp(sprayLine*seaEnergy*capStrength*distant,0.,.65);
       foam=max(foam,coverage*(.20+.40*raft.b));
       float bubbles=clamp((.73*heads+.51*remnants)*seaEnergy*(.45+.56*holes)*capStrength,0.,1.);
-      color=mix(color,crestTint*(.07+.97*day)*(.5+.5*shadow),.55*bubbles);
+      color=mix(color,crestTint*(.07+.97*day)*(.5+.5*shadow),.55*foamScale.x*bubbles);
       float foamLight=(.058+.942*day)*(.57+.43*shadow)*(.72+.27*nl);
       foamLight*=.73+.27*flecks.r+.21*rims+.20*lip;
       vec3 whiteWater=vec3(.86,.95,1.)*foamLight*vec3(1.,1.-.25*dusk,1.-.39*dusk);
-      color=mix(color,whiteWater,foam);
+      color=mix(color,whiteWater,foamScale.x*foam);
     }
     color+=vec3(.69,.85,.98)*impacts*(.065+.65*day+flash)*(.38+.62*nv);
     color+=vec3(.11,.18,.28)*flash*(.38+.62*peak);
@@ -470,7 +471,7 @@ void main(){
     float aeration=1.-(1.-wash)*(1.-contact);
     vec3 bubbleLight=vec3(.84,.95,.97)*vec3(1.,1.-.19*dusk,1.-.32*dusk);
     bubbleLight*=(.048+.952*day)*(.54+.46*shadow)*(.72+.28*nl);
-    color=mix(color,bubbleLight,aeration);
+    color=mix(color,bubbleLight,foamScale.x*aeration);
     if(contourWake){
       // Bathymetric-style lines are measured from the incoming surface
       // at each fragment. They track real 10 cm steps on the model grid.

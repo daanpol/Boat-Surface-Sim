@@ -1,3 +1,30 @@
+Keel 19 verification
+
+Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    286 tests passed with no failures or skips. Both C++ adapter tests
+    passed separately.
+  * Each of the eight new boats stayed upright and turned in the commanded
+    direction in a 20 s calm-water trial with 15 s of acceleration followed
+    by 38% helm. This is a handling regression test. The hull and propulsion
+    coefficients remain estimates.
+  * Browser checks covered all eight boat previews, switching vessels,
+    saving and reloading CG, draft, drive settings and horsepower, mixed
+    thrust and power ratings, Mercury presets and waterjet installation roll.
+    Camera checks covered tripod passes, tracking and X-ray during flyby.
+  * tests/spray-sky.mjs measured 28,655 sky pixels in fog at 0.78. Mist
+    changed 2,137 of those pixels and droplets and sheets changed 1,373.
+    Repeated frames were stable. The volumetric tests ran all three budgets.
+  * tests/foam.mjs changed wake amount, lifetime, hull foam and opacity
+    separately in a paused scene. Those changed 2,313, 1,844, 38 and 2,412
+    pixels respectively. Restoring Light reproduced the original image
+    exactly. Presets, legacy projects and invalid values were checked.
+  * Audio checks covered playback, recording slots, silence rejection,
+    sample embedding, project reload and removal. Live controls, the sky,
+    coasts, visibility and the island demo passed their browser checks.
+    The standalone build and its waterjet demo ran without WebGL errors.
+
 Keel 18 verification
 
 Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2

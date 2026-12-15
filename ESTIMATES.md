@@ -133,6 +133,31 @@ For a straight hull with no inflow, position each nozzle at a lateral offset of 
 
 Each nozzle generates a vertical force of 15,500 × sin(30°) × sin(15°) = 2,006 N in opposite directions. The vertical forces cancel, but their 1.18 m separation produces a roll moment of 2.37 kN·m. The full moment about the CG also includes the height of the lateral thrust line relative to the CG. At zero steering those vertical components vanish. The test in `tests/jet-roll.test.js` isolates the couple at pump height. This calculation omits any hull restoring action.
 
+## Shaft power and running thrust
+
+The new drive model starts from installed shaft horsepower. The old direct-thrust examples above retain their original curve. Set p to the mechanical horsepower of one drive, c to its absolute command fraction and η to an illustrative power transfer factor. Let ρ be water density, A the model working area and U the nonnegative advance speed through the local water. An idealised momentum balance gives the following model.
+
+```
+Pshaft = 745.6998716 p c
+P = η Pshaft
+2 ρ A v (U + r v) (U + v) = P
+T = P / (U + v)                       for P > 0
+Tstatic = (2 ρ A P² / r)^(1/3)         for U = 0
+```
+
+The induced speed v is the nonnegative solution of the cubic. It has a finite value at rest, so zero boat speed does not require division by zero. At zero power the gross thrust is zero. Propellers use r = 1 for the flow at the disc. Waterjets use r = 2 for the nozzle flow. The code applies immersion, cross-flow, reverse and bucket corrections separately. The jet plume follows gross pump flow even when opposing bucket forces nearly cancel.
+
+| Unit | η | Nominal radius before hardware scaling |
+| --- | ---: | ---: |
+| Sterndrive | 0.69 | 0.194 m |
+| Mercury outboard | 0.70 | 0.194 m |
+| Arneson surface drive | 0.73 | 0.225 m, half-disc working area |
+| Inboard shaft | 0.68 | 0.194 m |
+| Waterjet | 0.72 | 0.153 m |
+| Electric thruster | 0.59 | 0.168 m |
+
+The factors and effective areas are simulator assumptions. They lack manufacturer calibration. Measured shaft power, RPM, advance, propeller curves, waterjet pump curves and cavitation data would be needed for a specific installation. Background sources include [power and propeller thrust](https://archive.aoe.vt.edu/lutze/AOE3104/thrustmodels.pdf) and [waterjet thrust allocation](https://www.mdpi.com/2077-1312/10/12/1983).
+
 ## Drive discharge estimates
 
 The renderer samples water elevation and velocity at each moving outlet. The inlet immersion and thrust come from the drive calculation. The projected forward speed through that water is U, limited to non-negative values. The effective outlet area A uses the model's nozzle radius of 0.153 m or propeller radius of 0.194 m, scaled with the drive hardware. Water density ρ is the project setting.

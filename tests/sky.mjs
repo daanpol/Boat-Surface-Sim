@@ -86,7 +86,8 @@ try {
     set('toneMap','off');const off=frame();
     set('toneMap','agx');const restored=frame();
     document.querySelector('#xray').click();
-    document.querySelector('[data-id="light"]').click();
+    if(document.querySelector('[data-id="light"]').getAttribute('aria-pressed')!=='true')
+      throw Error('X-ray must preserve the open lighting editor');
     const inspection=frame();
     for(const [key,value] of Object.entries(saved))set(key,value);
     const inspectionAfter=frame();

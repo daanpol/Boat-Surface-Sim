@@ -1,7 +1,9 @@
 import {graphicsDefaults,legacyGraphics,checkGraphics} from './graphics.js';
 import {zipSync,unzipSync,strToU8,strFromU8} from 'three/addons/libs/fflate.module.js';
 import {readModel,prepareModel} from './import.js';
-import {makeDrive} from './drives.js';
+import {makeDrive,hasLeg,bollardThrust} from './drives.js';
+import {makeDesign} from './fleet.js';
+import {readEngineSamples,writeEngineSamples} from './engine-samples.js';
 import {makeVessel} from './vessel.js';
 import {download} from './instruments.js';
 import {cloudList} from './clouds.js';
@@ -26,13 +28,17 @@ export const resolutionDefaults={
 };
 const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
   haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0};
+export const lightFoam={foamOpacity:.80,wakeFoam:.75,hullFoam:.70,foamLife:5};
+export const originalFoam={foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9};
 const surfaceDefaults={crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
-export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults,...lightingDefaults,...resolutionDefaults};
+export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...lightFoam,...audioDefaults,...lightingDefaults,...resolutionDefaults};
 export async function exportProject(boat,items,env){
   const {name,mass,cg,inertia,loads,rho,source}=boat;
   const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env};
+  if(boat.fleetId)meta.fleetId=boat.fleetId;
+  writeEngineSamples(boat,meta,files);
   if(source){
     meta.import={options:source.options,names:source.files.map(f=>f.name)};
     for(const [i,f] of source.files.entries())files['model/'+i]=new Uint8Array(await f.arrayBuffer());
@@ -46,14 +52,14 @@ export async function importProject(file){
   const files=unzipSync(bytes,{filter:item=>{
     total+=item.originalSize;
     if(total>600e6)throw Error('Project exceeds the 600 MB extraction limit.');
-    return /^(keel\.json|model\/\d+)$/.test(item.name);
+    return /^(keel\.json|model\/\d+|engine\/[012])$/.test(item.name);
   }});
   if(!files['keel.json'])throw Error('Missing keel.json');
   const spec=JSON.parse(strFromU8(files['keel.json']));
   const {version,name,mass,cg,inertia,loads,rho,items}=spec;
   // Keep the 128² pressure coupling in projects predating the grid control.
   const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,
-    ...resolutionDefaults,wakeResolution:128,...legacyGraphics,swell:0,crestShape:0,...spec.env};
+    ...resolutionDefaults,...originalFoam,wakeResolution:128,...legacyGraphics,swell:0,crestShape:0,...spec.env};
   checkGraphics(env);
   if(!Number.isFinite(env.crestShape)||env.crestShape<0||env.crestShape>2)throw Error('Invalid crest sharpness.');
   if(!Number.isFinite(env.swell)||env.swell<0||env.swell>2)throw Error('Invalid long swell strength.');
@@ -83,8 +89,9 @@ export async function importProject(file){
   }
   if(env.windDirection<0||env.windDirection>360)throw Error('Invalid wind bearing.');
   const triple=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
-  const known=['stern','jet','electric','ducktail'];
-  const valid=d=>known.includes(d.type)&&typeof d.enabled==='boolean'&&
+  const known=['stern','jet','electric','ducktail','mercury','arneson','shaft'];
+  const valid=d=>d&&known.includes(d.type)&&typeof d.enabled==='boolean'&&
+    (d.hp===undefined||(d.type!=='ducktail'&&Number.isFinite(d.hp)&&d.hp>=0&&d.hp<=100000))&&
     ['x','y','z','thrust','steer','trim','heading','bucket','width','chord'].every(k=>Number.isFinite(d[k]));
   if(version!==1||typeof name!=='string'||!Number.isFinite(mass)||!Number.isFinite(rho)||rho<=0||mass<=0||!triple(cg)||
     (inertia&&(!triple(inertia)||Math.min(...inertia)<=0))||(loads&&(!Array.isArray(loads)||loads.length&&!weigh(loads)))||
@@ -93,6 +100,9 @@ export async function importProject(file){
   if(env.wave<0||env.wave>8||env.period<1||env.period>20||env.wind<0||env.wind>40||env.steepness<0||env.steepness>1||env.choppiness<0||env.choppiness>1||env.hour<0||env.hour>=24)throw Error('Invalid sea settings.');
   if(['crossRipples','shoreFoam','causticGain','spread'].some(key=>env[key]<0||env[key]>2))
     throw Error('Invalid ocean surface setting.');
+  if(env.foamOpacity<0||env.foamOpacity>1||env.wakeFoam<0||env.wakeFoam>2||
+     env.hullFoam<0||env.hullFoam>2||env.foamLife<.5||env.foamLife>9)
+    throw Error('Invalid foam setting.');
   if(env.microWaves<0||env.microWaves>2||!waterColors.some(([id])=>id===env.waterColor)||env.whitecaps<0||env.whitecaps>2||env.detail<0||env.detail>1.5)
     throw Error('Invalid water appearance settings.');
   if(!seabeds.some(([id])=>id===env.seabed)||env.bankDepth<.1||env.bankDepth>12||
@@ -103,15 +113,18 @@ export async function importProject(file){
     if(!Number.isFinite(d.roll)||Math.abs(d.roll)>180)throw Error('Invalid waterjet roll angle.');
   }
   let boat;
+  if(spec.import && spec.fleetId!==undefined)throw Error('Ambiguous vessel source.');
   if(spec.import){
     const {options,names}=spec.import;
     const source=names.map((n,i)=>new File([files['model/'+i]],n));
     const raw=await readModel(source);
     boat=prepareModel(raw.group,options);
     boat.source={files:source,options};
-  }else boat=makeVessel();
-  for(const d of items)if(d.type==='stern'){
-    const base=makeDrive('stern',boat);
+  }else boat=spec.fleetId===undefined?makeVessel():makeDesign(spec.fleetId).boat;
+  readEngineSamples(boat,spec,files);
+  for(const d of items)if(d.hp!==undefined)d.thrust=Math.round(bollardThrust(d,boat,rho));
+  for(const d of items)if(hasLeg(d)){
+    const base=makeDrive(d.type,boat);
     d.legArea??=base.legArea;d.legSpan??=base.legSpan;
     if(!Number.isFinite(d.legArea)||d.legArea<0||d.legArea>100||
        !Number.isFinite(d.legSpan)||d.legSpan<.01||d.legSpan>50)

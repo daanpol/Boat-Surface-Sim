@@ -407,7 +407,7 @@ export class Ocean {
     this.scene=scene;
     this.time=0;
     this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,crestShape:0,anisotropy:1,
-      ...opticsDefaults,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
+      ...opticsDefaults,foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
     this.components=[];
@@ -453,7 +453,7 @@ export class Ocean {
       foamMap:U(foamTexture()),crestMap:U(this.crests.mask),spectrumGain:U(new THREE.Vector3()),microGain:U(0),waterAnisotropy:U(1),waveReach:U(1),shallows:U(0),
       bankMap:U(null),lensActivity:U(0),bankDepth:U(0),extinction:U(new THREE.Vector3()),waterIOR:U(0),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),attenuation:U(new THREE.Vector3()),
-      capStrength:U(1),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
+      foamScale:U(new THREE.Vector3(1,1,1)),capStrength:U(1),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
       pitchLaw:U(null),gridFocus:U(new THREE.Vector4()),gridWeight:U(new THREE.Vector2()),maxWaveK:U(0),
       underMap:U(null),underDepth:U(null),cameraRange:U(new THREE.Vector2()),underOn:U(false),
       responseRect:U(this.interaction.rect),responseMap:U(this.interaction.map),responseScale:U(1),
@@ -589,6 +589,7 @@ export class Ocean {
     u.seaTint.value.x+=.018*Math.max(0,haze);
     if(u.shallows.value)u.bankMap.value??=bankTexture();
     u.capStrength.value=clamp(s.whitecaps,0,2);
+    u.foamScale.value.set(clamp(s.foamOpacity,0,1),clamp(s.wakeFoam,0,2),clamp(s.hullFoam,0,2));
     u.peakPeriod.value=s.period;
     // The local height, velocity and spray solvers use exactly the same
     // profile as the mesh. Preserve the original linear setting at zero.

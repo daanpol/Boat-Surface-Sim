@@ -1,4 +1,17 @@
 import * as T from 'three';
+import {sprayAirGLSL} from './spray-air.js';
+
+// The particle layer is resolved at the same size as the scene. The
+// geometry is translucent and never changes the ocean/hull depth.
+const sprayDepthGLSL=/* glsl */`
+uniform sampler2D sprayDepth;
+varying float dropTransmission;
+void testDropDepth(){
+  if(dropTransmission>=0. && gl_FragCoord.z>texelFetch(sprayDepth,ivec2(gl_FragCoord.xy),0).r)discard;
+}
+float dropWeight(){
+  return dropTransmission<0.?1.:dropTransmission;
+}`;
 
 // originSize      centre of a liquid parcel, diameter (m)
 // velocityMist    ground velocity (m/s), 0 drop / 1 mist / 2 sheet
@@ -13,6 +26,8 @@ attribute vec2 opacitySeed;
   attribute vec4 release,breakup;
 #endif
 uniform float bufferHeight;
+${sprayAirGLSL}
+varying float dropTransmission;
 uniform bool volumeMist;
 uniform vec3 tint,beam,lightDir;
 varying vec2 coord;
@@ -103,8 +118,12 @@ void main(){
   float mu=max(0.,dot(normalize(centre-cameraPosition),lightDir));
   float edge=mu*mu*mu*mu;
   float silver=edge*edge;
-  float sparkle=mode<.5 ? 3.1*pow(seed,12.) : 0.;
+  float sparkle=mode<.5 ? 6.4*pow(seed,10.) : 0.;
   radiance=tint*(.73+.37*seed)+beam*(.34+.42*edge+1.65*silver+sparkle);
+  dropTransmission=sprayAir.x<0.?-1.:sprayTransmission(cameraPosition,centre,length(p.xyz));
+  // Dark refracted facets separate the occasional sun glints from a
+  // bright cloud backdrop. A parcel keeps its seed across frames.
+  if(mode<.5)radiance*=.18+1.04*smoothstep(.06,.68,seed);
   gl_Position=projectionMatrix*p;
 }`;
 
@@ -126,8 +145,10 @@ const fragmentShader=/* glsl */`
 varying vec2 coord;
 varying vec4 style;
 varying vec3 radiance;
+${sprayDepthGLSL}
 ${sheetNoise}
 void main(){
+  testDropDepth();
   float r2=dot(coord,coord);
   if(r2>=1.)discard;
   float opacity;
@@ -172,7 +193,7 @@ void main(){
   }
   float a=opacity*style.x;
   if(a<.003)discard;
-  gl_FragColor=vec4(light,min(a,1.));
+  gl_FragColor=vec4(light,min(a,1.)*dropWeight());
   #include <colorspace_fragment>
 }`;
 
@@ -182,7 +203,8 @@ export function makeSprayMesh(name,capacity,vessel){
   const dynamic=n=>new T.InstancedInterleavedBuffer(new Float32Array(capacity*n),n)
     .setUsage(T.DynamicDrawUsage);
   const buffer=dynamic(10),flight=vessel?dynamic(8):null;
-  const uniforms={volumeMist:{value:false},tint:{value:new T.Vector3()},lightDir:{value:new T.Vector3(0,1,0)},
+  const uniforms={sprayDepth:{value:null},sprayAir:{value:new T.Vector3(-1,0,1)},
+    volumeMist:{value:false},tint:{value:new T.Vector3()},lightDir:{value:new T.Vector3(0,1,0)},
     beam:{value:new T.Vector3()},bufferHeight:{value:720}};
   function layer(copies){
     const geometry=new T.InstancedBufferGeometry();
@@ -242,18 +264,22 @@ export class SprayFilm{
       blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
       blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
       vertexShader:`
+        ${sprayAirGLSL}
+        varying float dropTransmission;
         attribute vec4 film;
         varying vec4 vFilm;
         varying vec3 eye;
         void main(){
           vFilm=film;
           eye=cameraPosition-position;
+          dropTransmission=sprayAir.x<0.?-1.:sprayTransmission(cameraPosition,position,length(eye));
           gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         }`,
       fragmentShader:`
         varying vec4 vFilm;
         varying vec3 eye;
         uniform vec3 tint,beam,lightDir;
+        ${sprayDepthGLSL}
         ${sheetNoise}
         void main(){
           // The texture follows the launch coordinates, independent of
@@ -285,7 +311,8 @@ export class SprayFilm{
           color+=beam*(5.2*glint+.72*rim*grain);
           alpha*=smoothstep(.18,.86,length(eye))*(.48+.38*strands+.30*rim+.25*edge);
           if(alpha<.004)discard;
-          gl_FragColor=vec4(color,min(.93,alpha));
+          testDropDepth();
+          gl_FragColor=vec4(color,min(.93,alpha)*dropWeight());
           #include <colorspace_fragment>
         }`
     });
