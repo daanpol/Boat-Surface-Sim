@@ -24,11 +24,13 @@ import {SprayVolume} from './spray-volume.js';
 import {BowSpray} from './spray.js';
 import {CloudLayer} from './clouds.js';
 import {Pilot,views} from './pilot.js';
+import {PilotNeck} from './neck.js';
+import {updateGMeter} from './g-meter.js';
 import {setupImport} from './import-ui.js';
 import {drivesEditor} from './drives-ui.js';
 import {massEditor} from './mass-ui.js';
 import {waves,lights,dataEditor,renderOptions} from './editors.js';
-import {originalFoam,defaults,exportProject,importProject,resolutionDefaults} from './storage.js';
+import {originalFoam,defaults,pilotDefaults,exportProject,importProject,resolutionDefaults} from './storage.js';
 import {Survey,createDials,instruments,readings,Recorder} from './instruments.js';
 
 const $=id=>document.getElementById(id);
@@ -164,7 +166,7 @@ function demo(jets=false,roll=0){
   const {volume,engineVolume,waterVolume}=env;
   const pair=[-.61,.61].map(x=>({...base,x}));
   if(jets){pair[0].roll=roll;pair[1].roll=-roll}
-  install(vessel,pair,{...defaults,volume,engineVolume,waterVolume,...resolutionValues(env),...Object.fromEntries(Object.keys(graphicsDefaults).map(k=>[k,env[k]]))});
+  install(vessel,pair,{...defaults,volume,engineVolume,waterVolume,...resolutionValues(env),...Object.fromEntries(Object.keys({...graphicsDefaults,...pilotDefaults}).map(k=>[k,env[k]]))});
 }
 function applyMass(values){
   try{
@@ -175,9 +177,15 @@ function applyMass(values){
 }
 function reset(){
   cine.reset();
-  pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
+  pilot.clear();body.reset();
+  body.neck=new PilotNeck(boat);body.neck.reset(body);
+  acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
   sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.breakers.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
-  rec.add(readings(body,pilot.input,0,drives,env));syncHull();
+  firstSample();syncHull();
+}
+function firstSample(){
+  rec.add(readings(body,pilot.input,0,drives,env));
+  rec.pilot.add(body.neck,env);
 }
 function syncHull(){
   group.quaternion.copy(body.q);
@@ -309,6 +317,7 @@ function view(mode){
   troughReturn=null;wakeMap=false;
   $('quickTrough').setAttribute('aria-pressed','false');
   if(mode===8&&pilot.mode!==8)bowReturn=pilot.mode;
+  lastPanel=-1000;
   pilot.view(mode);$('cameraName').textContent=views[mode];
   $('flyby').setAttribute('aria-pressed',String(mode===6));
   $('quickBow').setAttribute('aria-pressed',String(mode===8));
@@ -353,7 +362,7 @@ $('scenery').onclick=()=>menu($('scenery'),[
       reset();body.q.setFromAxisAngle(new T.Vector3(0,1,0),-Math.PI/6);
       drives.update(0,body,sea,pilot.input);
       body.prime(sea);aero.apply(null,body,env,sea);
-      rec.reset();rec.add(readings(body,pilot.input,0,drives,env));
+      rec.reset();firstSample();
       syncHull();view(0);pilot.yaw=1.23;pilot.pitch=.085;pilot.distance=1.09;
       setContours(false);updatePlay();
     };
@@ -394,12 +403,13 @@ function help(){
       ['Flap · nose down / up','Y / U','Left stick ↑ / ↓'],
       ['Centre front flap','P','Release stick¹']]:[]),
     ['Jet bucket','B','B'],['Hold throttle','T','A'],['Neutral','N','Left stick click'],
-    ['Cycle camera','C','Y'],['Flyby on / off','G','Camera cycle'],['Look around','Drag','Right stick'],['Raise / lower camera','PgUp / PgDn','Right stick ↕'],['Zoom out / in','Wheel or − / +','D-pad ← / →'],
+    ['Helm view','1','Camera cycle'],['Cycle camera','C','Y'],['Flyby on / off','G','Camera cycle'],['Look around','Drag','Right stick'],['Raise / lower camera','PgUp / PgDn','Right stick ↕'],['Zoom out / in','Wheel or − / +','D-pad ← / →'],
     ['Look back','Hold Shift','—'],['Waterline X-ray','V','X'],['Pause / resume','Space','Menu'],
     ['Step 1/60 s','.','—'],['Reset trial','R','View'],['Hide instruments','H','—'],['Full screen','F','—']
   ];
   showDialog('Controls',`<div class="row">${icon('Gamepad2')}<p>${pilot.connected?'Standard controller connected':'Connect an Xbox controller and press a button to activate it.'}</p></div>
   <div class="helpgrid"><h3>Action</h3><h3>Keyboard</h3><h3>Xbox</h3>${rows.map(([a,b,c])=>'<span>'+a+'</span><div>'+b+'</div><div>'+c+'</div>').join('')}</div>
+  <p>Press 1 for the helm. Options → Pilot &amp; neck controls motion, horizon levelling, turn anticipation and the G-meter. The dot shows forward and right acceleration at the helm. Each ring is 1 g. Data includes the moving head and estimated neck loads in every view.</p>
   <p>W and S work while held. T holds the current throttle. B deploys the reverse bucket on waterjets. Reverse also deploys it automatically. Lateral thrust needs a transverse electric thruster.</p>
   <p>Choose boat in the project menu opens eight designs. Drag the preview to see the running gear. In Drives, enter shaft horsepower or a static thrust. Data shows estimated running thrust in newtons.</p>
   <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Select it for a close view astern. Toggle Wake off to see the same surface without contours. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
@@ -425,6 +435,7 @@ function action(name){
     case 'reset':reset();notify('Trial reset');break;
     case 'step':paused=true;queued++;lastPanel=-1000;updatePlay();break;
     case 'flyby':toggleFlyby();break;
+    case 'helm':view(3);break;
     case 'camera':view((pilot.mode+1)%views.length);break;
     case 'xray':toggleXray();break;
     case 'neutral':pilot.idle();notify('Neutral');break;
@@ -517,7 +528,7 @@ function groundingTrial(){
     pilot.launch=true;pilot.held=pilot.input.throttle=.25;
     drives.update(0,body,sea,pilot.input);
     body.prime(sea);aero.apply(null,body,env,sea);
-    rec.reset();rec.add(readings(body,pilot.input,0,drives,env));
+    rec.reset();firstSample();
     syncHull();view(0);pilot.pitch=.21;pilot.distance=1.12;paused=false;updatePlay();
   };
 }
@@ -529,10 +540,13 @@ function driveAndWindLoads(){
 function simulate(){
   elapsed+=dt;sea.time=elapsed;
   if(env.cycle){env.hour=(env.hour+env.cycle*dt/3600)%24;sea.set({hour:env.hour})}
+  body.neck.begin(body);
   body.step(dt,sea,driveAndWindLoads);
   if(!Number.isFinite(body.pos.lengthSq()+body.v.lengthSq()+body.omega.lengthSq())||body.v.length()>250||body.omega.length()>100){
     paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
   }
+  body.neck.step(dt,body,env);
+  rec.pilot.add(body.neck,env);
   sound.capture(body);
   spray.step(dt,body,sea,boat,env);
   driveSpray.step(dt,body,sea,drives,env);
@@ -574,7 +588,7 @@ function frame(now){
   wake.visible=!env.xray;wake.update(count*dt,body,sea,boat,driveSpray);
   const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
   if(pilot.snap)cine.reset();
-  pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea);
+  pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea,env);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.mode===6?pilot.shot:null,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,
     antiAliasing:env.antiAliasing,upscaler:env.upscaler,fsrSharpness:env.fsrSharpness,
@@ -618,6 +632,7 @@ function frame(now){
   if(now-lastPanel>63||queued>0){
     const r=readings(body,pilot.input,elapsed,drives,env);
     instruments(r,pilot,env);
+    updateGMeter(r,pilot.mode===3&&env.headMeter&&!env.xray&&!active);
     if(body.foils){
       $('flapAngle').textContent=(r.flap_deg>0?'+':'')+r.flap_deg.toFixed(1)+'°';
       $('flapRange').value=r.flap_deg;
@@ -635,10 +650,12 @@ function frame(now){
 }
 // Only the demonstrations start under way. Real panel forces create
 // the initial wake. Reset, imports and opened projects start at rest.
-const hydroDemo=location.hash==='#hydroplane'||(!location.hash&&document.body.dataset.scene==='hydroplane');
+const pilotDemo=location.hash==='#pilot'||(!location.hash&&document.body.dataset.scene==='pilot');
+const hydroDemo=pilotDemo||location.hash==='#hydroplane'||(!location.hash&&document.body.dataset.scene==='hydroplane');
 if(hydroDemo){
   const next=makeDesign('unlimited');
-  install(next.boat,next.items,{...defaults,seabed:'deep',islands:false,wave:.08,wind:2.5,period:4.7});
+  const raceSea=pilotDemo?{wave:.12,wind:4.5,period:3.85,direction:148}:{wave:.08,wind:2.5,period:4.7};
+  install(next.boat,next.items,{...defaults,seabed:'deep',islands:false,...raceSea});
 }else demo();
 function launchTrial(jets=false,banks=false,windSea=false){
   if(hydroDemo&&!jets&&!banks){
@@ -664,8 +681,7 @@ function launchTrial(jets=false,banks=false,windSea=false){
   body.v.set(0,0,jets?-10:race?-25:-8).applyQuaternion(body.q);
   body.prime(sea);
   aero.apply(null,body,env,sea);
-  rec.reset();
-  rec.add(readings(body,pilot.input,0,drives,env));
+  rec.reset();firstSample();
   setContours(!race&&!jets&&!banks&&!windSea);
   if(jets)view(9);
   // Only demo launches pre-roll two seconds. Avoid a multi-minute startup
@@ -688,5 +704,6 @@ function launchTrial(jets=false,banks=false,windSea=false){
 if(location.hash==='#classic')Object.assign(env,legacyGraphics,originalFoam,{swell:0,crestShape:0});
 const showWindSea=location.hash==='#windsea'||(!location.hash&&document.body.dataset.scene==='windsea');
 launchTrial(false,!hydroDemo&&!showWindSea&&!['#atlantic','#classic'].includes(location.hash),showWindSea);
+if(pilotDemo)view(3);
 document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();lastFrame=0});
 requestAnimationFrame(frame);

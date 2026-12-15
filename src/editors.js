@@ -5,7 +5,7 @@ import {hours,download,exportWakeGrid} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {Vector3} from 'three';
 import {levelProperties} from './mass-ui.js';
-import {lightFoam,originalFoam,defaults,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
+import {lightFoam,originalFoam,defaults,pilotDefaults,pilotRanges,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
   resolutionDefaults,triangleOptions,spectralResolutions,wakeSpacings} from './storage.js';
 import {waterProfile} from './water-resolution.js';
 import {tropicalPreset,windSeaPreset,seabeds,usesSandbanks} from './water-settings.js';
@@ -27,7 +27,27 @@ function bind(key,env,update,format){
 }
 const unmutedLevels=new WeakMap();
 export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
+  const headSliders=[
+    ['headStrength','Head motion strength'],['headRoll','Roll levelling'],
+    ['headPitch','Pitch levelling'],['lookAhead','Look into turns']
+  ];
+  const pilotSlider=(key,label)=>slider(key,label,...pilotRanges[key],.01,env[key]);
   $('editor').innerHTML=`
+    <div class="split">
+      <h3 id="pilotTitle">Pilot &amp; neck</h3>
+      <button class="soft" id="pilotReset" aria-label="Reset pilot and neck settings">Reset</button>
+    </div>
+    <div role="group" aria-labelledby="pilotTitle" style="display:grid;gap:9px">
+      <div class="grid2">
+        ${check('headMotion','Head motion',env.headMotion)}
+        ${check('headMeter','G-meter',env.headMeter)}
+      </div>
+      <p>Press 1 or choose Helm view in the camera menu. Levelling steadies the horizon as the boat rolls and pitches.</p>
+      ${headSliders.map(([key,label])=>pilotSlider(key,label)).join('')}
+      ${pilotSlider('neckStiffness','Neck stiffness')}
+      <p>Stiffness changes the simulated head response and loads. The other sliders adjust the view. The G-meter and Data work with head motion off.</p>
+    </div>
+    <hr>
     <div class="split" id="graphicsHeader">
       <h3>Rendering</h3>
       <button class="soft" id="graphicsReset" aria-label="Reset rendering settings">Reset</button>
@@ -90,6 +110,26 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     <hr><h3>Colour precision</h3>
     <output id="colourPrecision"></output>
     <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
+  const syncHeadControls=()=>{
+    $('headMotion').checked=env.headMotion;
+    $('headMeter').checked=env.headMeter;
+    for(const [key] of headSliders)$('set-'+key).disabled=!env.headMotion;
+  };
+  const pilotRefresh=Object.keys(pilotRanges).map(key=>
+    bind(key,env,()=>{},value=>Math.round(value*100)+'%'));
+  $('headMotion').onchange=e=>{
+    env.headMotion=e.target.checked;
+    syncHeadControls();
+    cine.reset();
+  };
+  $('headMeter').onchange=e=>{env.headMeter=e.target.checked};
+  $('pilotReset').onclick=()=>{
+    Object.assign(env,pilotDefaults);
+    syncHeadControls();
+    pilotRefresh.forEach(refresh=>refresh());
+    cine.reset();
+  };
+  syncHeadControls();
   const aaHelp={
     off:'Edges are unfiltered.',
     edge:'A light filter smooths high-contrast edges on the vessel.',
@@ -550,6 +590,12 @@ export function lights(env,change){
 }
 export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wakeMap,isMap,showDialog,closeDialog}){
   const properties=levelProperties(boat.triangles,body.designDraft);
+  const pilot=[
+    ['pilot_forward_g','Pilot · forward','g',1,true],['pilot_right_g','Pilot · starboard','g',1,true],
+    ['pilot_up_g','Pilot · up','g',1,true],['head_g','Head · resultant','g',1],
+    ['head_peak_g','Head · peak over 1 s','g',1],['neck_force_N','Neck support force','N',1],
+    ['neck_pitch_Nm','Neck pitch moment','N·m',1,true],['neck_roll_Nm','Neck roll moment','N·m',1,true]
+  ];
   const bottom=[
     ['water_depth_m','Water depth at CG','m',1],['under_keel_m','Min. under-keel clearance','m',1],
     ['ground_load_N','Ground load','kN',.001],['shallow_drag_N','Shallow-water drag','kN',.001],
@@ -599,6 +645,10 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   ${env.xray?`<p><span style="color:var(--a)">Mint line</span> · Surface intersection<br><span class="warn">Amber point</span> · Centre of gravity
     ${env.interaction?'<br><span style="color:#ff936f">Coral</span> · Raised water &nbsp; <span style="color:#839eff">Blue</span> · Depression<br>Wake map contours every 0.10 m':''}</p>`:''}
   ${env.interaction?'<div class="grid2"><button class="soft" id="wakeMap">Wake map</button><button class="soft" id="wakeCSV">Wake grid CSV</button></div>':''}
+  <div class="split"><h3>Pilot loads</h3><button class="soft" id="pilotCSV" title="Export up to one hour of pilot samples">60 Hz CSV</button></div>
+  <dl>${lineItems(pilot)}</dl>
+  <p>The pilot mount at the base of the neck follows the boat axes. Upright at rest it reads +1 g up. The head reading includes neck motion. Estimates use a 5 kg head, a 0.18 m upright lever arm and 60 samples per second.</p>
+  <p>Pitch moment acts about the starboard axis (+X) and roll moment about the aft axis (+Z). Adjust stiffness under Options → Pilot &amp; neck.</p>
   ${flight.length?`<h3>Ground effect</h3><dl>${lineItems(flight)}</dl>
   <p>Positive lift acts upward. Positive pitch raises the bow. Positive roll raises starboard. Toggle ground effect in Waves.</p>`:''}
   ${foil.length?`<h3>Front flap &amp; port fin</h3><dl>${lineItems(foil)}</dl>
@@ -632,6 +682,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   <p>${boat.approximate?'Approximate station envelope. ':''}GM assumes a level waterplane and rigid loads. Dynamic pressure, friction and impact values sum the magnitudes of panel forces.</p>
   ${(boat.warnings||[]).map(w=>'<p class="warn">'+escape(w)+'</p>').join('')}`;
   $('toggleWire').onclick=xray;$('csv').onclick=()=>rec.csv();
+  $('pilotCSV').onclick=()=>rec.pilotCSV();
   const map=$('wakeMap');
   if(map){
     map.onclick=wakeMap;
@@ -648,7 +699,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     }
     download(data.join('\r\n'),'Keel-waterline.csv','text/csv');
   };
-  const parameters=[...rows,...bottom,...impacts,...winds,...propulsion,...flight,...foil];
+  const parameters=[...rows,...bottom,...impacts,...winds,...propulsion,...flight,...foil,...pilot];
   return r=>{
     $('directNote').hidden=!r.direct_force_drives;
     if(map)map.textContent=isMap()?'Side view':'Wake map';

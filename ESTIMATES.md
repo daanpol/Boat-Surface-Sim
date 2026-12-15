@@ -1,5 +1,31 @@
 # KEEL · Methods behind the estimates
 
+## Pilot loads and helm motion
+
+The pilot is a one-way observer of the hull. The rigid-body solver supplies world linear and angular velocities immediately before and after each 1/60 s step, including bottom contact. KEEL differences these velocities and resolves the results in the mid-step boat axes. It never differentiates camera positions. Datum axes are starboard X, up Y and aft Z. The pilot mount is 208 mm below and 85 mm aft of the nominal eye. Its position relative to the vessel CG determines the rotation-induced loads.
+
+For a point fixed at **r** relative to the CG, the accelerometer reading in m/s² is
+
+    f(r) = a_CG − gravity + α × r + ω × (ω × r)
+
+Forward g equals −f_z / 9.80665. Right and up g equal f_x and f_y divided by the same constant. A stationary level pilot reads +1 g up. An ideal nonrotating free-fall mount reads zero. The head can still carry a transient spring load in free fall.
+
+### Moving head and equivalent support
+
+The effective head mass is 5 kg with a nominal centre 180 mm above the mount. The head translates in three damped modes. Reference frequencies are 2.45 Hz laterally, 3.85 Hz vertically and 2.70 Hz fore and aft. Damping ratio is 0.77. A one-g preload supports an upright head. The spring rate grows near the travel limits of 78, 55 and 72 mm respectively. The stiffness control scales spring rates, with damping scaled to preserve the nominal damping ratio.
+
+Each main step contains four head integration steps. KEEL evaluates f at the moving head centre, adds the Coriolis term 2ω × u for local head velocity u, and integrates relative motion with the spring and damper reactions. The hard stops include transmitted impulse in the step-averaged support. The resultant head g is the magnitude of the averaged support acceleration divided by standard gravity. The 1 s peak is the maximum of the most recent 60 samples.
+
+The equivalent support force is the effective mass times that averaged acceleration. The lever from mount to displaced centre crossed with the support force gives the estimated pitch (+X) and roll (+Z) moments in N·m. The vertical support at rest is about 49 N. The exported head offsets are centre displacements along hull X, Y and Z in metres. They exclude camera gain, free look and horizon correction.
+
+### What the camera shows
+
+The view combines bounded eye travel, inertial lean, a small pitch response to vertical motion, independent horizon correction and a short look into the direction of travel. Gaze smoothing runs in simulation time. The camera caps lateral travel at 43 mm on the F1 and Unlimited to keep the centre sightline clear of the canopy frame. The visual limits do not clip the acceleration records. Manual look is applied last.
+
+The public [iRacing 2019 Season 3 camera notes](https://s100.iracing.com/wp-content/uploads/2019/06/2019-Season-3-Build.pdf#page=8) informed the independent horizon, neck and velocity controls. KEEL uses its own equations and tuning. The [review of head mass and inertia data](https://doi.org/10.1016/j.jbiomech.2009.03.029) and [full-scale high-speed craft measurements](https://eprints.soton.ac.uk/420557/1/YJFLS_2017_664_R1.pdf) give background on head properties and impact measurement.
+
+All mass, geometry, travel, spring and gaze parameters are modelling choices. This reduced model omits detailed seat isolation, torso articulation, head rotary inertia, restraints and active muscle response. Loads are estimates from the simulated boat. A 60 Hz sample averages a short impulse and can miss sub-step peaks. Use these channels to compare simulator runs with consistent time steps and settings. They have no clinical or certification validation.
+
 ## Hydroplane and tunnel aerodynamics
 
 The design references are [H1 Unlimited’s overview](https://h1unlimited.com/hydro-101/), [H1 terminology](https://h1unlimited.com/glossary/), the Hydroplane and Raceboat Museum articles on [skid fin loads](https://thunderboats.ning.com/profiles/blogs/skid-fins-the-loads-they-carry) and [Unlimited aerodynamics](https://thunderboats.ning.com/profiles/blogs/the-aerodynamics-of-unlimited), and [SAE 901869](https://doi.org/10.4271/901869). The shapes, effective areas, venting factors and coefficients below are model choices. There is no full-scale calibration for a particular boat.

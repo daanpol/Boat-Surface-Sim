@@ -1,3 +1,38 @@
+Keel 23 verification
+
+Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    347 passed, zero failures or skips. Both native relay checks passed
+    with the C++17 reference executable.
+
+  * tests/neck.test.js and tests/neck-camera.test.js
+    Checked normal and banked gravity, free fall, no launch pulse,
+    surge, sway, yaw, centripetal acceleration, CG and pilot station,
+    spring stiffness, travel stops, impulse and peak expiry. A 20 m/s
+    Unlimited landing from 0.15 m with 2 m/s downward velocity gave
+    4.27 g peak vertical mount acceleration and 4.51 g peak resultant
+    head acceleration. The observed and unobserved hulls had identical
+    trajectories. The test did not simulate an actual occupant.
+
+    Checked simultaneous roll and pitch correction with manual look,
+    turn anticipation, fixed and external views, pause and high-rate
+    log wraparound. Checked the centre sightline at 27 travel extrema
+    per cockpit on the Unlimited and F1 using tests/helm.test.js.
+
+  * tests/pilot.mjs
+    Verified the cockpit launch, G-meter, pause, single step, telemetry
+    with motion disabled, custom pilot eye position, reset, persistence
+    and loading older projects. The first export contains 122 rows
+    including zero, the two-second pre-roll and one 1/60 s frame.
+    The on-screen one-second peak matched the log. No WebGL errors.
+
+  * Additional browser checks passed for the main simulator, fleet,
+    hydroplane controls, loads, visibility, resolution, motion blur
+    and water interaction.
+
+Results check simulation consistency. They do not validate human loads.
+
 Keel 22 verification
 
 Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2

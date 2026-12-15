@@ -1,6 +1,6 @@
 {
   "name": "keel-marine-simulator",
-  "version": "22.0.0",
+  "version": "23.0.0",
   "description": "Keel 3D boat simulator with Gerstner ocean, hull pressure model and onboard design editors",
   "scripts": {
     "test": "node --test tests/*.test.js",

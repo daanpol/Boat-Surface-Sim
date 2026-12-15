@@ -7,7 +7,7 @@ import {readEngineSamples,writeEngineSamples} from './engine-samples.js';
 import {makeVessel} from './vessel.js';
 import {download} from './instruments.js';
 import {cloudList} from './clouds.js';
-import {weigh} from './mass-ui.js';
+import {weigh,eyeLimit} from './mass-ui.js';
 import {opticsDefaults,seabeds} from './water-settings.js';
 import {resolutionDefaults,waterTriangleCounts} from './water-resolution.js';
 export {resolutionDefaults};
@@ -31,10 +31,16 @@ export const originalFoam={foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9};
 const surfaceDefaults={breaking:1,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={groundEffect:true,grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
-export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...lightFoam,...audioDefaults,...lightingDefaults,...resolutionDefaults};
+export const pilotDefaults={
+  headMotion:true,headMeter:true,headStrength:1,headRoll:.55,headPitch:.35,lookAhead:.35,neckStiffness:1
+};
+export const pilotRanges={
+  headStrength:[0,2],headRoll:[0,1],headPitch:[0,1],lookAhead:[0,1],neckStiffness:[.5,2]
+};
+export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...lightFoam,...audioDefaults,...lightingDefaults,...resolutionDefaults,...pilotDefaults};
 export async function exportProject(boat,items,env){
-  const {name,mass,cg,inertia,loads,rho,source}=boat;
-  const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env};
+  const {name,mass,cg,inertia,loads,rho,source,helmOverride}=boat;
+  const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env,helmOverride};
   if(boat.fleetId)meta.fleetId=boat.fleetId;
   writeEngineSamples(boat,meta,files);
   if(source){
@@ -54,12 +60,15 @@ export async function importProject(file){
   }});
   if(!files['keel.json'])throw Error('Missing keel.json');
   const spec=JSON.parse(strFromU8(files['keel.json']));
-  const {version,name,mass,cg,inertia,loads,rho,items}=spec;
+  const {version,name,mass,cg,inertia,loads,rho,items,helmOverride}=spec;
   // Projects predating grid controls used 128² pressure coupling and
   // followed the water preset for their visual spectrum.
   const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,
-    ...resolutionDefaults,...originalFoam,wakeResolution:128,spectralResolution:0,...legacyGraphics,swell:0,crestShape:0,...spec.env};
+    ...resolutionDefaults,...originalFoam,wakeResolution:128,spectralResolution:0,...legacyGraphics,swell:0,crestShape:0,...pilotDefaults,...spec.env};
   checkGraphics(env);
+  for(const [key,[min,max]] of Object.entries(pilotRanges)){
+    if(!Number.isFinite(env[key])||env[key]<min||env[key]>max)throw Error('Invalid pilot motion setting.');
+  }
   if(!Number.isFinite(env.crestShape)||env.crestShape<0||env.crestShape>2)throw Error('Invalid crest sharpness.');
   if(!Number.isFinite(env.swell)||env.swell<0||env.swell>2)throw Error('Invalid long swell strength.');
   if(env.windLinked)env.windDirection=env.direction;
@@ -88,6 +97,7 @@ export async function importProject(file){
   }
   if(env.windDirection<0||env.windDirection>360)throw Error('Invalid wind bearing.');
   const triple=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
+  if(helmOverride!==undefined&&!triple(helmOverride))throw Error('Invalid pilot eye position.');
   const known=['stern','jet','electric','ducktail','mercury','arneson','shaft'];
   const valid=d=>d&&known.includes(d.type)&&typeof d.enabled==='boolean'&&
     (d.finBias===undefined||(d.type==='arneson'&&Number.isFinite(d.finBias)&&d.finBias>=0&&d.finBias<=3))&&
@@ -121,6 +131,10 @@ export async function importProject(file){
     boat=prepareModel(raw.group,options);
     boat.source={files:source,options};
   }else boat=spec.fleetId===undefined?makeVessel():makeDesign(spec.fleetId).boat;
+  if(helmOverride!==undefined){
+    if(helmOverride.some(v=>Math.abs(v)>eyeLimit(boat)))throw Error('Pilot eye position is out of range.');
+    boat.helmOverride=helmOverride;
+  }
   readEngineSamples(boat,spec,files);
   for(const d of items)if(d.hp!==undefined)d.thrust=Math.round(bollardThrust(d,boat,rho));
   for(const d of items)if(hasLeg(d)){

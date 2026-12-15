@@ -1,3 +1,6 @@
+import {Vector3} from 'three';
+import {helmEye} from './neck.js';
+
 // Fixed local axes. Y is height above keel, Z is distance aft of midships.
 const axes=['X','Y','Z'];
 const inertiaNames=['Pitch · X','Yaw · Y','Roll · Z'];
@@ -12,6 +15,8 @@ const xyz=(id,labels,values,attrs='')=>
 const axisKey='X is positive to starboard, Y up from the keel and Z aft of midships. All positions are in metres.';
 const row=(key,value)=>`<div><dt>${key}</dt><dd>${value}</dd></div>`;
 const validNumber=x=>Number.isFinite(x) && x>0;
+// Keep the same generous editing envelope as external drive mounts.
+export const eyeLimit=boat=>Math.max(100,4*boat.length,4*boat.beam,4*boat.height);
 
 // Signed tetrahedral moments about a point on the requested waterplane.
 // The cap is coplanar with the origin and contributes exactly zero volume.
@@ -70,6 +75,12 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
   const boxFactors=[boat.length**2+boat.height**2,boat.length**2+boat.beam**2,boat.beam**2+boat.height**2];
   const boxInertia=mass=>boxFactors.map(a=>mass*a/12);
   const loads=Array.isArray(boat.loads) ? boat.loads : [];
+  const eye=helmEye(boat,new Vector3()).toArray();
+  const factory=helmEye({...boat,helmOverride:undefined},new Vector3()).toArray().map(clean);
+  const limit=eyeLimit(boat);
+  const readEye=()=>axes.map((_,i)=>read('vEye'+i));
+  const validEye=point=>point.every(v=>Number.isFinite(v)&&Math.abs(v)<=limit);
+  const eyeIssue=`Enter three pilot eye coordinates between −${fmt(limit)} and +${fmt(limit)} m.`;
   editor.innerHTML=`
     <button class="soft" id="chooseBoat" style="width:100%">Choose boat</button>
     <dl>
@@ -88,6 +99,13 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
     <p>${axisKey}</p>
     <label class="check" style="font-size:12px">Override inertia · kg·m²<input type="checkbox" id="customI" ${boat.inertia?'checked':''}></label>
     <div id="momentInputs" ${boat.inertia?'':'hidden'}>${xyz('vI',inertiaNames,boat.inertia || boxInertia(boat.mass),'min="0.000000001"')}</div>
+    <hr>
+    <div class="split">
+      <h3>Pilot eye position</h3>
+      <button class="soft" id="resetEye" aria-label="Restore the original pilot eye position">Restore</button>
+    </div>
+    ${xyz('vEye',['X · m','Y · m','Z · m'],eye,`min="-${limit}" max="${limit}"`)}
+    <p>These coordinates set the resting Helm view and the pilot’s location for load calculations. Use the same axes as the CG. Include pilot mass separately in the weight list.</p>
     <p id="massWarning" role="status" class="warn" hidden></p>
     <button class="primary wide" id="commitMass">Apply &amp; reset</button>`;
   const inertia=()=> $('customI').checked ? axes.map((_,i)=>read('vI'+i)) : undefined;
@@ -100,12 +118,17 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
     let issue='';
     if(!validNumber(mass) || !validNumber(rho) || !cg.every(Number.isFinite)) issue='Enter valid mass, density and CG values.';
     else if(I && (!I.every(validNumber) || 2*Math.max(...I)>I[0]+I[1]+I[2]+1e-6)) issue='Each moment must be positive and no greater than the sum of the other two.';
+    else if(!validEye(readEye())) issue=eyeIssue;
     $('commitMass').disabled=!!issue;
     if(!issue && excess(mass,rho)) issue='Mass exceeds full immersion displacement. The vessel will sink.';
     warning.hidden=!issue; warning.textContent=issue;
   }
   // Old editor event handlers must not run when a different panel opens.
   editor.querySelectorAll('input').forEach(el=>el.addEventListener('input',checks));
+  $('resetEye').onclick=()=>{
+    factory.forEach((v,i)=>$('vEye'+i).value=v);
+    checks();
+  };
   $('customI').onchange=()=>{
     $('momentInputs').hidden=!$('customI').checked;
     if(!boat.inertia && validNumber(read('vMass'))) {
@@ -115,13 +138,23 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
   };
   function commit({mass,cg},rho,nextLoads=loads,modal=false) {
     const I=inertia();
+    const point=readEye();
+    if(!validEye(point)){
+      if(modal)closeDialog();
+      notify(eyeIssue);
+      return;
+    }
     if(I && (!I.every(validNumber) || 2*Math.max(...I)>I[0]+I[1]+I[2]+1e-6)) {
       if(modal) closeDialog();
       notify('Check the three inertia values.');
       return;
     }
     if(modal) closeDialog();
-    apply({mass,cg,inertia:I,loads:nextLoads,rho});
+    // Drop the override on restore. Preserve unedited precision when
+    // applying a weight list, draft or CG change to a custom station.
+    const helmOverride=point.every((v,i)=>v===factory[i])?undefined:
+      point.map((v,i)=>v===clean(eye[i])?eye[i]:v);
+    apply({mass,cg,inertia:I,loads:nextLoads,rho,helmOverride});
   }
   $('commitMass').onclick=()=>commit(manual(),read('vRho'));
   checks();

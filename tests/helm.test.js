@@ -31,3 +31,23 @@ test('Each fleet helm has a clear forward view through the actual cockpit geomet
     }
   }
 });
+
+test('Head travel extremes keep the forward sightline clear of the race canopy rails',async()=>{
+  const {PilotNeck}=await import('../src/neck.js');
+  const body={q:new Quaternion(),v:new Vector3(),omega:new Vector3()};
+  for(const id of ['unlimited','f1']){
+    const {boat}=makeDesign(id),neck=new PilotNeck(boat),eye=new Vector3();
+    neck.reset(body);
+    boat.group.updateMatrixWorld(true);
+    for(const x of [-1,0,1])for(const y of [-1,0,1])for(const z of [-1,0,1]){
+      // Saturate all three visual stops, even for combinations beyond
+      // the physical travel the springs permit.
+      neck.offset.set(x,y,z);
+      neck.pose(body,{headStrength:2},eye,new Quaternion());
+      const ray=new Raycaster(eye,new Vector3(0,0,-1),.01,.4);
+      const obstruction=ray.intersectObject(boat.group,true).find(({object:o})=>
+        o.visible&&o.material.visible&&(!o.material.transparent||o.material.opacity>.65));
+      assert.ok(!obstruction,id+' from '+eye.toArray().join(', '));
+    }
+  }
+});

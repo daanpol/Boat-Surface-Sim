@@ -1,11 +1,12 @@
 import {canard} from './foils.js';
+import {helmEye} from './neck.js';
 import {Vector3, Quaternion, MathUtils} from 'three';
 const {clamp,lerp,degToRad}=MathUtils;
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const dead=a=>Math.abs(a)<.14 ? 0 : (Math.abs(a)-.14)*Math.sign(a)/.86;
 export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view','Stern view'];
-const bindings={Space:'pause',KeyC:'camera',KeyG:'flyby',KeyV:'xray',KeyR:'reset',Period:'step',KeyB:'bucket',KeyH:'hud',KeyF:'full',KeyT:'hold',Slash:'help',Escape:'escape',KeyN:'neutral'};
+const bindings={Digit1:'helm',Space:'pause',KeyC:'camera',KeyG:'flyby',KeyV:'xray',KeyR:'reset',Period:'step',KeyB:'bucket',KeyH:'hud',KeyF:'full',KeyT:'hold',Slash:'help',Escape:'escape',KeyN:'neutral'};
 const controlKeys=new Set('KeyY KeyU KeyP KeyW KeyS KeyA KeyD KeyQ KeyE KeyZ KeyX ArrowLeft ArrowRight ArrowDown ArrowUp Equal Minus ShiftLeft PageUp PageDown'.split(' '));
 const panKeys=new Set(['KeyI','KeyJ','KeyK','KeyL']);
 export class Pilot{
@@ -247,7 +248,7 @@ export class Pilot{
     here.y=Math.max(here.y,(sea?.sample(here.x,here.z,bow.sample).h??0)+clamp(.035*L,.10,.9));
     camera.position.copy(here);camera.up.set(0,1,0);camera.lookAt(focus);
   }
-  aim(camera,dt,group,body,boat,panelWidth,wakeMap,sea){
+  aim(camera,dt,group,body,boat,panelWidth,wakeMap,sea,env={}){
     const {mode,forward,focus,here}=this,L=boat.length;
     forward.set(0,0,-1).applyQuaternion(body.q);
     const theta=Math.atan2(-forward.x,-forward.z);
@@ -305,12 +306,15 @@ export class Pilot{
       fov=40;
       this.bow(camera,group,body,boat,theta,aspect,sea,dt);
     }else if(mode===3) {
-      if(boat.helm)here.fromArray(boat.helm);
-      else here.set(.17*boat.beam,boat.height*1.30,.060*L);
-      here.applyQuaternion(body.q).add(group.position);
-      camera.position.copy(here);
-      forward.set(-Math.sin(this.yaw)*Math.cos(this.pitch),Math.sin(this.pitch),-Math.cos(this.yaw)*Math.cos(this.pitch)).applyQuaternion(body.q);
-      camera.up.set(0,1,0).applyQuaternion(body.q);camera.lookAt(here.add(forward));
+      const head=this.headRotation??=new Quaternion();
+      if(body.neck)body.neck.pose(body,env,here,head);
+      else {helmEye(boat,here);head.identity()}
+      camera.position.copy(here.applyQuaternion(body.q).add(group.position));
+      // Compose the driver's free look after the physical head pose.
+      head.premultiply(body.q);
+      camera.up.set(0,1,0).applyQuaternion(head);
+      camera.quaternion.copy(head);
+      camera.rotateY(this.yaw);camera.rotateX(this.pitch);
     }else{
       const look=this.keys.has('ShiftLeft')?bearing+Math.PI:bearing;
       const el=this.pitch+frame*(mode===0?.09:mode===1?.08:.027);

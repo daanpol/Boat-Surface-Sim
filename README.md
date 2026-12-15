@@ -1,12 +1,35 @@
-# Keel 22 · Boat simulator
+# Keel 23 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
+## Pilot motion and G-forces
+
+Press **1** or select **Helm view** on any vessel. The pilot demo opens at the wheel of the Unlimited in 0.12 m waves with throttle held at 54%. The standard build starts in the island channel. Append `#pilot` to its URL to load the pilot demo.
+
+The eyes shift back under acceleration, lean outward as the boat turns and drop when it lands. Gaze follows the direction of travel and turns gently into a corner. Drag or use the right stick to look around independently. The motion follows physics time, including pause, slow motion and single-step. It stays out of external cameras.
+
+| Setting in Options → Pilot & neck | Effect |
+| --- | --- |
+| Head motion | Off restores the rigid helm camera. Loads continue in all views. |
+| Head motion strength | 0–200% visual gain. Zero locks the camera to the hull. |
+| Roll and pitch levelling | Independent horizon correction. Zero follows the hull. At 100% the view compensates for that axis while upright. |
+| Look into turns | Blends the view toward the course and upcoming turn. |
+| Neck stiffness | 50–200% of the reference spring rates. This changes head movement and loads. |
+| G-meter | Shows the pilot acceleration plot and moving head loads in Helm view. |
+
+Each ring represents 1 g of horizontal acceleration. The dot shows forward at the top and starboard on the right. The eye motion lags opposite the acceleration. **Head** shows the resultant acceleration at the moving head, including gravity at rest. **1 s peak** retains a short hit. The three axis readings come from the pilot mount at the base of the neck. The meter hides during X-ray or editing. Data remains available.
+
+**Vessel → Pilot eye position** sets the reference X, Y and Z in metres. Use **Apply & reset** to move the station and restart the trial. **Restore** fills in the original coordinates. Eye location changes the local acceleration from pitch, roll and yaw. It adds no mass. Include the pilot in the displacement or weight list as appropriate.
+
+**Data → Pilot loads → 60 Hz CSV** exports every simulation step for up to the last hour, with separate mount and head accelerations, neck force and moments, eye station, head displacement and stiffness. The normal 10 Hz trial CSV includes the principal load channels. Both histories clear on trial reset. Saving a project retains the settings and eye station.
+
+The [pilot model](ESTIMATES.md#pilot-loads-and-helm-motion) is a simulator approximation with an assumed 5 kg head. The results are unsuitable for injury assessment, safety limits or certification.
+
 ## Unlimited hydroplane
 
-Open **Keel-22-Hydroplane.html** for a rolling start at 54% throttle in 0.08 m waves. The standard file opens at the islands. Append `#hydroplane` to its URL for the same rolling start or select **Vessel → Choose boat → Unlimited hydroplane** to start at rest. Press **R** to return to rest.
+Open **Keel-23-Hydroplane.html** for a rolling start at 54% throttle in 0.08 m waves. The standard file opens at the islands. Append `#hydroplane` to its URL for the same rolling start or select **Vessel → Choose boat → Unlimited hydroplane** to start at rest. Press **R** to return to rest.
 
 | Control | Keyboard | Xbox | Touch and mouse |
 | --- | --- | --- | --- |
@@ -217,6 +240,7 @@ The default drive coefficients approximate useful power, steering, immersion and
 | Neutral | N | Left stick click |
 | Change camera | C | Y |
 | Toggle Flyby | G | Cycle with Y |
+| Helm view | 1 | Cycle with Y |
 | Orbit or look around | Drag | Right stick |
 | Raise or lower the eye in Orbit and Underwater | Page Up / Page Down or vertical drag | Right stick up or down |
 | Pan the underwater view | Right-drag or slide two fingers | — |
@@ -232,7 +256,7 @@ The default drive coefficients approximate useful power, steering, immersion and
 
 Press a controller button with the simulator focused. The Controls panel reports standard-mapped gamepad detection. Browser or operating system restrictions may require running the included local server. On a touch device, drag and pinch control the camera and the arrows provide basic steering and thrust.
 
-**Orbit** allows manual rotation. **Chase** follows with heading smoothing and automatically recentres after looking around. **Fixed follow** locks the offset astern without chase lag. **Helm** uses a position scaled to the vessel bounds, which can fall inside an imported superstructure. **Starboard** and **Overhead** are inspection views. Double-click resets the current view.
+**Orbit** allows manual rotation. **Chase** follows with heading smoothing and automatically recentres after looking around. **Fixed follow** locks the offset astern without chase lag. **Helm** uses the editable pilot station. Imported hulls start with a position scaled to their bounds, which can fall inside a superstructure. **Starboard** and **Overhead** are inspection views. Double-click resets the current view.
 
 ### Underwater inspection
 
@@ -601,7 +625,7 @@ npm run build
 npm test
 ```
 
-Build the hydroplane start with `npm run build -- --hydroplane`. Both **Keel.html** and the named **Keel-22-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Build **Keel-22-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the new open-water trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
+Build the cockpit demo with `npm run build -- --pilot` (Keel-23-Pilot.html). Build the hydroplane start with `npm run build -- --hydroplane`. Both **Keel.html** and the named **Keel-23-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Build **Keel-23-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the new open-water trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
 
 Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
 
@@ -610,6 +634,7 @@ The optional browser tests use a locally installed Chromium executable and a sim
 ```sh
 npm run browser
 node tests/sea-appearance.mjs
+node tests/pilot.mjs
 node tests/hydroplane.mjs
 node tests/fleet.mjs
 node tests/power-drives.mjs

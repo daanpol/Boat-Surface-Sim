@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><title>Keel 22 · Boat simulator</title><style>/*STYLES*/</style></head>
+<meta name="color-scheme" content="dark"><title>Keel 23 · Boat simulator</title><style>/*STYLES*/</style></head>
 <body>
 <div id="stage"><canvas id="scene" aria-label="Boat simulation. Drag to orbit, scroll to zoom."></canvas>
 <div id="fade"></div></div>
 <header>
- <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">22</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
+ <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">23</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
  <div id="transport" class="row">
  <button id="restart" class="icon" title="Reset run (R)" aria-label="Reset"><i data-i="RotateCcw"></i></button>
  <button class="icon" id="play" title="Pause (Space)" aria-label="Pause"><i data-i="Pause"></i></button>
@@ -36,6 +36,7 @@
   <div id="bedStatus"><b id="groundState" role="status">Afloat</b><span id="groundLoad" aria-label="Ground load" hidden></span></div>
   <div id="bedNums"><span>Depth<b id="groundDepth" aria-label="Water depth at CG">—</b></span><span>Clearance<b id="groundClearance" aria-label="Minimum under-keel clearance">—</b></span></div>
  </section>
+ <section id="gMeter" class="float" hidden aria-label="Pilot G-meter. Forward is up on the plot. Rings show 1 and 2 g."></section>
  <section id="wakeReadout" class="float" hidden aria-label="Hull-generated waves">
   <div id="wakeNums"><button id="quickTrough" aria-label="Inspect hull depression" title="Look down into the wake" aria-pressed="false"><span>Depression <i data-i="Video"></i></span><b id="troughValue">0.00 m</b></button><button id="quickBow" aria-label="Toggle bow camera" title="Bow view" aria-pressed="false"><span>Bow wave <i data-i="Video"></i></span><b id="crestValue">0.00 m</b></button></div>
   <div id="profile"><canvas width="440" height="90" id="wakeGraph"></canvas><div><span>Bow</span><span>Stern</span><span>Aft</span></div></div>

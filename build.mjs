@@ -93,10 +93,10 @@ if(cache){
   for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
   const html=(await fs.readFile('src/shell.html','utf8')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
-  const hydro=process.argv.includes('--hydroplane');
+  const pilot=process.argv.includes('--pilot'),hydro=process.argv.includes('--hydroplane');
   const wind=process.argv.includes('--windsea'),banks=process.argv.includes('--sandbanks');
-  const scene=hydro?'hydroplane':wind?'windsea':banks?'sandbanks':'';
-  const file=hydro?'Keel-22-Hydroplane.html':wind?'Keel-22-Wind-Sea.html':banks?'Keel-22-Islands.html':'Keel.html';
+  const scene=pilot?'pilot':hydro?'hydroplane':wind?'windsea':banks?'sandbanks':'';
+  const file=pilot?'Keel-23-Pilot.html':hydro?'Keel-23-Hydroplane.html':wind?'Keel-23-Wind-Sea.html':banks?'Keel-23-Islands.html':'Keel.html';
   await fs.writeFile(file,scene?html.replace('<body>',`<body data-scene="${scene}">`):html);
   console.log(file,Math.round(html.length/1024),'KiB');
 }

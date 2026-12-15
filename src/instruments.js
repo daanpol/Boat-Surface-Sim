@@ -1,3 +1,4 @@
+import {PilotLog} from './pilot-log.js';
 import {ratedHorsepower,bollardThrust,HP_WATTS} from './drives.js';
 import * as T from 'three';
 import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
@@ -54,6 +55,7 @@ export function readings(body,input,time,drives,env){
   const coupled=env.interaction!==false;
   fwd.set(0,0,-1).applyQuaternion(body.q);side.set(1,0,0).applyQuaternion(body.q);up.set(0,1,0).applyQuaternion(body.q);
   return {time_s:time,east_m:body.pos.x,north_m:-body.pos.z,cg_height_m:body.pos.y,
+    ...body.neck?.loads,
     yaw_rate_dps:-body.omega.y*deg,
     turn_rate_radius_m:Math.abs(body.omega.y)*deg>.2?Math.hypot(body.v.x,body.v.z)/Math.abs(body.omega.y):0,
     leg_side_N:drives.telemetry.reduce((t,d)=>t+(d.legSide??0),0),
@@ -227,7 +229,10 @@ export async function exportWakeGrid(sea,time,{notify,showDialog,closeDialog}){
 }
 export class Recorder{
   constructor(){this.reset()}
-  reset(){this.samples=[];this.next=0}
+  reset(){this.samples=[];this.next=0;this.pilot=new PilotLog()}
+  pilotCSV(){
+    download(new Blob([...this.pilot.chunks()]),'Keel-pilot-60Hz.csv','text/csv');
+  }
   add(r){
     // Also retain brief strikes and release between the 10 Hz samples.
     if(r.time_s+1e-5>=this.next)this.next+=.1;
