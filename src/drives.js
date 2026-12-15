@@ -1,8 +1,7 @@
 // Body axes: +X starboard, +Y up, -Z forward. Hardware positions are in
 // hull metres. The force accumulator and moment about CG are in world axes.
 import * as T from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import {buildHardware,finishes,poseHydraulics} from './drive-detail.js';
 
 const { clamp, degToRad: rad, smoothstep } = T.MathUtils;
 const v = (...a) => new T.Vector3(...a);
@@ -112,281 +111,12 @@ function section(parent, name) {
   return group;
 }
 
-function fabricator() {
-  const batches = new Map();
-  function add(parent, mat, geo, x, y, z) {
-    if (geo.index) geo = geo.toNonIndexed();
-    geo.deleteAttribute('uv');
-    geo.translate(x, y, z);
-    if (!batches.has(parent)) batches.set(parent, new Map());
-    const finishes = batches.get(parent);
-    if (!finishes.has(mat)) finishes.set(mat, []);
-    finishes.get(mat).push(geo);
-  }
-  function box(p, m, x, y, z, w, h, d, radius=0) {
-    const geo = radius ? new RoundedBoxGeometry(w,h,d,1,radius) : new T.BoxGeometry(w,h,d);
-    add(p,m,geo,x,y,z);
-  }
-  // Axial primitives point along +Z.
-  function tube(p, m, x, y, z, front, back, d, open=false, segments=24) {
-    add(p,m,new T.CylinderGeometry(back,front,d,segments,1,open).rotateX(Math.PI/2),x,y,z);
-  }
-  function rim(p, m, x, y, z, r, t) {
-    add(p,m,new T.TorusGeometry(r,t,6,32),x,y,z);
-  }
-  function rod(p, m, a, b, r) {
-    const from = v(...a), to = v(...b), axis = to.clone().sub(from);
-    const geo = new T.CylinderGeometry(r,r,axis.length(),8);
-    geo.applyQuaternion(new T.Quaternion().setFromUnitVectors(v(0,1,0),axis.normalize()));
-    add(p,m,geo,...from.lerp(to,0.5).toArray());
-  }
-  function finish() {
-    for (const [p,finishes] of batches) {
-      for (const [mat,parts] of finishes) {
-        const mesh = new T.Mesh(mergeGeometries(parts),mat);
-        mesh.castShadow = mesh.receiveShadow = true;
-        p.add(mesh);
-      }
-    }
-  }
-  return { add, box, tube, rim, rod, finish };
-}
-
-// Swept, pitched screw blades with a twisted chord along their span.
-function propeller(f, metal, parent, y, z, radius, count) {
-  const rotor = section(parent,'Propeller');
-  rotor.position.set(0,y,z);
-  f.tube(rotor,metal,0,0,0,0.31*radius,0.24*radius,0.86*radius);
-  f.tube(rotor,metal,0,0,0.50*radius,0.17*radius,0.1*radius,0.14*radius,false,6);
-  const points = [], indices = [];
-  for (let i=0; i<count; i++) {
-    for (let j=0; j<=10; j++) {
-      const t = j/10, r = radius * (0.23 + t*0.77);
-      const edge = Math.sqrt(1-t*t);
-      const phi = 2*Math.PI*i/count + t*t*0.61;
-      for (let k=0; k<=4; k++) {
-        const u = k/2-1;
-        const a = phi + edge*u*0.54;
-        const h = radius * (0.17*t + edge*(0.2*u - 0.055*u*u));
-        const n = points.length / 3;
-        points.push(r*Math.cos(a),r*Math.sin(a),h);
-        if (j && k) indices.push(n-6,n-1,n,n-6,n,n-5);
-      }
-    }
-  }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  f.add(rotor,metal,geo,0,0,0);
-  return rotor;
-}
-
-// Faceted outboard cowl. Each row describes a filleted section as
-// [elevation, half-beam, centre aft, half-length] in mount coordinates.
-function cowl(f,parent,material,rows){
-  const pos=[],indices=[],n=24;
-  const shape=x=>Math.sign(x)*Math.sqrt(Math.abs(x));
-  for(let j=0;j<rows.length;j++){
-    const [y,w,z,l]=rows[j];
-    for(let i=0;i<n;i++){
-      const a=i*2*Math.PI/n;
-      pos.push(w*shape(Math.cos(a)),y,z+l*shape(Math.sin(a)));
-      if(j){
-        const k=(j-1)*n+i,b=(j-1)*n+(i+1)%n;
-        indices.push(k,k+n,b,b,k+n,b+n);
-      }
-    }
-  }
-  const last=(rows.length-1)*n;
-  for(let i=1;i<n-1;i++)indices.push(0,i,i+1,last,last+i+1,last+i);
-  const geo=new T.BufferGeometry();
-  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-  geo.setIndex(indices);geo.computeVertexNormals();
-  f.add(parent,material,geo,0,0,0);
-}
-
-function powerhead(f,joint,{black,steel,rubber,red}){
-  const hood=section(joint,'Mercury outboard');
-  cowl(f,hood,black,[
-    [.046,.143,.19,.158],[.15,.202,.225,.245],[.27,.254,.251,.302],
-    [.42,.275,.267,.334],[.78,.275,.267,.334],[.94,.256,.242,.307],
-    [1.035,.220,.211,.263],[1.066,.165,.20,.205]
-  ]);
-  cowl(f,hood,rubber,[[.383,.276,.266,.337],[.397,.278,.266,.337]]);
-  cowl(f,hood,red,[[.398,.278,.266,.336],[.419,.278,.266,.336]]);
-  cowl(f,hood,steel,[[.421,.277,.266,.336],[.429,.277,.266,.336]]);
-  for(let i=0;i<5;i++){
-    f.box(hood,rubber,0,.681+i*.037,.60,.234,.023,.019,.008);
-  }
-  f.box(hood,red,0,.557,.602,.175,.038,.016,.005);
-  f.box(hood,rubber,0,1.04,.34,.292,.034,.137,.014);
-  for(const s of sides){
-    for(let i=0;i<5;i++)f.box(hood,rubber,s*.266,.802+i*.021,.215,.024,.011,.24);
-    f.rod(hood,steel,[s*.173,.153,.12],[s*.175,.202,.399],.016);
-    f.box(hood,red,s*.277,.502,.221,.006,.02,.336);
-  }
-  // Narrow continuous raised lettering on both sides, without image assets.
-  const strokes={
-    M:[[0,0,0,1,.5,.36,1,1,1,0]], E:[[1,0,0,0,0,1,1,1],[0,.5,.84,.5]],
-    R:[[0,0,0,1,.8,1,1,.78,.8,.54,0,.54],[.43,.54,1,0]],
-    C:[[1,.95,.18,.95,0,.8,0,.18,.18,0,1,0]],
-    U:[[0,1,0,.16,.18,0,.82,0,1,.16,1,1]], Y:[[0,1,.5,.5,1,1],[.5,.5,.5,0]]
-  };
-  for(const s of sides)for(const [i,letter] of [...'MERCURY'].entries()){
-    for(const pts of strokes[letter])for(let k=2;k<pts.length;k+=2){
-      const point=j=>[s*.276,.59+.064*pts[j+1],.267-s*((i-3)*.052+.035*(pts[j]-.5))];
-      f.rod(hood,steel,point(k-2),point(k),.0044);
-    }
-  }
-  return hood;
-}
-
-function actuator(parent,mount,end,metal){
-  const rod=new T.Mesh(new T.CylinderGeometry(.021,.021,1,10),metal);
-  rod.castShadow=rod.receiveShadow=true;
-  rod.name='Hydraulic ram';parent.add(rod);
-  return {rod,mount:v(...mount),end:v(...end)};
-}
-
-function buildUnit(parent, d, scale, materials) {
-  const { dark, rubber, steel, accent, wire, black, bronze } = materials;
+function buildUnit(parent, d, scale, materials, cache) {
+  const {wire}=materials;
   const root = section(parent,d.type);
-  const fixed = section(root,'Mounting');
-  fixed.scale.setScalar(scale);
-  const joint = section(fixed,'Drive axis');
-  const f = fabricator();
-  let rotor, gate, bounds, center, rudder, hood;
-  const rams=[];
-  if (d.type === 'stern' || d.type === 'mercury') {
-    const outboard=d.type==='mercury',paint=outboard?black:dark;
-    // Sealed transom bracket, steering collar, cast leg, fin and trim rams.
-    f.box(fixed,rubber,0,-0.05,0.012,0.44,0.54,0.061,0.03);
-    f.box(fixed,dark,0,-0.05,0.06,0.39,0.49,0.078,0.038);
-    for(const s of sides) {
-      for(const row of [-0.24,-0.05,0.14]) f.tube(fixed,steel,s*0.16,row,0.1,0.015,0.015,0.02,false,6);
-    }
-    f.tube(fixed,rubber,0,0,0.116,0.15,0.124,0.09);
-    f.rim(fixed,steel,0,0,0.138,0.137,0.009);
-    joint.position.z = 0.14;
-    f.box(joint,paint,0,0,0.139,0.26,0.28,0.32,0.064);
-    f.box(joint,steel,0,0.037,0.154,0.263,0.013,0.298,0.006);
-    f.box(joint,accent,0,0.074,0.303,0.16,0.023,0.009);
-    f.box(joint,paint,0,-0.305,0.102,0.126,0.448,0.212,0.062);
-    f.box(joint,paint,0,-0.276,0.22,0.34,0.022,0.52,0.009);
-    f.box(joint,paint,0,-0.654,0.139,0.028,0.235,0.14,0.013);
-    f.tube(joint,paint,0,-0.51,0.134,0.077,0.061,0.32);
-    f.tube(joint,paint,0,-0.51,-0.091,0.012,0.077,0.13);
-    f.tube(joint,rubber,0,-0.51,0.306,0.059,0.061,0.024);
-    for (const s of sides) {
-      f.rod(joint,paint,[s*0.145,-0.134,-0.059],[s*0.123,-0.185,0.145],0.032);
-      f.rod(joint,steel,[s*0.123,-0.185,0.145],[s*0.08,-0.22,0.245],0.017);
-      for(let j=0;j<4;j++) f.box(joint,rubber,s*0.063,-0.4+j*0.023,0.112,0.005,0.009,0.083);
-    }
-    rotor = propeller(f,steel,joint,-0.51,0.403,0.194,4);
-    bounds = [0.55,1.08,0.86];
-    center = [0,-0.265,0.32];
-    if(outboard){
-      hood=powerhead(f,joint,materials);
-      bounds=[.64,1.94,.83];center=[0,.149,.213];
-    }
-  } else if (d.type === 'arneson') {
-    // Surface drive with a ball socket through the transom, twin steering
-    // rams and an overhead trim ram. The propeller rides at the surface.
-    f.tube(fixed,rubber,0,0,.013,.253,.25,.034);
-    f.tube(fixed,steel,0,0,.055,.244,.21,.067);
-    for(let i=0;i<10;i++){
-      const a=2*Math.PI*i/10;
-      f.tube(fixed,dark,.195*Math.sin(a),.195*Math.cos(a),.088,.015,.015,.033,false,6);
-    }
-    joint.position.z=.137;
-    f.add(joint,dark,new T.SphereGeometry(.162,18,12),0,0,0);
-    for(let i=0;i<5;i++)f.rim(joint,rubber,0,0,.097+.029*i,.143-.012*i,.015);
-    f.tube(joint,steel,0,0,.473,.101,.063,.563);
-    f.tube(joint,dark,0,0,.706,.082,.08,.102);
-    f.tube(joint,steel,0,0,.833,.046,.039,.192);
-    f.rim(joint,bronze,0,0,.744,.077,.009);
-    f.box(joint,steel,0,-.143,.67,.023,.227,.18,.011);
-    f.box(joint,dark,0,.089,.502,.211,.06,.12,.015);
-    for(const s of sides){
-      f.box(fixed,dark,s*.29,0,.04,.081,.093,.092,.012);
-      rams.push(actuator(fixed,[s*.29,0,.082],[s*.101,.023,.509],steel));
-    }
-    f.box(fixed,dark,0,.336,.054,.106,.161,.11,.015);
-    rams.push(actuator(fixed,[0,.36,.078],[0,.115,.511],steel));
-    rotor=propeller(f,bronze,joint,0,.953,.225,6);
-    bounds=[.61,.64,1.26];center=[0,.03,.484];
-  } else if (d.type === 'shaft') {
-    // The shaft rotates around its hull exit when its installation angle
-    // changes. The rudder hinges independently, aft of the propeller.
-    f.tube(joint,dark,0,0,.032,.104,.081,.105);
-    f.tube(joint,steel,0,0,.367,.028,.028,.675);
-    f.tube(joint,bronze,0,0,.496,.047,.046,.119);
-    for(const s of sides)f.rod(joint,bronze,[s*.154,.243,.465],[0,.03,.493],.016);
-    rotor=propeller(f,bronze,joint,0,.731,.194,3);
-    rudder=section(fixed,'Rudder');
-    rudder.position.set(0,-.10,1.00);
-    f.rod(rudder,steel,[0,.20,0],[0,-.318,0],.024);
-    f.box(rudder,bronze,0,-.19,.059,.03,.38,.24,.014);
-    bounds=[.54,.6,1.35];center=[0,.024,.54];
-  } else if (d.type === 'jet') {
-    // Fixed pump casing and a steerable nozzle. The concave bucket rotates
-    // around its trunnions to obstruct the stream, even if the boat is paused.
-    f.box(fixed,rubber,0,0,0.02,0.56,0.52,0.05,0.023);
-    f.tube(fixed,dark,0,0,0.115,0.243,0.195,0.18);
-    f.rim(fixed,steel,0,0,0.054,0.23,0.012);
-    for(let i=0;i<12;i++){
-      const a=i*Math.PI/6;
-      f.tube(fixed,steel,0.247*Math.sin(a),0.247*Math.cos(a),0.059,0.011,0.011,0.036,false,6);
-    }
-    joint.position.z = 0.182;
-    f.tube(joint,dark,0,0,0.159,0.19,0.153,0.328,true);
-    f.tube(joint,rubber,0,0,0.047,0.178,0.174,0.08);
-    f.rim(joint,steel,0,0,0.323,0.153,0.013);
-    f.rim(joint,dark,0,0,0.072,0.183,0.014);
-    gate = section(joint,'Reverse bucket');
-    gate.position.set(0,0.098,0.162);
-    for (const s of sides) {
-      f.rod(joint,steel,[s*0.15,0.098,0.162],[s*0.235,0.098,0.162],0.029);
-      f.rod(gate,dark,[s*0.212,0,0],[s*0.212,-0.061,0.287],0.037);
-      f.rod(gate,steel,[s*0.215,0,0],[s*0.215,-0.24,0.18],0.014);
-      f.box(gate,dark,s*0.206,-0.127,0.216,0.03,0.28,0.163,0.013);
-    }
-    const scoop = new T.CylinderGeometry(0.19,0.19,0.42,16,1,true,0,Math.PI).rotateZ(Math.PI/2).rotateX(Math.PI/2);
-    f.add(gate,dark,scoop,0,-0.105,0.144);
-    f.box(gate,steel,0,-0.293,0.16,0.443,0.022,0.086,0.01);
-    f.box(gate,accent,0,-0.105,0.335,0.29,0.03,0.007);
-    bounds = [0.66,0.87,0.95];
-    center = [0,0.1,0.428];
-  } else if (d.type === 'electric') {
-    f.tube(joint,dark,0,0,0,0.187,0.187,0.254,true);
-    for(const s of sides) {
-      f.rim(joint,steel,0,0,s*0.127,0.185,0.013);
-      f.rim(joint,accent,0,0,s*0.085,0.187,0.005);
-    }
-    f.tube(joint,dark,0,0,-0.055,0.071,0.05,0.136);
-    for(let j=0;j<4;j++){
-      const a = j*Math.PI/2 + Math.PI/4;
-      f.rod(joint,steel,[0,0,-0.089],[0.18*Math.cos(a),0.18*Math.sin(a),-0.089],0.012);
-    }
-    rotor = propeller(f,steel,joint,0,0.059,0.168,5);
-    bounds = [0.5,0.5,0.5];
-    center = [0,0,0];
-  } else {
-    const w = Math.max(0.01,d.width/scale), c = Math.max(0.01,d.chord/scale);
-    f.rod(fixed,steel,[-w*0.5,0,0],[w*0.5,0,0],0.024);
-    f.box(joint,dark,0,0,c*0.5,w,0.031,c,0.012);
-    f.box(joint,steel,0,0,c-0.01,w,0.034,0.025,0.007);
-    for(const s of sides){
-      f.box(joint,dark,s*w*0.495,0.025,c*0.5,0.019,0.07,c,0.006);
-      f.box(joint,steel,s*w*0.32,0.025,c*0.4,0.058,0.025,c*0.72,0.01);
-      f.rod(joint,steel,[s*w*0.32,0.035,c*0.62],[s*w*0.32,0.29,0.04],0.018);
-      f.rod(joint,dark,[s*w*0.32,0.17,c*0.31],[s*w*0.32,0.29,0.04],0.031);
-    }
-    bounds = [w+0.12,0.5,c+0.115];
-    center = [0,0.11,c/2];
-  }
-  f.finish();
+  const {fixed,joint,rotor,gate,bounds,center,rudder,rams,cylinders,hood,badge}=
+    buildHardware(cache,d,scale,materials,ratedHorsepower(d));
+  root.add(fixed);
   const marker = section(joint,'Selection');
   const lines = [];
   for(const x of sides) for(const y of sides) for(const z of sides) {
@@ -410,20 +140,10 @@ function buildUnit(parent, d, scale, materials) {
   // Keep force application and the spray source on the same joint.
   const outlet=d.type==='jet' ? v(0,0,.323) : hasLeg(d) ? rotor.position : v();
   const area=d.type==='ducktail'?0:workingArea(d.type,scale);
-  return { root, joint, rotor, gate, arrow, marker, scale, outlet, rudder, rams, area, hood };
+  return { root, joint, rotor, gate, arrow, marker, scale, outlet, rudder, rams, area, hood, badge, cylinders };
 }
 
-function finishes() {
-  const paint = (color,metalness,roughness) => new T.MeshStandardMaterial({ color,metalness,roughness,side:T.DoubleSide });
-  return {
-    black:paint(0x15191e,.34,.19),red:paint(0xcf262e,.17,.24),bronze:paint(0xd9a35a,.46,.27),
-    dark:paint(0x263645,0.28,0.23), rubber:paint(0x0c141b,0.05,0.8),
-    steel:paint(0xe4e9ef,0.37,0.2), accent:paint(0x52cec9,0.16,0.32),
-    wire:new T.LineBasicMaterial({color:0x42f6ee,transparent:true,opacity:0.98,depthTest:false,depthWrite:false,toneMapped:false})
-  };
-}
-
-const positiveZ = v(0,0,1),positiveY=v(0,1,0);
+const positiveZ = v(0,0,1);
 const sampleStations = [-0.28, 0.28];
 // Strut, gearcase and lower fin. Each band carries a fraction of the
 // projected side area. Rounded housings are less effective than the fin.
@@ -468,7 +188,9 @@ export class Drives {
   }
 
   _clear() {
-    this.group.traverse(g => g.geometry?.dispose());
+    const unique=new Set();
+    this.group.traverse(g=>{if(g.geometry)unique.add(g.geometry)});
+    unique.forEach(g=>g.dispose());
     this.group.clear();
     this.telemetry = [];
     this.items = [];
@@ -485,7 +207,8 @@ export class Drives {
     this._clear();
     this.items = items;
     this.boat=boat;
-    this.units = items.map(d => buildUnit(this.group,d,scaleOf(boat),this.materials));
+    const cache=new Map();
+    this.units=items.map(d=>buildUnit(this.group,d,scaleOf(boat),this.materials,cache));
     this.telemetry = items.map(() => ({thrust:0,streamThrust:0,shaftWatts:0,ratedHp:0,bollardN:0,appendageDrag:0,immersion:0,bucket:0,trim:0,steer:0,legSide:0,legWet:0,yawMoment:0}));
     this.select(this.selected);
   }
@@ -674,9 +397,15 @@ export class Drives {
       const cfg=ratings[d.type],powered=d.hp!==undefined;
       t.bollardN=bollardThrust(d,this.boat,body.rho);
       t.ratedHp=ratedHorsepower(d);
-      if(g.hood)g.hood.scale.setScalar(clamp((t.ratedHp/300)**.19,.86,1.10));
+      g.badge?.(t.ratedHp);
       t.appendageDrag=t.shaftWatts=t.thrust=t.streamThrust=t.immersion=t.legSide=t.legWet=t.yawMoment=0;
-      t.steer = (plate || motor) ? 0 : clamp(d.steer * steering,-65,65);
+      // The port plate adds drag off the centreline. A small positive
+      // running trim on the Unlimited surface drive balances that yaw.
+      // Apply it through the real drive angle, leaving full helm limits.
+      const offset=body.foils&&d.type==='arneson'&&d.steer>0?
+        Math.min(d.finBias??0,d.steer)*Math.min(1,Math.max(0,body.stats.surge||0)**2/1250)
+          *smoothstep(body.stats.finArea??0,0,.45):0;
+      t.steer = (plate || motor) ? 0 : clamp(d.steer * steering+offset*(1-Math.abs(steering)),-65,65);
       t.trim = plate ? clamp(d.trim,-30,45) :
         g.rudder ? clamp(d.trim,-35,0) :
         hasLeg(d) ? clamp(d.trim+(input.trim || 0),-20,45) : 0;
@@ -691,13 +420,7 @@ export class Drives {
       const yaw = rad(motor ? -d.heading : t.steer);
       g.joint.rotation.set(rad(plate ? t.trim : -t.trim),g.rudder?0:yaw,0,'YXZ');
       if(g.rudder)g.rudder.rotation.y=yaw;
-      for(const ram of g.rams){
-        const line=this.cross.copy(ram.end).applyQuaternion(g.joint.quaternion)
-          .add(g.joint.position).sub(ram.mount);
-        ram.rod.position.copy(ram.mount).addScaledVector(line,.5);
-        ram.rod.scale.y=line.length();
-        ram.rod.quaternion.setFromUnitVectors(positiveY,line.normalize());
-      }
+      for(const link of g.cylinders)poseHydraulics(link,g.joint,this.cross);
       g.arrow.visible = g.marker.visible && d.enabled;
       if (g.gate) g.gate.rotation.x = (t.bucket-1)*Math.PI*0.5;
       if(bottom&&d.enabled)this._tips(g,d);

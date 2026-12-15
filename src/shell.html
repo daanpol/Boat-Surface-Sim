@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><title>Keel 21 · Boat simulator</title><style>/*STYLES*/</style></head>
+<meta name="color-scheme" content="dark"><title>Keel 22 · Boat simulator</title><style>/*STYLES*/</style></head>
 <body>
 <div id="stage"><canvas id="scene" aria-label="Boat simulation. Drag to orbit, scroll to zoom."></canvas>
 <div id="fade"></div></div>
 <header>
- <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">21</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
+ <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">22</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
  <div id="transport" class="row">
  <button id="restart" class="icon" title="Reset run (R)" aria-label="Reset"><i data-i="RotateCcw"></i></button>
  <button class="icon" id="play" title="Pause (Space)" aria-label="Pause"><i data-i="Pause"></i></button>
@@ -52,6 +52,12 @@
  <div id="gear">NEUTRAL</div></div>
  <div id="metrics">
  <output id="propulsionBar" aria-label="Shaft power and drive thrust" aria-live="off"><span id="shaftPower">0 hp</span><i></i><span id="driveForce">0 N</span></output>
+ <section id="flapControl" hidden aria-label="Hydroplane front flap">
+  <label for="flapRange">Front flap</label>
+  <input type="range" min="-15" max="15" step=".1" value="0" id="flapRange" title="Left lowers the nose, right raises it">
+  <button id="flapAngle" title="Centre the flap (P)" aria-label="Centre the front flap">0.0°</button>
+  <output id="flapLoad" title="Vertical aerodynamic force">0 N</output>
+ </section>
  <div><label>Throttle</label><b id="power">0</b><em>%</em><div id="bar"><i></i></div></div>
  <div><label>Draft</label><b id="draft">0.54</b><em>m</em></div>
  <div><label>Pitch</label><b id="pitch">0.0</b><em>°</em></div>
@@ -62,7 +68,7 @@
  <path d="M91 52 102 81 91 75 80 81Z" fill="var(--a)"/><path d="m91 52 11 29-11-6Z" fill="#2aada7"/>
  </svg><div id="hdg">000°</div></div>
 </div>
-<footer><span><kbd>W</kbd><kbd>S</kbd> Throttle</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><span><kbd>Q</kbd><kbd>E</kbd> Thrusters</span><span><kbd>Z</kbd><kbd>X</kbd> Trim</span><span><kbd>C</kbd> Camera</span><span><kbd>Space</kbd> Pause</span></footer>
+<footer><span><kbd>W</kbd><kbd>S</kbd> Throttle</span><span><kbd>A</kbd><kbd>D</kbd> Steer</span><span id="thrusterHint"><kbd>Q</kbd><kbd>E</kbd> Thrusters</span><span id="flapHint" hidden><kbd>Y</kbd><kbd>U</kbd> Nose down / up <kbd>P</kbd> Centre</span><span><kbd>Z</kbd><kbd>X</kbd> Trim</span><span><kbd>C</kbd> Camera</span><span><kbd>Space</kbd> Pause</span></footer>
 <section id="touch">
 <div class="row"><button class="float" data-hold="KeyA" aria-label="Steer left">←</button><button class="float" data-hold="KeyD" aria-label="Steer right">→</button></div>
 <div class="row"><button class="float" data-hold="KeyS" aria-label="Reverse">↓</button><button class="float" data-hold="KeyW" aria-label="Forward">↑</button></div>

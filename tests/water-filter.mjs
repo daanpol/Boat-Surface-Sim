@@ -48,7 +48,8 @@ try{
     if(limit>1)await page.selectOption('#anisotropy',String(n));
     await check(n);
   }
-  await page.selectOption('#spectralResolution','128');
+  assert.equal(await page.inputValue('#spectralResolution'),'128');
+  await page.selectOption('#spectralResolution','256');
   await check(limit);
   const saved=Math.min(4,limit);
   if(limit>1)await page.selectOption('#anisotropy',String(saved));

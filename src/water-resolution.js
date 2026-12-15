@@ -11,6 +11,12 @@ const meshes={
 };
 export const waterTriangleCounts=Object.keys(meshes).map(Number);
 
+// New trials pin the three wind bands at 128² independently of optical
+// quality. A saved or selected zero still means the preset's Auto size.
+export const resolutionDefaults={
+  waterResolution:'high',waterTriangles:0,spectralResolution:128,wakeResolution:256,wakeSpacing:0
+};
+
 // Reflection widths are for a discrete GPU and for software WebGL.
 // Overrides affect only the mesh or spectrum, leaving all other optics alone.
 export const waterProfiles={

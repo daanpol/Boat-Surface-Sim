@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Scene,Vector3} from 'three';
 import {Ocean} from '../src/ocean.js';
 import {oceanPatch} from '../src/water-mesh.js';
-import {waterProfile,waterTriangleCounts} from '../src/water-resolution.js';
+import {resolutionDefaults,waterProfile,waterTriangleCounts} from '../src/water-resolution.js';
 
 test('All water meshes have exact budgets, consistent winding and continuous coverage',t=>{
   const sea=new Ocean(new Scene());
@@ -71,9 +71,36 @@ test('Adjacent water rings share every edge, including corners and the hull grid
   assert.equal(length,64000);
 });
 
+test('New trials and resets use 128² spectra independently of the 256² hull grid and High optics',t=>{
+  const sea=new Ocean(new Scene());
+  t.after(()=>sea.dispose());
+  const wake=sea.interaction.height;
+  function check(){
+    assert.equal(sea.conditions.spectralResolution,128);
+    assert.equal(sea.profile,waterProfile('high',0,128));
+    assert.equal(sea.profile.triangles,401408);
+    assert.equal(sea.profile.reflection,waterProfile('high').reflection);
+    assert.equal(sea.interaction.size,256);
+    assert.equal(sea.interaction.height,wake);
+    for(const id of ['swellMap','windMap','capillaryMap','crestMap']){
+      const {width,height}=sea.uniforms[id].value.image;
+      assert.deepEqual([width,height],[128,128]);
+    }
+  }
+  check();
+  const spectrum=sea.spectral;
+  sea.setResolution({waterResolution:'ultra'});
+  assert.equal(sea.spectral,spectrum);
+  sea.setResolution({spectralResolution:0});
+  assert.equal(sea.spectral.size,256);
+  sea.setResolution(resolutionDefaults);
+  check();
+});
+
 test('Independent choices survive preset changes, including choices matching the current preset',t=>{
   const sea=new Ocean(new Scene());
   t.after(()=>sea.dispose());
+  sea.setResolution({spectralResolution:0});
   const base=sea.profile,geometry=sea.water.geometry,spectral=sea.spectral;
   assert.equal(base,waterProfile('high'));
   assert.equal(base.triangles,401408);

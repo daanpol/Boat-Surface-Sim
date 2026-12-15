@@ -3,6 +3,9 @@
 // not offsets measured from the named vessels. All coordinates in metres.
 import * as T from 'three';
 import {yard} from './vessel.js';
+import {outfit} from './classic-outfit.js';
+import {deckHardware} from './classic-deck.js';
+import {sign,cursive} from './classic-lettering.js';
 import {makeDrive,bollardThrust} from './drives.js';
 
 const plans={
@@ -89,30 +92,6 @@ function form({lines,length,beam},wood){
   return {section,triangles:new Float32Array(triangles)};
 }
 
-// Block lettering follows the flare on either side. Each outline is
-// specified in a five-by-seven grid, so no font loader or DOM is needed.
-const glyphs={
-  A:['01110','10001','10001','11111','10001','10001','10001'],
-  P:['11110','10001','10001','11110','10000','10000','10000'],
-  C:['01111','10000','10000','10000','10000','10000','01111'],
-  H:['10001','10001','10001','11111','10001','10001','10001'],
-  E:['11111','10000','10000','11110','10000','10000','11111'],
-  3:['11110','00001','00001','01110','00001','00001','11110'],
-  6:['01111','10000','10000','11110','10001','10001','01110'],
-  8:['01110','10001','10001','01110','10001','10001','01110'],
-  9:['01110','10001','10001','01111','00001','00001','11110']
-};
-function lettering(quad,material,label,width,height,point){
-  const n=label.length*6-1;
-  const at=(x,y)=>point(width*(x/n-.5)+height*(.13-y*.26/7),height*(.5-y/7));
-  [...label].forEach((ch,i)=>glyphs[ch].forEach((row,j)=>{
-    for(const run of row.matchAll(/1+/g)){
-      const a=i*6+run.index,b=a+run[0].length;
-      quad(material,at(a,j),at(b,j),at(b,j+1),at(a,j+1),true);
-    }
-  }));
-}
-
 export function makeClassic(id){
   if(!Object.hasOwn(plans,id))throw Error('Unknown hull plan');
   const spec=plans[id];
@@ -122,17 +101,24 @@ export function makeClassic(id){
   group.name=name;
   const {section,triangles}=form(spec,wood),D=length/2;
   const {finish,geometry,box,tube,tubeLine:line,cylinder,quad,ribbon,build}=yard(group);
-  const silver=finish(0xd2e1e9,.15,.54),black=finish(0x0d1523,.29,.28);
-  const navy=finish(0x082746,.25,.13),white=finish(0xfffcf4,.22,.11);
-  const trim=finish(wood?0x38c8c0:apache?0xf09d42:race?0xff5523:0x25cbc2,.23,.14);
-  const paint=finish(wood?0x863411:apache?0x1261bd:race?0x182338:0x047f99,.23,.14);
-  const top=apache?finish(0xf3cb87,.25,.09):wood?paint:race?trim:white;
-  const leather=finish(wood?0xffefd7:apache?0xe8c083:race?0x2d3843:0xefefed,.65);
-  const textile=finish(wood?0x28bfb9:apache?0x125db8:race?0xef501e:0x72838a,.57);
-  const glass=finish(wood?0x7dcaba:0x406879,.13,.29,{transparent:true,opacity:race?.86:wood?.35:.55,depthWrite:false,side:race?T.FrontSide:T.DoubleSide});
-  const screen=finish(0x152a3a,.16,.3,{emissive:0x0f3040});
+  const coat=surface=>({surface});
+  const silver=finish(0xd8e3e5,.142,.74,coat('chrome')),black=finish(0x0b121e,.37,.11,coat('rubber'));
+  const navy=finish(0x072145,.21,.18,coat('paint')),white=finish(0xfffcf4,.22,.11,coat('paint'));
+  const trim=finish(wood?0x47c7b9:apache?0xf8ab4a:race?0xf14716:0x34d9c9,.23,.14,coat('paint'));
+  const paint=finish(wood?0x7d2f15:apache?0x12488e:race?0x1b2c40:0x006f83,.23,.14,coat(wood?'mahogany':'paint'));
+  const top=apache?finish(0xe5bb7d,.25,.09,coat('paint')):wood?paint:race?trim:white;
+  const leather=finish(wood?0xffeed6:apache?0xecd2a2:race?0x333e4b:0xf0f0ea,.56,0,coat('leather'));
+  const textile=finish(wood?0x23acac:apache?0x10437a:race?0xe3461e:0x566270,.59,0,coat('leather'));
+  const glass=finish(wood?0x6dbaba:0x304966,.12,.19,{transparent:true,opacity:race?.90:wood?.23:.50,
+    depthWrite:false,side:race?T.FrontSide:T.DoubleSide,surface:'glass'});
+  const screen=finish(0x13314a,.16,.3,{emissive:0x0f3040});
   const lights=[0xf83223,0x04c581].map(color=>finish(color,.2,0,{emissive:color,emissiveIntensity:.75}));
-  const timber=wood?[0xad491b,0x8f3713,0x963c16,0xbe5625,0xa14012].map(c=>finish(c,.26,.08)):[];
+  const timber=wood?[0x96401e,0x7d2b11,0x883318,0xaa5024,0x963b1b].map(c=>finish(c,.18,.065,coat('mahogany'))):[];
+  const hard=wood?timber[1]:finish(0x202731,.285,.23,coat('carbon'));
+  const red=finish(0xc52020,.24,.14,coat('paint'));
+  const alloy=finish(0x98a7ab,.28,.59,coat('alloy'));
+  const teak=wood?timber[2]:sport?finish(0xc29467,.53,.025,coat('teak')):hard;
+  const inset=finish(0x090d11,.7);
   const toe=wood?silver:black;
   const station=(z,s=1)=>section(z,s);
   const rail=(z,s,frac,dy=0)=>{
@@ -173,9 +159,25 @@ export function makeClassic(id){
     }
     tube(toe,fs.map(f=>f[5]),.021);
     tube(silver,fs.map(f=>f[6]),.013);
+    // Continue the waterline and planks across the stern. Split the end
+    // faces on the chine so the antifouling stops at the boot stripe.
     for(const z of [-D,D]){
-      const f=station(z,s);
-      for(let i=1;i<7;i++)quad(i<3?bottom:paint,f[7],f[i-1],f[i],f[7],s*z<0);
+      const f=station(z,s),flip=s*z<0;
+      const centre=p=>[0,p[1],z],root=centre(f[3]);
+      const band=(m,a,b)=>quad(m,centre(a),a,b,centre(b),flip);
+      for(let j=1;j<=3;j++)quad(bottom,root,f[j-1],f[j],root,flip);
+      const at=t=>blend(f[3],f[4],t);
+      if(wood){
+        band(white,f[3],at(.23));band(trim,at(.23),at(.352));
+        band(white,at(.352),at(.40));band(paint,at(.40),at(.48));band(timber[2],at(.48),f[4]);
+        for(let k=0;k<6;k++)band(timber[[2,4,0,2,4,1][k]],blend(f[4],f[5],k/6),blend(f[4],f[5],(k+1)/6));
+        if(z>0)line(silver,centre(at(.40)),at(.40),.012);
+      }else{
+        band(sport?white:paint,f[3],at(.31));band(trim,at(.31),at(.4));
+        band(paint,at(.4),f[4]);band(paint,f[4],f[5]);
+      }
+      band(wood?timber[1]:top,f[5],f[6]);band(top,f[6],f[7]);
+      if(z>0)line(silver,f[6],f[7],.012);
     }
     const hull=(z,h,extra=.007)=>{
       const f=station(z,s);
@@ -194,29 +196,58 @@ export function makeClassic(id){
       ribbon(m,shoulder,edge(1),s<0);
     };
     if(apache){
-      const shape=t=>.61-.36*Math.sin(t*pi*.96);
-      graphic(top,-5.7,D,shape,t=>.105*Math.sin(pi*t*.96));
-      graphic(white,-5.7,D,t=>shape(t)+.124*Math.sin(pi*t*.96),t=>.014);
-      graphic(navy,-5.7,D,t=>shape(t)-.139*Math.sin(pi*t*.96),t=>.017);
+      const shape=t=>.51-.30*Math.sin(t*pi*.94);
+      graphic(top,-5.7,D,shape,t=>.122*Math.sin(pi*t*.96));
+      graphic(white,-5.7,D,t=>shape(t)+.15*Math.sin(pi*t*.96),t=>.014);
+      graphic(navy,-5.7,D,t=>shape(t)-.162*Math.sin(pi*t*.96),t=>.017);
+      graphic(top,-5.6,D,()=>.866,()=>.041);
+      // A broken chevron fan separates the forward name from the team mark.
       for(let j=0;j<7;j++){
-        graphic(j%2?white:trim,1.15+j*.38,2.43+j*.38,t=>.87-t*.57,t=>.043*Math.sin(pi*t),.013);
+        const a=1.07+j*.297;
+        graphic([white,red,top][j%3],a,a+1.24,t=>.809-.57*t,t=>.083*Math.sin(pi*t),.013);
       }
-      lettering(quad,white,'APACHE',2.94,.36,(u,v)=>hull(-1.39-s*u,.622+v,.016));
-      graphic(white,4.52,5.63,()=>.57,()=>.298,.015);
-      lettering(quad,black,'69',.803,.468,(u,v)=>hull(5.075-s*u,.57+v,.025));
+      const title=offset=>(u,v)=>hull(-.96-s*u,.616+v,offset);
+      sign(quad,white,'WARPATH',3.76,.30,title(.018),.244,.24);
+      sign(quad,red,'WARPATH',3.76,.30,title(.024),.149,.24);
+      sign(quad,top,'TEAM',1.005,.076,(u,v)=>hull(4.865-s*u,.757+v,.016),.175);
+      sign(quad,white,'APACHE',2.12,.148,(u,v)=>hull(4.865-s*u,.594+v,.019),.207);
+      // Race identification panel follows the bow flare.
+      graphic(navy,-4.40,-3.18,()=>.56,()=>.322,.013);
+      graphic(white,-4.38,-3.20,()=>.56,()=>.294,.019);
+      sign(quad,navy,'69',.824,.394,(u,v)=>hull(-3.79-s*u,.56+v,.028),.212);
     }
     if(sport){
-      graphic(white,-2.36,D,t=>.69-.39*Math.sin(t*pi),t=>.119*Math.sin(pi*t));
-      graphic(trim,-2.37,D,t=>.71-.22*Math.sin(t*pi),t=>.043*Math.sin(pi*t));
-      tube(black,full(-2.10,D,z=>hull(z,.821,.01)),.017);
+      const flank=t=>.622-.295*Math.sin(t*pi);
+      graphic(white,-2.36,D,flank,t=>.14*Math.sin(pi*t));
+      graphic(trim,-2.37,D,t=>flank(t)+.176*Math.sin(pi*t),t=>.034*Math.sin(pi*t),.010);
+      graphic(navy,-2.35,D,t=>.222-.055*Math.sin(pi*t),t=>.096*Math.sin(pi*t),.013);
+      tube(black,full(-2.10,D,z=>hull(z,.846,.01)),.017);
+      sign(quad,silver,'SPORT',.766,.132,(u,v)=>hull(1.235-s*u,.676+v,.021),.19);
+      sign(quad,white,'19',.258,.134,(u,v)=>hull(1.235-s*(u+.596),.676+v,.021));
     }
     if(race){
-      graphic(trim,-5.33,D,t=>.55-.23*Math.sin(pi*t)+.07*Math.sin(2*pi*t),
-        t=>.215*t+.025);
-      graphic(white,-5.2,D,t=>.56-.178*Math.sin(pi*t)+.31*t,t=>.022);
-      for(let j=0;j<4;j++)graphic(black,2.18+.45*j,3.8+.45*j,t=>.74-.53*t,t=>.114*Math.sin(pi*t),.017);
-      graphic(black,-2.16,-.80,()=>.56,()=>.334,.015);
-      lettering(quad,white,'38',.84,.517,(u,v)=>hull(-1.48-s*u,.56+v,.025));
+      // A diagonal split climbs from the spray rail to the rear shoulder.
+      const dart=t=>.43-.222*Math.sin(pi*t)+.145*t;
+      graphic(trim,-5.33,D,dart,t=>.193*t+.028);
+      graphic(white,-5.20,D,t=>dart(t)+.261*t+.062,t=>.014);
+      graphic(black,-5.05,D,t=>dart(t)-.23*t-.032,t=>.018);
+      graphic(black,-3.91,-2.546,()=>.56,()=>.318,.015);
+      sign(quad,white,'38',.84,.439,(u,v)=>hull(-3.228-s*u,.56+v,.022),.199);
+      const badge=offset=>(u,v)=>hull(-.242-s*u,.637+v,offset);
+      sign(quad,black,'VORTEX',3.05,.25,badge(.018),.27,.33);
+      sign(quad,white,'VORTEX',3.05,.25,badge(.025),.177,.33);
+      for(let j=0;j<6;j++){
+        const a=1.513+.359*j;
+        graphic(j%3===0?white:j%3===1?black:navy,a,a+1.62,t=>.802-.538*t,t=>.085*Math.sin(pi*t),.017);
+      }
+      sign(quad,white,'OFFSHORE',1.30,.096,(u,v)=>hull(4.985-s*u,.602+v,.026),.17,.23);
+    }
+    if(wood){
+      for(const z of [-2.49,.62,2.77]){
+        for(const [m,r,gap] of [[silver,.037,.005],[inset,.023,.016]])
+          cylinder(m,hull(z,.819,gap),r,.019,[0,0,pi/2]);
+      }
+      cursive(tube,silver,(a,b)=>hull(3.127-s*a,.628+b,.025),.158);
     }
   }
   // Plan the deck independently of the sealed cap. On each hull a continuous
@@ -279,58 +310,10 @@ export function makeClassic(id){
     }
   }
   for(const s of sides){peel(s);deck(s);}
-  function wheel(x,y,z,r){
-    line(black,[x,y-.08,z-.22],[x,y,z],.044);
-    geometry(wood?leather:black,new T.TorusGeometry(r,.018,8,32),[x,y,z],[-.42,0,0]);
-    cylinder(silver,[x,y,z],.046,.048,[pi/2-.42,0,0]);
-    for(const a of [.18,pi-.18,1.5*pi])line(silver,[x,y,z],
-      [x+Math.cos(a)*r,y+Math.sin(a)*r*.91,z-Math.sin(a)*r*.41],.013);
-  }
-  function helmPanel(x,y,z,width){
-    box(wood?timber[1]:black,[x,y,z],[width,.41,.32],.052,[.15,0,0]);
-    const dials=apache?13:wood?7:4;
-    for(let i=0;i<dials;i++){
-      const dx=x+(i-(dials-1)/2)*(width-.19)/(dials-1);
-      const r=i===Math.floor(dials*.5)?.069:.047;
-      cylinder(silver,[dx,y+.079,z+.164],r,.021,[pi/2+.15,0,0]);
-      cylinder(wood?leather:screen,[dx,y+.075,z+.179],r*.8,.012,[pi/2+.15,0,0]);
-      line(wood?black:white,[dx,y+.075,z+.188],
-        [dx+Math.sin(i*1.52)*.028,y+.094,z+.19],.003);
-    }
-    const tx=x+width*.395;
-    for(let i=0;i<(sport?1:2);i++){
-      line(silver,[tx+.031*i,y-.14,z+.157],[tx+.031*i,y-.028,z+.28],.009);
-      cylinder(black,[tx+.031*i,y-.024,z+.28],.019,.025,[0,0,pi/2]);
-    }
-  }
-  function chair(x,z,y,width){
-    const w=width;
-    box(textile,[x,y,z],[w,.143,.527],.06);
-    box(leather,[x,y+.038,z-.028],[w*.866,.123,.493],.049);
-    box(textile,[x,y+.286,z+.23],[w,.65,.15],.073,[.13,0,0]);
-    box(leather,[x,y+.29,z+.167],[w*.81,.527,.127],.053,[.13,0,0]);
-    box(textile,[x,y+.643,z+.253],[w*.672,.176,.153],.058,[.13,0,0]);
-    for(const s of sides){
-      box(textile,[x+s*w*.43,y+.282,z+.043],[w*.154,.461,.322],.039,[.17,0,0]);
-      line(silver,[x+s*w*.31,sole,z],[x+s*w*.31,y-.059,z],.034);
-      line(silver,[x+s*w*.31,y+.4,z+.337],[x+s*w*.31,y+.46,z+.39],.011);
-    }
-    line(silver,[x-w*.31,y+.46,z+.39],[x+w*.31,y+.46,z+.39],.011);
-    for(let i=0;i<3;i++)box(textile,[x,y+.20+i*.073,z+.086+i*.01],[w*.64,.003,.009]);
-  }
-  function bench(x,y,z,width){
-    box(textile,[x,(sole+y)*.5,z],[width,y-sole,.467],.035);
-    box(leather,[x,y,z],[width,.136,.55],.058);
-    box(textile,[x,y+.216,z+.237],[width,.519,.136],.059,[.15,0,0]);
-    box(leather,[x,y+.198,z+.188],[width*.956,.37,.11],.051,[.15,0,0]);
-    line(textile,[x-width*.44,y+.079,z-.194],[x+width*.44,y+.079,z-.194],.008);
-    const n=Math.floor(width/.117);
-    for(let i=1;i<n;i++){
-      const p=x+(i/n-.5)*width;
-      line(textile,[p,y+.079,z-.235],[p,y+.079,z+.135],.003);
-      line(textile,[p,y+.071,z+.114],[p,y+.343,z+.155],.003);
-    }
-  }
+  const tools={finish,geometry,box,tube,tubeLine:line,cylinder,quad,ribbon};
+  const finishes={silver,black,leather,textile,hard,screen,red,trim,alloy,inset,white,teak,paint,top,navy};
+  const {wheel,helmPanel,chair,bench,ring}=outfit(tools,finishes,sole,{wood,sport,apache,race});
+  deckHardware(tools,finishes,{rail,sole,D,wood,sport,apache,race});
   // Wraparound screens follow elliptical rails in plan. Taper the wings
   // to the coaming behind each seat, leaving a clear centre walk-through
   // for the bowrider.
@@ -363,7 +346,11 @@ export function makeClassic(id){
   function transomPipes(x,y,z,r){
     for(const s of sides)for(const d of sides){
       const p=s*(x+d*r*1.19);
+      cylinder(black,[p,y,z+.012],r*1.25,.04,[pi/2,0,0]);
+      cylinder(alloy,[p,y,z+.023],r*1.21,.026,[pi/2,0,0]);
       cylinder(silver,[p,y,z+.065],r,.183,[pi/2,0,0]);
+      ring(silver,[p,y,z+.157],r*.896,r*.099);
+      ring(black,[p,y,z+.163],r*.786,r*.058);
       cylinder(black,[p,y,z+.160],r*.76,.012,[pi/2,0,0]);
     }
   }
@@ -380,7 +367,6 @@ export function makeClassic(id){
     windscreen(1.161,-1.23,.61,1.229,.516,.381,1.18);
     box(timber[2],[0,.917,-.857],[2.133,.65,.286],.048);
     helmPanel(-.53,1.115,-.646,1.021);wheel(-.57,1.09,-.265,.167);
-    box(silver,[.54,1.104,-.659],[.659,.035,.086],.016);
     for(const z of [.031,1.044]){
       if(z<1){bench(-.583,.78,z,.702);bench(.425,.78,z,1.17);}
       else bench(0,.765,z,1.92);
@@ -418,22 +404,6 @@ export function makeClassic(id){
     for(const x of [-.661,0,.661])chair(x,1.57,1.192,.634);
     hatch(-2.21,.86,.665);hatch(-4.116,.51,.405);
     transomPipes(.604,.894,D,.087);
-    for(const s of sides){
-      const x=.491*s;
-      box(top,[x,1.438,4.048],[.943,.138,3.21],.055,[.021,0,0]);
-      box(black,[x,1.542,4.09],[.781,.136,2.612],.065,[.018,0,0]);
-      box(paint,[x,1.656,4.128],[.73,.219,2.594],.103,[.018,0,0]);
-      box(black,[x,1.656,2.84],[.58,.12,.021],.009);
-      for(let j=-2;j<=2;j++)box(silver,[x+j*.087,1.65,2.823],[.011,.108,.015]);
-      for(let j=-2;j<=2;j++)box(black,[x,1.757,4.673+j*.088],[.50,.022,.042],.009,[.32,0,0]);
-      box(silver,[s*.886,.361,D+.244],[.323,.041,.508],.018,[.066,0,0]);
-      for(const d of sides){
-        const a=s*.886+d*.092;
-        line(silver,[a,.689,D],[a,.359,D+.294],.028);
-      }
-      line(black,[s*.946,1.43,2.51],[s*.954,2.257,2.701],.011);
-      cylinder(silver,[s*.946,1.479,2.51],.037,.076);
-    }
   }
   if(sport){
     // Bowrider with opening split screen, low forward lounge and a
@@ -466,7 +436,6 @@ export function makeClassic(id){
     bench(0,.758,1.607,1.564);
     box(textile,[0,.897,-1.943],[.684,.199,.277],.086);
     box(white,[0,.779,2.064],[1.572,.567,.265],.073);
-    box(leather,[0,1.007,2.324],[1.624,.162,.584],.069);
     wheel(.511,1.045,.033,.151);
   }
   if(race){
@@ -493,23 +462,41 @@ export function makeClassic(id){
       }
       for(const end of [0,cage.length-1]){
         const f=cage[end];
+        const mid=[0,f[0][1],f[0][2]];
+        quad(trim,mid,f[0],f[4],mid,end===0?s>0:s<0);
         for(let j=1;j<4;j++)quad(trim,f[4],f[j-1],f[j],f[4],end===0?s>0:s<0);
+      }
+      // Twin flush roof hatches and gilled carbon extractors. Project
+      // their outlines onto the same stations as the fastback panels.
+      const crown=(x,z,dy=.009)=>{
+        const i=rows.findIndex(a=>a[0]>=z);
+        const a=rows[i-1],b=rows[i],t=(z-a[0])/(b[0]-a[0]);
+        const [,w,y,h]=a.map((v,k)=>mix(v,b[k],t));
+        return [s*x,h-.019*(h-y)*x/(.623*w)+dy,z];
+      };
+      const path=(x,a,b,h)=>full(a,b,z=>crown(x,z,h),12);
+      const patch=(m,x1,x2,a,b,h)=>ribbon(m,path(x1,a,b,h),path(x2,a,b,h),s>0);
+      patch(black,.045,.528,1.04,1.785,.009);
+      patch(trim,.064,.509,1.059,1.766,.015);
+      line(alloy,crown(.119,1.529,.021),crown(.119,1.677,.021),.012);
+      for(const z of [1.209,1.62])line(silver,crown(.517,z-.057,.023),crown(.517,z+.057,.023),.013);
+      patch(hard,.006,.394,1.91,5.151,.009);
+      patch(white,.372,.393,1.92,5.151,.012);
+      patch(trim,.016,.046,1.92,5.151,.012);
+      patch(inset,.076,.336,2.273,3.456,.014);
+      for(let j=0;j<9;j++){
+        const z=2.3+j*.128;
+        quad(paint,crown(.066,z,.018),crown(.066,z+.083,.066),
+          crown(.347,z+.071,.059),crown(.347,z-.032,.018),s<0);
+        line(alloy,crown(.066,z+.083,.066),crown(.347,z+.071,.059),.005);
       }
       for(const j of [1,2,4])tube(black,cage.slice(1,j===4?5:7).map(f=>f[j]),.028);
       for(const i of [1,4,6])tube(black,cage[i].slice(1,i===6?3:5),.026);
       chair(s*.389,1.407,.933,.592);
-      const x=s*1.081;
-      box(black,[x,1.311,2.196],[.216,.223,1.178],.094,[.046,0,0]);
-      for(let j=0;j<8;j++)box(silver,[x,1.415-j*.006,1.861+j*.097],[.174,.018,.036],.008,[.23,0,0]);
-      box(black,[s*.679,1.254,4.671],[.721,.145,1.313],.071,[.049,0,0]);
-      for(let j=0;j<9;j++)box(trim,[s*.752,1.334-j*.005,4.228+j*.106],[.404,.034,.064],.015,[.34,0,0]);
-      box(black,[s*.526,1.229,5.363],[.089,.181,.252],.03,[.29,0,0]);
       line(black,[s*.893,1.684,.698],[s*1.134,1.732,.643],.023);
       box(trim,[s*1.183,1.73,.628],[.174,.077,.141],.032);
       box(silver,[s*1.183,1.73,.699],[.153,.062,.015],.007);
     }
-    box(trim,[0,1.338,5.402],[2.174,.069,.321],.033,[.15,0,0]);
-    box(black,[0,1.338,5.448],[1.687,.083,.237],.032,[.15,0,0]);
     helmPanel(0,1.411,.452,1.56);wheel(.39,1.39,.826,.151);
     hatch(-2.093,.931,.54);transomPipes(.769,.792,D,.077);
   }

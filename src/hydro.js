@@ -7,6 +7,7 @@
  * keeping the pressure and torque sums independent of the distance sailed.
  * Mesh winding must be outward. Wave velocity is measured in world axes.
  */
+import {HydroplaneFoils} from './foils.js';
 import {prepareBottom, depthLoads} from './grounding.js';
 import { Vector3, Quaternion } from 'three';
 
@@ -62,7 +63,7 @@ function rotate(q, omega, dt, out) {
 }
 
 export class Hydro {
-  constructor(triangles, {mass, cg, rho=1025, length, beam, height, inertia,grip=1}) {
+  constructor(triangles, {mass, cg, rho=1025, length, beam, height, inertia,grip=1,hydroplane}) {
     if (!triangles.length || triangles.length%9) throw new Error('Expected complete hull triangles.');
     if (![mass,rho,length,beam,height].every(x=>Number.isFinite(x) && x>0)
       || cg?.length !== 3 || !cg.every(Number.isFinite)) throw new Error('Invalid vessel mass, geometry or CG.');
@@ -72,6 +73,7 @@ export class Hydro {
     this.length = length;
     this.beam = beam;
     this.grip=grip;
+    if(hydroplane)this.foils=new HydroplaneFoils();
     this._heading=new Vector3();
     this._starboard=new Vector3();
     this._peakHistory=[];
@@ -167,6 +169,10 @@ export class Hydro {
 
   reset() {
     this._radiation?.reset();
+    if(this.foils){
+      this.foils.angle=0;
+      Object.assign(this.stats,{flapDeg:0,flapAlpha:0,flapLift:0,flapDrag:0,flapPitch:0});
+    }
     this.q.identity();
     this.pos.set(this.cg.x,this.cg.y-this._level,this.cg.z);
     this.v.set(0,0,0);
@@ -414,6 +420,9 @@ export class Hydro {
       if (v.d>s.draft) s.draft=v.d;
     }
     for (const f of this.faces) this._panel(f,dt);
+    // The thin turning plate displaces no pressure-shell volume. Its
+    // impulse shares the hull's dissipative energy limit on each substep.
+    this.foils?.water(this,sea);
     // At very low mass or high impact speeds an explicit drag impulse
     // can reverse the incident motion and add energy. For frozen water,
     // work(s) = -s*dt*lossRate + (s*dt)^2/2 (F²/m + T·I^-1·T).
@@ -425,6 +434,9 @@ export class Hydro {
     this.torque.addScaledVector(T,scale);
     s.friction*=scale; s.pressure*=scale; s.slamming*=scale;
     s.gripN*=scale;s.gripYaw*=scale;
+    if(this.foils){
+      s.finSide*=scale;s.finVertical*=scale;s.finYaw*=scale;s.finDrag*=scale;
+    }
     const invArea=s.sideArea>1e-9?1/s.sideArea:0;
     const vx=this.v.x-this._flowX*invArea,vz=this.v.z-this._flowZ*invArea;
     s.sway=vx*side.x+vz*side.z;

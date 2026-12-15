@@ -1,3 +1,4 @@
+import {canard} from './foils.js';
 import {Vector3, Quaternion, MathUtils} from 'three';
 const {clamp,lerp,degToRad}=MathUtils;
 
@@ -5,7 +6,7 @@ const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const dead=a=>Math.abs(a)<.14 ? 0 : (Math.abs(a)-.14)*Math.sign(a)/.86;
 export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view','Stern view'];
 const bindings={Space:'pause',KeyC:'camera',KeyG:'flyby',KeyV:'xray',KeyR:'reset',Period:'step',KeyB:'bucket',KeyH:'hud',KeyF:'full',KeyT:'hold',Slash:'help',Escape:'escape',KeyN:'neutral'};
-const controlKeys=new Set('KeyW KeyS KeyA KeyD KeyQ KeyE KeyZ KeyX ArrowLeft ArrowRight ArrowDown ArrowUp Equal Minus ShiftLeft PageUp PageDown'.split(' '));
+const controlKeys=new Set('KeyY KeyU KeyP KeyW KeyS KeyA KeyD KeyQ KeyE KeyZ KeyX ArrowLeft ArrowRight ArrowDown ArrowUp Equal Minus ShiftLeft PageUp PageDown'.split(' '));
 const panKeys=new Set(['KeyI','KeyJ','KeyK','KeyL']);
 export class Pilot{
   constructor(canvas,action,modal){
@@ -55,7 +56,10 @@ export class Pilot{
     this.focus=new Vector3();this.forward=new Vector3();this.here=new Vector3();
   }
   idle(){this.launch=false;this.keys.clear();this.held=null;Object.assign(this.input,{throttle:0,lateral:0,steer:0})}
-  clear(){this.idle();this.input.trim=this.input.bucket=0;this.snap=true;this.shot=null}
+  setFlap(angle){
+    this.flapTrim=this.input.flap=clamp(angle,-canard.limit,canard.limit);
+  }
+  clear(){this.idle();this.setFlap(0);this.input.trim=this.input.bucket=0;this.snap=true;this.shot=null}
   view(mode){
     this.mode=mode; this.yaw=mode===0?1.06:mode===4?Math.PI/2:mode===7?.98:mode===8?Math.PI-.52:mode===9?1.36:0;
     this.pitch=[.134,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.009][mode];
@@ -107,6 +111,13 @@ export class Pilot{
     a.throttle=lerp(a.throttle,this.held??throttle,1-Math.exp(-dt*5.2));
     if(Math.abs(a.throttle)<.002)a.throttle=0;
     a.lateral=clamp(value('KeyE')-value('KeyQ')+btn(5)-btn(4),-1,1);
+    if(this.hasFlap){
+      // Keyboard, touch and the slider set a held neutral position.
+      // Pulling the stick back adds nose-up authority, pushing lowers it.
+      this.setFlap(value('KeyP')?0:this.flapTrim+dt*21*(value('KeyU')-value('KeyY')));
+      const y=-axis(1);
+      a.flap=clamp(this.flapTrim-y*(canard.limit+Math.sign(y)*this.flapTrim),-canard.limit,canard.limit);
+    }
     a.trim=clamp(a.trim+dt*9*(value('KeyX')-value('KeyZ')+btn(12)-btn(13)),-15,25);
     a.steer=lerp(a.steer,steer,1-Math.exp(-dt*6.8));
   }
@@ -262,7 +273,11 @@ export class Pilot{
     const focusY=mode===0?lerp(.13,.73,MathUtils.smoothstep(this.pitch,-.32,.19)):mode===1?.93:mode===4?.46:mode===7?.14:.76;
     const focusZ=mode===0?.103:mode===7?.23*Math.cos(this.yaw)*MathUtils.smoothstep(this.distance,.35,1.):mode===4||mode===5?0:-.05;
     const aft=mode===0?lerp(.158,.238,MathUtils.smoothstep(aspect,.6,1.18)):.275;
-    focus.set(0,boat.height*lerp(focusY,mode===0?.47:.4,frame),L*lerp(focusZ,aft,frame));
+    // When orbiting the three-point hull from ahead, centre the canard
+    // and sponsons. The running wake is behind them from this viewpoint.
+    const bowView=mode===0&&boat.hydroplane?MathUtils.smoothstep(-Math.cos(this.yaw),-.15,.6):0;
+    const targetZ=lerp(lerp(focusZ,aft,frame),-.058,bowView);
+    focus.set(0,boat.height*lerp(lerp(focusY,mode===0?.47:.4,frame),.26,bowView),L*targetZ);
     if(mode===7){
       this.frameSpan=2*range/L*Math.tan(degToRad(fov*.5));
       focus.x+=L*this.panX;focus.y+=L*this.panY;focus.z+=L*this.panZ;

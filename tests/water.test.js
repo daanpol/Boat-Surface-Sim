@@ -103,7 +103,7 @@ test('Distant wave visibility and lagoon colour leave the physical surface and m
   assert.deepEqual(sea.sample(480,29,{}),{h:0,vx:0,vy:0,vz:0});
 });
 
-test('Live resolution switches preserve the horizon, pressure field and shader bindings',t=>{
+test('Live resolution switches with Auto spectra preserve the horizon, pressure field and shader bindings',t=>{
   const sea=new Ocean(new Scene()),wake=new Wake();
   const mat=sea.water.material,u=mat.uniforms;
   const response=sea.interaction.height;
@@ -114,7 +114,7 @@ test('Live resolution switches preserve the horizon, pressure field and shader b
     ['ultra',663552,.05,256,896,704],
     ['high',401408,.08,256,640,528]
   ]){
-    sea.setResolution({waterResolution});
+    sea.setResolution({waterResolution,spectralResolution:0});
     wake.update(0,{},sea,{});
     const geo=sea.water.geometry,pos=geo.attributes.position;
     const side=2*sea.profile.inner,centre=side*(side+2)/2;

@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {getFFT} from './fft.js';
+import {resolutionDefaults} from './water-resolution.js';
 
 // Retain the original 128² exports for callers that supply their own tiles.
 export const {reversal,inverse}=getFFT(128);
@@ -154,7 +155,7 @@ function createWorker(){
 }
 
 export class SpectralDetail{
-  constructor(size=256){
+  constructor(size=resolutionDefaults.spectralResolution){
     getFFT(size);
     this.size=size;
     this.ready=false;this.pending=false;

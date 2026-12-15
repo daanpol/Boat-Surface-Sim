@@ -100,8 +100,9 @@ function coefficient(texture,kx,ky,channel){
   return [real/(n*n),imag/(n*n)];
 }
 
-test('High detail adds a resolved octave while retaining the phases of shared modes',t=>{
-  const low=setup(t,128),high=setup(t);
+test('256² adds a resolved octave while retaining the phases of the default 128² grid',t=>{
+  const low=setup(t),high=setup(t,256);
+  assert.equal(low.size,128);
   assert.equal(high.size,256);
   low.update(.137);high.update(.137);
   for(const [name] of bands){

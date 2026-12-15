@@ -14,6 +14,7 @@ function samples(body){
     if(!seen.has(key)){out.push(new Vector3(x,y,z));seen.add(key)}
   };
   for(const p of body.vertices)add(p.lx,p.ly,p.lz);
+  for(const p of body.foils?.bottom??[])add(p.x,p.y,p.z);
   function divide(a,b,c,depth){
     if(depth>13||out.length>16000)return;
     const ab=a.distanceToSquared(b),bc=b.distanceToSquared(c),ca=c.distanceToSquared(a);

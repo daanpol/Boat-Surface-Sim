@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import {topsides,boarding,seating,lounger,fittings} from './aster-detail.js';
+import {helm} from './aster-helm.js';
+import {yardMaterial} from './marine-finish.js';
 import {toCreasedNormals} from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -94,7 +97,7 @@ export function makeHull() {
 export function yard(group) {
   const batches = new Map();
   function finish(color, roughness=.48, metalness=0, options={}) {
-    const m = new THREE.MeshStandardMaterial({color, roughness, metalness, side:THREE.DoubleSide, ...options});
+    const m = yardMaterial(color,roughness,metalness,{side:THREE.DoubleSide,...options});
     batches.set(m,{points:[],normals:[],faces:[]});
     return m;
   }
@@ -160,23 +163,26 @@ export function yard(group) {
 export function makeVessel() {
   const group = new THREE.Group();
   group.name = 'Sport cruiser 12';
-  const {finish,geometry,box,tube,tubeLine,cylinder,quad,ribbon,build}=yard(group);
-  const white=finish(0xfafaf5,.26,.06);
-  const navy=finish(0x10283e,.26,.28);
-  const graphite=finish(0x1a232b,.48,.18);
-  const boot=finish(0x121e2b,.54);
-  const silver=finish(0xc0ced4,.20,.50);
-  const black=finish(0x090f17,.26,.23);
-  const glass=finish(0x234356,.14,.43,{transparent:true,opacity:.83,depthWrite:false});
-  const cabinGlass=finish(0x142932,.16,.52);
-  const cream=finish(0xffefd4,.72);
-  const piping=finish(0xac9273,.65);
-  const saddle=finish(0xb0693a,.61);
-  const teak=[0xbc8350,0xcc9462,0xdfa76e,0xd29b62,0xc1895a].map(c=>finish(c,.58));
-  const caulk=finish(0x443425,.7);
+  const f=yard(group);
+  const {finish,box,tube,tubeLine,cylinder,quad,ribbon,build}=f;
+  const white=finish(0xf2eee6,.23,.09,{surface:'paint'});
+  const navy=finish(0x0b3042,.20,.27,{surface:'paint'});
+  const graphite=finish(0x242e34,.38,.16,{surface:'carbon'});
+  const boot=finish(0x101c26,.51);
+  const silver=finish(0xc0ced4,.17,.72,{surface:'chrome'});
+  const champagne=finish(0xdbaf76,.25,.58,{surface:'alloy'});
+  const black=finish(0x090f17,.33,.15,{surface:'rubber'});
+  const glass=finish(0x28485b,.10,.39,{surface:'glass',transparent:true,opacity:.58,depthWrite:false});
+  const cabinGlass=finish(0x102536,.13,.43,{surface:'glass'});
+  const cream=finish(0xf1dfc2,.68,0,{surface:'leather'});
+  const piping=finish(0xb69b77,.61);
+  const saddle=finish(0x9e4e25,.51,0,{surface:'leather'});
+  const teak=[0x9a6b45,0xaa7b50,0xbc8e5e,0xb48454,0x96653e].map(c=>finish(c,.5,0,{surface:'teak'}));
+  const caulk=finish(0x362b24,.7);
   const instrument=finish(0x173749,.26,.14,{emissive:0x0d3a53});
   const light=finish(0xfff0cc,.4,0,{emissive:0xd9a26c});
   const navLights=[finish(0xfb4a32,.3,.2,{emissive:0xff3120}),finish(0x11df99,.3,.2,{emissive:0x10ac58})];
+  const m={white,navy,graphite,boot,silver,champagne,black,cabinGlass,cream,piping,saddle,teak,caulk,instrument,light};
   const pi=Math.PI;
   const zs = grid.slice(1).flatMap((z,i)=>[grid[i],mix(grid[i],z,.5)]).concat(6);
   const at = (z,dx=0,dy=0,s=1) => {
@@ -197,41 +203,7 @@ export function makeVessel() {
   // Hull paint follows the shaped panels. Sheer trim and boot stripe continue
   // around the transom. Side windows are mapped onto the flared topsides.
   for(const s of [-1,1]) {
-    const frames=zs.map(z=>frame(z,s));
-    const strip=(material,i,from=0,to=1) =>
-      ribbon(material,frames.map(f=>blend(f[i],f[i+1],from)),frames.map(f=>blend(f[i],f[i+1],to)),s<0);
-    strip(boot,0); strip(boot,1); strip(navy,2);
-    strip(navy,3,0,.79); strip(silver,3,.79,.825); strip(navy,3,.825,1);
-    strip(white,4); strip(white,5); strip(white,6);
-    tube(silver,frames.map(f=>f[5]),.021);
-    tube(black,frames.map(f=>blend(f[4],f[5],.923)),.016);
-    for(const z of [-6,6]) {
-      const f=frame(z,s);
-      for(let j=1;j<8;j++){
-        quad(j<3?boot:j<5?navy:white,f[8],f[j-1],f[j],f[8],s*z<0);
-      }
-    }
-    // Long tapered hull glazing with a narrow polished reveal.
-    const facet=(z,t,d)=>{
-      const f=frame(z,s);
-      const p=blend(f[4],f[5],t);
-      p[0]+=s*d;
-      return p;
-    };
-    const lower=[],upper=[];
-    for(let i=0;i<=42;i++) {
-      const u=i/42, z=mix(-4.14,.36,u);
-      const h=.214*(1-Math.pow(Math.abs(2*u-1),5))**.45;
-      const y=.44+.17*Math.pow(1-u,2);
-      lower.push(facet(z,y-h,.012));
-      upper.push(facet(z,y+h,.012));
-    }
-    ribbon(cabinGlass,lower,upper,s<0);
-    tube(silver,lower,.011); tube(silver,upper,.011);
-    for (const i of [12,25,34]) tubeLine(black,lower[i],upper[i],.023);
-    const aftBand=(t,d) => seq(20,u=>facet(mix(3.54,5.25,u),.37+t*Math.sin(u*pi)**.48,d));
-    ribbon(graphite,aftBand(-.245,.009),aftBand(.245,.009),s<0);
-    for(const t of [-.135,0,.135]) tube(silver,aftBand(t,.019).slice(2,-2),.011);
+    topsides(f,m,frame,zs,s);
     // Outer coaming, broad forward deck, and lowered cockpit.
     const deckPoint=(z,ratio,offset=0)=>{
       const [b,,,h]=station(z);
@@ -268,15 +240,8 @@ export function makeVessel() {
   box(black,[0,1.865,-4.40],[1.01,.035,.94],.016,[.066,0,0]);
   box(cabinGlass,[0,1.882,-4.40],[.95,.024,.88],.011,[.066,0,0]);
   for (const x of [-.34,.34]) box(silver,[x,1.926,-4.82],[.14,.025,.06],.010);
-  box(silver,[0,1.927,-5.62],[.16,.045,.58],.016);
-  cylinder(silver,[0,1.981,-5.52],.075,.072);
-  // Raised upholstered bow lounger, following the slope of the sheer.
-  for (const s of [-1,1]) {
-    box(piping,[s*.46,1.785,-2.61],[.906,.103,1.88],.045,[.06,0,0]);
-    box(cream,[s*.46,1.846,-2.61],[.902,.156,1.875],.076,[.06,0,0]);
-    box(cream,[s*.46,1.934,-1.98],[.804,.16,.36],.077,[.22,0,0]);
-    tubeLine(saddle,[s*.817,1.975,-3.40],[s*.817,1.883,-1.83],.008);
-  }
+  fittings(f,m);
+  for(const s of [-1,1])lounger(f,m,s*.46,1.825,-2.61,.906,1.88,.06,true);
   // Transom, boarding stairs, swim platform and nonslip teak inlays.
   box(navy,[0,.687,6.001],[2.65,.414,.034],.014);
   box(white,[0,.905,6.003],[2.70,.070,.042],.018);
@@ -289,11 +254,9 @@ export function makeVessel() {
     plankFloor(s*1.168,1.219,5.461,.487,.306,6);
     box(white,[s*1.175,1.25,4.881],[.554,.322,.65],.055);
     plankFloor(s*1.175,1.414,4.881,.487,.57,6);
-    box(graphite,[s*.671,1.245,5.498],[.235,.072,.044],.018);
-    box(light,[s*.671,1.245,5.523],[.172,.028,.012],.006);
-    tube(silver,[[s*.99,1.515,4.79],[s*.99,1.655,4.84],[s*.99,1.653,5.09],[s*.99,1.425,5.347]],.022);
     cleat(s*1.237,.97,5.765);
   }
+  boarding(f,m);
   // Cockpit sole, side shelves and rear sunbed over the engine bay.
   plankFloor(0,1.109,1.92,2.794,6.12,34);
   for(const s of [-1,1]) {
@@ -304,54 +267,31 @@ export function makeVessel() {
       cylinder(silver,[s*1.295,1.662,z],.057,.016);
       cylinder(black,[s*1.295,1.674,z],.043,.010);
     }
-    for(const z of [.66,2.39,4.12]) {
-      cylinder(silver,[s*1.164,1.37,z],.079,.024,[0,0,pi/2]);
-      cylinder(graphite,[s*1.148,1.37,z],.065,.017,[0,0,pi/2]);
-    }
   }
   box(white,[0,1.372,4.123],[2.085,.572,1.867],.088);
   box(graphite,[0,1.65,4.105],[2.048,.097,1.816],.045);
-  for(let i=-1;i<=1;i++) {
-    const x=i*.677;
-    box(saddle,[x,1.716,4.108],[.671,.081,1.808],.038);
-    box(cream,[x,1.785,4.108],[.667,.156,1.798],.074);
-    box(cream,[x,1.892,3.589],[.66,.159,.417],.075,[.16,0,0]);
-    for(const f of [-1,1]) tubeLine(piping,[x+f*.267,1.861,3.79],[x+f*.267,1.861,4.895],.006);
-  }
+  for(let i=-1;i<=1;i++)lounger(f,m,i*.679,1.774,4.113,.671,1.792,0,false);
   // Aft settee and cantilever table.
   box(white,[0,1.297,2.943],[2.247,.355,.724],.075);
   for(let i=-1;i<=1;i++) {
-    const x=i*.73;
-    box(cream,[x,1.5,2.945],[.721,.173,.66],.077);
-    box(saddle,[x,1.764,3.25],[.726,.614,.203],.075,[.156,0,0]);
-    box(cream,[x,1.779,3.181],[.708,.546,.211],.095,[.156,0,0]);
+    const x=i*.688;
+    box(cream,[x,1.5,2.945],[.681,.173,.66],.077);
+    box(saddle,[x,1.764,3.25],[.685,.614,.203],.075,[.156,0,0]);
+    box(cream,[x,1.779,3.181],[.649,.546,.211],.095,[.156,0,0]);
+    for(let n=0;n<5;n++)tubeLine(piping,[x-.221,1.635+n*.061,3.045+n*.0096],[x+.221,1.635+n*.061,3.045+n*.0096],.004);
+    box(navy,[x,1.325,2.588],[.591,.184,.023],.011);
+    box(silver,[x,1.355,2.57],[.11,.018,.024],.008);
   }
   cylinder(silver,[-.42,1.41,2.066],.061,.62);
   cylinder(silver,[-.42,1.125,2.066],.128,.051);
-  box(silver,[-.42,1.73,2.066],[1.047,.062,.589],.031);
+  box(silver,[-.42,1.73,2.066],[1.047,.062,.589],.029);
   box(teak[1],[-.42,1.765,2.066],[1.021,.028,.577],.013);
   for(let j=-2;j<=2;j++)box(caulk,[-.42+j*.183,1.78,2.066],[.005,.004,.535]);
   for(const x of [-.812,-.035]) {
     cylinder(silver,[x,1.789,2.189],.06,.023);
     cylinder(graphite,[x,1.804,2.189],.049,.011);
   }
-  // Adjustable-looking sport bolsters with leather back shells.
-  for(const x of [-.587,.587]) {
-    cylinder(silver,[x,1.128,.858],.215,.041);
-    cylinder(silver,[x,1.352,.858],.091,.411);
-    box(graphite,[x,1.564,.858],[.553,.103,.615],.044);
-    box(cream,[x,1.651,.814],[.649,.186,.642],.085);
-    box(saddle,[x,1.896,1.126],[.667,.766,.174],.08,[.134,0,0]);
-    box(cream,[x,1.923,1.069],[.514,.641,.148],.066,[.134,0,0]);
-    box(cream,[x,2.273,1.137],[.45,.214,.23],.078,[.081,0,0]);
-    for(const s of [-1,1]) {
-      box(cream,[x+s*.278,1.938,1.022],[.112,.605,.278],.055,[.151,0,0]);
-      box(cream,[x+s*.321,1.82,.794],[.095,.111,.535],.047);
-      tubeLine(silver,[x+s*.214,2.086,1.252],[x+s*.214,1.916,1.233],.012);
-    }
-    tubeLine(silver,[x-.214,2.086,1.252],[x+.214,2.086,1.252],.012);
-    for(let i=0;i<4;i++) box(piping,[x,1.788+i*.089,.976+i*.012],[.404,.005,.009]);
-  }
+  seating(f,m);
   // Helm and companion console. Starboard wheel is tilted aft.
   // The console follows the glazing in plan so its corners stay inside glass.
   for(const s of [-1,1]) {
@@ -373,51 +313,51 @@ export function makeVessel() {
   cylinder(black,[0,2.068,-.558],.111,.05);
   cylinder(silver,[0,2.095,-.558],.094,.019);
   cylinder(instrument,[0,2.107,-.558],.085,.011);
-  box(black,[.64,1.931,-.171],[1.028,.413,.225],.091,[.44,0,0]);
-  for(const x of [.417,.864]){
-    box(silver,[x,1.953,-.05],[.398,.267,.047],.022,[.44,0,0]);
-    box(instrument,[x,1.945,-.025],[.355,.225,.028],.013,[.44,0,0]);
-    for(const j of [-1,0,1]) box(light,[x+j*.046,1.823,-.069],[.024,.012,.014]);
-  }
-  const wheel=[.617,1.898,.218];
-  tubeLine(graphite,[.617,1.77,-.155],wheel,.055);
-  geometry(black,new THREE.TorusGeometry(.181,.021,7,30),wheel,[-.49,0,0]);
-  cylinder(silver,wheel,.051,.056,[pi/2-.49,0,0]);
-  for(const angle of [pi*.079,pi*.921,-pi/2]) tubeLine(silver,wheel,
-    [wheel[0]+Math.cos(angle)*.18,wheel[1]+Math.sin(angle)*.158,wheel[2]-Math.sin(angle)*.085],.015);
-  box(silver,[1.064,1.682,-.008],[.194,.118,.254],.05);
-  for(const x of [1.029,1.1]){
-    tubeLine(silver,[x,1.712,.082],[x,1.878,.116],.013);
-    box(black,[x,1.881,.122],[.062,.081,.099],.03);
-  }
-  box(teak[1],[-.65,1.812,-.063],[1.082,.159,.079],.032);
-  tube(silver,[[-1.056,1.807,-.048],[-1.026,1.807,.041],[-.365,1.807,.041],[-.323,1.807,-.048]],.023);
+  const updateInstruments=helm(group,f,m);
   // Raked wraparound windshield. The trailing edges taper down and aft.
   for(const s of [-1,1]) {
     const low=[], high=[];
     for(let k=0;k<=24;k++){
       const a=k*pi/48;
-      low.push([s*1.521*Math.sin(a),1.904-.211*(1-Math.cos(a)),-1.511+1.182*(1-Math.cos(a))]);
-      high.push([s*1.346*Math.sin(a),2.639-.218*(1-Math.cos(a)),-.637+1.19*(1-Math.cos(a))]);
+      low.push([s*1.514*Math.sin(a),1.908-.211*(1-Math.cos(a)),-1.535+1.182*(1-Math.cos(a))]);
+      high.push([s*1.322*Math.sin(a),2.675-.163*(1-Math.cos(a)),-.586+1.195*(1-Math.cos(a))]);
     }
     for(let k=1;k<=16;k++){
       const t=k/16;
-      low.push([s*(1.521-.096*t*t),1.693-.102*t,mix(-.329,2.359,t)]);
-      high.push([s*(1.346+.063*t),2.421-.755*t**1.46,mix(.553,2.359,t)]);
+      low.push([s*(1.514-.067*t*t),1.697-.133*t,mix(-.353,2.77,t)]);
+      high.push([s*(1.322+.113*t),2.512-.883*t**1.57-.26*t*(1-t),mix(.609,2.77,t)]);
     }
-    const skirt=low.map(([x,y,z],i)=>[x*1.007,Math.min(y-.06,station(z)[3]-.043),z-.021]);
+    const skirt=low.map(([x,y,z])=>[x*1.007,Math.min(y-.06,station(z)[3]-.043),z-.021]);
     ribbon(white,skirt,low,s<0);
-    ribbon(black,low,low.map((p,i)=>blend(p,high[i],.13)),s<0);
-    ribbon(glass,low.map((p,i)=>blend(p,high[i],.13)),high,s<0);
-    tube(black,high,.035,8);
-    tube(silver,high.map(([x,y,z])=>[x,y+.023,z]),.018);
-    tube(black,low,.038);
-    for(const i of [19,26,40]) tubeLine(black,low[i],high[i],.025);
-    tubeLine(silver,low[26],high[26],.016);
+    const seal=low.map((p,i)=>blend(p,high[i],.105));
+    ribbon(black,low,seal,s<0);
+    ribbon(glass,seal.slice(0,35),high.slice(0,35),s<0);
+    ribbon(navy,seal.slice(34),high.slice(34),s<0);
+    tube(black,high,.032,8);
+    tube(silver,high.map(([x,y,z])=>[x,y+.023,z]),.017);
+    tube(black,low,.032);
+    tube(champagne,seal.map(([x,y,z])=>[x*1.009,y,z-.006]),.005,5);
+    for(const i of [19,26,34,40])tubeLine(black,low[i],high[i],.022);
+    tubeLine(silver,low[34],high[34],.024);
+    // Offset triangular A-pillar around the wraparound glass.
+    const corners=[low[25],low[27],high[26],high[25]];
+    const surface=([x,y,z])=>[x+s*.021,y,z];
+    quad(navy,...corners.map(surface),s<0);
+    tubeLine(silver,surface(low[25]),surface(high[25]),.013);
+    for(const i of [35,36,37]){
+      const end=blend(low[i],high[i],.81),start=blend(low[i],high[i],.34);
+      tubeLine(champagne,surface(start),surface(end),.007);
+    }
+    const blade=t=>{
+      const [x,y,z]=blend(low[9],high[9],t);
+      return [x+s*.018,y+.011,z-.018];
+    };
     const hinge=blend(low[5],high[5],.081);
-    const blade=blend(low[9],high[9],.694);
-    tubeLine(black,hinge,blade,.010);
-    tubeLine(black,blend(low[9],high[9],.28),blend(low[9],high[9],.87),.013);
+    const corner=blade(.541);
+    cylinder(graphite,hinge,.026,.067,[1.03,0,0]);
+    tube(black,[hinge,[hinge[0]+s*.077,hinge[1]+.117,hinge[2]+.057],corner],.009);
+    tubeLine(black,blade(.225),blade(.827),.011);
+    tubeLine(silver,[corner[0],corner[1]+.007,corner[2]-.01],blade(.7),.005);
   }
   build();
   const deckLamp=new THREE.PointLight(0xffb875,0,3.8,2);
@@ -430,5 +370,5 @@ export function makeVessel() {
     light.emissiveIntensity=1+2*amount;
     for(const lamp of navLights)lamp.emissiveIntensity=1+4*amount;
   };
-  return {group,lightsAtDusk,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9};
+  return {group,lightsAtDusk,updateInstruments,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9};
 }

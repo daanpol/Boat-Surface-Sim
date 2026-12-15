@@ -13,7 +13,8 @@ function casterFaces(root){
   const parts=[];
   let faces=0;
   root.traverseVisible(mesh=>{
-    if(!mesh.isMesh||!mesh.castShadow||mesh.isSkinnedMesh||mesh.isBatchedMesh||faces>maxFaces)return;
+    // An articulated canard must follow the live planar capture.
+    if(mesh.userData?.canard||!mesh.isMesh||!mesh.castShadow||mesh.isSkinnedMesh||mesh.isBatchedMesh||faces>maxFaces)return;
     const {index,attributes:{position},groups,drawRange}=mesh.geometry;
     if(!position)return;
     const count=mesh.isInstancedMesh?mesh.count:1;

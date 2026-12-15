@@ -12,7 +12,7 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 @media(min-width:1000px){body.editing #gauge{visibility:hidden}body.editing #metrics{left:60%}}
 @media(max-height:745px){:root{--top:56px;--pad:16px}#rail button{height:55px}#hud{bottom:42px}#gauge{width:158px;height:123px}#gauge strong{font-size:35px}#compass{width:127px;height:127px}#metrics{bottom:25px}footer{height:40px}}
 @media(max-width:1100px){#metrics>div{padding:0 17px;min-width:95px}#help span{display:none}#gauge{width:158px;height:122px}#gauge strong{font-size:35px}#compass{width:133px;height:133px}#metrics b{font-size:22px}#name{max-width:12vw}#panel{max-height:calc(100% - var(--top) - var(--pad) - 112px)}.editing #metrics,.editing #gauge{visibility:hidden}}
-@media(max-width:880px){:root{--top:56px;--pad:12px;--edge:14px}#brand{font-size:17px;gap:6px}#brand svg{width:27px}.left>.divide{margin-left:9px}#project{font-size:12px;padding:0 3px}.right{gap:0}#import{padding:0 10px}#metrics>div{padding:0 12px;min-width:78px}#metrics>div:nth-child(5),footer span:nth-child(3){display:none}#rail{width:64px}#rail button{font-size:10px;height:54px}#rail svg{width:19px}#panel{left:86px}#skybar button{font-size:11px;padding:0 10px}#skybar .row{gap:5px}#gauge{width:130px;height:101px}#gauge strong{font-size:29px}#compass{width:114px;height:114px}#hdg{font-size:16px}#hud{bottom:49px}#metrics{bottom:26px}#metrics b{font-size:19px}#metrics label{font-size:9px}}
+@media(max-width:880px){:root{--top:56px;--pad:12px;--edge:14px}#brand{font-size:17px;gap:6px}#brand svg{width:27px}.left>.divide{margin-left:9px}#project{font-size:12px;padding:0 3px}.right{gap:0}#import{padding:0 10px}#metrics>div{padding:0 12px;min-width:78px}#metrics>div:nth-of-type(4),footer span:nth-child(3){display:none}#rail{width:64px}#rail button{font-size:10px;height:54px}#rail svg{width:19px}#panel{left:86px}#skybar button{font-size:11px;padding:0 10px}#skybar .row{gap:5px}#gauge{width:130px;height:101px}#gauge strong{font-size:29px}#compass{width:114px;height:114px}#hdg{font-size:16px}#hud{bottom:49px}#metrics{bottom:26px}#metrics b{font-size:19px}#metrics label{font-size:9px}}
 @media(max-width:690px){#transport .time,#step,#help span,#import span,#name+.i,.left .divide,#conditions .divide,#dayIcon,#tod,#full,#cameraName,#xray span,footer span:nth-child(4),footer span:nth-child(5),#metrics>div:first-of-type{display:none}#brand{font-size:0;gap:0}#project{margin-left:6px}#name{max-width:18vw}#hud{bottom:19px}#gauge{width:100px;height:78px}#gauge strong{font-size:22px}#gauge small{font-size:9px}#gauge #gear{font-size:8px}#compass{width:80px;height:80px}#hdg{font-size:12px}#metrics>div{min-width:48px;padding:0 7px}#metrics{bottom:22px}#metrics b,#metrics em{font-size:14px}#metrics label{font-size:8px}#skybar button{height:36px}#panel{width:calc(100vw - 95px);max-height:calc(100dvh - 140px);top:115px}#rail{top:42%;width:57px}#rail button{font-size:9px}#fade{background:linear-gradient(to top,#081927ef,transparent 170px)}footer{display:none}#notice{bottom:97px}#warning{top:112px}#content{padding:13px}.helpgrid,.loadrow .field{font-size:10px}#transport .icon{width:29px}#speed{padding:0 4px;gap:3px}}
 @media(max-height:540px){#rail{top:56%;width:53px}#rail button{height:36px;font-size:0;gap:0}#panel{left:77px;max-height:calc(100dvh - 72px);top:62px}#hud{bottom:4px}#skybar{top:calc(var(--top) + 6px)}footer{display:none}#gauge,#compass{transform:scale(.7);transform-origin:bottom}#metrics{bottom:22px}#metrics b{font-size:17px}#fade{background:linear-gradient(to top,#07192acf,transparent 130px)}}
 @media(min-width:1101px) and (max-width:1310px){
@@ -31,7 +31,10 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
  #touch .row{gap:7px}
 }
 @media(any-pointer:coarse) and (min-width:691px){
- body:not(.editing):not(.hidehud) #touch{bottom:170px}
+ body:not(.editing):not(.hidehud) #touch{bottom:186px}
+}
+@media(any-pointer:coarse) and (min-width:1101px){
+ body:not(.editing):not(.hidehud) #touch{bottom:226px}
 }
 @media(any-pointer:coarse) and (max-height:540px){
  body:not(.editing):not(.hidehud) #touch{bottom:32px}
@@ -286,3 +289,18 @@ dialog:has(#fleet){width:min(856px,96vw)}
 }
 
 #seaStates button{flex:1 1 auto;padding-inline:3px;white-space:nowrap}
+
+/* The canard can be operated while steering. The angle doubles as a
+   centre button on touch devices. Keep it clear of the throttle pads. */
+#flapControl:not([hidden]){position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 50px);display:flex;align-items:center;gap:10px;padding:3px 12px;border:1px solid #d5e7ee40;border-radius:8px;white-space:nowrap;pointer-events:auto;background:#091724e6;font:500 12px Plex,monospace}
+#metrics #flapControl label{margin:0;color:#dfe9f3;font-family:Inter,sans-serif}
+#flapRange{width:125px;height:26px;margin:0;accent-color:var(--a);cursor:pointer;touch-action:none}
+#flapAngle{min-width:59px;font:inherit;color:var(--a);background:#5ad8c41c;border-radius:5px;height:26px}
+#flapLoad{text-align:right;min-width:64px}
+@media(max-width:690px),(max-height:540px){
+ #flapControl:not([hidden]){gap:6px;font-size:10px;padding:1px 6px;bottom:calc(100% + 31px)}
+ #flapRange{width:90px}#flapAngle{min-width:46px}#flapLoad{min-width:48px}
+}
+@media(any-pointer:coarse) and (max-width:570px) and (min-height:541px){
+ body:has(#flapControl:not([hidden])):not(.editing):not(.hidehud) #touch{bottom:151px}
+}

@@ -15,7 +15,7 @@ try{
   const frame=async(level,n,active=true)=>{
     const water=await capture();
     const segments={standard:288,high:448,ultra:576}[level];
-    const spectral=level==='standard'?128:256;
+    const spectral=128;
     assert.equal(water.triangles,2*segments*segments);
     for(const k of ['swellMap','windMap','capillaryMap'])
       assert.deepEqual(water[k],[spectral,spectral],k);
@@ -54,6 +54,7 @@ try{
   await click('#play');
   await click('#options');
   assert.equal(await page.inputValue('#waterResolution'),'high');
+  assert.equal(await page.inputValue('#spectralResolution'),'128');
   assert.equal(await page.inputValue('#wakeResolution'),'256');
   const start=await grid(256);
   assert.ok(start.detail>256,'The fine wake must resolve independent structure between coarse grid points');
@@ -80,12 +81,14 @@ try{
   const bytes=await download(()=>page.getByRole('button',{name:'Save project',exact:true}).click());
   const files=unzipSync(bytes),config=JSON.parse(strFromU8(files['keel.json']));
   assert.equal(config.env.waterResolution,'ultra');
+  assert.equal(config.env.spectralResolution,128);
   assert.equal(config.env.wakeResolution,256);
   const load=async(buffer,name,level,n)=>{
     await page.setInputFiles('#load',{name:'resolution.keel',mimeType:'application/octet-stream',buffer:Buffer.from(buffer)});
     await page.waitForFunction(v=>document.getElementById('name').textContent===v,name,{polling:100});
     await click('#options');
     assert.equal(await page.inputValue('#waterResolution'),level);
+    assert.equal(await page.inputValue('#spectralResolution'),'128');
     assert.equal(await page.inputValue('#wakeResolution'),String(n));
     await frame(level,n,false);
   };

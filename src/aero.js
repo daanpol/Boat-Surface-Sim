@@ -1,3 +1,4 @@
+import {GroundEffect} from './ground-effect.js';
 import {Box3, Matrix4, Vector3} from 'three';
 
 // Approximate air resistance from two body-fixed silhouettes. Rasterise once
@@ -11,7 +12,8 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 function partsOf(boat){
   const parts=[],bounds=new Box3(),box=new Box3();
   function visit(o,parent){
-    if(!o.visible && o!==boat.group)return;
+    // A rotating canard has its own moving airfoil force.
+    if(o.userData?.canard||(!o.visible && o!==boat.group))return;
     if(o.matrixAutoUpdate)o.updateMatrix();
     const m=new Matrix4().multiplyMatrices(parent,o.matrix);
     if(o.isMesh&&o.geometry?.attributes.position){
@@ -119,6 +121,7 @@ function silhouettes(boat){
 
 export class WindLoad {
   constructor(boat){
+    if(boat.tunnel)this.tunnel=new GroundEffect(boat.tunnel);
     const p=silhouettes(boat);
     this.front=p.front;this.side=p.side;
     this.width=boat.beam;this.length=boat.length;
@@ -229,6 +232,8 @@ export class WindLoad {
       this._load(body,this.front,false,head,tail,beam,h,t);
       this._load(body,this.side,true,head,tail,beam,h,t);
     }
+    this.tunnel?.apply(body,env,sea,this.rel,F,T);
+    body.foils?.air(body,env,sea,F,T);
     s.airForward=-F.dot(a);s.airSide=F.dot(r);
     s.airYaw=-T.y;s.airHeel=-T.dot(a);
     if(out){out.force.add(F);out.torque.add(T)}

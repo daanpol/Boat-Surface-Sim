@@ -15,7 +15,7 @@ const number = (d,key,name,step,min,max) =>
 const slider = (d,key,label,min,max,step) =>
   `<label class="slider"><span>${label}<output></output></span><input aria-label="${label}" type="range" min="${min}" max="${max}" step="${step}" data-slider="${key}" value="${key==='bucket'?d[key]*100:Number(d[key])}"></label>`;
 
-export function drivesEditor({boat,body,items,drives,notify}) {
+export function drivesEditor({boat,body,items,drives,notify,pilot}) {
   const panel = document.getElementById('editor');
   const get = selector => panel.querySelector(selector);
   const posLimit = Math.max(100,boat.length*4,boat.beam*4);
@@ -64,9 +64,18 @@ export function drivesEditor({boat,body,items,drives,notify}) {
     drives.select(d ? index : -1);
     frame = null;
     panel.innerHTML = `
+      ${body.foils?`<div class="split"><h3>Front flap</h3><button class="soft" id="centreWing">Centre</button></div>
+        <label class="slider"><span>Nose down / up<output id="wingDeg"></output></span>
+          <input type="range" min="-15" max="15" step=".1" value="${pilot.input.flap}" id="wingAngle" aria-label="Front flap angle"></label>
+        <p>Y lowers the nose. U raises it. P centres the flap. Pull back on the left stick for lift. The port skid fin adds grip in left turns.</p>
+        <p id="wingForce"></p><hr>`:''}
       <div class="row"><select aria-label="Drive type" data-kind>
         ${Object.entries(names).map(([v,n])=>`<option value="${v}" ${v===toAdd?'selected':''}>${n}</option>`).join('')}
       </select><button class="primary" data-add>${plus}Add</button></div>`;
+    if(body.foils){
+      get('#wingAngle').oninput=e=>pilot.setFlap(e.target.valueAsNumber);
+      get('#centreWing').onclick=()=>pilot.setFlap(0);
+    }
     panel.scrollTop = 0;
     get('[data-kind]').onchange = e => { toAdd=e.target.value; };
     get('[data-add]').onclick = () => insert(newDrive(toAdd));
@@ -121,6 +130,8 @@ export function drivesEditor({boat,body,items,drives,notify}) {
         `<div class="grid2">${number(d,'width','Width (m)',0.01,0.01,posLimit)}${number(d,'chord','Chord (m)',0.01,0.01,posLimit)}</div>${slider(d,'trim','Plate angle',-30,45,0.1)}` :
         `${electric?heading:steering}
         ${electric ? '' : jet ? slider(d,'bucket','Reverse bucket',0,100,0.1) : shaft ? slider(d,'trim','Shaft angle',-35,0,0.1) : slider(d,'trim','Trim offset',-20,45,0.1)}`}
+      ${body.foils&&d.type==='arneson'?`<div>${slider({finBias:d.finBias??0},'finBias','Fin compensation',0,3,.01)}
+        <p>Maximum starboard offset to balance port fin drag. It builds with speed and immersion and fades at full helm. Set zero for direct steering.</p></div>`:''}
       ${hasLeg(d)?`<div class="grid2">${number(d,'legArea',shaft?'Rudder area (m²)':'Leg side area (m²)',.001,0,100)}${number(d,'legSpan',shaft?'Rudder span (m)':'Leg span (m)',.01,.01,50)}</div>`:''}
       <p data-hint></p>
       <div class="grid2"><button class="soft" data-copy>${mirror}Mirror</button>
@@ -206,7 +217,7 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       const paint = () => {
         const val=input.valueAsNumber;
         if(key==='roll')get('[data-num="roll"]').value=val;
-        else input.previousElementSibling.querySelector('output').textContent=val.toFixed(1)+(key==='bucket'?'%':'°');
+        else input.previousElementSibling.querySelector('output').textContent=val.toFixed(key==='finBias'?2:1)+(key==='bucket'?'%':'°');
         input.style.setProperty('--val',100*(val-input.min)/(input.max-input.min)+'%');
       };
       input.oninput = () => {
@@ -234,5 +245,13 @@ export function drivesEditor({boat,body,items,drives,notify}) {
     frame();
   }
   render();
-  return () => frame?.();
+  return () => {
+    frame?.();
+    if(body.foils){
+      const s=body.stats;
+      get('#wingDeg').textContent=s.flapDeg.toFixed(1)+'°';
+      get('#wingAngle').value=s.flapDeg;
+      get('#wingForce').textContent='Canard '+Math.round(s.flapLift)+' N · Pitch '+Math.round(s.flapPitch)+' N·m';
+    }
+  };
 }

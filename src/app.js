@@ -1,3 +1,4 @@
+import {makeDesign} from './fleet.js';
 import {fleetDialog} from './fleet-ui.js';
 import * as T from 'three';
 import {createElement,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Volume2,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2,TreePalm} from 'lucide';
@@ -38,7 +39,6 @@ function icon(k){
   svg.setAttribute('stroke-width','1.75');svg.setAttribute('aria-hidden','true');return svg.outerHTML;
 }
 document.querySelectorAll('[data-i]').forEach(i=>i.innerHTML=icon(i.dataset.i));
-createDials();
 const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 let timer;
 function notify(msg){$('notice').textContent=msg;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,3300)}
@@ -135,6 +135,10 @@ function install(next,config,settings){
   boat=next;body=sim;aero=air;boat.designDraft=body.designDraft;
   setContours(false);flybyReturn=null;
   group.add(boat.group);survey.setup(boat);
+  pilot.hasFlap=!!body.foils;
+  createDials(body.foils?150:boat.tunnel?120:60);
+  $('flapControl').hidden=$('flapHint').hidden=!pilot.hasFlap;
+  $('thrusterHint').hidden=pilot.hasFlap;
   $('name').textContent=boat.name;$('project').title=boat.name+' · Project menu';
   items=config??[];
   drives.rebuild(items,boat);
@@ -179,6 +183,8 @@ function syncHull(){
   group.quaternion.copy(body.q);
   group.position.copy(body.cg).applyQuaternion(body.q).negate().add(body.pos);
   survey.sync(boat,body,env.xray,active==='vessel');
+  boat.updateInstruments?.(body);
+  if(body.foils)boat.hydroplane.setAngle(body.foils.angle);
   boat.lightsAtDusk?.(T.MathUtils.smoothstep(Math.abs(env.hour-12),5,6.65));
   drives.group.visible=!env.xray||active==='drives';
 }
@@ -264,7 +270,7 @@ function panel(key){
   $('editor').replaceChildren();if(!key)return;
   $('panelTitle').textContent=key==='options'?'Options':panels.find(x=>x[0]===key)[3];
   const callbacks={boat,body,showDialog,closeDialog,notify,escape};
-  if(key==='drives')tickUI=drivesEditor({...callbacks,drives,items});
+  if(key==='drives')tickUI=drivesEditor({...callbacks,drives,items,pilot});
   if(key==='vessel')massEditor({...callbacks,apply:applyMass,chooseBoat});
   if(key==='waves')tickUI=waves(env,sea,environment,external,body,()=>setContours(false),groundingTrial);
   if(key==='light')tickUI=lights(env,()=>{
@@ -384,6 +390,9 @@ function help(){
   const rows=[
     ['Throttle / reverse','W / S','RT / LT'],['Steer','A / D','Left stick'],
     ['Lateral thrust','Q / E','LB / RB'],['Trim down / up','Z / X','D-pad ↓ / ↑'],
+    ...(body.foils?[
+      ['Flap · nose down / up','Y / U','Left stick ↑ / ↓'],
+      ['Centre front flap','P','Release stick¹']]:[]),
     ['Jet bucket','B','B'],['Hold throttle','T','A'],['Neutral','N','Left stick click'],
     ['Cycle camera','C','Y'],['Flyby on / off','G','Camera cycle'],['Look around','Drag','Right stick'],['Raise / lower camera','PgUp / PgDn','Right stick ↕'],['Zoom out / in','Wheel or − / +','D-pad ← / →'],
     ['Look back','Hold Shift','—'],['Waterline X-ray','V','X'],['Pause / resume','Space','Menu'],
@@ -395,6 +404,7 @@ function help(){
   <p>Choose boat in the project menu opens eight designs. Drag the preview to see the running gear. In Drives, enter shaft horsepower or a static thrust. Data shows estimated running thrust in newtons.</p>
   <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Select it for a close view astern. Toggle Wake off to see the same surface without contours. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
   <p>For a spray test, select Waves → Head seas while underway, then Bow view. Choose Stern view to inspect a drive or open the Waterjet demo in the vessel menu. Storm strips spray from wave crests. The three spray sliders affect visibility only. Data shows impact loads, wind forces and sideslip.</p>
+  ${body.foils?'<p>¹ Pull back to raise the nose. Release the stick to return to the setting on the slider. Press P or tap the angle to set zero. Air loads must be enabled.</p>':''}
   <p>Tap Enable sound or press a control key. Options has separate volume controls for engines, water and wind. Pause silences the simulator.</p>
   <p>Orbit can cross the waterline. Underwater stays submerged. Drag vertically to change depth and horizontally to circle the boat. Right-drag or slide two fingers to pan. I and K move toward bow and stern. J and L move toward port and starboard.</p>
   <p>Flyby alternates low and high tripod pans with moving shots. Double-click to restart the sequence. V or Xbox X toggles X-ray in any camera. Open Data for waterline measurements or Wake map for an overhead view.</p>
@@ -426,6 +436,8 @@ function action(name){
     case 'escape':if(document.body.classList.contains('hidehud'))action('hud');else if(!pop.hidden)pop.hidden=true;else panel('');break;
   }
 }
+$('flapRange').oninput=e=>pilot.setFlap(e.target.valueAsNumber);
+$('flapAngle').onclick=()=>pilot.setFlap(0);
 $('play').onclick=()=>action('pause');$('restart').onclick=()=>action('reset');
 $('step').onclick=()=>action('step');$('help').onclick=help;
 $('options').onclick=()=>panel(active==='options'?'':'options');
@@ -471,6 +483,7 @@ function chooseBoat(){
     launch({boat:next,items:hardware}){
       install(next,hardware,{...env});
       paused=false;pilot.yaw=1.1;pilot.pitch=.19;pilot.distance=1.12;pilot.snap=true;
+      if(body.foils){pilot.yaw=-2.21;pilot.pitch=.33}
       notify(next.name+' · Apply throttle to start');
     }
   });
@@ -528,6 +541,8 @@ function simulate(){
 function frame(now){
   const real=lastFrame?Math.min(.1,(now-lastFrame)/1000):1/60;lastFrame=now;
   pilot.poll(real);
+  const flapChanged=body.foils&&body.foils.angle!==pilot.input.flap;
+  if(flapChanged)body.foils.angle=pilot.input.flap;
   if(!paused&&!modal.open)acc+=real*rate;
   const field=sea.interaction;
   // Large grids can take longer than real time. Never accumulate a backlog
@@ -550,6 +565,7 @@ function frame(now){
   $('lamp').title=waiting?'Computing the next hull wave step':'';
   $('lamp').dataset.busy=String(waiting);
   if(!count){
+    if(flapChanged)aero.apply(null,body,env,sea);
     drives.update(0,body,sea,pilot.input);
     if(active==='drives'&&body.hasBed)body.bottom.scan(body,sea,body.appendages,false);
   }
@@ -602,6 +618,11 @@ function frame(now){
   if(now-lastPanel>63||queued>0){
     const r=readings(body,pilot.input,elapsed,drives,env);
     instruments(r,pilot,env);
+    if(body.foils){
+      $('flapAngle').textContent=(r.flap_deg>0?'+':'')+r.flap_deg.toFixed(1)+'°';
+      $('flapRange').value=r.flap_deg;
+      $('flapLoad').textContent=env.windage?Math.round(r.flap_lift_N).toLocaleString('en-GB')+' N':'Air off';
+    }
     $('soundPrompt').hidden=!['locked','suspended','interrupted'].includes(sound.state);
     tickUI?.(r);
     const isNight=env.hour>18.3||env.hour<5.7;
@@ -614,9 +635,15 @@ function frame(now){
 }
 // Only the demonstrations start under way. Real panel forces create
 // the initial wake. Reset, imports and opened projects start at rest.
-demo();
+const hydroDemo=location.hash==='#hydroplane'||(!location.hash&&document.body.dataset.scene==='hydroplane');
+if(hydroDemo){
+  const next=makeDesign('unlimited');
+  install(next.boat,next.items,{...defaults,seabed:'deep',islands:false,wave:.08,wind:2.5,period:4.7});
+}else demo();
 function launchTrial(jets=false,banks=false,windSea=false){
-  if(banks){
+  if(hydroDemo&&!jets&&!banks){
+    pilot.yaw=-2.365;pilot.pitch=.23;pilot.distance=1.11;
+  }else if(banks){
     Object.assign(env,tropicalPreset);
     // Follow the channel on launch. The grounding trial aims at the beach.
     body.q.setFromAxisAngle(new T.Vector3(0,1,0),-T.MathUtils.degToRad(30));
@@ -629,13 +656,17 @@ function launchTrial(jets=false,banks=false,windSea=false){
   }
   environment();
   pilot.launch=true;
-  pilot.held=pilot.input.throttle=jets?.90:.53;
-  body.v.set(0,0,jets?-10:-8).applyQuaternion(body.q);
+  const race=!!body.foils;
+  pilot.held=pilot.input.throttle=jets?.90:race?.54:.53;
+  // Establish a running datum before the pre-roll to avoid starting
+  // a fast three-point hull at its static displacement draft.
+  if(race)body.pos.y=body.cg.y-.096;
+  body.v.set(0,0,jets?-10:race?-25:-8).applyQuaternion(body.q);
   body.prime(sea);
   aero.apply(null,body,env,sea);
   rec.reset();
   rec.add(readings(body,pilot.input,0,drives,env));
-  setContours(!jets&&!banks&&!windSea);
+  setContours(!race&&!jets&&!banks&&!windSea);
   if(jets)view(9);
   // Only demo launches pre-roll two seconds. Avoid a multi-minute startup
   // on a large grid. Regrid the demonstration wake before showing frame 1.
@@ -656,6 +687,6 @@ function launchTrial(jets=false,banks=false,windSea=false){
 // Preserve the original Atlantic reference trial for existing comparisons.
 if(location.hash==='#classic')Object.assign(env,legacyGraphics,originalFoam,{swell:0,crestShape:0});
 const showWindSea=location.hash==='#windsea'||(!location.hash&&document.body.dataset.scene==='windsea');
-launchTrial(false,!showWindSea&&!['#atlantic','#classic'].includes(location.hash),showWindSea);
+launchTrial(false,!hydroDemo&&!showWindSea&&!['#atlantic','#classic'].includes(location.hash),showWindSea);
 document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();lastFrame=0});
 requestAnimationFrame(frame);

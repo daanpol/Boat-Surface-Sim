@@ -166,7 +166,38 @@ export class BowSpray extends SprayPool{
     this.edges=[];
     this.jet={};
   }
-  reset(){this.clearPool()}
+  reset(){this.clearPool();this.finCredit=0}
+
+  // A loaded skid fin raises a narrow fan at the port waterline. The
+  // integrated side load sets the flow rate and pressure head sets rise.
+  // Emit into the ordinary bow pool so wind, mist and re-entry are shared.
+  _fin(dt,body,fx,fz){
+    const {foils,stats:s}=body;
+    const load=Math.abs(s.finSide);
+    const strength=foils.emergence*smoothstep(load,2400,46000)*smoothstep(s.surge,5,21);
+    if(!(s.finArea>0&&strength>0)){this.finCredit=0;return}
+    const speed=Math.min(15,Math.sqrt(2*load/(s.finArea*body.rho)));
+    const total=(this.finCredit??0)+dt*strength*1800;
+    const n=Math.min(56,Math.floor(total));
+    this.finCredit=total-Math.floor(total);
+    this.reserve(n);this.emissions+=n;
+    const p=foils.spill;
+    for(let i=0;i<n;i++){
+      const d=this.particles[this.count++],seed=this.random();
+      const along=.35*(this.random()-.5),out=.09+.11*this.random();
+      d.x=p.x+fx*along+fz*out;d.z=p.z+fz*along-fx*out;
+      d.waterY=p.y;d.y=p.y+.04+.08*this.random();
+      const side=speed*(.22+.43*seed),run=(.18+.28*this.random())*s.surge;
+      d.vx=fx*run+fz*side;d.vz=fz*run-fx*side;d.vy=speed*(.27+.54*this.random());
+      const type=this.random(),size=this.random();
+      d.mist=+(type<.24);d.sheet=+(type>=.24&&type<.59);d.seed=seed;
+      d.drag=d.mist?3.2:d.sheet?.87:.65-.23*size;
+      d.diameter=d.mist?.19+.29*size:d.sheet?.072+.104*size:.012+.016*size;
+      d.alpha=d.mist?.24:d.sheet?.61:.82;
+      d.age=0;d.life=d.mist?.67:d.sheet?.20:Math.min(1.85,.29+2*d.vy/g);
+      this._release(d,body.v.x,body.v.y,body.v.z);
+    }
+  }
 
   // Keep the full set of wet edges in the distribution even for a very
   // detailed hull. The finite particle budget is shared among both sides.
@@ -301,6 +332,7 @@ export class BowSpray extends SprayPool{
     const stats=body.stats,front=stats.forwardContactZ;
     const f=this.forward.set(0,0,-1).applyQuaternion(body.q);
     const flat=Math.hypot(f.x,f.z);
+    if(body.foils&&flat>=.25)this._fin(dt,body,f.x/flat,f.z/flat);
     const wet=front!=null&&front<0&&body.bowCount&&flat>=.25;
     if(wet)this._sources(body,boat,f.x/flat,f.z/flat,root,front,dt);
     // Compare the integrated bow impulse with a step of vessel weight.

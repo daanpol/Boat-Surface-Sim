@@ -1,4 +1,39 @@
-# KEEL 14 · Methods behind the estimates
+# KEEL · Methods behind the estimates
+
+## Hydroplane and tunnel aerodynamics
+
+The design references are [H1 Unlimited’s overview](https://h1unlimited.com/hydro-101/), [H1 terminology](https://h1unlimited.com/glossary/), the Hydroplane and Raceboat Museum articles on [skid fin loads](https://thunderboats.ning.com/profiles/blogs/skid-fins-the-loads-they-carry) and [Unlimited aerodynamics](https://thunderboats.ning.com/profiles/blogs/the-aerodynamics-of-unlimited), and [SAE 901869](https://doi.org/10.4271/901869). The shapes, effective areas, venting factors and coefficients below are model choices. There is no full-scale calibration for a particular boat.
+
+### Air trapped under the tunnel
+
+The Unlimited, F1 racer and offshore cat use four longitudinal strips, each divided at the hull stations. Every cell samples the moving water under its roof and at its outer seal. Inlet area, exit area, side leakage and channel contraction set an estimated pressure coefficient. Air density is 1.225 kg/m³. The local longitudinal speed u comes from wind minus the velocity at the cell, including angular motion. Only forward inflow contributes.
+
+The model multiplies ½ρu² by cell area, the pressure coefficient, a longitudinal pressure profile, flow alignment and a clearance factor. The pressure falls away when a panel floods, the entrance closes or the boat rises enough to vent the tunnel. Forces act at the cell centres, so the lever arms follow the current CG. The integrated load feeds the same rigid body as the water and drive forces. A cross-wave can produce unequal pressure and a rolling moment. This quasi-steady approximation omits time-dependent compression, separated vortices, detailed spray blockage and structural deflection. The wake solver provides water height and velocity. Air pressure under the tunnel does not drive a second free-surface solve.
+
+These are isolated **tunnel** loads from the Unlimited held level in still air at 32 m/s, neutral flap and zero angular rate over flat water. Clearance is an area-weighted mean over the roof. The first row places the pad datum at the water surface. The other rows raise the entire rigid body by a prescribed amount. The boat is constrained for this comparison.
+
+| Mean clearance (m) | Lift (N) | Drag (N) | Pitch (N·m) |
+| ---: | ---: | ---: | ---: |
+| 0.307 | 1,053.6 | 78.0 | −196.0 |
+| 0.407 | 612.0 | 44.5 | −187.9 |
+| 0.557 | 329.8 | 23.7 | −126.4 |
+| 0.807 | 144.0 | 10.3 | −80.1 |
+| 1.307 | 12.4 | 0.8 | −17.1 |
+| 1.807 | 0 | 0 | 0 |
+
+Positive pitch moment raises the bow. At the first height, halving the airspeed reduces lift to 263.4 N. A matching tailwind removes it. No tunnel is inferred for an arbitrary imported model.
+
+### Front canard
+
+The moving 2.56 m × 0.644 m wing pivots at quarter chord. Seven strips use relative airflow, local water height and incidence including rotation. The finite-span lift slope uses aspect ratio and an estimated efficiency of 0.83. A downwash factor (16h/b)² / (1 + (16h/b)²) reduces induced drag near water. A smooth stall approximation and immersion fade limit the force. The foil is excluded from static wind silhouette integration. In the first row above, +8° produces about 538 N of canard lift and +2.38 kN·m of pitch moment. The hull's restoring loads determine the resulting trim.
+
+### Port skid fin
+
+A flat blade angles inward by 16° and ends 0.592 m below the pad datum. Narrow strips integrate the submerged chord and relative velocity, including the water motion. The model resolves normal and axial pressure loads, reduces back-face loading to approximate ventilation on right turns and limits drag work with the hull's energy check. The blade contributes no displacement volume. Its lower edges participate in bottom contact. The visible spray fan follows fin loading but adds no separate force.
+
+The stock Unlimited surface drive uses a 12° steering limit. A maximum 0.92° starboard bias counters yaw from the offset axial drag. It increases with speed and immersion, then fades as the helm approaches its limit. **Drives → Fin compensation** adjusts this maximum from 0 to 3°. Saved drive configurations without this field use zero. Test the assumption at fixed conditions with `node --test tests/hydroplane.test.js tests/ground-effect.test.js`.
+
+## Historical Aster trials
 
 KEEL 14 uses a 256 × 256 hull wave grid for the Aster runs below. The moving pressure footprint changes the water sampled by the hull, so changing grid spacing can alter a trial. The controls for visual water resolution, spray, atmosphere and weather rendering leave physical loads unchanged. Wind and incident waves act on the boat.
 
@@ -52,7 +87,7 @@ In the separate synthetic test in `tests/wake-resolution.test.js`, a 2.48 m obli
 
 [Heins, Jones and Taunton, 2017](https://eprints.whiterose.ac.uk/id/eprint/112449/1/AMM_2016.pdf), Tables 1–2 and Equations 18 and 21a–b, use speedboat coefficients from [Blendermann, 1994](https://doi.org/10.1016/0167-6105(94)90067-1) for the 11.2 m Halcyon. KEEL uses these estimates for its initial settings. Imported hulls keep the active settings. Coefficients and areas for a specific vessel should be checked independently.
 
-The code projects all visible model meshes into frontal and lateral silhouettes once, counting overlaps once. When geometry is unavailable it uses the pressure shell. It clips strips against the current water surface, adds the rotational velocity at each exposed strip and resolves the local airflow along the heading and across the boat. Profiles follow pitch and roll for immersion and lever arms but retain their upright projections. Large angles, sheltered recesses, new appendages and aerodynamic lift can introduce error.
+The code projects fixed visible hull meshes into frontal and lateral silhouettes once, counting overlaps once. When geometry is unavailable it uses the pressure shell. It clips strips against the current water surface, adds the rotational velocity at each exposed strip and resolves the local airflow along the heading and across the boat. Profiles follow pitch and roll for immersion and lever arms but retain their upright projections. Large angles, sheltered recesses, new appendages and aerodynamic lift can introduce error.
 
 Let u be airflow toward the stern, v toward starboard and V their resultant speed. The air density is 1.225 kg/m³. A_F and A_L denote exposed front and side areas. C is 0.55 in a headwind and 0.60 in a tailwind. The side coefficient D is 0.90. The oblique correction uses δ = 0.60.
 

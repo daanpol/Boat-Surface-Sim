@@ -1,3 +1,43 @@
+Keel 22 verification
+
+Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    332 passed, zero failures or skips. This includes the 4096² transform,
+    spectral fields, wake propagation and streamed CSV checks. Both
+    native relay checks passed with the C++17 reference executable.
+
+  * tests/hydroplane.test.js and tests/ground-effect.test.js
+    The port fin contacts a shoal while the pressure hull is still
+    clear. Dry and co-moving water cases produce no fin force. Matched
+    airspeed or immersion removes aerodynamic authority. Opposite
+    cross-slopes reverse the tunnel roll moment. The same side and
+    vertical loads applied at different CGs produce different moments.
+
+    Unlimited on flat water, still air, 23 m/s initial surge, four seconds
+    of straight acceleration at full throttle, then two seconds of input.
+    Heading change at 35% port, neutral, 35% starboard helm in degrees
+      -23.10  /  +0.16  /  +16.12
+    Final pitch at -10, 0, +10 degrees of canard in straight runs
+       +0.011 /  +0.070 /  +0.134
+
+  * tests/hydroplane.mjs, standalone hydroplane start
+    All three spectral maps measured 128². Toggling ground effect removed
+    measured tunnel lift. Positive and negative canard commands reversed
+    pitch moment. Keyboard, both sliders, reset and simulated standard
+    gamepad endpoints and return were checked with the trial paused.
+    Saved ground effect and fin compensation values and 23 rows of
+    telemetry were checked. No page or WebGL errors were reported.
+
+  * Offline browser checks passed for fleet selection and reload, drive
+    power, island launch, sea appearance and controls, graphics, water
+    filtering, resolution and resolution-large. The latter exercised a
+    two-million-triangle draw and independent 512² worker textures.
+    The large numerical tests above run separately from browser rendering.
+
+These tests check simulated behaviour and software regressions. They do
+not establish full-scale accuracy or hardware frame rates.
+
 Keel 21 verification
 
 Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2

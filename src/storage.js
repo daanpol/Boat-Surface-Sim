@@ -9,7 +9,8 @@ import {download} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {weigh} from './mass-ui.js';
 import {opticsDefaults,seabeds} from './water-settings.js';
-import {waterTriangleCounts} from './water-resolution.js';
+import {resolutionDefaults,waterTriangleCounts} from './water-resolution.js';
+export {resolutionDefaults};
 
 export const waterColors=[
   ['atlantic','Atlantic blue'],['coastal','Coastal jade'],
@@ -23,15 +24,12 @@ export const wakeResolutions=[128,256,512,1024,2048,4096].map(n=>[n,n+' × '+n])
 export const spectralResolutions=[[0,'Auto'],...wakeResolutions];
 export const triangleOptions=[[0,'Auto'],...waterTriangleCounts.map(n=>[n,n.toLocaleString('en-GB')])];
 export const wakeSpacings=[[0,'Auto'],...[2,4,5,8,10,20,40].map(cm=>[cm/100,cm+' cm'])];
-export const resolutionDefaults={
-  waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0
-};
 const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
   haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0};
 export const lightFoam={foamOpacity:.80,wakeFoam:.75,hullFoam:.70,foamLife:5};
 export const originalFoam={foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9};
 const surfaceDefaults={breaking:1,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
-const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
+const loadDefaults={groundEffect:true,grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
 export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...lightFoam,...audioDefaults,...lightingDefaults,...resolutionDefaults};
 export async function exportProject(boat,items,env){
@@ -57,9 +55,10 @@ export async function importProject(file){
   if(!files['keel.json'])throw Error('Missing keel.json');
   const spec=JSON.parse(strFromU8(files['keel.json']));
   const {version,name,mass,cg,inertia,loads,rho,items}=spec;
-  // Keep the 128² pressure coupling in projects predating the grid control.
+  // Projects predating grid controls used 128² pressure coupling and
+  // followed the water preset for their visual spectrum.
   const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,
-    ...resolutionDefaults,...originalFoam,wakeResolution:128,...legacyGraphics,swell:0,crestShape:0,...spec.env};
+    ...resolutionDefaults,...originalFoam,wakeResolution:128,spectralResolution:0,...legacyGraphics,swell:0,crestShape:0,...spec.env};
   checkGraphics(env);
   if(!Number.isFinite(env.crestShape)||env.crestShape<0||env.crestShape>2)throw Error('Invalid crest sharpness.');
   if(!Number.isFinite(env.swell)||env.swell<0||env.swell>2)throw Error('Invalid long swell strength.');
@@ -91,6 +90,7 @@ export async function importProject(file){
   const triple=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);
   const known=['stern','jet','electric','ducktail','mercury','arneson','shaft'];
   const valid=d=>d&&known.includes(d.type)&&typeof d.enabled==='boolean'&&
+    (d.finBias===undefined||(d.type==='arneson'&&Number.isFinite(d.finBias)&&d.finBias>=0&&d.finBias<=3))&&
     (d.hp===undefined||(d.type!=='ducktail'&&Number.isFinite(d.hp)&&d.hp>=0&&d.hp<=100000))&&
     ['x','y','z','thrust','steer','trim','heading','bucket','width','chord'].every(k=>Number.isFinite(d[k]));
   if(version!==1||typeof name!=='string'||!Number.isFinite(mass)||!Number.isFinite(rho)||rho<=0||mass<=0||!triple(cg)||

@@ -13,7 +13,7 @@ const browser=await chromium.launch({
 });
 try{
   const {page,errors,click,download,capture}=await waterProbe(browser,true);
-  const defaults={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0};
+  const defaults={waterResolution:'high',waterTriangles:0,spectralResolution:128,wakeResolution:256,wakeSpacing:0};
   const custom={waterResolution:'standard',waterTriangles:2000000,spectralResolution:512,wakeResolution:512,wakeSpacing:.1};
   const choose=(key,value)=>page.selectOption('#'+key,String(value));
   async function checkControls(expected){
@@ -44,10 +44,11 @@ try{
   }
 
   await page.goto(new URL('../Keel.html#classic',import.meta.url).href);
-  const high=await checkDraw(401408,256,256,.2);
+  const high=await checkDraw(401408,128,256,.2);
   await click('#play');
   await click('#options');
   await checkControls(defaults);
+  assert.match(await page.textContent('#waterMeshInfo'),/401,408.*128²/);
   assert.match(await page.textContent('#wakeGridInfo'),/0\.20 m.*51\.2/);
   for(const key of ['spectralResolution','wakeResolution']){
     const sizes=await page.locator('#'+key+' option').evaluateAll(options=>options.map(o=>Number(o.value)));
@@ -56,7 +57,7 @@ try{
 
   // Set mesh and spectrum independently, then change the optical profile.
   await choose('waterTriangles',2000000);
-  await checkDraw(2000000,256,256,.2);
+  await checkDraw(2000000,128,256,.2);
   await choose('spectralResolution',512);
   await choose('waterResolution','standard');
   const standard=await checkDraw(2000000,512,256,.2);
@@ -115,7 +116,7 @@ try{
 
   await click('#resolutionReset');
   await checkControls(defaults);
-  await checkDraw(401408,256,256,.2);
+  await checkDraw(401408,128,256,.2);
 
   // A KEEL 14 file specifies a visual profile and a solver size only.
   const legacy=structuredClone(config);
@@ -124,8 +125,13 @@ try{
   legacy.env.wakeResolution=128;
   const pack=project=>zipSync({...files,'keel.json':strToU8(JSON.stringify(project))});
   await load(pack(legacy),legacy.name);
-  await checkControls({...defaults,waterResolution:'standard',wakeResolution:128});
+  await checkControls({...defaults,waterResolution:'standard',spectralResolution:0,wakeResolution:128});
   await checkDraw(165888,128,128);
+  // Saved Auto still follows High, independent of the new fixed default.
+  const automatic={...legacy,name:'Saved Auto',env:{...legacy.env,waterResolution:'high',spectralResolution:0}};
+  await load(pack(automatic),automatic.name);
+  await checkControls({...defaults,spectralResolution:0,wakeResolution:128});
+  await checkDraw(401408,256,128);
   await load(bytes,config.name);
   await checkControls(custom);
   await checkDraw(2000000,512,512);

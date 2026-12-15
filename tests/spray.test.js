@@ -241,3 +241,24 @@ test('Sustained impacts cannot exhaust the pool or starve new spray on either si
   assert.ok(saturated);
   assert.equal(new Set(spray.particles).size,3072);
 });
+
+test('A loaded surface-piercing skid fin throws mist and drops from its own wet centre, independent of bow entry',()=>{
+  const {body,spray}=setup();
+  body.foils={spill:new Vector3(-2,.084,1.3),emergence:1};
+  Object.assign(body.stats,{finSide:0,finArea:.45,surge:40,forwardContactZ:null});
+  const step=()=>spray.step(dt,body,surface,hull,still);
+  step();assert.equal(spray.count,0);
+  body.stats.finSide=-51000;
+  step();
+  const first=spray.particles.slice(0,spray.count);
+  assert.ok(first.length>20);
+  assert.ok(first.every(d=>d.x<-2&&d.waterY===.084&&d.vx<0&&d.vy>0&&d.vz<0));
+  assert.ok(first.some(d=>d.mist)&&first.some(d=>d.sheet));
+  const emitted=spray.emissions;
+  body.foils.emergence=0;
+  step();assert.equal(spray.emissions,emitted);
+  body.foils.emergence=1;
+  body.stats.finArea=0;
+  step();assert.equal(spray.emissions,emitted);
+  spray.dispose();
+});

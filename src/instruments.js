@@ -12,7 +12,9 @@ const text=(a,v)=>'<text x="'+a[0]+'" y="'+a[1]+'">'+v+'</text>';
 export const pad=x=>String(x).padStart(2,'0');
 export const clock=t=>pad(Math.floor(t/3600))+':'+pad(Math.floor(t/60)%60)+':'+pad(Math.floor(t)%60);
 export const hours=h=>pad(Math.floor(h)%24)+':'+pad(Math.floor(h*60+1e-6)%60);
-export function createDials(){
+let fullScale=60;
+export function createDials(knots=60){
+  fullScale=knots;
   const gauge=(r,a)=>polar(110,110,r,a);
   const arc='M'+gauge(100,-117)+'A100,100 0 1 1 '+gauge(100,117);
   for(const id of ['arc','arcBack'])$(id).setAttribute('d',arc);
@@ -20,7 +22,7 @@ export function createDials(){
   for(let i=0;i<=60;i++){
     const a=234*i/60-117;
     ticks+=line(gauge(92,a),gauge(i%10?(i%5?88:84):81,a));
-    if(i%10===0)ticks+=text(gauge(68,a),i);
+    if(i%10===0)ticks+=text(gauge(68,a),i*fullScale/60);
   }
   for(let i=0;i<72;i++){
     const p=r=>polar(91,91,r,i*5);
@@ -74,12 +76,22 @@ export function readings(body,input,time,drives,env){
     Hs_m:env.wave,Tp_s:env.period,choppiness_pct:100*(env.choppiness??.5),wind_mps:env.wind,bearing_deg:env.direction,local_hour:env.hour,
     hull_interaction:Number(coupled),bow_wave_m:coupled?(s.bowWave??0):0,wake_crest_m:coupled?(s.wakeCrest??0):0,wake_trough_m:coupled?(s.wakeTrough??0):0,
     water_depth_m:s.depth??null,under_keel_m:s.clearance??null,grounded:Number(!!s.grounded),
-    ground_load_N:s.groundN??0,shallow_drag_N:s.shallowDragN??0,squat_N:s.squatN??0};
+    ground_load_N:s.groundN??0,shallow_drag_N:s.shallowDragN??0,squat_N:s.squatN??0,
+    ...(s.tunnelGap===undefined?{}:{
+      ground_effect:Number(env.groundEffect!==false&&env.windage!==false),tunnel_clearance_m:s.tunnelGap,
+      tunnel_lift_N:s.tunnelLift,tunnel_drag_N:s.tunnelDrag,tunnel_pitch_Nm:s.tunnelPitch,tunnel_roll_Nm:s.tunnelRoll
+    }),
+    ...(body.foils?{
+      flap_deg:s.flapDeg,flap_incidence_deg:s.flapAlpha,flap_lift_N:s.flapLift,
+      flap_drag_N:s.flapDrag,flap_pitch_Nm:s.flapPitch,
+      fin_area_m2:s.finArea,fin_side_N:s.finSide,fin_vertical_N:s.finVertical,
+      fin_drag_N:s.finDrag,fin_yaw_Nm:s.finYaw
+    }:{})};
 }
 export function instruments(r,pilot,env){
   const n=r.speed_kn;
   $('knots').textContent=n.toFixed(1);
-  $('arc').style.strokeDasharray=Math.min(100,Math.max(1.25,100*n/60))+' 100';
+  $('arc').style.strokeDasharray=Math.min(100,Math.max(1.25,100*n/fullScale))+' 100';
   $('gear').textContent=pilot.held!==null?'HOLD':pilot.input.bucket?'BUCKET DOWN':r.throttle_pct>1?'FORWARD':r.throttle_pct< -1?'REVERSE':'NEUTRAL';
   $('power').textContent=Math.round(r.throttle_pct);
   $('shaftPower').textContent=(r.direct_force_drives?'≈ ':'')+Math.round(r.shaft_hp).toLocaleString('en-GB')+' hp';

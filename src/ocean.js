@@ -18,7 +18,7 @@ import {HullWaves} from './interaction.js';
 import {WaterCutout} from './cutout.js';
 import {waterFragment} from './water-light.js';
 import {spectralDomain,gridShader} from './sea-distance.js';
-import {waterProfile} from './water-resolution.js';
+import {resolutionDefaults,waterProfile} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 
 const TAU = Math.PI * 2;
@@ -446,7 +446,7 @@ export class Ocean {
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,crestShape:0,breaking:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
+    this.conditions={...resolutionDefaults,swell:0,crestShape:0,breaking:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
       ...opticsDefaults,foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
@@ -471,7 +471,8 @@ export class Ocean {
       this.probe=horizonProbe();
       scene.environment=this.probe;
     }
-    this.profile=waterProfile(this.conditions.waterResolution);
+    const {waterResolution,waterTriangles,spectralResolution}=this.conditions;
+    this.profile=waterProfile(waterResolution,waterTriangles,spectralResolution);
     this.interaction=new HullWaves(this.conditions.wakeResolution);
     this.cutout=new WaterCutout(this.profile.cutout);
     this.spectral=new SpectralDetail(this.profile.spectrum);

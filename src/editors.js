@@ -292,6 +292,8 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('windDirection','Wind travel bearing',0,359,1,env.windDirection)}
     <p>Both bearings point toward the direction of travel, clockwise from north. A wind bearing of 180° blows south.</p>
     ${check('windage','Air resistance & wind loads',env.windage)}
+    ${check('groundEffect','Ground effect over water',env.groundEffect)}
+    <p>With air loads enabled, pressure builds under the Unlimited, F1 and offshore catamaran as the tunnels approach the water. Data shows tunnel lift and moments. Ground effect also changes canard efficiency.</p>
     ${slider('airCdFront','Headwind drag coefficient',0,2,.05,env.airCdFront)}
     ${slider('airCdAft','Tailwind drag coefficient',0,2,.05,env.airCdAft)}
     ${slider('airCdSide','Side drag coefficient',0,2,.05,env.airCdSide)}
@@ -389,6 +391,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     Object.assign(env,{direction,wave:1.25,period:4.7,wind:8,choppiness:.9});
     refresh.forEach(fn=>fn());input();
   };
+  $('groundEffect').onchange=e=>{env.groundEffect=e.target.checked;change()};
   $('windage').onchange=e=>{env.windage=e.target.checked;change()};
   $('windLinked').onchange=e=>{env.windLinked=e.target.checked;input()};
   const appearance=key=>{sea.set({[key]:env[key]});reflect()};
@@ -575,6 +578,20 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     ['weight_N','Weight','kN',.001],['friction_N','Skin friction','kN',.001],
     ['pressure_N','Pressure drag','kN',.001],['slamming_N','Slamming','kN',.001]
   ];
+  const flight=boat.tunnel?[
+    ['tunnel_clearance_m','Mean roof clearance','m',1],['tunnel_lift_N','Tunnel lift','N',1,true],
+    ['tunnel_drag_N','Tunnel drag','N',1],['tunnel_pitch_Nm','Tunnel pitch','N·m',1,true],
+    ['tunnel_roll_Nm','Tunnel roll','N·m',1,true]
+  ]:[];
+  const foil=body.foils?[
+    ['flap_deg','Front flap','°',1,true],['flap_incidence_deg','Air incidence','°',1,true],
+    ['flap_lift_N','Canard lift','N',1,true],['flap_drag_N','Canard drag','N',1],
+    ['flap_pitch_Nm','Canard pitch','N·m',1,true],
+    ['fin_area_m2','Wet fin area','m²',1],['fin_side_N','Fin side force','kN',.001,true],
+    ['fin_vertical_N','Fin vertical force','kN',.001,true],['fin_drag_N','Fin drag','N',1],
+    ['fin_yaw_Nm','Fin yaw','kN·m',.001,true]
+  ]:[];
+  const lineItems=values=>values.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('');
   const propulsion=[['rated_hp','Enabled rating','hp',1],['shaft_hp','Shaft power','hp',1],['shaft_kW','Shaft power','kW',1],
     ['static_thrust_N','Static thrust','N',1],['thrust_N','Live thrust','N',1]];
   $('editor').innerHTML=`
@@ -582,6 +599,10 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   ${env.xray?`<p><span style="color:var(--a)">Mint line</span> · Surface intersection<br><span class="warn">Amber point</span> · Centre of gravity
     ${env.interaction?'<br><span style="color:#ff936f">Coral</span> · Raised water &nbsp; <span style="color:#839eff">Blue</span> · Depression<br>Wake map contours every 0.10 m':''}</p>`:''}
   ${env.interaction?'<div class="grid2"><button class="soft" id="wakeMap">Wake map</button><button class="soft" id="wakeCSV">Wake grid CSV</button></div>':''}
+  ${flight.length?`<h3>Ground effect</h3><dl>${lineItems(flight)}</dl>
+  <p>Positive lift acts upward. Positive pitch raises the bow. Positive roll raises starboard. Toggle ground effect in Waves.</p>`:''}
+  ${foil.length?`<h3>Front flap &amp; port fin</h3><dl>${lineItems(foil)}</dl>
+  <p>Positive flap lowers the trailing edge. Fin side force is positive to starboard. These loads use estimated coefficients.</p>`:''}
   <h3>Propulsion</h3>
   <dl>${propulsion.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>Static thrust assumes full power in still water. Live thrust sums the signed loads along each drive axis. Steering, advance speed and immersion affect the result.</p>
@@ -627,7 +648,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     }
     download(data.join('\r\n'),'Keel-waterline.csv','text/csv');
   };
-  const parameters=[...rows,...bottom,...impacts,...winds,...propulsion];
+  const parameters=[...rows,...bottom,...impacts,...winds,...propulsion,...flight,...foil];
   return r=>{
     $('directNote').hidden=!r.direct_force_drives;
     if(map)map.textContent=isMap()?'Side view':'Wake map';

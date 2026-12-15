@@ -1,8 +1,32 @@
-# Keel 21 · Boat simulator
+# Keel 22 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
+
+## Unlimited hydroplane
+
+Open **Keel-22-Hydroplane.html** for a rolling start at 54% throttle in 0.08 m waves. The standard file opens at the islands. Append `#hydroplane` to its URL for the same rolling start or select **Vessel → Choose boat → Unlimited hydroplane** to start at rest. Press **R** to return to rest.
+
+| Control | Keyboard | Xbox | Touch and mouse |
+| --- | --- | --- | --- |
+| Raise the nose | U | Pull left stick back | Move Front flap right |
+| Lower the nose | Y | Push left stick forward | Move Front flap left |
+| Return to neutral | P | Release to the held trim | Tap the angle to set zero |
+
+The front canard moves through ±15°. A positive command lowers the trailing edge. The displayed force in newtons is the vertical force on the canard. The angle stays set when a key is released. The stick adds temporary deflection around that setting. Steering still uses left/right on the same stick. **Z / X** adjust drive trim independently.
+
+The port sponson carries a canted skid fin. It adds grip during left turns, throws spray under load and can touch bottom before the hull does. In **Drives**, the stock surface drive has 12° maximum steering and up to 0.92° of starboard compensation for fin drag. Set **Fin compensation** to zero for a direct steering comparison.
+
+**Waves → Ground effect over water** enables pressure under the Unlimited, F1 tunnel racer and offshore tunnel cat. The model samples local clearance under each side of the tunnel. A passing wave can change lift, roll and pitch even at constant speed. Disabling ground effect also removes the low-height correction on the canard. Disabling **Air resistance & wind loads** removes all air loads. The fin still acts in water.
+
+**Data** and **Export trial CSV** report area-weighted tunnel clearance, lift, drag and moments. The Unlimited also reports incidence, flap forces, pitching moment, wet fin area, side force, vertical force, drag and yaw. [Load model and comparison runs](ESTIMATES.md#hydroplane-and-tunnel-aerodynamics) describe the assumptions and uncertainties.
+
+## Fleet and water
+
+All nine boats and seven hardware types have revised models. Details include sculpted decks and seats, helm instruments, race paint, swept propellers and hydraulic cylinders. The Aster chart displays and compass follow the trial. The finish library includes carbon weave, varnished timber, upholstery, alloy and clear-coated paint. The pressure hulls remain separate from this detail. These are original interpretations of each design.
+
+**Options → Water & wake** defaults to **128 × 128** samples on each spectral band. The physical hull wave grid remains **256 × 256**. Projects keep their saved choices, including Auto.
 
 **Inspect the crests.** Select **Waves → Wind sea** for 1.65 m significant height, a 5.2 s peak period, 12 m/s wind and 67% choppiness. The preset leaves the bearing, long swell and crest sharpness controls in your hands. The standalone Wind Sea demo opens in deep water on a 146° wave bearing. Use **Islands → Start in island channel** to return to the lagoon.
 
@@ -28,7 +52,7 @@ Keel runs a six-axis boat simulation with editable mass properties and drive har
 
 **Waterjet roll.** Open the boat name menu, choose **Waterjet demo**, tick **Roll jets outward 15° on each side** and start the demo. In **Drives**, select either waterjet and change **Installation roll (°)**. The setting is independent for each pump. [Aster-Rolled-Jets](examples/Aster-Rolled-Jets.keel) provides the same angles in a paused project.
 
-**Options → Water & wake** now lets you set up to **2,000,000 triangles**, **4096 × 4096 samples per spectral band** and a **4096 × 4096 hull wave grid**. On Aster 12, select **2048 × 2048** or **4096 × 4096** and **2 cm** spacing. New trials retain the [existing defaults](#water-and-wake-resolution). Large grids can take several seconds per simulation step.
+**Options → Water & wake** now lets you set up to **2,000,000 triangles**, **4096 × 4096 samples per spectral band** and a **4096 × 4096 hull wave grid**. On Aster 12, select **2048 × 2048** or **4096 × 4096** and **2 cm** spacing. [Resolution defaults](#water-and-wake-resolution) use 128² spectra. Large grids can take several seconds per simulation step.
 
 **Waves → Tropical sandbanks** sets a gentle 0.16 m sea, 2 m/s wind and clear lagoon water. Seven palm-covered islands, channels and submerged sandbanks share a repeating 512 m map. The preset keeps your vessel and hides the wake contours. In **Water & seabed**, turn off **Tropical islands** to remove the beaches and retain the offshore banks.
 
@@ -452,24 +476,24 @@ The overall slider fades surface foam and entrained bubbles. **Wake & prop wash*
 
 **Water resolution** sets reflection, refraction and rendering quality. **Auto** for triangles or spectra follows this preset. Manual selections override those two values independently. Near the boat the mesh is uniform. Farther away the rings use progressively wider spacing. Target widths below are for a hardware GPU. Software rendering uses smaller targets.
 
-| Water resolution | Near spacing | Triangles | Samples per spectral band | Reflection width | Refraction width |
+| Water resolution | Near spacing | Triangles | Spectral band when set to Auto | Reflection width | Refraction width |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Standard | 16 cm | 165,888 | 128 × 128 | 896 px | 640 px |
 | High (default) | 8 cm | 401,408 | 256 × 256 | 1,344 px | 1,024 px |
 | Ultra | 5 cm | 663,552 | 256 × 256 | 1,920 px | 1,536 px |
 
-High and Ultra also resolve shorter wind waves, filter elongated pixel footprints along the viewing direction and recover fine contrast within the water surface. The filter excludes the sky, hull silhouettes and X-ray. The renderer raises the pixel budget from 3.3 to 5.2 or 8.4 megapixels on hardware. Screen size and device pixel ratio can limit the output.
+With Auto selected, High and Ultra resolve shorter wind waves. Both filter elongated pixel footprints along the viewing direction and recover fine contrast within the water surface. The filter excludes the sky, hull silhouettes and X-ray. The renderer raises the pixel budget from 3.3 to 5.2 or 8.4 megapixels on hardware. Screen size and device pixel ratio can limit the output.
 
 | Control | Default on Aster 12 | Manual choices |
 | --- | --- | --- |
 | Water triangles | Auto, 401,408 | 165,888 · 401,408 · 663,552 · 1,000,000 · 1,500,000 · 2,000,000 |
-| Spectral resolution | Auto, 256² per band | 128² · 256² · 512² · 1024² · 2048² · 4096² |
+| Spectral resolution | 128² per band | 128² · 256² · 512² · 1024² · 2048² · 4096² |
 | Hull wave grid | 256² | 128² · 256² · 512² · 1024² · 2048² · 4096² |
 | Grid spacing | Auto, 20 cm | 2 · 4 · 5 · 8 · 10 · 20 · 40 cm |
 
 **Hull wave grid** and **Grid spacing** control the simulated indentation, water velocity and hull forces. The panel reports actual spacing and coverage. On Aster 12, 2 cm cells cover 40.96 × 40.96 m at 2048² or 81.92 × 81.92 m at 4096². A smaller grid automatically widens the cells if the patch would clip the hull. The requested value stays selected and the panel shows a warning.
 
-Changing the mesh or spectrum alone preserves the physical wake. Changing the hull grid resamples it. Coarsening can remove short waves. For measurements of trim, speed, impact loads or turning, start a fresh run on the chosen grid. Project files retain these settings, including the original 128² grid in projects without a grid setting. **Reset defaults** restores High, Auto, Auto, 256² and Auto.
+Changing the mesh or spectrum alone preserves the physical wake. Changing the hull grid resamples it. Coarsening can remove short waves. For measurements of trim, speed, impact loads or turning, start a fresh run on the chosen grid. Project files retain these settings, including the original 128² grid in projects without a grid setting. **Reset defaults** restores High, Auto, 128², 256² and Auto.
 
 ![Aster 12 with the maximum water and hull grid settings in the Options panel](examples/Water-settings.png)
 
@@ -577,7 +601,7 @@ npm run build
 npm test
 ```
 
-Both **Keel.html** and the named **Keel-21-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Build **Keel-21-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the new open-water trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
+Build the hydroplane start with `npm run build -- --hydroplane`. Both **Keel.html** and the named **Keel-22-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Build **Keel-22-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the new open-water trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
 
 Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
 
@@ -586,6 +610,7 @@ The optional browser tests use a locally installed Chromium executable and a sim
 ```sh
 npm run browser
 node tests/sea-appearance.mjs
+node tests/hydroplane.mjs
 node tests/fleet.mjs
 node tests/power-drives.mjs
 node tests/foam.mjs
