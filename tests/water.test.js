@@ -108,20 +108,21 @@ test('Live resolution switches preserve the horizon, pressure field and shader b
   const mat=sea.water.material,u=mat.uniforms;
   const response=sea.interaction.height;
   t.after(()=>{wake.dispose();sea.dispose()});
-  for(const [waterResolution,n,pitch,spectrum,cut,trail] of [
-    ['high',448,.08,256,640,528],
-    ['standard',288,.16,128,384,352],
-    ['ultra',576,.05,256,896,704],
-    ['high',448,.08,256,640,528]
+  for(const [waterResolution,triangles,pitch,spectrum,cut,trail] of [
+    ['high',401408,.08,256,640,528],
+    ['standard',165888,.16,128,384,352],
+    ['ultra',663552,.05,256,896,704],
+    ['high',401408,.08,256,640,528]
   ]){
     sea.setResolution({waterResolution});
     wake.update(0,{},sea,{});
     const geo=sea.water.geometry,pos=geo.attributes.position;
-    const centre=n*(n+2)/2;
-    assert.equal(geo.index.count,6*n*n);
+    const side=2*sea.profile.inner,centre=side*(side+2)/2;
+    assert.equal(geo.index.count,3*triangles);
     assert.ok(Math.abs(pos.getX(centre+1)-pitch)<1e-6);
-    assert.ok(Math.abs(pos.getZ(centre+n+1)-pitch)<1e-6);
-    assert.ok(pos.getX(n)>7000&&pos.getZ(0)<-7000);
+    assert.ok(Math.abs(pos.getZ(centre+side+1)-pitch)<1e-6);
+    geo.computeBoundingBox();
+    assert.ok(geo.boundingBox.max.x>7000&&geo.boundingBox.min.z< -7000);
     assert.equal(sea.water.material,mat);
     for(const id of ['swellMap','windMap','capillaryMap','crestMap']){
       assert.equal(u[id].value.image.width,spectrum);

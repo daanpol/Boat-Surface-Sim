@@ -1,3 +1,4 @@
+import {waterFilterGLSL} from './water-filter.js';
 import {surfaceDetail} from './surface-detail.js';
 import {bankGLSL} from './sandbanks.js';
 import {rainWater} from './weather.js';
@@ -23,6 +24,7 @@ varying float compression;
 varying vec3 hullWave;
 varying vec4 reprojection,cameraClip;
 uniform float waveHeight,choppiness,capStrength,eyeDepth;
+varying vec2 offshoreData;
 uniform bool contourWake;
 uniform vec3 spectrumGain,seaTint,crestTint,attenuation;
 uniform vec2 cameraRange;
@@ -85,16 +87,7 @@ float glitter(vec3 n,vec3 eye,float nv,float nl,float alpha){
   return distribution*smith*nl*f;
 }
 
-// A grazing pixel covers a longer strip in one direction. Two samples
-// along that strip preserve creases across it. Fall back to the ordinary
-// mip pyramid for small footprints, the far field and Standard quality.
-vec4 sampleSeaBand(sampler2D band,vec2 uv,float lod,vec2 reach,float split){
-  if(split<.01 || lod<.01)return textureLod(band,uv,max(0.,lod))-128./255.;
-  float amount=min(split,lod);
-  vec2 stepUV=reach*amount;
-  return .5*(textureLod(band,uv-stepUV,lod-amount)
-            +textureLod(band,uv+stepUV,lod-amount))-128./255.;
-}
+${waterFilterGLSL}
 
 void main(){
   vec3 toEye=cameraPosition-world;
@@ -119,8 +112,10 @@ void main(){
   }else{
     // A closed displacement shell excludes free-surface pixels inside it.
     float beachDepth=10.;
-    if(shallows>0.){
-      beachDepth=world.y-bedY(world.xz);
+    if(shallows>0. && offshoreData.y<60.){
+      // The visible islands end inside 560 m. Fade their repeated bed
+      // along with the depth limiter on the outer mesh.
+      beachDepth=world.y-bedY(world.xz)+offshoreData.y;
     }
     vec2 shell=vec2(0.);
     if(hullRect.z>0.){
@@ -163,11 +158,11 @@ void main(){
     vec2 major=length(dx)>length(dy)?dx:dy;
     vec2 reach=.25*major*min(1.,pixel*1.62/max(footprint,.00001));
     float split=texels>128.?smoothstep(1.,1.62,footprint/pixel)*(1.-smoothstep(65.,160.,dist)):0.;
-    vec4 waves=sampleSeaBand(swellMap,p/41.+origin,l0,reach/41.,split);
+    vec4 waves=sampleSeaBand(swellMap,p/41.+origin,l0,reach/41.,split,dx/41.,dy/41.);
     vec2 middle=p/8.3+waves.rg*.063;
-    vec4 crossSea=sampleSeaBand(windMap,middle+origin,l1,reach/8.3,split);
+    vec4 crossSea=sampleSeaBand(windMap,middle+origin,l1,reach/8.3,split,dx/8.3,dy/8.3);
     vec2 high=p/1.57+waves.rg*.239+crossSea.rg*.059;
-    vec4 fine=sampleSeaBand(capillaryMap,high+origin,l2,reach/1.57,split);
+    vec4 fine=sampleSeaBand(capillaryMap,high+origin,l2,reach/1.57,split,dx/1.57,dy/1.57);
     vec2 eddies=texture2D(foamMap,p*vec2(.005,.011)-time*vec2(.012,.002)).rb-.5;
     // The lee of a steep wave shelters the capillary field. Windward
     // faces and the lip carry shorter creases and brighter glints.
@@ -176,7 +171,7 @@ void main(){
     vec3 gain=min(spectrumGain,vec3(1.43,1.73,1.36))*vec3(1.02,1.09*shelter,1.01*shelter);
     // Retain the short crosswind reflections on the near faces.
     mat2 twist=mat2(.785,.62,-.62,.785);
-    vec2 fineCross=sampleSeaBand(capillaryMap,twist*high+.41+origin,l2,twist*reach/1.57,split).rg;
+    vec2 fineCross=sampleSeaBand(capillaryMap,twist*high+.41+origin,l2,twist*reach/1.57,split,twist*dx/1.57,twist*dy/1.57).rg;
     vec2 capillaries=fine.rg+.63*mat2(.785,-.62,.62,.785)*fineCross;
     capillaries=windGradient(capillaries,domain.zw);
     // A broad overlap keeps both ripple fields phase-continuous through
@@ -305,7 +300,7 @@ void main(){
     float skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
     float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
     float highSun=smoothstep(.02,.40,keyDir.y);
-    float peak=clamp(.47+waterHeight/(.08+waveHeight+.34*abs(hullWave.x))+.87*waves.b*gain.x+.38*microCrest+1.82*groups.z,.0,1.);
+    float peak=clamp(.47+waterHeight/(.08+waveHeight+.34*abs(hullWave.x)+1.85*abs(offshoreData.x))+.87*waves.b*gain.x+.38*microCrest+1.82*groups.z,.0,1.);
     float sunThrough=pow(max(0.,dot(-eye,keyDir)),4.);
     float crest=smoothstep(.27,1.,peak)*smoothstep(.0,.68,waveHeight+.025*wind);
     float scatter=(.185+.63*sunThrough)*crest*(.32+1.1*max(.0,1.-nl))+
@@ -386,7 +381,7 @@ void main(){
     // horizon masking uses the wave-scale normal, so short highlights
     // can still sparkle on an exposed shoulder.
     float hollow=smoothstep(.02,.38,-2.1*groups.z-.80*face-.60*resolvedCompression);
-    color*=(1.+distant*relief*(1.-smoothstep(620.,1800.,dist)))
+    color*=(1.+distant*relief*(1.-smoothstep(800.,2450.,dist)))
           *(1.-.48*distant*hollow);
     color+=crestTint*(.31*ridge+.36*max(0.,groups.z))*day*distant*(.43+.57*shadow);
     // Let less skylight into the hollow behind the transom and brighten
@@ -423,7 +418,7 @@ void main(){
       // Preserve the history at its original wave coordinates. Only move
       // the surface films downwind, shearing them into slower rafts and
       // faster narrow streamers. The lobes deform with both FFT bands.
-      float history=textureLod(crestMap,p/41.+origin,max(0.,l0)).r+.43*textureLod(crestMap,middle+origin,max(0.,l1)).g;
+      float history=waterMip(crestMap,p/41.+origin,l0,dx/41.,dy/41.).r+.43*waterMip(crestMap,middle+origin,l1,dx/8.3,dy/8.3).g;
       float drift=time*wind*.016;
       vec2 flow=p+waves.rg*1.12+crossSea.rg*.11;
       vec2 raftUV=(flow-vec2(drift,0.))*vec2(.041,.077)+eddies*.036;

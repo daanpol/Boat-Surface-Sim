@@ -1,3 +1,4 @@
+import {crestGLSL} from './crest-shape.js';
 // Restore the actual swell slope lost when the geometry is low-pass
 // filtered. A separate directional tail represents groups of wind waves
 // across the middle distance. Filter each phase over the pixel, rather
@@ -50,15 +51,15 @@ vec2 waterGrid(vec3 grid,out float pitch){
   vec2 r=min(abs(offset)*gridFocus.zw,vec2(1.));
   vec2 r4=(r*r)*(r*r);
   vec2 taper=gridWeight*(1.-r4);
-  vec2 step0=max(vec2(pitchLaw.x),max(
-    pitchLaw.x+pitchLaw.y*(abs(grid.xz)-pitchLaw.z),
-    pitchLaw.w+.21*abs(grid.xz)));
-  vec2 steps=step0*(1.-taper*(1.-9.*r4));
-  pitch=max(steps.x,steps.y);
+  // The outer rings store their largest neighbour spacing. Adjust it
+  // for the two local derivatives of the continuous camera deformation.
+  vec2 stretch=1.-taper*(1.-9.*r4);
+  pitch=grid.y*max(.5,max(stretch.x,stretch.y));
   return grid.xz+offset*taper*(1.-r4);
 }`;
 
 export const distantSurface=harmonics=>String.raw`
+${crestGLSL}
 uniform float waveReach, chop;
 uniform float maxWaveK;
 varying float meshPitch;
@@ -101,9 +102,11 @@ vec4 resolveSwell(vec2 uv,vec2 dx,vec2 dy){
     float a=k.z*resolvePhase(k.xy,dx,dy);
     if(a==0.)continue;
     float theta=dot(uv,k.xy)+k.w;
-    float h=a*cos(theta);
-    eta+=h;
-    grad-=k.xy*(a*sin(theta));
+    float c=cos(theta);
+    vec2 profile=a*crestProfile(c,sin(theta),max(abs(dot(k.xy,dx)),abs(dot(k.xy,dy))));
+    float h=a*c;
+    eta+=profile.x;
+    grad-=k.xy*profile.y;
     vec2 d=normalize(k.xy);
     jac-=chop*orbital[i].x*h*vec3(k.x*d.x,k.x*d.y,k.y*d.y);
   }

@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Scene,Vector3} from 'three';
 import {Ocean} from '../src/ocean.js';
+import {oceanPatch} from '../src/water-mesh.js';
 import {waterProfile,waterTriangleCounts} from '../src/water-resolution.js';
 
 test('All water meshes have exact budgets, consistent winding and continuous coverage',t=>{
@@ -21,13 +22,15 @@ test('All water meshes have exact budgets, consistent winding and continuous cov
     assert.equal(spectral,sea.spectral);
     assert.equal(mask,sea.cutout);
     assert.equal(wake,sea.interaction.height);
-    const {segments:n,pitch}=sea.profile;
+    const {inner,pitch}=sea.profile,n=2*inner;
     assert.equal(pitch,pitches[index]);
     const middle=3*(n/2*(n+1)+n/2);
     assert.ok(Math.abs(pos[middle+3]-pitch)<1e-7);
     assert.ok(Math.abs(pos[middle+(n+1)*3+2]-pitch)<1e-7);
-    const horizon=pos[n*3];
+    geo.computeBoundingBox();
+    const {min,max}=geo.boundingBox,horizon=max.x;
     assert.ok(horizon>7000&&horizon<9000);
+    assert.deepEqual([min.x,min.z,max.z],[-horizon,-horizon,horizon]);
     // A bad index, reversed face or missed cell fails this area check.
     let area=0;
     for(let j=0;j<indices.length;j+=3){
@@ -41,6 +44,31 @@ test('All water meshes have exact budgets, consistent winding and continuous cov
   sea.draw(null,new Vector3(.123,0,-.153));
   assert.equal(sea.water.position.x,.12);
   assert.equal(sea.water.position.z,-.16);
+});
+
+test('Adjacent water rings share every edge, including corners and the hull grid',t=>{
+  const geo=oceanPatch(waterProfile('standard'));
+  t.after(()=>geo.dispose());
+  const p=geo.attributes.position,indices=geo.index.array;
+  const boundary=new Set();
+  for(let i=0;i<indices.length;i+=3){
+    for(let j=0;j<3;j++){
+      const a=indices[i+j],b=indices[i+(j+1)%3];
+      if(!boundary.delete(b*p.count+a)){
+        const key=a*p.count+b;
+        if(boundary.has(key))assert.fail('Duplicate directed edge');
+        boundary.add(key);
+      }
+    }
+  }
+  let length=0;
+  for(const key of boundary){
+    const a=Math.floor(key/p.count),b=key%p.count;
+    const dx=p.getX(a)-p.getX(b),dz=p.getZ(a)-p.getZ(b);
+    assert.ok((dx===0&&Math.abs(p.getX(a))===8000)||(dz===0&&Math.abs(p.getZ(a))===8000));
+    length+=Math.hypot(dx,dz);
+  }
+  assert.equal(length,64000);
 });
 
 test('Independent choices survive preset changes, including choices matching the current preset',t=>{

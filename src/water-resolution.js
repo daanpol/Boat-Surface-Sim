@@ -1,12 +1,13 @@
-// The dense inner patch spans the boat. Stretch the outer rings in
-// two stages to keep the horizon beyond 7 km at every detail level.
+// Inner is the number of uniform cells from the centre to a hull-grid
+// edge. Growth controls how quickly outer rings shed edge segments
+// before switching to nearly constant angular spacing out to 8 km.
 const meshes={
-   165888:{segments:288,pitch:.16,inner:65,transition:50,growth:1.072},
-   401408:{segments:448,pitch:.08,inner:130,transition:64,growth:1.065},
-   663552:{segments:576,pitch:.05,inner:190,transition:68,growth:1.069},
-  1000000:{segments:706,pitch:.04,inner:249,transition:74,growth:1.066},
-  1500000:{segments:866,pitch:.03,inner:322,transition:80,growth:1.063},
-  2000000:{segments:1000,pitch:.02,inner:380,transition:88,growth:1.060}
+   165888:{pitch:.16,inner:65, growth:1.072},
+   401408:{pitch:.08,inner:130,growth:1.065},
+   663552:{pitch:.05,inner:190,growth:1.069},
+  1000000:{pitch:.04,inner:249,growth:1.066},
+  1500000:{pitch:.03,inner:322,growth:1.063},
+  2000000:{pitch:.02,inner:380,growth:1.060}
 };
 export const waterTriangleCounts=Object.keys(meshes).map(Number);
 

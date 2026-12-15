@@ -1,3 +1,36 @@
+Keel 18 verification
+
+Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    258 tests passed with no failures or skips. Both C++ adapter tests
+    passed separately. All six triangle budgets cover the complete patch,
+    retain the specified hull pitch and meet the far-field spacing limits.
+    The crest checks cover mean level, variance, narrowing, curvature and
+    velocity. Transform feedback compares GPU heights with a direct sum
+    of harmonics across a transect for six combinations of swell and shape.
+  * tests/offshore.mjs captures the production vertex positions and their
+    projections in orbit and stern views. It found both crests and troughs
+    from 220 to 540 m, 700 to 1,300 m and 1,300 to 2,200 m on Standard and
+    High. The 64-sector skyline gained 5.66 pixels of vertical relief in
+    the Atlantic start and 10.76 in Swell relative to zero reach, scaled
+    to 1080p. Replaying only the display clock two seconds later moved the
+    demo skyline by up to 5.33 pixels. These estimates precede occlusion
+    and post-processing. The offshore exaggeration is visual only.
+    All sampled hull-area vertices within 36 m matched at 0%, 100% and
+    200% reach. Every X-ray vertex matched at both extremes. The Flat
+    preset had zero offshore elevation. tests/horizon.mjs also verified
+    increased visible contrast and stable paused frames in two ranges.
+  * tests/water-filter.mjs verified the actual sampler levels at 1x, 2x,
+    4x, 8x and 16x and a simulated 4x limit, along with FFT replacement,
+    unaffected data textures, reset, invalid data and project round trips.
+  * With KEEL_TEST_4096=1, tests/resolution-large.mjs exercised 2,000,000
+    triangles, all three 4096-square spectra and a 4096-square response
+    grid at 2 cm spacing. This checks operation, not hardware frame rate.
+  * Browser regression coverage included the graphics, visibility, sea
+    controls, island launch, sky, optical sandbank, coastal interaction,
+    hull displacement and volumetric spray tests.
+
 Keel 17 verification
 
 Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2

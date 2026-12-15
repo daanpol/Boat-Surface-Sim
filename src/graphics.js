@@ -1,7 +1,9 @@
+import {filterSteps} from './water-filter.js';
+
 // Display controls live outside waterResolution. The latter still sets the
 // output pixel budget, reflection maps, spectra and geometry independently.
-export const graphicsDefaults={antiAliasing:'taa',rayShadows:'medium',upscaler:'native',fsrSharpness:.6};
-export const legacyGraphics={...graphicsDefaults,antiAliasing:'edge',rayShadows:'off'};
+export const graphicsDefaults={anisotropy:16,antiAliasing:'taa',rayShadows:'medium',upscaler:'native',fsrSharpness:.6};
+export const legacyGraphics={...graphicsDefaults,anisotropy:1,antiAliasing:'edge',rayShadows:'off'};
 export const shadowOptions=[['off','Shadow maps'],['medium','Ray traced · Medium'],['high','Ray traced · High']];
 export const aaOptions=[['off','Off'],['edge','Edge filter'],['fxaa','FXAA'],['smaa','SMAA'],['taa','TAA'],
   ['msaa2','MSAA 2×'],['msaa4','MSAA 4×'],['msaa8','MSAA 8×']];
@@ -11,6 +13,7 @@ export function renderScale(key){
   return 1/(upscaleOptions.find(([value])=>key===value)?.[2]??1);
 }
 export function checkGraphics(env){
+  if(!filterSteps.includes(env.anisotropy))throw Error('Invalid water mipmap filtering level.');
   for(const [key,choices] of [['antiAliasing',aaOptions],['rayShadows',shadowOptions],['upscaler',upscaleOptions]]){
     if(!choices.some(([id])=>id===env[key]))throw Error('Invalid graphics setting.');
   }

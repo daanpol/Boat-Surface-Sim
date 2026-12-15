@@ -1,3 +1,4 @@
+import {filterSteps} from './water-filter.js';
 import {aaOptions,shadowOptions,upscaleOptions,graphicsDefaults} from './graphics.js';
 import {hours,download,exportWakeGrid} from './instruments.js';
 import {cloudList} from './clouds.js';
@@ -32,13 +33,15 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
     </div>
     <div id="graphicsControls">
       ${option('antiAliasing','Anti-aliasing',aaOptions.filter(([id])=>cine.supported(id)||id===env.antiAliasing),env.antiAliasing)}
+      ${option('anisotropy','Water mipmaps',filterSteps.map(n=>[n,n+'×']),env.anisotropy)}
       ${option('rayShadows','Sun shadows',shadowOptions,env.rayShadows)}
       ${option('upscaler','AMD FidelityFX',upscaleOptions,env.upscaler)}
       <div id="fsrControls">${slider('fsrSharpness','FSR sharpness',0,1,.05,env.fsrSharpness)}</div>
-      <output id="renderInfo" for="antiAliasing rayShadows upscaler"></output>
+      <output id="renderInfo" for="antiAliasing anisotropy rayShadows upscaler"></output>
       <p class="warn" id="graphicsWarning" role="status" hidden></p>
       <details id="graphicsHelp"><summary>Rendering details</summary>
         <p id="aaHelp"></p>
+        <p>Water mipmaps use anisotropic filtering to keep ripples and foam sharp at shallow viewing angles. 1× retains the original filtering. Higher levels can increase GPU load.</p>
         <p>Ray tracing tests the hull against sunlight and adds contact shadows for nearby scenery. High casts three rays per sample. X-ray and underwater views skip this pass.</p>
         <p>FSR 1 renders at a lower resolution and sharpens the upscaled image. It works with the selected anti-aliasing mode. NVIDIA DLSS needs a native renderer and is unavailable in WebGL.</p>
       </details>
@@ -93,6 +96,25 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
     $('aaHelp').textContent=(aaHelp[env.antiAliasing]??'MSAA samples triangle edges multiple times per pixel.')+
       ' Available MSAA levels depend on colour and depth buffer support.';
   };
+  const filter=$('anisotropy');
+  let displayedLimit;
+  function showFilter(){
+    const limit=sea.filterLimit??16;
+    displayedLimit=limit;
+    for(const option of filter.options)option.disabled=Number(option.value)>limit;
+    filter.value=Math.min(env.anisotropy,limit);
+    filter.disabled=limit===1;
+  }
+  function changeFilter(){
+    sea.set({anisotropy:env.anisotropy});
+    showFilter();
+    cine.reset();
+  }
+  filter.onchange=()=>{
+    env.anisotropy=Number(filter.value);
+    changeFilter();
+  };
+  showFilter();
   const refreshSharpness=bind('fsrSharpness',env,()=>{},v=>Math.round(v*100)+'%');
   for(const key of ['antiAliasing','rayShadows','upscaler']){
     $(key).onchange=e=>{env[key]=e.target.value;cine.reset();showGraphics()};
@@ -100,7 +122,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
   $('graphicsReset').onclick=()=>{
     Object.assign(env,graphicsDefaults);
     for(const key of ['antiAliasing','rayShadows','upscaler'])$(key).value=env[key];
-    refreshSharpness();showGraphics();cine.reset();
+    refreshSharpness();showGraphics();changeFilter();
   };
   showGraphics();
   const toggle=$('soundToggle'),status=$('soundStatus');
@@ -200,6 +222,10 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body){
       if(info.textContent!==line)info.textContent=line;
     }
     const warnings=[];
+    const limit=sea.filterLimit??16;
+    if(displayedLimit!==limit)showFilter();
+    if(limit===1)warnings.push('Anisotropic filtering is unavailable. Using 1× water mipmaps.');
+    else if(env.anisotropy>limit)warnings.push('This device supports up to '+limit+'× water mipmaps. The project keeps its '+env.anisotropy+'× preference.');
     if(!cine.supported(env.antiAliasing))warnings.push('This device is using FXAA because the saved MSAA level is unavailable.');
     if(cine.rayShadows.depthOnly)warnings.push('Using depth rays for this assembly.');
     if(env.upscaler!=='native'&&env.antiAliasing==='off')warnings.push('FSR can accentuate jagged edges without anti-aliasing.');
@@ -230,6 +256,8 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('spread','Directional spread',0,2,.05,env.spread)}
     ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
     ${slider('steepness','Steepness',0,1,.01,env.steepness)}
+    ${slider('crestShape','Crest sharpness',0,2,.05,env.crestShape)}
+    <p>Higher crest sharpness narrows the wave tops and changes how the hull rides them. At 0% the crests keep their original profile.</p>
     <p id="waveinfo"></p>
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}
@@ -271,7 +299,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('whitecaps','Whitecaps',0,2,.01,env.whitecaps)}
     ${slider('shoreFoam','Shore foam',0,2,.05,env.shoreFoam)}
     ${slider('causticGain','Seabed caustics',0,2,.05,env.causticGain)}
-    <p>Cross ripples break up reflections near the boat and on distant water. Caustics are sunlight patterns on the seabed. Raise Distant waves to keep swell and whitecaps visible farther out. Surface detail controls leave water heights and loads unchanged.</p>`;
+    <p>Cross ripples break up reflections near the boat and on distant water. Caustics are sunlight patterns on the seabed. The Distant waves slider exaggerates swell beyond 42 m from the camera and hull. It leaves measured heights and hull loads unchanged.</p>`;
   function localConditions(){
     const finite=usesSandbanks(env)&&Number.isFinite(sea.waveDepth);
     const wavelength=sea.peakWavelength??9.80665*env.period**2/(2*Math.PI);
@@ -311,6 +339,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   bind('crestSprayGain',env,()=>{},percent);
   bind('grip',env,input,percent);
   bind('swell',env,input,percent);
+  bind('crestShape',env,input,percent);
   bind('spread',env,input,percent);
   bind('airCdFront',env,input,v=>v.toFixed(2));
   bind('airCdAft',env,input,v=>v.toFixed(2));

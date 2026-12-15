@@ -29,7 +29,7 @@ const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
 const surfaceDefaults={crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
-export const defaults={...graphicsDefaults,swell:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults,...lightingDefaults,...resolutionDefaults};
+export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults,...lightingDefaults,...resolutionDefaults};
 export async function exportProject(boat,items,env){
   const {name,mass,cg,inertia,loads,rho,source}=boat;
   const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env};
@@ -53,8 +53,9 @@ export async function importProject(file){
   const {version,name,mass,cg,inertia,loads,rho,items}=spec;
   // Keep the 128² pressure coupling in projects predating the grid control.
   const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,
-    ...resolutionDefaults,wakeResolution:128,...legacyGraphics,swell:0,...spec.env};
+    ...resolutionDefaults,wakeResolution:128,...legacyGraphics,swell:0,crestShape:0,...spec.env};
   checkGraphics(env);
+  if(!Number.isFinite(env.crestShape)||env.crestShape<0||env.crestShape>2)throw Error('Invalid crest sharpness.');
   if(!Number.isFinite(env.swell)||env.swell<0||env.swell>2)throw Error('Invalid long swell strength.');
   if(env.windLinked)env.windDirection=env.direction;
   if(!Number.isFinite(env.blur)||env.blur<0||env.blur>2)throw Error('Invalid motion blur strength.');

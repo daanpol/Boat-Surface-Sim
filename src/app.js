@@ -621,7 +621,7 @@ function launchTrial(jets=false,banks=false){
 }
 // The default file and the named demo both open with the islands in view.
 // Preserve the original Atlantic reference trial for existing comparisons.
-if(location.hash==='#classic')Object.assign(env,legacyGraphics,{swell:0});
+if(location.hash==='#classic')Object.assign(env,legacyGraphics,{swell:0,crestShape:0});
 launchTrial(false,!['#atlantic','#classic'].includes(location.hash));
 document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();lastFrame=0});
 requestAnimationFrame(frame);

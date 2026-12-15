@@ -1,3 +1,4 @@
+import {crestGLSL} from './crest-shape.js';
 import {BufferGeometry,Color,Float32BufferAttribute,Group,Mesh,MeshStandardMaterial,MathUtils} from 'three';
 import {islands} from './atoll.js';
 import {islandHeight} from './sandbanks.js';
@@ -69,10 +70,11 @@ export class Archipelago{
     const count=harmonics?harmonics.value.length/4:1;
     sand.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,{
-        swashWaves:harmonics??{value:new Float32Array(4)},swashMotion:orbital??{value:new Float32Array(2)},
+        crestBias:water?.crestBias??{value:0},swashWaves:harmonics??{value:new Float32Array(4)},swashMotion:orbital??{value:new Float32Array(2)},
         swashCount:waveCount??{value:0},swashHs:localHs??{value:0}
       });
       shader.vertexShader=`
+        ${crestGLSL}
         uniform vec4 swashWaves[${count}];
         uniform vec2 swashMotion[${count}];
         uniform int swashCount;
@@ -91,7 +93,9 @@ export class Archipelago{
             // resolve. The second sample trails the crest by 0.9 seconds.
             float a=k.z*(1.-smoothstep(.85,2.85,length(k.xy)));
             float phase=dot(shore.xz,k.xy)+k.w;
-            wetLine+=a*cos(vec2(phase,phase+.90*swashMotion[i].y));
+            vec2 samples=cos(vec2(phase,phase+.90*swashMotion[i].y));
+            wetLine+=a*vec2(crestProfile(samples.x,0.,length(k.xy)).x,
+                            crestProfile(samples.y,0.,length(k.xy)).x);
           }
         }
         float film=clamp(.035+.38*swashHs+1.50*wetLine.x,.01,.77);
