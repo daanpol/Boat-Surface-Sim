@@ -90,13 +90,18 @@ try {
     // Keep the high sea state and remove only the wind.
     waves();set('wind',0);el('#close').click();
     frame();
+    // A plunging wave can eject droplets even without wind. Switch
+    // breaking off to isolate the separate wind-stripping emitter.
+    const impact=compare(snapshot(0),snapshot(2));
+    waves();set('breaking',0);el('#close').click();
+    frame();
     const calm=compare(snapshot(0),snapshot(2));
-    waves();preset('Flat');el('#close').click();
+    waves();set('breaking',1);preset('Flat');el('#close').click();
     el('#restart').click();
     frame(); // Resolve the camera cut after reset before recording the baseline.
     const flat=compare(snapshot(0),snapshot(2));
     return {range,pixels:w*h,frozen,normal:compare(off,normal),strong:compare(off,strong),
-      restored:compare(off,restored).changed,xray:xray.changed,calm:calm.changed,
+      restored:compare(off,restored).changed,xray:xray.changed,impact:impact.changed,calm:calm.changed,
       flat:flat.changed,error:gl.getError()};
   });
   console.log(stats);
@@ -109,6 +114,7 @@ try {
   assert.ok(stats.strong.outer>5,'Spray must appear on wave crests away from the hull');
   assert.equal(stats.restored,0,'Restoring the slider should recover the same paused image');
   assert.equal(stats.xray,0,'Spray must stay hidden in X-ray');
-  assert.equal(stats.calm,0,'High waves without wind must have no spindrift');
+  assert.ok(stats.impact>0&&stats.impact<stats.strong.changed,'An impact ejects water in still air without wind-blown streaks');
+  assert.equal(stats.calm,0,'Nonbreaking high waves without wind must have no spindrift');
   assert.equal(stats.flat,0,'Flat water with a fresh reset must have no wind-blown spray');
 } finally {await browser.close()}

@@ -1,6 +1,6 @@
 import {engineSampleControls} from './engine-samples.js';
 import {filterSteps} from './water-filter.js';
-import {aaOptions,shadowOptions,upscaleOptions,graphicsDefaults} from './graphics.js';
+import {aaOptions,shadowOptions,reflectionOptions,upscaleOptions,graphicsDefaults} from './graphics.js';
 import {hours,download,exportWakeGrid} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {Vector3} from 'three';
@@ -35,17 +35,19 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     <div id="graphicsControls">
       ${option('antiAliasing','Anti-aliasing',aaOptions.filter(([id])=>cine.supported(id)||id===env.antiAliasing),env.antiAliasing)}
       ${option('anisotropy','Water mipmaps',filterSteps.map(n=>[n,n+'×']),env.anisotropy)}
+      ${option('waterReflections','Water reflections',reflectionOptions,env.waterReflections)}
       ${option('rayShadows','Sun shadows',shadowOptions,env.rayShadows)}
       ${check('waterShadows','Shadows on water',env.waterShadows)}
       ${option('upscaler','AMD FidelityFX',upscaleOptions,env.upscaler)}
       <div id="fsrControls">${slider('fsrSharpness','FSR sharpness',0,1,.05,env.fsrSharpness)}</div>
-      <output id="renderInfo" for="antiAliasing anisotropy rayShadows upscaler"></output>
+      <output id="renderInfo" for="antiAliasing anisotropy waterReflections rayShadows waterShadows upscaler"></output>
       <p class="warn" id="graphicsWarning" role="status" hidden></p>
       <details id="graphicsHelp"><summary>Rendering details</summary>
         <p id="aaHelp"></p>
         <p>Water mipmaps use anisotropic filtering to keep ripples and foam sharp at shallow viewing angles. 1× retains the original filtering. Higher levels can increase GPU load.</p>
-        <p>Ray tracing tests the hull against sunlight and adds contact shadows for nearby scenery. High casts three rays per sample. X-ray and underwater views skip this pass.</p>
-        <p>Enable shadows on water to see object and cloud shadows on the sea. Turning them off skips shadow sampling and ray tracing on water. Boats and islands still receive shadows.</p>
+        <p>Water reflections use a planar mirror or trace rays from the wave surface to the hull. Medium traces one ray per sample and High traces three. Planar uses less GPU time.</p>
+        <p>Ray-traced sun shadows test the hull against sunlight and add contact shadows for nearby scenery. High casts three rays per sample. X-ray and underwater views skip this pass.</p>
+        <p>Enable Shadows on water for object and cloud shadows on the sea. Turning it off saves GPU time and keeps reflections and shadows on boats and islands active.</p>
         <p>FSR 1 renders at a lower resolution and sharpens the upscaled image. It works with the selected anti-aliasing mode. NVIDIA DLSS needs a native renderer and is unavailable in WebGL.</p>
       </details>
     </div>
@@ -84,7 +86,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     <p>Blur affects the view, keeping instruments sharp. Save the project to keep your settings.</p>
     <hr><h3>Spray rendering</h3>
     ${option('sprayVolume','Volumetric spray',sprayVolumes,env.sprayVolume)}
-    <p>Sets the quality of mist in bow spray, stern wash and jet rooster tails. The Waves panel controls bow and stern spray intensity separately.</p>
+    <p>Sets the quality of mist from breaking crests, bow impacts and drive spray. The Waves panel controls each source separately.</p>
     <hr><h3>Colour precision</h3>
     <output id="colourPrecision"></output>
     <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
@@ -110,7 +112,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     filter.disabled=limit===1;
   }
   function applyWaterGraphics(){
-    sea.set({anisotropy:env.anisotropy,waterShadows:env.waterShadows});
+    sea.set({anisotropy:env.anisotropy,waterShadows:env.waterShadows,waterReflections:env.waterReflections});
     showFilter();
     cine.reset();
   }
@@ -119,6 +121,10 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     applyWaterGraphics();
   };
   showFilter();
+  $('waterReflections').onchange=e=>{
+    env.waterReflections=e.target.value;
+    applyWaterGraphics();
+  };
   $('waterShadows').onchange=e=>{
     env.waterShadows=e.target.checked;
     applyWaterGraphics();
@@ -129,7 +135,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   }
   $('graphicsReset').onclick=()=>{
     Object.assign(env,graphicsDefaults);
-    for(const key of ['antiAliasing','rayShadows','upscaler'])$(key).value=env[key];
+    for(const key of ['antiAliasing','rayShadows','waterReflections','upscaler'])$(key).value=env[key];
     $('waterShadows').checked=env.waterShadows;
     refreshSharpness();showGraphics();applyWaterGraphics();
   };
@@ -237,7 +243,10 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     if(limit===1)warnings.push('Anisotropic filtering is unavailable. Using 1× water mipmaps.');
     else if(env.anisotropy>limit)warnings.push('This device supports up to '+limit+'× water mipmaps. The project keeps its '+env.anisotropy+'× preference.');
     if(!cine.supported(env.antiAliasing))warnings.push('This device is using FXAA because the saved MSAA level is unavailable.');
-    if(cine.rayShadows.depthOnly)warnings.push('Using depth rays for this assembly.');
+    if(cine.rayShadows.depthOnly){
+      if(env.rayShadows!=='off')warnings.push('Using depth rays for shadows on this assembly.');
+      if(env.waterReflections!=='off')warnings.push('Using planar reflections for this assembly.');
+    }
     if(env.upscaler!=='native'&&env.antiAliasing==='off')warnings.push('FSR can accentuate jagged edges without anti-aliasing.');
     const note=warnings.join(' ');
     if(warning.textContent!==note)warning.textContent=note;
@@ -269,6 +278,8 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('steepness','Steepness',0,1,.01,env.steepness)}
     ${slider('crestShape','Crest sharpness',0,2,.05,env.crestShape)}
     <p>Wind sea gives short, steep waves. Crest sharpness narrows the tops where waves meet and changes the forces on the hull. At 0% each component keeps its original Gerstner profile.</p>
+    ${slider('breaking','Breaking waves',0,2,.05,env.breaking)}
+    <p>Controls how far steep crests curl over and break. This visual effect leaves hull loads unchanged. Use Whitecaps for foam and Wind-blown crest spray for airborne droplets and mist.</p>
     <p id="waveinfo"></p>
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}
@@ -314,10 +325,10 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('foamOpacity','Overall opacity',0,1,.05,env.foamOpacity)}
     ${slider('wakeFoam','Wake &amp; prop wash',0,2,.05,env.wakeFoam)}
     ${slider('hullFoam','Hull waterline',0,2,.05,env.hullFoam)}
-    ${slider('foamLife','Wake foam lifetime',.5,9,.5,env.foamLife)}
+    ${slider('foamLife','Foam lifetime',.5,9,.5,env.foamLife)}
     ${slider('whitecaps','Whitecaps',0,2,.01,env.whitecaps)}
     ${slider('shoreFoam','Shore foam',0,2,.05,env.shoreFoam)}
-    <p>Set opacity to zero to inspect the wake without froth. Spray and the physical water surface stay active.</p>`;
+    <p>Foam lifetime controls how long froth from breakers and the wake lingers. At zero opacity, spray and the physical water surface stay active.</p>`;
   function localConditions(){
     const finite=usesSandbanks(env)&&Number.isFinite(sea.waveDepth);
     const wavelength=sea.peakWavelength??9.80665*env.period**2/(2*Math.PI);
@@ -401,7 +412,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     input();
     showBanks?.();
   };
-  for(const key of ['reach','microWaves','detail','crossRipples','causticGain'])bind(key,env,appearance,percent);
+  for(const key of ['breaking','reach','microWaves','detail','crossRipples','causticGain'])bind(key,env,appearance,percent);
   const foamControls=['foamOpacity','wakeFoam','hullFoam','foamLife','whitecaps','shoreFoam'].map(k=>
     bind(k,env,appearance,k==='foamLife'?v=>v.toFixed(1)+' s':percent));
   for(const [id,preset] of [['lightFoam',lightFoam],['oldFoam',originalFoam]]){

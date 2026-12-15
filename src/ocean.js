@@ -1,3 +1,4 @@
+import {Breakers} from './breakers.js';
 import {offshoreGLSL} from './offshore.js';
 import {oceanPatch} from './water-mesh.js';
 import {crestGLSL,localCrestGLSL,fitCrests} from './crest-shape.js';
@@ -7,6 +8,7 @@ import {opticsDefaults,usesSandbanks} from './water-settings.js';
 import {Weather,weatherSky} from './weather.js';
 import {SkyRadiance,skyGLSL,solarTransmission} from './atmosphere.js';
 import {SunMask,sunVisibility} from './sun-mask.js';
+import {renderPlanar} from './ray-reflections.js';
 import {cloudLight} from './cloud-light.js';
 import {colourTarget} from './cinema.js';
 import * as THREE from 'three';
@@ -218,6 +220,13 @@ const oceanVertex = /* glsl */`
 #include <common>
 #ifdef KEEL_WATER_SHADOWS
 #include <shadowmap_pars_vertex>
+#ifdef KEEL_WATER_RAYS
+// The cloud transmission varies over tens of metres. Sample it here to
+// keep the water fragment shader within the 16-sampler WebGL 2 minimum.
+uniform vec3 sun;
+varying float vertexSun;
+${sunVisibility}
+#endif
 #endif
 uniform vec4 harmonics[${MAX_WAVES}];
 uniform vec2 orbital[${MAX_WAVES}];
@@ -240,6 +249,9 @@ varying float swellGain;
 varying float waterSpeed;
 varying float compression;
 varying vec3 hullWave;
+uniform sampler2D breakerFoamMap;
+uniform vec4 breakerFoamRect;
+varying vec2 breakerFilm;
 uniform sampler2D hostMap;
 uniform vec4 hostRect;
 uniform vec4 responseRect;
@@ -386,6 +398,17 @@ void main() {
   }
   if(shallows>0.)eta=mix(clamp(eta,-.95*depth,depth),eta,blend);
   world=vec3(p.x,eta,p.y);
+  #if defined(KEEL_WATER_SHADOWS) && defined(KEEL_WATER_RAYS)
+    vertexSun=incidentSun(world-cameraPosition,cameraPosition.y);
+  #endif
+  // The fragment sampler budget is full. Sample the metre-scale impact
+  // envelope at displaced positions and resolve bubbles in the fragment.
+  breakerFilm=vec2(0.);
+  if(breakerFoamRect.z>0. && !inspectMode && hostRect.z==0.){
+    vec2 uv=(p-breakerFoamRect.xy)*breakerFoamRect.z;
+    float r=max(abs(uv.x),abs(uv.y));
+    if(r<.5)breakerFilm=textureLod(breakerFoamMap,uv+.5,0.).rg*(1.-smoothstep(.42,.5,r));
+  }
   waveN=normalize(vec3(-slope.x,1.,-slope.y));
   vec4 worldPosition=vec4(world,1.);
   #ifdef KEEL_WATER_SHADOWS
@@ -423,7 +446,7 @@ export class Ocean {
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,crestShape:0,anisotropy:1,waterShadows:false,
+    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,crestShape:0,breaking:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
       ...opticsDefaults,foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
@@ -477,6 +500,10 @@ export class Ocean {
       hullRect:U(this.cutout.rect),hullMask:U(this.cutout.texture),
       mirrorVP:U(new THREE.Matrix4()), mirrorMap:U(null), mirrorOn:U(false)
     };
+    this.breakers=new Breakers(this.uniforms);
+    this.uniforms.breakerFoamMap=U(this.breakers.foam.map);
+    this.uniforms.breakerFoamRect=U(this.breakers.foam.rect);
+    scene.add(this.breakers.mesh);
     this.sky=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.ShaderMaterial({
       name:'Marine sky', uniforms:this.uniforms,
       vertexShader:skyVertex,fragmentShader:skyFragment,
@@ -731,6 +758,7 @@ export class Ocean {
   _fitSpectrum(depth,anchorX=0,anchorZ=0) {
     const s=this.conditions,u=this.uniforms;
     this.waveDepth=depth;
+    this.waveRevision=(this.waveRevision??0)+1;
     this.peakWavelength=TAU/waveNumber(TAU/Math.max(.4,s.period),depth);
     let variance=0;
     for(const c of this.components){
@@ -830,7 +858,7 @@ export class Ocean {
   // emission time. This avoids an inverse solve for each spray candidate.
   // The trace of the curvature and the horizontal Jacobian distinguish
   // a peaked, converging ridge from a high but flat area or a trough.
-  crestPoint(qx,qz,age,out) {
+  crestPoint(qx,qz,age,out,track=false,flank=false) {
     if(this.lastTime!==this.time)this._phase();
     const grid=this.grid;
     if(grid&&Math.max(Math.abs(qx-grid.x),Math.abs(qz-grid.z))<grid.span*.5){
@@ -851,6 +879,7 @@ export class Ocean {
     const pack=this.crestPack,coupling=this.crestCoupling,norm=this.crestNorm;
     let x=qx,z=qz,h=0,vx=0,vy=0,vz=0,jxx=1,jxz=0,jzz=1,curvature=0;
     let gx=0,gz=0,h2=0,hv=0,hc=0;
+    let hx=0,hz=0,wx=0,wz=0,travel=0,weight=0;
     for(const c of this.components){
       const t=(c.kx*qx+c.kz*qz+c.phase+c.omega*age)*(8192/TAU);
       const base=Math.floor(t),f=t-base,si=base&8191,ci=(base+2048)&8191;
@@ -866,6 +895,14 @@ export class Ocean {
       gx+=grad*c.kx;gz+=grad*c.kz;
       h2+=line*line;hv+=line*grad*c.omega;
       hc+=line*bend-c.k*c.k*grad*grad;
+      if(track){
+        // Estimate the bearing and transport speed of this particular
+        // ridge from the converging components, independent of wind.
+        hx+=line*grad*c.kx;hz+=line*grad*c.kz;
+        const w=Math.max(0,bend);
+        wx+=w*c.dx;wz+=w*c.dz;
+        travel+=w*c.omega/c.k;weight+=w;
+      }
       const q=Q*c.orbit;
       const swing=b*(1+pack*(scale*inv-1));
       const rate=a+pack*(c.a*scale*inv*inv*((1+bias*bias)*cosine-2*bias)-a);
@@ -877,7 +914,7 @@ export class Ocean {
     curvature=norm*(curvature+2*coupling*(h*curvature-gx*gx-gz*gz-hc));
     vy=norm*(vy+2*coupling*(h*vy-hv));
     h=norm*(h+coupling*(h*h-h2));
-    if(h<=0||curvature<=0)return false;
+    if(!flank&&(h<=0||curvature<=0))return false;
     const depth=-this.bedHeight(x,z);
     if(depth<=0)return false;
     const gain=Math.min(1,BREAKER*depth/Math.max(.000001,this.localHs));
@@ -885,6 +922,13 @@ export class Ocean {
     out.vx=vx*Q*gain;out.vz=vz*Q*gain;out.vy=vy*gain;
     out.squeeze=(1-(jxx*jzz-jxz*jxz))*gain;
     out.curvature=curvature*gain;
+    if(track){
+      const size=Math.hypot(wx,wz);
+      if(size<1e-8)return false;
+      out.dx=wx/size;out.dz=wz/size;out.speed=travel/weight;
+      const along=gx*out.dx+gz*out.dz;
+      out.slope=-gain*norm*(along+2*coupling*(along*h-hx*out.dx-hz*out.dz));
+    }
     return true;
   }
 
@@ -1049,7 +1093,7 @@ export class Ocean {
     try {
       renderer.setRenderTarget(this.target); renderer.setClearColor(0,0);
       if(!renderer.autoClear) renderer.clear();
-      renderer.render(scene,cam);
+      renderPlanar(scene,renderer,cam,this.planarParts);
       u.mirrorOn.value=true;
       if(Math.abs(camera.position.y-level)<95){
         u.cameraRange.value.set(camera.near,camera.far);
@@ -1102,7 +1146,11 @@ export class Ocean {
     this.skyLight.intensity=this.skyBase+3.1*u.flash.value;
     this.light.intensity=this.directBase+1.1*u.flash.value;
     if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
+    // The overturning film belongs to the free surface. Leave it out of
+    // both secondary views just like the underlying Gerstner mesh.
+    this.breakers.mesh.visible=false;
     this._reflect(camera,renderer);
+    if(renderer&&camera?.isPerspectiveCamera)this.breakers.update(this,camera);
     u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);
     if(u.cloudShadow.value){
       this.occlusion??=new SunMask(u,this.hardware);
@@ -1126,7 +1174,7 @@ export class Ocean {
     this.occlusion?.dispose();this.air.dispose();this.weather.dispose();
     this.interaction.dispose();this.cutout.dispose();
     this.spectral.dispose();
-    this.crests.dispose();
+    this.crests.dispose();this.breakers.dispose();
     this.uniforms.foamMap.value.dispose();
     this.uniforms.bankMap.value?.dispose();
     this.target?.dispose(); this.light.shadow.dispose();

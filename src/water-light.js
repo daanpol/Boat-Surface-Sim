@@ -1,4 +1,5 @@
 import {waveReflection} from './wave-reflection.js';
+import {hullReflectionGLSL} from './ray-reflections.js';
 import {waterFilterGLSL} from './water-filter.js';
 import {surfaceDetail} from './surface-detail.js';
 import {bankGLSL} from './sandbanks.js';
@@ -18,9 +19,16 @@ export function waterFragment(atmosphere,harmonics){
 #endif
 `+atmosphere+/* glsl */`
 varying vec3 world, waveN;
+#if defined(KEEL_WATER_SHADOWS) && defined(KEEL_WATER_RAYS)
+varying float vertexSun;
+#endif
 float waterLight(out float skyLight){
   #ifdef KEEL_WATER_SHADOWS
-    skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
+    #ifdef KEEL_WATER_RAYS
+      skyLight=vertexSun;
+    #else
+      skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
+    #endif
     return getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
   #else
     skyLight=1.;
@@ -34,6 +42,7 @@ varying float waterSpeed;
 float seaTag(){return .25+.04*clamp(waterSpeed,-5.,5.);}
 varying float compression;
 varying vec3 hullWave;
+varying vec2 breakerFilm;
 varying vec4 reprojection,cameraClip;
 uniform float waveHeight,choppiness,capStrength,eyeDepth;
 uniform vec3 foamScale; // overall opacity, wake density, waterline density
@@ -52,6 +61,7 @@ ${distantSurface(harmonics)}
 ${rainWater}
 ${surfaceDetail}
 ${waveReflection}
+${hullReflectionGLSL}
 
 float gridLines(vec2 p,float width) {
   vec2 delta=max(fwidth(p),vec2(.0001));
@@ -255,6 +265,7 @@ void main(){
     /* KEEL_WAKE_NORMAL */
     float contact=min(1.,foamScale.z*hullFroth(shell.g,hullWave.y,hullWave.x,pixel));
     entrained=max(entrained,contact);
+    entrained=max(entrained,min(1.,capStrength*(.55*breakerFilm.x+.45*breakerFilm.y)));
     vec3 n=facetNormal(baseSlope,slope-baseSlope);
     // Transfer subpixel slope variance into specular width. Derivatives
     // are evaluated before the surface splits into the air/water paths.
@@ -290,6 +301,10 @@ void main(){
         float weight=insideFrame(uv);
         below=below*(1.-weight*hull.a)+weight*hull.rgb*vec3(.39,.75,.81);
       }
+      #ifdef KEEL_WATER_RAYS
+        vec4 hullRay=reflectHull(world,returned,specWidth,true);
+        below=below*(1.-hullRay.a)+hullRay.rgb;
+      #endif
       vec3 light=vec3(0.);
       if(transmission>.001){
         light=skyColor(through);
@@ -411,6 +426,11 @@ void main(){
     // angle. At grazing angles a pixel sees more of the faces turned
     // toward it, so a rough sea never becomes a perfect sky mirror.
     float spread=rough*(.018+.079*unresolved);
+    #ifdef KEEL_WATER_RAYS
+      vec4 hullRay=reflectHull(world,reflected,specWidth+spread,false);
+      reflection=reflection*(1.-hullRay.a)+hullRay.rgb;
+      occlusion=mix(occlusion,1.,hullRay.a);
+    #endif
     float incidence=sqrt(nv*nv+spread*spread*(1.-nv*nv));
     float fresnel=waterReflectance(incidence,1./waterIOR);
     vec3 color=mix(depthTint*(1.-.38*occlusion),reflection,fresnel);
@@ -447,7 +467,7 @@ void main(){
     // Horizontal compression locates the active crests. Bias the lip of
     // short breaking waves onto the forward face of the wind sea.
     float seaEnergy=clamp(.81*smoothstep(2.,16.,wind)+.48*smoothstep(.34,3.5,waveHeight)*(.4+choppiness),0.,1.);
-    if(foamScale.x>0. && capStrength>0. && (seaEnergy>.001 || resolvedCompression>.12)){
+    if(foamScale.x>0. && capStrength>0. && (seaEnergy>.001 || resolvedCompression>.12 || breakerFilm.x>.001)){
       float front=clamp(-waves.r*gain.x-.42*crossSea.r*gain.y,-.24,.24);
       float white=1.09*resolvedCompression+.82*waves.a*gain.x+.40*crossSea.a*gain.y+1.40*groups.z;
       float start=.35-.098*seaEnergy-.115*(capStrength-1.);
@@ -494,6 +514,13 @@ void main(){
       float coverage=clamp(sprayLine*seaEnergy*capStrength*distant,0.,.65);
       foam=max(foam,coverage*(.20+.40*raft.b));
       float bubbles=clamp((.73*heads+.51*remnants)*seaEnergy*(.45+.56*holes)*capStrength,0.,1.);
+      // Plunging water leaves a brief bright seam above the bubble cloud.
+      // The remnant opens into cellular foam and separates into windrows.
+      float filmCover=max(0.,breakerFilm.x-.19+.12*cells+1.05*pockets);
+      filmCover*=smoothstep(.0,.28,breakerFilm.x)*(.09+.52*cells+.37*ribbons+.34*rims);
+      float crash=breakerFilm.y*(.21+.53*flecks.r);
+      foam=max(foam,min(.98,capStrength*(filmCover+crash)));
+      bubbles=max(bubbles,min(1.,capStrength*(.92*breakerFilm.x+.44*breakerFilm.y)));
       color=mix(color,crestTint*(.07+.97*day)*(.5+.5*shadow),.55*foamScale.x*bubbles);
       float foamLight=(.058+.942*day)*(.57+.43*shadow)*(.72+.27*nl);
       foamLight*=.73+.27*flecks.r+.21*rims+.20*lip;

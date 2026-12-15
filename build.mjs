@@ -95,7 +95,7 @@ if(cache){
   const html=(await fs.readFile('src/shell.html','utf8')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
   const wind=process.argv.includes('--windsea'),banks=process.argv.includes('--sandbanks');
   const scene=wind?'windsea':banks?'sandbanks':'';
-  const file=wind?'Keel-20-Wind-Sea.html':banks?'Keel-20-Islands.html':'Keel.html';
+  const file=wind?'Keel-21-Wind-Sea.html':banks?'Keel-21-Islands.html':'Keel.html';
   await fs.writeFile(file,scene?html.replace('<body>',`<body data-scene="${scene}">`):html);
   console.log(file,Math.round(html.length/1024),'KiB');
 }

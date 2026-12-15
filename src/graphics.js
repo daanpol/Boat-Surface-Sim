@@ -2,9 +2,11 @@ import {filterSteps} from './water-filter.js';
 
 // Display controls live outside waterResolution. The latter still sets the
 // output pixel budget, reflection maps, spectra and geometry independently.
-export const graphicsDefaults={anisotropy:16,antiAliasing:'taa',rayShadows:'medium',waterShadows:false,upscaler:'native',fsrSharpness:.6};
-export const legacyGraphics={...graphicsDefaults,anisotropy:1,antiAliasing:'edge',rayShadows:'off',waterShadows:true};
-export const shadowOptions=[['off','Shadow maps'],['medium','Ray traced · Medium'],['high','Ray traced · High']];
+export const graphicsDefaults={anisotropy:16,antiAliasing:'taa',rayShadows:'medium',waterReflections:'medium',waterShadows:false,upscaler:'native',fsrSharpness:.6};
+export const legacyGraphics={...graphicsDefaults,anisotropy:1,antiAliasing:'edge',rayShadows:'off',waterReflections:'off',waterShadows:true};
+const rayQuality=[['medium','Ray traced · Medium'],['high','Ray traced · High']];
+export const shadowOptions=[['off','Shadow maps'],...rayQuality];
+export const reflectionOptions=[['off','Planar'],...rayQuality];
 export const aaOptions=[['off','Off'],['edge','Edge filter'],['fxaa','FXAA'],['smaa','SMAA'],['taa','TAA'],
   ['msaa2','MSAA 2×'],['msaa4','MSAA 4×'],['msaa8','MSAA 8×']];
 export const upscaleOptions=[['native','Native',1],['ultra','FSR 1 · Ultra Quality',1.3],
@@ -15,7 +17,8 @@ export function renderScale(key){
 export function checkGraphics(env){
   if(typeof env.waterShadows!=='boolean')throw Error('Invalid water shadows setting.');
   if(!filterSteps.includes(env.anisotropy))throw Error('Invalid water mipmap filtering level.');
-  for(const [key,choices] of [['antiAliasing',aaOptions],['rayShadows',shadowOptions],['upscaler',upscaleOptions]]){
+  for(const [key,choices] of [['antiAliasing',aaOptions],['rayShadows',shadowOptions],
+    ['waterReflections',reflectionOptions],['upscaler',upscaleOptions]]){
     if(!choices.some(([id])=>id===env[key]))throw Error('Invalid graphics setting.');
   }
   if(!Number.isFinite(env.fsrSharpness)||env.fsrSharpness<0||env.fsrSharpness>1)throw Error('Invalid FSR sharpness.');

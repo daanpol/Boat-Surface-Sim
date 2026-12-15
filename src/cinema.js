@@ -2,6 +2,7 @@ import * as T from 'three';
 import {TemporalAA} from './temporal-aa.js';
 import {SpatialAA} from './spatial-aa.js';
 import {RayShadows} from './ray-shadows.js';
+import {prepareReflections} from './ray-reflections.js';
 import {FidelityFX} from './fidelity.js';
 import {renderScale,multisampleCounts} from './graphics.js';
 import {AirVolume,airResolve} from './air-volume.js';
@@ -268,14 +269,15 @@ export class Cinema {
   }
   reset(){this.motion.reset();this.taa.reset()}
   supported(mode){return !mode.startsWith('msaa')||this.samples.includes(+mode.slice(4))}
-  begin(renderer,camera,state){
+  begin(renderer,camera,state,sea){
+    if(sea)prepareReflections(sea,state.hullRoot,this.rayShadows);
     renderer.getDrawingBufferSize(this.output);
     const requested=state.antiAliasing??'edge';
     const mode=this.supported(requested)?requested:'fxaa';
     const n=mode.startsWith('msaa')?+mode.slice(4):0;
     const scale=state.inspect?1:renderScale(state.upscaler);
     const w=Math.max(1,Math.round(this.output.x*scale)),h=Math.max(1,Math.round(this.output.y*scale));
-    const key=[mode,scale,state.rayShadows,state.inspect,w,h].join('/');
+    const key=[mode,scale,state.rayShadows,sea?.conditions.waterReflections,state.inspect,w,h].join('/');
     if(this.lastKey!==key){
       this.reset();
       if(this.mode==='taa'&&mode!=='taa')this.taa.dispose();

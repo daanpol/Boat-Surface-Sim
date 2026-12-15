@@ -1,10 +1,14 @@
-# Keel 20 · Boat simulator
+# Keel 21 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
 **Inspect the crests.** Select **Waves → Wind sea** for 1.65 m significant height, a 5.2 s peak period, 12 m/s wind and 67% choppiness. The preset leaves the bearing, long swell and crest sharpness controls in your hands. The standalone Wind Sea demo opens in deep water on a 146° wave bearing. Use **Islands → Start in island channel** to return to the lagoon.
+
+**Watch waves break.** In Wind sea, bring the camera down near the waterline and look along a crest. **Waves → Breaking waves** adjusts the curl from 0% to 200%. **Wind-blown crest spray** controls the droplets and mist. **Foam → Whitecaps** and **Foam lifetime** control the white water left behind.
+
+**Water reflections** start at Ray traced · Medium for new trials. **Options → Rendering → Water reflections** also offers High and Planar. The ray modes follow the opaque hull above and below the waterline, even when it leaves the camera view.
 
 **Water shadows** start off for new trials. **Options → Rendering → Shadows on water** turns them back on independently of the shadows on the hull and islands. Changes to lighting and reflections leave forces unchanged.
 
@@ -248,6 +252,18 @@ The build uses Cloud Lab's 96³ cellular texture, three-scale erosion, scatterin
 
 Rays that also pass through a crest field can take 12, 25 or 38 extra steps respectively. The quality setting also changes the screen resolution of the ray pass. The field stores up to 8 m⁻¹ of estimated extinction. Opacity, atomisation, optical weights and turbulence are visual estimates. The fine trajectory shares its parent parcel's lifetime and water contact. The main view fades from volumetric crest spray to particles over 20–36 m from the camera. Reflections use lower-cost particles. X-ray and underwater views skip the airborne volume.
 
+### Curling crests
+
+Keel looks for converging wave peaks with positive curvature, a high crest and a descending face. It checks the incoming wave at a fixed time in each patch, then moves the selected crest along its local bearing. Nearby steep waves grow an overhanging sheet with an outer surface, a rounded lip and an inner wall. The leading edge turns back as it falls. Different sections reach the surface at different times, so the break travels along the ridge.
+
+- **Waves → Breaking waves** defaults to 100%. Zero disables the sheets and their impact effects. Wind can still strip spray from steep waves.
+- The lip sheds droplets. Contact throws a second, stronger burst into the air, even at zero wind. Wind accelerates the fine mist faster than the heavy drops.
+- Contact also deposits bubbles and a film in world space. The film spreads, drifts with the wind and fades over **Foam lifetime**. The renderer keeps up to 8,192 contact samples. Dense seas can shorten this history.
+- Up to 44 nearby fronts are drawn within a range of 48–78 m depending on wave height. The sheets fade near the pressure hull and dry ground. X-ray, submerged views and external height grids omit the extra geometry.
+- **Breaking waves** changes the rendering only. The pressure solver, waterline and height exports use one elevation per horizontal point. The folding lip adds no separate wave impact load. **Crest sharpness** still affects the physical surface.
+
+The crest animation is an original procedural approximation. Background reading includes [Peachey on breaking waves](https://ohiostate.pressbooks.pub/app/uploads/sites/45/2017/09/waves-peachey.pdf) and [Procedural Model for Interactive Animation of Breaking Waves](https://www-evasion.inrialpes.fr/Membres/Fabrice.Neyret/images/fluids-nuages/waves/Jonathan/articlesCG/Procedural%20Model%20For%20Interactive%20Animation%20Of%20Breaking%20Waves.pdf).
+
 ### Wind-blown crest spray
 
 Wind strips fine water off steep, converging wave tops even with the engines stopped. The moving surface gives each plume its launch position and velocity. Fine droplets accelerate downwind faster than heavy ones, which fall back sooner. To blow the spray across the swell, clear **Wind follows wave direction** in Waves and adjust **Wind travel bearing**. The bearing is the direction the spray travels toward.
@@ -272,6 +288,7 @@ The **Options → Rendering** controls are saved with the boat. Reset in this se
 | --- | --- |
 | Anti-aliasing | Off, the previous edge filter, FXAA, SMAA, TAA or MSAA. The available MSAA levels (2×, 4× or 8×) depend on support for both the current colour and depth formats. A saved level that is unavailable on another device falls back to FXAA with a warning. |
 | Water mipmaps | 1×, 2×, 4×, 8× or 16×. The renderer uses the highest supported level up to the saved preference. Lower hardware limits leave that preference intact. |
+| Water reflections | Planar, Ray traced · Medium or Ray traced · High. Medium casts one reflected ray per water sample. High casts three to soften edges. Older projects without this setting use Planar. |
 | Sun shadows | Shadow maps, Ray traced · Medium or Ray traced · High. Medium tests one direction toward the sun. High tests three across the solar disc. |
 | Shadows on water | Off skips the ocean’s shadow map and cloud mask lookups and skips contact and triangle shadow rays at water pixels. The atmospheric pass, overall cloud cover, hull reflections and water inside the wake still contribute to lighting. Older projects without this key retain the previous on setting. |
 | AMD FidelityFX | Native or [FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR). Ultra Quality, Quality, Balanced and Performance divide the working width and height by 1.3, 1.5, 1.7 and 2.0 respectively. The EASU upsampling and RCAS sharpening passes work with the selected anti-aliasing. Sharpness starts at 60%. The readout shows the working and output sizes. The controls and instruments stay at display resolution. |
@@ -279,6 +296,10 @@ The **Options → Rendering** controls are saved with the boat. Reset in this se
 **Water mipmaps** controls anisotropy on the three spectral textures, foam history and foam detail. At shallow viewing angles a pixel may cover a long, narrow strip of water. At 2× and above the renderer passes both directions of that footprint to the GPU so it can sample more finely across the strip. 1× keeps the earlier filtering. The setting leaves the geometry, hull grid, external height data and measurable waterline unchanged.
 
 **TAA** uses eight subpixel offsets. The renderer reprojects earlier samples using camera motion, the rigid hull pose and water velocity. It rejects inconsistent depths, limits history to nearby colours and reduces the contribution of older spray samples. Camera cuts, reset and resize discard history. The paused view uses a stable spatial filter so a paused inspection does not move. This WebGL build has no NVIDIA DLSS integration.
+
+**Ray-traced water reflections** run in a WebGL 2 shader. The main surface and curling lips use the local water normal to aim rays at the rigid hull. The shader finds the closest eligible triangle in the boat’s own coordinate system, including off-screen surfaces. Moving the hull therefore changes the reflection without rebuilding the tree. The water’s index of refraction controls the reflected fraction. A submerged camera also sees the hull reflected in the underside of the surface, with colour loss along the water path.
+
+Reflections share the triangle tree with sun shadows and work with both sun rays and shadows on water disabled. This is a single bounce. Hit shading uses the triangle normal, material, instance and averaged vertex colours, without texture maps. Transparent parts, animated drives and scenery retain the planar capture. Assemblies above 160,000 eligible triangles use the planar path for the whole vessel. Rays that exceed the traversal budget fall back to background lighting. Planar avoids the ray cost entirely.
 
 **Ray-traced sun shadows** use a triangle acceleration structure for opaque rigid vessel geometry, including off-camera occluders. Shaders trace rays in WebGL 2. Nearby scenery and moving parts use the visible depth buffer for short contact shadows, so off-screen scenery can be missed. Transparent parts do not cast triangle shadows. For assemblies over 160,000 eligible faces the renderer retains depth rays and shadow maps and shows a warning. The additional sun pass is disabled at night, underwater and in X-ray.
 
@@ -556,7 +577,7 @@ npm run build
 npm test
 ```
 
-Both **Keel.html** and the named **Keel-20-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Build **Keel-20-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the new open-water trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
+Both **Keel.html** and the named **Keel-21-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Build **Keel-21-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the new open-water trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
 
 Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
 

@@ -172,7 +172,7 @@ function applyMass(values){
 function reset(){
   cine.reset();
   pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
-  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
+  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.breakers.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
   rec.add(readings(body,pilot.input,0,drives,env));syncHull();
 }
 function syncHull(){
@@ -564,7 +564,7 @@ function frame(now){
     antiAliasing:env.antiAliasing,upscaler:env.upscaler,fsrSharpness:env.fsrSharpness,
     rayShadows:env.rayShadows,hullRoot:boat.group};
   let depth;
-  cine.begin(renderer,camera,displayState);
+  cine.begin(renderer,camera,displayState,sea);
   try{
     land.update(camera.position,sea.uniforms.islandsOn.value&&!env.xray,sea.uniforms);
     land.temporal=false;

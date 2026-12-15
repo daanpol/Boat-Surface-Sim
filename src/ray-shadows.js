@@ -4,7 +4,8 @@ import * as T from 'three';
 // transform moves the ray, so the tree stays valid through a turn or slam.
 // Dynamic drives, alpha-tested leaves and larger CAD assemblies still have
 // their raster shadow maps and visibility rays through the scene depth.
-const maxFaces=160000, leafSize=4, row=1024;
+const maxFaces=160000;
+export const leafSize=4, row=1024;
 function casterFaces(root){
   if(!root)return null;
   root.updateWorldMatrix(true,true);
@@ -24,7 +25,7 @@ function casterFaces(root){
       const n=Math.floor((end-start)/3);
       if(n<1||count<1)return;
       faces+=n*count;
-      parts.push({mesh,matrix,index,position,count,start,n});
+      parts.push({mesh,matrix,index,position,count,start,n,material});
     }
     if(Array.isArray(mesh.material)){
       for(const g of groups)include(mesh.material[g.materialIndex],g.start,g.start+g.count);
@@ -33,48 +34,132 @@ function casterFaces(root){
   // Never silently thin out a hull. A sparse subset leaks direct light.
   if(!faces||faces>maxFaces)return null;
   const vertices=new Float32Array(9*faces),v=new T.Vector3(),m=new T.Matrix4(),instance=new T.Matrix4();
+  const colours=new Float32Array(3*faces),tint=new T.Color(),paint=new T.Color(0,0,0),vertex=new T.Color();
+  const reflectedMeshes=new Map();
   let at=0;
-  for(const {mesh,matrix,index,position,count,start,n} of parts){
+  for(const {mesh,matrix,index,position,count,start,n,material} of parts){
+    if(!reflectedMeshes.has(mesh))reflectedMeshes.set(mesh,new Set());
+    reflectedMeshes.get(mesh).add(material);
+    const colour=material.vertexColors&&mesh.geometry.attributes.color;
     for(let i=0;i<count;i++){
       m.copy(matrix);
+      tint.setRGB(1,1,1);
       if(mesh.isInstancedMesh){mesh.getMatrixAt(i,instance);m.multiply(instance)}
+      if(mesh.isInstancedMesh&&mesh.instanceColor)mesh.getColorAt(i,tint);
+      if(material.color)tint.multiply(material.color);
       for(let j=start;j<start+3*n;j++){
-        v.fromBufferAttribute(position,index?index.getX(j):j).applyMatrix4(m);
+        const k=index?index.getX(j):j;
+        if(colour)paint.add(vertex.fromBufferAttribute(colour,k));
+        v.fromBufferAttribute(position,k).applyMatrix4(m);
         if(!Number.isFinite(v.x+v.y+v.z))return null;
         v.toArray(vertices,at);at+=3;
+        if(at%9===0){
+          if(colour){
+            paint.multiplyScalar(1/3).multiply(tint).toArray(colours,at/3-3);
+            paint.setRGB(0,0,0);
+          }else tint.toArray(colours,at/3-3);
+        }
       }
     }
   }
-  return vertices;
+  return {vertices,colours,reflectedMeshes};
 }
 
 // Preorder stackless BVH. Each node stores bounds, primitive count and
 // escape address in two RGBA texels. A leaf is followed by its triangles.
 // A rejected branch skips the entire subtree, without a per-fragment stack.
 export function buildShadowTree(root){
-  const tri=casterFaces(root);
-  if(!tri)return null;
-  const n=tri.length/9,ids=new Uint32Array(n),centres=new Float32Array(n*3);
+  const source=casterFaces(root);
+  if(!source)return null;
+  const {vertices:tri,colours,reflectedMeshes}=source;
+  const n=tri.length/9,ids=new Uint32Array(n),centres=new Float32Array(n*3),triBounds=new Float32Array(n*6);
   for(let i=0;i<n;i++){
     ids[i]=i;
     for(let k=0;k<3;k++){
       const j=i*9+k;
       centres[i*3+k]=(tri[j]+tri[j+3]+tri[j+6])/3;
+      triBounds[i*6+k]=Math.min(tri[j],tri[j+3],tri[j+6]);
+      triBounds[i*6+k+3]=Math.max(tri[j],tri[j+3],tri[j+6]);
     }
   }
   const packed=new Float32Array((7*n-2)*4);
   let at=0;
+  // Partition by surface-area cost instead of the longest edge alone.
+  // Long deck triangles and small curved fittings often share an AABB,
+  // and a balanced count can otherwise make every ray visit both sides.
+  const bins=8,boxes=new Float64Array(6*(bins+1)),suffix=new Float64Array(bins),counts=new Uint32Array(bins);
+  const cMin=new Float64Array(3),cMax=new Float64Array(3);
+  function cost(index,n){
+    const dx=boxes[index+3]-boxes[index],dy=boxes[index+4]-boxes[index+1],dz=boxes[index+5]-boxes[index+2];
+    return n*(dx*dy+dx*dz+dy*dz);
+  }
+  function join(a,source,b){
+    for(let k=0;k<3;k++){
+      boxes[a+k]=Math.min(boxes[a+k],source[b+k]);
+      boxes[a+k+3]=Math.max(boxes[a+k+3],source[b+k+3]);
+    }
+  }
+  function split(start,end){
+    const x=cMax[0]-cMin[0],y=cMax[1]-cMin[1],z=cMax[2]-cMin[2];
+    let axis=x>y&&x>z?0:y>z?1:2;
+    let threshold=.5*(cMin[axis]+cMax[axis]),best=Infinity;
+    if(end-start>2*leafSize)for(let k=0;k<3;k++){
+      if(cMax[k]<=cMin[k])continue;
+      counts.fill(0);
+      for(let j=0;j<bins*6;j+=6){
+        boxes[j]=boxes[j+1]=boxes[j+2]=Infinity;
+        boxes[j+3]=boxes[j+4]=boxes[j+5]=-Infinity;
+      }
+      const inv=bins/(cMax[k]-cMin[k]);
+      for(let i=start;i<end;i++){
+        const id=ids[i];
+        const idx=Math.min(bins-1,Math.floor((centres[id*3+k]-cMin[k])*inv));
+        counts[idx]++;
+        join(idx*6,triBounds,id*6);
+      }
+      // The final box accumulates suffixes, then prefixes. A score is
+      // the sum of child half-areas weighted by their triangle counts.
+      let rightCount=0;
+      const acc=bins*6;
+      for(let j=bins-1;j>=1;j--){
+        rightCount+=counts[j];
+        if(j===bins-1)boxes.copyWithin(acc,j*6,acc);
+        else join(acc,boxes,j*6);
+        suffix[j]=cost(acc,rightCount);
+      }
+      let leftCount=0;
+      for(let j=0;j<bins-1;j++){
+        leftCount+=counts[j];
+        if(j===0)boxes.copyWithin(acc,0,6);
+        else join(acc,boxes,j*6);
+        if(!counts[j]||Math.min(leftCount,end-start-leftCount)<(end-start)*.04)continue;
+        const score=cost(acc,leftCount)+suffix[j+1];
+        if(score<best){
+          best=score;axis=k;threshold=cMin[k]+(j+1)/inv;
+        }
+      }
+    }
+    let mid=start;
+    for(let i=start;i<end;i++){
+      const id=ids[i];
+      if(centres[3*id+axis]<threshold){ids[i]=ids[mid];ids[mid++]=id}
+    }
+    // Bound recursion even when many CAD faces share a centroid.
+    return Math.min(mid-start,end-mid)<(end-start)*.04?(start+end)>>>1:mid;
+  }
   function branch(start,end){
+    cMin.fill(Infinity);cMax.fill(-Infinity);
     const base=at;
     at+=8;
     packed[base]=packed[base+1]=packed[base+2]=Infinity;
     packed[base+4]=packed[base+5]=packed[base+6]=-Infinity;
     for(let i=start;i<end;i++){
-      const p=ids[i]*9;
+      const p=ids[i]*6;
       for(let k=0;k<3;k++){
-        const a=tri[p+k],b=tri[p+3+k],c=tri[p+6+k];
-        packed[base+k]=Math.min(packed[base+k],a,b,c);
-        packed[base+k+4]=Math.max(packed[base+k+4],a,b,c);
+        cMin[k]=Math.min(cMin[k],centres[ids[i]*3+k]);
+        cMax[k]=Math.max(cMax[k],centres[ids[i]*3+k]);
+        packed[base+k]=Math.min(packed[base+k],triBounds[p+k]);
+        packed[base+k+4]=Math.max(packed[base+k+4],triBounds[p+k+3]);
       }
     }
     if(end-start<=leafSize){
@@ -85,20 +170,13 @@ export function buildShadowTree(root){
           packed[at+k]=tri[p+k];
           packed[at+4+k]=tri[p+3+k]-tri[p+k];
           packed[at+8+k]=tri[p+6+k]-tri[p+k];
+          // Linear face albedo in the unused components of A, E1, E2.
+          packed[at+4*k+3]=colours[ids[i]*3+k];
         }
         at+=12;
       }
     }else{
-      const dx=packed[base+4]-packed[base],dy=packed[base+5]-packed[base+1],dz=packed[base+6]-packed[base+2];
-      const axis=dx>dy&&dx>dz?0:dy>dz?1:2;
-      const centre=.5*(packed[base+axis]+packed[base+4+axis]);
-      let mid=start;
-      for(let i=start;i<end;i++){
-        const id=ids[i];
-        if(centres[3*id+axis]<centre){ids[i]=ids[mid];ids[mid++]=id}
-      }
-      // Bound the tree depth even for coincident faces or long thin parts.
-      if(Math.min(mid-start,end-mid)<(end-start)*.1)mid=(start+end)>>>1;
+      const mid=split(start,end);
       branch(start,mid);branch(mid,end);
     }
     packed[base+7]=at/4;
@@ -109,7 +187,7 @@ export function buildShadowTree(root){
   const map=new T.DataTexture(data,row,height,T.RGBAFormat,T.FloatType);
   map.needsUpdate=true;
   const span=Math.max(data[4]-data[0],data[5]-data[1],data[6]-data[2]);
-  return {map,texels:at/4,faces:n,span};
+  return {map,texels:at/4,faces:n,span,reflectedMeshes};
 }
 
 const fragment=/* glsl */`
@@ -255,19 +333,24 @@ export class RayShadows{
     this.root=null;this.tree=null;this.depthOnly=false;
     this.uniforms.nodes.value=null;this.uniforms.nodeEnd.value=0;
   }
-  render(renderer,sea,camera,root,input,depth,size,quality){
-    const light=sea.uniforms;
+  ensureHull(root){
     if(root!==this.root)this.clearHull();
-    if(quality!=='medium'&&quality!=='high'){
-      if(this.root)this.clearHull();
-      if(this.target){this.target.dispose();this.target=null}
-      return input;
-    }
-    if(!depth||light.eyeDepth.value>0||light.sun.value.y<=0||sea.conditions?.xray)return input;
     if(!this.root&&root){
       this.root=root;this.tree=buildShadowTree(root);
       this.depthOnly=!this.tree;
     }
+    return this.tree;
+  }
+  render(renderer,sea,camera,root,input,depth,size,quality){
+    const light=sea.uniforms;
+    if(root!==this.root)this.clearHull();
+    if(quality!=='medium'&&quality!=='high'){
+      if(this.root&&!this.reflectionActive)this.clearHull();
+      if(this.target){this.target.dispose();this.target=null}
+      return input;
+    }
+    if(!depth||light.eyeDepth.value>0||light.sun.value.y<=0||sea.conditions?.xray)return input;
+    this.ensureHull(root);
     if(!this.target||this.target.texture.type!==input.type){
       this.target?.dispose();
       this.target=new T.WebGLRenderTarget(size.x,size.y,{
