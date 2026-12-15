@@ -52,11 +52,13 @@ void main(){
 }`;
 const fragment=/* glsl */`
 varying vec2 tex;
-uniform sampler2D linearFrame,sceneDepth;
+uniform sampler2D linearFrame,sceneDepth,sprayVolume;
+uniform bool sprayEnabled;
+uniform vec2 spraySize;
 uniform mat4 worldMotion,boatMotion;
 uniform vec4 verticalMotion,worldW;
 uniform vec2 pixels;
-uniform float shutterScale;
+uniform float shutterScale,waterSharpness;
 uniform bool inspectView;
 uniform int displayCurve;
 ${airResolve}
@@ -74,14 +76,25 @@ vec3 displayColour(vec3 linearRGB){
 }
 
 // A short edge-aware filter for silhouettes on devices without multisampled
-// RGBA32F. Leave the fine ocean spectrum untouched away from hull edges.
+// RGBA32F. Reuse these samples for water detail away from silhouettes.
 float marineLuma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 vec3 antialias(vec4 c,vec2 stepUV){
   vec4 a=texture2D(linearFrame,tex+vec2(stepUV.x,0.));
   vec4 b=texture2D(linearFrame,tex-vec2(stepUV.x,0.));
   vec4 d=texture2D(linearFrame,tex+vec2(0.,stepUV.y));
   vec4 e=texture2D(linearFrame,tex-vec2(0.,stepUV.y));
-  if(!inspectView&&max(c.a,max(max(a.a,b.a),max(d.a,e.a)))<.60)return c.rgb;
+  if(!inspectView&&max(c.a,max(max(a.a,b.a),max(d.a,e.a)))<.60){
+    if(waterSharpness==0. || min(c.a,min(min(a.a,b.a),min(d.a,e.a)))<.015)return c.rgb;
+    // Limit local contrast recovery in linear light. Fade it out around
+    // extreme sun glints so a single bright pixel cannot leave a dark ring.
+    vec3 avg=.25*(a.rgb+b.rgb+d.rgb+e.rgb);
+    vec3 lo=min(c.rgb,min(min(a.rgb,b.rgb),min(d.rgb,e.rgb)));
+    vec3 hi=max(c.rgb,max(max(a.rgb,b.rgb),max(d.rgb,e.rgb)));
+    float contrast=marineLuma(hi-lo)/(.01+marineLuma(hi+lo));
+    float gain=waterSharpness*(1.-smoothstep(.35,.8,contrast));
+    vec3 limit=.12*(hi-lo);
+    return max(vec3(0.),c.rgb+clamp(gain*(c.rgb-avg),-limit,limit));
+  }
   vec2 gradient=vec2(marineLuma(a.rgb-b.rgb),marineLuma(d.rgb-e.rgb));
   float contrast=length(gradient);
   if(contrast<.033)return c.rgb;
@@ -135,6 +148,25 @@ void main(){
       }
       colour=mix(base,sum/weight,smoothstep(.48,1.58,span));
     }
+  }
+  if(sprayEnabled){
+    // Depth-guided upsampling keeps a background plume off foreground
+    // hull silhouettes. RGBA contains linear premultiplied light and opacity.
+    float eyeZ=1.-texture2D(sceneDepth,tex).r+nearOverRange;
+    vec2 grid=tex*spraySize-.5,cell=floor(grid),f=fract(grid);
+    vec4 mist=vec4(0.);
+    float total=0.;
+    for(int i=0;i<4;i++){
+      vec2 side=vec2(float(i%2),float(i/2));
+      vec2 uv=(cell+side+.5)/spraySize;
+      float z=1.-texture2D(sceneDepth,uv).r+nearOverRange;
+      vec2 w=mix(1.-f,f,side);
+      float delta=8.*abs(z-eyeZ)/max(z,eyeZ);
+      float weight=(w.x*w.y+.00001)/(1.+delta*delta*delta*delta);
+      total+=weight;mist+=texture2D(sprayVolume,uv)*weight;
+    }
+    mist/=max(total,.024);
+    colour=mist.rgb+(1.-mist.a)*colour;
   }
   // Integrate light before compressing highlights. The following chunk is
   // the single conversion from linear display RGB to the output transfer.
@@ -191,8 +223,9 @@ export class Cinema {
     const U=value=>({value});
     this.uniforms={linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
       worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
+      sprayEnabled:U(false),sprayVolume:U(null),spraySize:U(new T.Vector2()),
       airEnabled:U(false),airVolume:U(null),airSize:U(new T.Vector2()),nearOverRange:U(0),
-      pixels:U(this.size),shutterScale:U(0),inspectView:U(false),displayCurve:U(1),photoScale:U(1)};
+      pixels:U(this.size),shutterScale:U(0),waterSharpness:U(0),inspectView:U(false),displayCurve:U(1),photoScale:U(1)};
     const tri=new T.BufferGeometry();
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     this.screen=new T.Mesh(tri,new T.ShaderMaterial({name:'Linear shutter resolve',
@@ -223,14 +256,21 @@ export class Cinema {
       u.airSize.value.set(this.air.target.width,this.air.target.height);
       u.nearOverRange.value=camera.near/(camera.far-camera.near);
     }
+    u.sprayEnabled.value=u.airEnabled.value&&!!this.spray?.active;
+    if(u.sprayEnabled.value){
+      this.spray.render(renderer,camera,u.sceneDepth.value,this.size,sea.hardware);
+      u.sprayVolume.value=this.spray.target.texture;
+      u.spraySize.value.set(this.spray.target.width,this.spray.target.height);
+    }
     u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,{...state,submerged});
     u.inspectView.value=state.inspect;
+    u.waterSharpness.value=sea.profile?.sharpness??0;
     u.displayCurve.value=state.toneMap==='off'?0:state.toneMap==='neutral'?2:1;
     u.photoScale.value=2**T.MathUtils.clamp(state.exposure??0,-3,3);
     renderer.render(this.screen,this.camera);
   }
   dispose(){
-    this.air?.dispose();this.target.dispose();
+    this.spray?.dispose();this.air?.dispose();this.target.dispose();
     this.screen.geometry.dispose();this.screen.material.dispose();
   }
 }

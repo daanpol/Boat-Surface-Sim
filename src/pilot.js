@@ -169,7 +169,7 @@ export class Pilot{
     }
     const p=shot.position;
     const surface=sea?.sample(p.x,p.z,shot.water).h??0;
-    const floor=surface+clamp(.05*L,.15,1);
+    const floor=Math.max(surface+clamp(.05*L,.15,1),(sea?.bedHeight?.(p.x,p.z)??-Infinity)+.55);
     p.y=Math.max(floor,shot.height+(p.y-shot.height)*Math.exp(-elapsed*2.6));
     // Predict translation before damping out pitch, roll and heave. At
     // steady speed this pans through the pass with no lag or horizon roll.
@@ -289,6 +289,12 @@ export class Pilot{
         const water=sea?.sample(here.x,here.z,this.diveSample??={}).h??0;
         here.y=Math.min(water-Math.max(.09,L*.016),here.y);
       }else if(!xray&&mode!==0)here.y=Math.max(Math.min(.20,L*.025),here.y);
+      // A low orbit can put the eye over the beach, even at positive Y.
+      if(!xray && sea?.bedHeight){
+        const bed=sea.bedHeight(here.x,here.z);
+        const floor=bed+(bed>-.2?.48:clamp(-bed*.33,.22,1.3));
+        if(here.y<floor)here.y=floor;
+      }
       camera.position.copy(here);camera.up.set(0,1,0);camera.lookAt(focus);
     }
     this.offset=panelWidth*.50+(camera.viewportWidth<630&&!panelWidth?20:0);

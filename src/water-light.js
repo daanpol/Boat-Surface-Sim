@@ -1,3 +1,4 @@
+import {bankGLSL} from './sandbanks.js';
 import {rainWater} from './weather.js';
 import {distantSurface} from './sea-distance.js';
 import {waveletShader} from './wavelets.js';
@@ -27,9 +28,8 @@ uniform vec2 cameraRange;
 uniform mat4 projectionMatrix;
 uniform bool mirrorOn,underOn;
 uniform sampler2D mirrorMap,underMap,underDepth;
-uniform vec4 hullRect;
-uniform sampler2D hullMask;
 uniform sampler2D swellMap,windMap,capillaryMap,crestMap;
+${bankGLSL}
 ${waveletShader}
 ${distantSurface}
 ${rainWater}
@@ -47,8 +47,8 @@ float insideFrame(vec2 uv) {
 float hullDistance(vec2 uv) {
   return -perspectiveDepthToViewZ(textureLod(underDepth,uv,0.).x,cameraRange.x,cameraRange.y);
 }
-vec3 refraction(vec3 water,vec3 incident,vec3 n) {
-  vec3 ray=mat3(viewMatrix)*refract(incident,n,.7502);
+vec3 refraction(vec3 water,vec3 through,float bedDistance) {
+  vec3 ray=mat3(viewMatrix)*through;
   // Start close to the visible interface. Correct the ray length from
   // the sample's linear eye depth, ignoring any geometry in front.
   vec2 uv=.5+.5*cameraClip.xy/cameraClip.w;
@@ -62,15 +62,12 @@ vec3 refraction(vec3 water,vec3 incident,vec3 n) {
   float travel=clamp(thickness,0.,1.4);
   sampleUV=uv+direction*travel/max(.05,cameraClip.w-ray.z*travel);
   float d=(hullDistance(sampleUV)-cameraClip.w)/max(.2,-ray.z);
-  if(d<0. || d>7.)return water;
+  if(d<0. || d>min(7.,bedDistance))return water;
   vec4 hull=textureLod(underMap,sampleUV,0.);
-  vec3 absorbed=exp(-attenuation*(.17+d));
-  vec3 under=hull.rgb*vec3(.5,.82,.93)+.075*water;
-  return mix(water,under,.83*absorbed*insideFrame(sampleUV)*hull.a);
+  vec3 absorbed=exp(-extinction*(.14+1.54*d));
+  vec3 under=hull.rgb*vec3(.69,.90,.97);
+  return mix(water,under,.94*absorbed*insideFrame(sampleUV)*hull.a);
 }
-
-float pow5f(float x){float x2=x*x;return x2*x2*x;}
-float fresnelWater(float c){return .0204+.9796*pow5f(1.-c);}
 
 // A compact GGX distribution rolls highlights into the unresolved
 // portion of the slope spectrum instead of clipping the entire sun path.
@@ -81,8 +78,19 @@ float glitter(vec3 n,vec3 eye,float nv,float nl,float alpha){
   float d=1.-nh*nh*(1.-a2);
   float distribution=a2/(3.141593*d*d);
   float smith=.5/max(.001,nl*sqrt(nv*nv*(1.-a2)+a2)+nv*sqrt(nl*nl*(1.-a2)+a2));
-  float f=fresnelWater(clamp(dot(eye,h),.0,1.));
+  float f=waterReflectance(dot(eye,h),1./waterIOR);
   return distribution*smith*nl*f;
+}
+
+// A grazing pixel covers a longer strip in one direction. Two samples
+// along that strip preserve creases across it. Fall back to the ordinary
+// mip pyramid for small footprints, the far field and Standard quality.
+vec4 sampleSeaBand(sampler2D band,vec2 uv,float lod,vec2 reach,float split){
+  if(split<.01 || lod<.01)return textureLod(band,uv,max(0.,lod))-128./255.;
+  float amount=min(split,lod);
+  vec2 stepUV=reach*amount;
+  return .5*(textureLod(band,uv-stepUV,lod-amount)
+            +textureLod(band,uv+stepUV,lod-amount))-128./255.;
 }
 
 void main(){
@@ -107,6 +115,11 @@ void main(){
     gl_FragColor=vec4(base,mix(.20,.69,response)+(.73-.48*response)*grid);
   }else{
     // A closed displacement shell excludes free-surface pixels inside it.
+    float beachDepth=10.;
+    if(islandsOn){
+      beachDepth=world.y-islandY(textureLod(bankMap,bedUV(world.xz),0.).a);
+      if(beachDepth<=0.)discard;
+    }
     if(hullRect.z>0. && texture2D(hullMask,(world.xz-hullRect.xy)*hullRect.z+.5).r>.65) discard;
     // Wind and capillary waves propagate through the material coordinates
     // of the longer swells. Use a separate, deliberately incommensurate
@@ -130,14 +143,22 @@ void main(){
       resolvedCompression+=restore.z;
       waterHeight+=restore.w;
     }
-    float l0=max(0.,level-5.58);
-    float l1=max(0.,level-3.13);
-    float l2=max(0.,level-.73);
-    vec4 waves=textureLod(swellMap,p/41.,l0)-128./255.;
+    // Express the footprint in texture samples. The directional filter
+    // recovers short cross-view creases on grazing surfaces without
+    // passing unresolved frequencies at the horizon.
+    float texels=float(textureSize(swellMap,0).x);
+    float spectralLevel=level+log2(texels/128.);
+    float l0=spectralLevel-5.58, l1=spectralLevel-3.13, l2=spectralLevel-.73;
+    // Keep the 128² phase origin fixed as the texel centres move.
+    vec2 origin=vec2(.5*(1./texels-1./128.));
+    vec2 major=length(dx)>length(dy)?dx:dy;
+    vec2 reach=.25*major*min(1.,pixel*1.62/max(footprint,.00001));
+    float split=texels>128.?smoothstep(1.,1.62,footprint/pixel)*(1.-smoothstep(65.,160.,dist)):0.;
+    vec4 waves=sampleSeaBand(swellMap,p/41.+origin,l0,reach/41.,split);
     vec2 middle=p/8.3+waves.rg*.063;
-    vec4 crossSea=textureLod(windMap,middle,l1)-128./255.;
+    vec4 crossSea=sampleSeaBand(windMap,middle+origin,l1,reach/8.3,split);
     vec2 high=p/1.57+waves.rg*.239+crossSea.rg*.059;
-    vec4 fine=textureLod(capillaryMap,high,l2)-128./255.;
+    vec4 fine=sampleSeaBand(capillaryMap,high+origin,l2,reach/1.57,split);
     vec2 eddies=texture2D(foamMap,p*vec2(.005,.011)-time*vec2(.012,.002)).rb-.5;
     // The lee of a steep wave shelters the capillary field. Windward
     // faces and the lip carry shorter creases and brighter glints.
@@ -145,7 +166,8 @@ void main(){
     float shelter=clamp(.90+.66*eddies.r+.31*eddies.g+1.22*resolvedCompression-.40*lee,.27,1.49);
     vec3 gain=min(spectrumGain,vec3(1.43,1.73,1.36))*vec3(1.02,1.09*shelter,1.01*shelter);
     // Retain the short crosswind reflections on the near faces.
-    vec2 fineCross=textureLod(capillaryMap,mat2(.785,.62,-.62,.785)*high+.41,l2).rg-128./255.;
+    mat2 twist=mat2(.785,.62,-.62,.785);
+    vec2 fineCross=sampleSeaBand(capillaryMap,twist*high+.41+origin,l2,twist*reach/1.57,split).rg;
     vec2 capillaries=fine.rg+.63*mat2(.785,-.62,.62,.785)*fineCross;
     vec2 ripples=waves.rg*gain.x+crossSea.rg*gain.y+capillaries*gain.z;
     // Carry the energy of lost short waves in larger, resolved groups.
@@ -157,7 +179,9 @@ void main(){
       // material-space modulation to break up the repeating FFT tiles.
       float envelope=clamp(1.17+.54*eddies.r+.74*eddies.g,.67,1.53);
       groups=windSea(p+eddies*.47,dx,dy)*(envelope*visibility*seaway*waveReach);
-      baseSlope+=1.44*(windDir*groups.x+axis*groups.y);
+      // As the finer creases disappear, preserve the longer wind-wave
+      // faces that are still resolvable between the boat and the horizon.
+      baseSlope+=(1.44+.58*distant)*(windDir*groups.x+axis*groups.y);
     }
     float squeeze=resolvedCompression+waves.a*gain.x+.54*crossSea.a*gain.y+.83*groups.z;
     float steep=clamp(1.+squeeze*(.84+.51*choppiness),.57,1.61);
@@ -199,16 +223,20 @@ void main(){
       // Snell's window only the reflected underwater scene is visible.
       vec3 inward=-n;
       float mu=clamp(dot(inward,eye),.0,1.);
-      float cosine2=1.-1.333*1.333*(1.-mu*mu);
-      float ct=sqrt(max(0.,cosine2));
-      float rs=(1.333*mu-ct)/max(.0001,1.333*mu+ct);
-      float rp=(mu-1.333*ct)/max(.0001,mu+1.333*ct);
-      float transmission=(1.-.5*(rs*rs+rp*rp))*smoothstep(-.012,.045,cosine2);
-      vec3 through=refract(-eye,inward,1.333);
+      float transmission=1.-waterReflectance(mu,waterIOR);
+      vec3 through=refract(-eye,inward,waterIOR);
       vec3 returned=reflect(-eye,inward);
       float scatter=.37+1.35*(1.-smoothstep(-.82,.04,returned.y));
       vec3 below=(seaTint*scatter+crestTint*(.05+.19*scatter))*(.067+.933*day);
       below*=vec3(.87,.86,1.26);
+      if(shallows>0. && returned.y<-.01 && transmission<.99){
+        float reach=traceBank(world,returned,72.);
+        if(reach<72.){
+          vec3 point=world+returned*reach;
+          vec3 bed=sandRadiance(point,max(.01,pixel),1.-.84*overcast);
+          below=mix(below,bed,exp(-extinction*reach)*(1.-smoothstep(54.,72.,reach)));
+        }
+      }
       vec2 bend=(mat3(viewMatrix)*vec3(-slope.x,0.,-slope.y)).xz;
       if(mirrorOn&&reprojection.w>0.){
         vec2 uv=.5+.5*reprojection.xy/reprojection.w-bend*vec2(.121,.39);
@@ -231,7 +259,7 @@ void main(){
         }
       }
       float skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
-    float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
+      float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
       vec3 result=mix(below,light*vec3(.71,.95,1.),transmission);
       result*=.66+.34*shadow;
       float froth=clamp(entrained*(.79+.58*eddies.r),0.,1.);
@@ -260,8 +288,8 @@ void main(){
     // edges of crests, including at a low viewing angle.
     float ridge=smoothstep(.33,.96,peak)*smoothstep(.008,.33,squeeze+.085);
     float sheen=(.22+.78*sunThrough)*highSun*(.5+.5*nl);
-    float causticLight=day*highSun*(.35+.65*nl);
-    depthTint=waterColumnColor(depthTint,eye,n,max(.001,pixel),dist,causticLight);
+    vec3 through=refract(-eye,n,1./waterIOR);
+    depthTint=waterColumnColor(depthTint,through,max(.001,pixel));
     depthTint*=vec3(.9,.89,.97)*(.76+.46*peak);
     // A grazing ray through a thin, converging lip sees light from
     // the sunward face. Use the longer wave slope for the optical path,
@@ -273,12 +301,29 @@ void main(){
     depthTint+=crestTint*ridge*sheen*day*.63+transmission*lipLight*vec3(.11,.39,.33);
     depthTint*=.71+.29*smoothstep(-.35,.73,dot(faceNormal,keyDir));
     depthTint*=(.29+.71*shadow);
-    if(underOn && dist<95.)depthTint=refraction(depthTint,-eye,n);
+    // Trace from the moving wave, in world space. Attenuate sunlight
+    // on its way down and the reflected bottom radiance on the return.
+    float bedDistance=72.;
+    if(shallows>0. && dist<610. && through.y<-.005){
+      bedDistance=traceBank(world,through,72.);
+      if(bedDistance<72.){
+        vec3 point=world+through*bedDistance;
+        vec3 bottom=sandRadiance(point,max(.001,pixel),mix(.30,1.,skyLight)*(1.-.86*overcast));
+        vec3 tau=exp(-extinction*bedDistance);
+        float visible=(1.-smoothstep(280.,610.,dist))*(1.-smoothstep(54.,72.,bedDistance));
+        // The rough water above the shoals scatters blue-green light
+        // even where a warm, shallow sand floor is visible.
+        vec3 column=depthTint*(1.-tau*tau)+bottom*tau;
+        depthTint=mix(depthTint,column,visible);
+      }
+    }
+    if(underOn && dist<95.)depthTint=refraction(depthTint,through,bedDistance);
 
     // Sky and planar hull reflections are evaluated separately. A ray that
     // hits the next wave face below the horizon returns dark water light.
     vec3 ray=normalize(vec3(reflected.x,max(.009,reflected.y),reflected.z));
-    float unresolved=.34*smoothstep(.2,3.8,l2)+.37*smoothstep(.3,4.,l1)+.29*smoothstep(.1,4.,l0);
+    // The same physical footprint loses the same bands at either texture size.
+    float unresolved=.34*smoothstep(.2,3.8,level-.73)+.37*smoothstep(.3,4.,level-3.13)+.29*smoothstep(.1,4.,level-5.58);
     float rough=clamp(length(gain)*.61+.28*agitation,.0,1.65);
     vec3 reflection=skyColor(ray);
     if(hasClouds && !clearSky)reflection=withClouds(reflection,ray,.35+1.32*rough+1.42*unresolved);
@@ -296,21 +341,21 @@ void main(){
       occlusion=visible*image.a;
       reflection=reflection*(1.-occlusion)+image.rgb*visible;
     }
-    float fresnel=fresnelWater(nv);
+    float fresnel=waterReflectance(nv,1./waterIOR);
     float masking=1./(1.+rough*(.027+.057*unresolved)/(.073+max(.0,eye.y)));
     vec3 color=mix(depthTint*(1.-.38*occlusion),reflection,fresnel*masking);
     // Resolve the backlit lip and shadowed face together on the distant
     // surface. Limit contrast against the last strip of sky.
     float face=dot(baseSlope,eye.xz);
     float flank=dot(baseSlope,keyDir.xz);
-    float relief=clamp(3.13*groups.z+1.84*face-.68*flank+.93*resolvedCompression,-.57,.74);
+    float relief=clamp(4.7*groups.z+2.85*face-1.10*flank+1.40*resolvedCompression,-.68,.92);
     // Long waves hide the reflected sky in their troughs. Estimated
     // horizon masking uses the wave-scale normal, so short highlights
     // can still sparkle on an exposed shoulder.
     float hollow=smoothstep(.02,.38,-2.1*groups.z-.80*face-.60*resolvedCompression);
     color*=(1.+distant*relief*(1.-smoothstep(620.,1800.,dist)))
           *(1.-.48*distant*hollow);
-    color+=crestTint*(.25*ridge+.24*max(0.,groups.z))*day*distant*(.43+.57*shadow);
+    color+=crestTint*(.31*ridge+.36*max(0.,groups.z))*day*distant*(.43+.57*shadow);
     // Let less skylight into the hollow behind the transom and brighten
     // the forward faces of the raised shoulders. No change to elevation.
     float shelterWake=smoothstep(.025,.93,-hullWave.x);
@@ -338,7 +383,7 @@ void main(){
       // Preserve the history at its original wave coordinates. Only move
       // the surface films downwind, shearing them into slower rafts and
       // faster narrow streamers. The lobes deform with both FFT bands.
-      float history=textureLod(crestMap,p/41.,l0).r+.43*textureLod(crestMap,middle,l1).g;
+      float history=textureLod(crestMap,p/41.+origin,max(0.,l0)).r+.43*textureLod(crestMap,middle+origin,max(0.,l1)).g;
       float drift=time*wind*.016;
       vec2 flow=p+waves.rg*1.12+crossSea.rg*.11;
       vec2 raftUV=(flow-vec2(drift,0.))*vec2(.041,.077)+eddies*.036;
@@ -385,6 +430,19 @@ void main(){
     }
     color+=vec3(.69,.85,.98)*impacts*(.065+.65*day+flash)*(.38+.62*nv);
     color+=vec3(.11,.18,.28)*flash*(.38+.62*peak);
+    // Broken swash on the wet side of the waterline. The shelf slopes
+    // vary around each island, so depth controls the width of the band.
+    if(beachDepth<.55 && dist<315.){
+      vec2 uv=world.xz*.19;
+      vec3 wash=texture2D(foamMap,uv+time*vec2(.014,-.011)).rgb;
+      float bubbles=texture2D(foamMap,uv.yx*2.7+.23*wash.rg-time*.013).r;
+      float tide=beachDepth+.038*sin(1.65*time+wash.g*7.)+.12*(wash.r-.5);
+      float rim=1.-smoothstep(.01,.16,tide);
+      float lace=1.-smoothstep(.015,.083,abs(tide-.23+.12*sin(time*1.12+wash.b*2.)));
+      float broken=smoothstep(.22,.74,.52*bubbles+.48*wash.b);
+      float wet=(rim*(.33+.67*broken)+.51*lace*broken)*(1.-smoothstep(170.,315.,dist));
+      color=mix(color,vec3(.85,.96,.96)*(.05+.95*day)*(.54+.46*shadow),clamp(wet,0.,.9));
+    }
     /* KEEL_WAKE_COLOUR */
     if(contourWake){
       // Bathymetric-style lines are measured from the incoming surface

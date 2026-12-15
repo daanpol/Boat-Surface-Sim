@@ -25,7 +25,7 @@ export function makeDrive(type, boat) {
       return { ...item, y: round(0.59 * scale), thrust: Math.round(14000 * force), steer: 28,
         legArea: Math.round(.15*scale*scale*1e5)/1e5, legSpan:round(.64*scale) };
     case 'jet':
-      return { ...item, y: round(0.64 * draft), thrust: Math.round(15500 * force), steer: 30 };
+      return { ...item, y: round(0.64 * draft), thrust: Math.round(15500 * force), steer: 30, roll: 0 };
     case 'electric':
       return { ...item, y: round(0.36 * draft), z: round(-0.25 * boat.length),
         thrust: Math.round(2200 * force), heading: 90 };
@@ -225,6 +225,7 @@ function buildUnit(parent, d, scale, materials) {
   arrow.renderOrder = 996;
   fixed.add(arrow);
   root.position.set(d.x,d.y,d.z);
+  if(d.type==='jet')root.rotation.z=rad(d.roll??0);
   marker.visible = arrow.visible = false;
   // Keep force application and the spray source on the same joint.
   const outlet=d.type==='jet' ? v(0,0,.323) : d.type==='stern' ? rotor.position : v();
@@ -265,6 +266,7 @@ export class Drives {
     this.telemetry = [];
     this.selected = -1;
     this.output = {force:v(),torque:v()};
+    this.groundPoints=[];
     this.axis = v();
     this.transverse = v();
     this.longitudinal = v();
@@ -272,9 +274,13 @@ export class Drives {
     this.deltaV = v();
     this.localPoint = v();
     this.cross = v();
+    this.intakeRight=v();
+    this.rimDown=v();
+    this.bucketDown=v();
     this.legNormal=v();
     this.legAlong=v();
     this.invQ=new T.Quaternion();
+    this.spinQ=new T.Quaternion();
     this.spin=v();
     this.wave = {h:0,vx:0,vy:0,vz:0};
   }
@@ -395,7 +401,49 @@ export class Drives {
     if (g.marker.visible && stat.thrust<0) g.arrow.rotateY(Math.PI);
   }
 
+  // Sample the lower edges in vessel coordinates. Use the same joint,
+  // steering, bucket and scale transforms as the visible equipment.
+  _tip(g,x,y,z,bucket=false){
+    const p=(this.groundPoints[this.pointCount++]??=v()).set(x,y,z);
+    if(bucket)p.applyQuaternion(g.gate.quaternion).add(g.gate.position);
+    p.applyQuaternion(g.joint.quaternion).add(g.joint.position)
+      .applyQuaternion(g.root.quaternion).multiplyScalar(g.scale).add(g.root.position);
+  }
+  _tips(g,d){
+    if(d.type==='stern'){
+      this._tip(g,0,-.771,.139);
+      this._tip(g,0,-.704,.403);
+      this._tip(g,0,-.58,-.06);
+    }else if(d.type==='electric'){
+      for(const s of sides)this._tip(g,0,-.198,.127*s);
+    }else if(d.type==='jet'){
+      // Project gravity into each round nozzle rim. Its local bottom
+      // changes with the mount, helm angle and current roll of the boat.
+      const down=this.rimDown.set(0,-1,0).applyQuaternion(this.invQ);
+      down.applyQuaternion(this.spinQ.copy(g.root.quaternion).invert())
+          .applyQuaternion(this.spinQ.copy(g.joint.quaternion).invert());
+      const gateDown=this.bucketDown.copy(down).applyQuaternion(this.spinQ.copy(g.gate.quaternion).invert());
+      down.z=0;
+      if(down.lengthSq()<1e-10)down.set(0,-1,0);
+      down.normalize();
+      this._tip(g,down.x*.19,down.y*.19,.07);
+      this._tip(g,down.x*.166,down.y*.166,.323);
+      for(const s of sides)this._tip(g,s*.22,-.304,.16,true);
+      // The trailing surface of the half-cylinder can dip below the
+      // lip on a rolled installation. Include its lowest generator.
+      if(gateDown.z>0 || gateDown.y>0){
+        const z=Math.max(0,gateDown.z),r=.19/Math.hypot(gateDown.y,z);
+        for(const s of sides)this._tip(g,s*.21,-.105+r*gateDown.y,.144+r*z,true);
+      }
+    }else for(const s of sides){
+      this._tip(g,s*.5*d.width/g.scale,-.018,0);
+      this._tip(g,s*.5*d.width/g.scale,-.018,d.chord/g.scale);
+    }
+  }
+
   update(dt,body,sea,input={}) {
+    const bottom=Number.isFinite(sea.bedHeight?.(body.pos.x,body.pos.z));
+    this.pointCount=0;
     const throttle = clamp(input.throttle || 0,-1,1);
     const steering = clamp(input.steer || 0,-1,1);
     const {arm,axis,deltaV,localPoint,output} = this;
@@ -417,11 +465,17 @@ export class Drives {
         d.type==='stern' ? clamp(d.trim+(input.trim || 0),-20,45) : 0;
       t.bucket = jet ? (throttle < 0 ? 1 : clamp(d.bucket + (input.bucket || 0),0,1)) : 0;
       g.root.position.set(d.x,d.y,d.z);
+      // The installed frame rolls about the pump shaft (+Z aft). Helm
+      // rotation is local to that frame. The bucket hinges on the nozzle.
+      t.roll=jet?clamp(d.roll??0,-180,180):0;
+      g.root.rotation.z=rad(t.roll);
       g.root.visible = d.enabled || i===this.selected;
       // Wheel right aims the exhaust starboard, pushing the stern to port.
       const yaw = rad(motor ? -d.heading : t.steer);
       g.joint.rotation.set(rad(plate ? t.trim : -t.trim),yaw,0,'YXZ');
       g.arrow.visible = g.marker.visible && d.enabled;
+      if (g.gate) g.gate.rotation.x = (t.bucket-1)*Math.PI*0.5;
+      if(bottom&&d.enabled)this._tips(g,d);
       if (plate) {
         this._plate(body,sea,d,g,t);
         continue;
@@ -429,7 +483,6 @@ export class Drives {
       const side = motor && Math.abs(Math.sin(yaw)) >= Math.SQRT1_2 - 1e-12;
       const command = !d.enabled ? 0 : side ? clamp(input.lateral || 0,-1,1) : throttle;
       if (g.rotor) g.rotor.rotation.z = (g.rotor.rotation.z + dt * command * 106) % (2*Math.PI);
-      if (g.gate) g.gate.rotation.x = (t.bucket-1)*Math.PI*0.5;
 
       // Positive demand is forward. Reversing the jet captures its stream
       // rather than reversing the impeller. A fully deployed bucket has 58%
@@ -445,29 +498,39 @@ export class Drives {
         g.arrow.quaternion.setFromUnitVectors(positiveZ,axis);
         if(demand<0 || (!demand && jet && t.bucket>1/1.58)) g.arrow.rotateY(Math.PI);
       }
-      axis.applyQuaternion(body.q);
+      // The preview arrow already inherits the mount from its parent.
+      axis.applyQuaternion(g.root.quaternion).applyQuaternion(body.q);
+      localPoint.applyQuaternion(g.root.quaternion);
       if(d.type==='stern')this._leg(body,sea,d,g,t);
       localPoint.multiplyScalar(g.scale).add(g.root.position).sub(body.cg).applyQuaternion(body.q);
-      if (jet) arm.set(0,-0.19*g.scale,-0.53*g.scale).add(g.root.position).sub(body.cg).applyQuaternion(body.q);
+      if (jet) arm.set(0,-0.19*g.scale,-0.53*g.scale)
+        .applyQuaternion(g.root.quaternion).add(g.root.position).sub(body.cg).applyQuaternion(body.q);
       else arm.copy(localPoint);
       const depth = this._sample(body,sea);
       const radius = (jet ? 0.095 : motor ? 0.168 : 0.194) * g.scale;
       // Smooth disk wetting and ventilation approximation at the free surface.
       t.immersion = smoothstep(depth, -radius, 1.15*radius);
+      if(bottom){
+        const bed=sea.bedHeight(body.pos.x+arm.x,body.pos.z+arm.z);
+        const gap=body.pos.y+arm.y-bed;
+        t.immersion*=smoothstep(gap,jet?0:-radius,radius);
+        if(this.wave.h<=bed)t.immersion=0;
+      }
       if (jet && d.enabled && t.immersion) {
         // A running impeller still discharges at the bucket's neutral
         // position. Keep the gross flow estimate separate from net force.
         t.streamThrust = Math.max(0,d.thrust)*Math.abs(command)*t.immersion /
           Math.hypot(1,Math.max(0,deltaV.dot(axis))/11);
-        // A jet turns its nozzle. Its intake stays aligned with the hull.
-        const sideSpeed = deltaV.dot(this.transverse);
+        // The intake shares the installation angle, never the helm angle.
+        const sideAxis=this.intakeRight.set(1,0,0).applyQuaternion(g.root.quaternion).applyQuaternion(body.q);
+        const sideSpeed = deltaV.dot(sideAxis);
         const speed = Math.hypot(sideSpeed,deltaV.dot(this.longitudinal));
         if (speed > 1e-5) {
           const area = 0.045 * g.scale * g.scale;
           const cn = clamp(-3.2*sideSpeed/speed,-1.3,1.3);
           const lateral = 0.5*body.rho*speed*speed*area*t.immersion*cn;
-          output.force.addScaledVector(this.transverse,lateral);
-          output.torque.addScaledVector(this.cross.crossVectors(arm,this.transverse),lateral);
+          output.force.addScaledVector(sideAxis,lateral);
+          output.torque.addScaledVector(this.cross.crossVectors(arm,sideAxis),lateral);
           t.yawMoment-=this.cross.y*lateral;
         }
       }
@@ -482,6 +545,8 @@ export class Drives {
       arm.copy(localPoint);
       this._apply(t.thrust);
     }
+    this.groundPoints.length=this.pointCount;
+    body.appendages=this.groundPoints;
     return output;
   }
 }

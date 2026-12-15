@@ -1,0 +1,92 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Scene,Vector3} from 'three';
+import {Ocean} from '../src/ocean.js';
+import {waterProfile,waterTriangleCounts} from '../src/water-resolution.js';
+
+test('All water meshes have exact budgets, consistent winding and continuous coverage',t=>{
+  const sea=new Ocean(new Scene());
+  t.after(()=>sea.dispose());
+  const spectral=sea.spectral,mask=sea.cutout,wake=sea.interaction.height;
+  assert.deepEqual(waterTriangleCounts,[165888,401408,663552,1000000,1500000,2000000]);
+  const pitches=[.16,.08,.05,.04,.03,.02];
+  for(const [index,triangles] of waterTriangleCounts.entries()){
+    const previous=sea.water.geometry;
+    let disposed=0;
+    previous.addEventListener('dispose',()=>disposed++);
+    sea.setResolution({waterTriangles:triangles});
+    const geo=sea.water.geometry,pos=geo.attributes.position.array,indices=geo.index.array;
+    assert.equal(disposed,1);
+    assert.equal(geo.index.count,3*triangles);
+    assert.equal(spectral,sea.spectral);
+    assert.equal(mask,sea.cutout);
+    assert.equal(wake,sea.interaction.height);
+    const {segments:n,pitch}=sea.profile;
+    assert.equal(pitch,pitches[index]);
+    const middle=3*(n/2*(n+1)+n/2);
+    assert.ok(Math.abs(pos[middle+3]-pitch)<1e-7);
+    assert.ok(Math.abs(pos[middle+(n+1)*3+2]-pitch)<1e-7);
+    const horizon=pos[n*3];
+    assert.ok(horizon>7000&&horizon<9000);
+    // A bad index, reversed face or missed cell fails this area check.
+    let area=0;
+    for(let j=0;j<indices.length;j+=3){
+      const a=indices[j]*3,b=indices[j+1]*3,c=indices[j+2]*3;
+      const twice=(pos[b+2]-pos[a+2])*(pos[c]-pos[a])-(pos[b]-pos[a])*(pos[c+2]-pos[a+2]);
+      if(!(twice>0))assert.fail('Invalid face '+j/3+' in '+triangles);
+      area+=.5*twice;
+    }
+    assert.ok(Math.abs(area/(4*horizon*horizon)-1)<1e-8);
+  }
+  sea.draw(null,new Vector3(.123,0,-.153));
+  assert.equal(sea.water.position.x,.12);
+  assert.equal(sea.water.position.z,-.16);
+});
+
+test('Independent choices survive preset changes, including choices matching the current preset',t=>{
+  const sea=new Ocean(new Scene());
+  t.after(()=>sea.dispose());
+  const base=sea.profile,geometry=sea.water.geometry,spectral=sea.spectral;
+  assert.equal(base,waterProfile('high'));
+  assert.equal(base.triangles,401408);
+  assert.equal(base.spectrum,256);
+  sea.setResolution({waterTriangles:401408,spectralResolution:256});
+  assert.equal(sea.profile,base);
+  sea.set({waterResolution:'standard'});
+  assert.equal(sea.water.geometry,geometry);
+  assert.equal(sea.spectral,spectral);
+  assert.equal(sea.profile.cutout,waterProfile('standard').cutout);
+  sea.setResolution({spectralResolution:0});
+  assert.equal(sea.water.geometry,geometry);
+  assert.equal(sea.spectral.size,128);
+  const old=sea.spectral;
+  sea.setResolution({waterTriangles:0});
+  assert.equal(sea.profile,waterProfile('standard'));
+  assert.equal(sea.spectral,old);
+  assert.equal(sea.water.geometry.index.count,3*165888);
+  for(const spectralResolution of [128,256,512,1024,2048,4096]){
+    const p=waterProfile('high',2000000,spectralResolution);
+    assert.equal(p.triangles,2000000);
+    assert.equal(p.spectrum,spectralResolution);
+    assert.equal(p,waterProfile('high',2000000,spectralResolution));
+  }
+  assert.throws(()=>sea.setResolution({waterTriangles:2010000}),RangeError);
+  assert.throws(()=>sea.setResolution({spectralResolution:5000}),RangeError);
+  assert.equal(sea.profile,waterProfile('standard'));
+});
+
+test('A rejected grid change leaves rendering resources and explicit choices intact',t=>{
+  const sea=new Ocean(new Scene());
+  t.after(()=>sea.dispose());
+  const {profile,cutout,spectral,crests}=sea,geometry=sea.water.geometry;
+  const settings={...sea.conditions};
+  sea.interaction.setSize=()=>{throw new RangeError('Grid allocation failed')};
+  assert.throws(()=>sea.setResolution({waterResolution:'standard',wakeResolution:512}),/Grid allocation/);
+  assert.deepEqual(sea.conditions,settings);
+  assert.equal(sea.profile,profile);
+  assert.equal(sea.cutout,cutout);
+  assert.equal(sea.spectral,spectral);
+  assert.equal(sea.crests,crests);
+  assert.equal(sea.water.geometry,geometry);
+  assert.equal(sea.uniforms.swellMap.value,spectral.large);
+});

@@ -3,6 +3,7 @@ import {
   Box3, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, LoadingManager,
   Matrix4, Mesh, MeshStandardMaterial, Vector3
 } from 'three';
+import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
@@ -39,7 +40,8 @@ let cascade;
 async function loadCascade() {
   const factory = (await import('occt-import-js')).default;
   if (typeof window === 'undefined') return factory();
-  const wasmBinary = (await import('occt-import-js/dist/occt-import-js.wasm')).default;
+  const compressed = (await import('occt-import-js/dist/occt-import-js.wasm')).default;
+  const wasmBinary = gunzipSync(compressed);
   return factory({wasmBinary});
 }
 

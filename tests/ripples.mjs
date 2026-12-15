@@ -83,11 +83,11 @@ try {
   await frame();
   await click('#play');await click('#wakeView');await panel('waves');
   await check(1);
-  // Compare all 16,384 exported incident, hull and total height samples in
+  // Compare all 65,536 exported incident, hull and total height samples in
   // the paused running demo, where both types of displacement are nonzero.
   await gain(0);
   const original=await grid();
-  assert.equal(original.toString().trim().split(/\r?\n/).length,16385);
+  assert.equal(original.toString().trim().split(/\r?\n/).length,1+256**2);
   await gain(2);
   assert.ok(original.equals(await grid()),'Ripple gain must not change the wake grid');
 
@@ -106,7 +106,7 @@ try {
   const frozen=await frame();
   assert.equal(base.gain,0);
   assert.ok(marked.gain>0);
-  assert.equal(base.water,2*288*288,'Preserve the original 288 × 288 ocean mesh');
+  assert.equal(base.water,2*448**2,'High should draw two triangles per cell in the 448 × 448 mesh');
   assert.ok(base.triangles>base.water);
   assert.equal(marked.triangles,base.triangles);
   assert.equal(marked.water,base.water);

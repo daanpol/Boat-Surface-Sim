@@ -4,7 +4,7 @@ import {SprayPool} from './spray.js';
 const {clamp,smoothstep}=MathUtils;
 const capacity=3072,patches=192,foamLife=1.35;
 const source=()=>({point:new Vector3(),velocity:new Vector3(),axis:new Vector3(),
-  right:new Vector3(),water:{},credit:0});
+  right:new Vector3(),up:new Vector3(),water:{},credit:0});
 
 // T = rho A V (V-U) at a nozzle. For a propeller, the equivalent ideal
 // disk sees the mean of inflow and far-wake speed. These velocities seed
@@ -17,8 +17,7 @@ export function streamSpeed(jet,thrust,advance,rho,scale){
 
 export class DriveSpray extends SprayPool{
   constructor(scene){
-    super(scene,'Drive spray',capacity);
-    this.mesh.material.defines.DRIVE_SPRAY=1;
+    super(scene,'Drive spray',capacity,true);
     this.sources=[];
     this.foam=Array.from({length:patches},()=>({}));
     this.reset();
@@ -38,11 +37,13 @@ export class DriveSpray extends SprayPool{
     const {point:p,velocity:v,axis:a,right:r,water:w}=s;
     const {joint,root,scale}=unit;
     p.copy(unit.outlet).applyQuaternion(joint.quaternion).add(joint.position)
-      .multiplyScalar(scale).add(root.position).sub(body.cg).applyQuaternion(body.q);
+      .applyQuaternion(root.quaternion).multiplyScalar(scale).add(root.position).sub(body.cg).applyQuaternion(body.q);
     v.crossVectors(body.omega,p).add(body.v);
     p.add(body.pos);
-    a.set(0,0,1).applyQuaternion(joint.quaternion).applyQuaternion(body.q);
-    r.set(1,0,0).applyQuaternion(joint.quaternion).applyQuaternion(body.q);
+    a.set(0,0,1).applyQuaternion(joint.quaternion).applyQuaternion(root.quaternion).applyQuaternion(body.q);
+    r.set(1,0,0).applyQuaternion(joint.quaternion).applyQuaternion(root.quaternion).applyQuaternion(body.q);
+    // Emit in the rolled jet frame. Gravity and wind remain world-space.
+    if(jet)s.up.crossVectors(a,r);else s.up.set(0,1,0);
     sea.sample(p.x,p.z,w);
     const reverse=jet?t.bucket:+(t.thrust<0);
     const advance=(a.x*(w.vx-v.x)+a.y*(w.vy-v.y)+a.z*(w.vz-v.z))*(jet||!reverse?1:-1);
@@ -85,8 +86,10 @@ export class DriveSpray extends SprayPool{
       }else if(jet){
         const core=this.random()<.68;
         axial=core?.81+.098*this.random():.54+.35*this.random();
-        spread=radial*(core?.089:.30);
-        up=core?.425+radial*.053+(this.random()-.5)*.101:.066+.26*this.random();
+        // The centre of the jet is narrow. Atomised water on its
+        // periphery sprays further from the axis in both directions.
+        spread=radial*(core?(sheet?.074:.137):.30);
+        up=core?.425+radial*.053+(this.random()-.5)*(sheet?.081:.16):.066+.26*this.random();
         up*=pulse*(.66+.34*s.exposure);
       }else{
         axial=.50+.43*this.random();
@@ -97,24 +100,25 @@ export class DriveSpray extends SprayPool{
       // Break away in the moving outlet frame. Once airborne each parcel
       // is independent of later throttle changes, turns and hull heave.
       const along=speed*axial,cross=speed*spread;
-      d.vx=v.x+a.x*along+r.x*cross;
-      d.vz=v.z+a.z*along+r.z*cross;
-      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+lift,.3*root,11*root);
+      d.vx=v.x+a.x*along+r.x*cross+s.up.x*lift;
+      d.vz=v.z+a.z*along+r.z*cross+s.up.z*lift;
+      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-11:.3)*root,11*root);
       const age=dt*(i+this.random())/n;
       d.x=p.x+a.x*aft+r.x*lateral+(d.vx-v.x)*age;
       d.z=p.z+a.z*aft+r.z*lateral+(d.vz-v.z)*age;
       // A stream can clear the low transom trough and land on a higher
       // part of the wake. Start checking for re-entry above mean level.
       d.waterY=Math.max(w.h,.23*scale);
-      d.y=Math.max(w.h,p.y)+scale*(.01+.095*this.random())+(d.vy-v.y)*age;
+      d.y=Math.max(w.h,p.y+(jet?a.y*aft+r.y*lateral:0))+scale*(.01+.095*this.random())+(d.vy-v.y)*age;
       d.age=age;d.seed=this.random();d.sheet=+sheet;d.mist=+mist;
       // Entrained droplets travel with the core for longer than loose mist.
       const entrained=mist&&jet&&style<.48&&!back;
-      d.drag=(entrained?.36+.47*d.seed:mist?1.95+1.6*d.seed:sheet?.24+.29*d.seed:.36+.74*d.seed)/root;
-      d.diameter=scale*(entrained?.49+.52*d.seed:mist?.39+.53*d.seed:sheet?.09+.165*d.seed:.015+.044*d.seed**2);
-      d.alpha=(entrained?.36:mist?.28:sheet?.56:.88)*(.8+.32*d.seed)*Math.min(1,.38+1.4*power);
-      d.life=mist&&!entrained?(.55+.55*this.random())*root:Math.min(3,.25*root+.23*d.vy);
+      d.drag=(entrained?.36+.47*d.seed:mist?1.95+1.6*d.seed:sheet?.24+.29*d.seed:1.08-.72*d.seed)/root;
+      d.diameter=scale*(entrained?.29+.32*d.seed:mist?.27+.42*d.seed:sheet?.075+.12*d.seed:.009+.027*d.seed**2);
+      d.alpha=(entrained?.23:mist?.16:sheet?.53:.91)*(.8+.32*d.seed)*Math.min(1,.38+1.4*power);
+      d.life=mist&&!entrained?(.55+.55*this.random())*root:Math.min(3,.25*root+.23*Math.max(0,d.vy));
       d.foam=sheet||entrained?power:0;d.scale=scale;
+      this._release(d,v.x,v.y,v.z);
     }
   }
 

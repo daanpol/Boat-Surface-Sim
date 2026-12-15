@@ -1,3 +1,4 @@
+import {tropicalPreset} from './src/water-settings.js';
 import {makeVessel} from './src/vessel.js';
 import {Hydro} from './src/hydro.js';
 import {makeDrive} from './src/drives.js';
@@ -16,6 +17,8 @@ async function sample(name,items,options){
   await writeFile('examples/'+name+'.keel',zip);
 }
 await sample('Aster-Jets',[...twin('jet',.59),{...makeDrive('electric',demo),y:.255,z:-2.2}],{hour:17.8,wave:.17,wind:2,waterColor:"tropical",detail:.86});
+await sample('Aster-Rolled-Jets',twin('jet',.59).map(j=>({...j,roll:j.x<0?15:-15})),
+  {...tropicalPreset,hour:13.6,cloudCover:.7,waterResolution:'high',wakeResolution:256,interaction:true});
 await sample('Aster-Trim',[...twin('stern',.58),...twin('ducktail',1.14).map(t=>({...t,y:.41,width:.43,chord:.49,trim:3}))],{wave:.45,wind:6,period:5});
 await sample('Aster-Static',[],{wave:0,wind:0,choppiness:0,xray:true});
 await sample('Aster-Wake',twin('stern',.61),{wave:0,wind:0,choppiness:0,interaction:true});
@@ -38,6 +41,7 @@ await sample('Aster-Thunderstorm',twin('stern',.61),{
 await sample('Aster-Turn',twin('stern',.61),{wave:0,wind:0,windage:false,interaction:true,grip:1});
 await sample('Aster-Ripples',[],{wave:0,wind:7,windage:false,cloud:'clear',interaction:false,detail:0,whitecaps:0,microWaves:1.6});
 await sample('Aster-Lagoon',twin('stern',.61),{wave:.46,wind:5.7,period:5.1,direction:158,waterColor:'lagoon',choppiness:.63,reach:1.35,microWaves:1.1,gi:1.2});
+await sample('Aster-Sandbanks',twin('stern',.61),{...tropicalPreset,hour:13.6,cloudCover:.7});
 const tri=demo.triangles, vertices=new Map(),faces=[];
 for(let i=0;i<tri.length;i+=9){
   const face=[];

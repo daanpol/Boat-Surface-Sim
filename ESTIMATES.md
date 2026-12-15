@@ -1,6 +1,6 @@
-# KEEL 11 · Methods behind the estimates
+# KEEL 14 · Methods behind the estimates
 
-KEEL 11 keeps the KEEL 6 hull and propulsion equations. Spray and sound use the resulting motion and loads. Atmosphere, rain impacts, lightning and the added wind-wave detail affect rendering and sound only. The wind and incident wave controls retain their existing effect on the hull. The version 6 steering results below apply to this build as well.
+KEEL 14 uses a 256 × 256 hull wave grid for the Aster runs below. The moving pressure footprint changes the water sampled by the hull, so changing grid spacing can alter a trial. The controls for visual water resolution, spray, atmosphere and weather rendering leave physical loads unchanged. Wind and incident waves act on the boat.
 
 Wind-blown crest spray is a visual approximation. The emitter samples the height, curvature and horizontal compression of the incoming Gerstner surface at the droplet release time. For an external grid it estimates curvature from neighbouring heights in the latest frame. The particles inherit the local water velocity and move under gravity and linear drag toward the wind velocity. The threshold for spray, launch speeds, drag, sizes and lifetimes are visual parameters. Spray does not remove mass or momentum from the wave field or contribute to hull loads.
 
@@ -39,10 +39,14 @@ Spray generation uses impulse, peak load and power relative to the vessel weight
 
 | Significant wave height | Travel bearing | Median speed (kn) | 95th percentile bow load (kN) | Peak bow load (kN) | Time of peak (s) | Impulse at peak (N·s) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 0 m | — | 19.27 | 0.18 | 0.22 | 20.68 | 3.7 |
-| 1.25 m | 180° | 18.54 | 23.43 | 125.53 | 27.17 | 2,092 |
-| 1.25 m | 165° | 17.95 | 19.62 | 118.72 | 23.50 | 1,979 |
-| 1.25 m | 195° | 18.81 | 15.67 | 158.98 | 15.53 | 2,650 |
+| 0 m | — | 17.66 | 0.03 | 0.08 | 11.63 | 1.25 |
+| 1.25 m | 180° | 17.93 | 23.56 | 224.60 | 27.67 | 3,743 |
+| 1.25 m | 165° | 18.35 | 20.38 | 94.32 | 26.65 | 1,572 |
+| 1.25 m | 195° | 18.54 | 16.80 | 142.93 | 19.70 | 2,382 |
+
+Individual peak loads are sensitive to wave encounter timing, hull discretization and the water grid. These are one-step force estimates. A higher resolution does not establish convergence of a slamming load.
+
+In the separate synthetic test in `tests/wake-resolution.test.js`, a 2.48 m oblique sinusoid evolves one step on each grid. At 4,096 positions between grid points, RMS elevation error against the analytical solution falls from 4.56 mm to 1.18 mm. That comparison measures spatial sampling of one mode. It gives no accuracy bound for a moving hull.
 
 ## Air resistance
 
@@ -86,7 +90,7 @@ Vertical walls already feel normal panel pressure. That is why the extra cross-f
 
 For Aster the benchmark fixes the trim and balances vertical force in straight motion on a flat surface. It then imposes 5° drift at the same height and speed. A coarse least-squares sweep from 0 to 2 in 0.01 increments gave 0.70 for the support coefficient. The remaining factors were held fixed. This is a scale estimate from a different hull, using four approximate points. It does not validate the independent turn simulation. In particular, the reference beam Froude numbers of 3 and 4 exceed Aster's normal operating range.
 
-The half-helm comparison in `tests/lateral.test.js` starts with 10 s straight under 82% power and continues for 15 s with 14° of starboard helm. There are no air loads or incoming waves. Hull interaction remains active. With extra grip off and at baseline respectively, the angle between heading and ground track ends at 6.72° and 4.26°. Water-relative leeway ends at −6.19° and −3.98°. The negative sign indicates motion toward port. Yaw rates are 4.05 and 4.08°/s. A separate full-helm test uses baseline grip because disabling grip can cause the boat to spin out.
+The half-helm comparison in `tests/lateral.test.js` starts with 10 s straight under 82% power and continues for 15 s with 14° of starboard helm. There are no air loads or incoming waves. Hull interaction remains active. With extra grip off and at baseline respectively, the angle between heading and ground track ends at 6.68° and 4.37°. Water-relative leeway ends at −6.15° and −4.35°. The negative sign indicates motion toward port. Yaw rates are 4.09 and 4.84°/s. A separate full-helm test uses baseline grip because disabling grip can cause the boat to spin out.
 
 ## Steerable lower units
 
@@ -105,20 +109,29 @@ The sign opposes motion normal to the band. Each moment uses the band position r
 
 ### Turning trials
 
-Both builds start from rest with the 8,500 kg Aster, twin sterndrives at ±0.61 m, 100% grip, calm water, hull interaction on, air loads off and zero trim offset. Each run begins with 10 seconds straight ahead. The helm then moves directly to 28° starboard. In the coasting trial, throttle drops from 82% to zero at that instant. The new drive uses 0.15 m² and 0.64 m per leg.
+The trials start from rest with the 8,500 kg Aster, twin sterndrives at ±0.61 m, 100% grip, calm water, hull interaction on, air loads off and zero trim offset. Each run begins with 10 seconds straight ahead. The helm then moves directly to 28° starboard. In the coasting trial, throttle drops from 82% to zero at that instant. Versions 6 and 14 use 0.15 m² and 0.64 m per leg.
 
 | Throttle after helm input | Version | Heading change after 2 s | Speed after 15 s (kn) | Yaw after 15 s (°/s) | Approx. radius after 15 s (m) |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 100% | 5 | 10.66° | 22.25 | 3.24 | 202.5 |
 | 100% | 6 | 22.99° | 18.19 | 11.90 | 45.1 |
+| 100% | 14 | 23.54° | 18.29 | 11.83 | 45.6 |
 | 82% | 5 | 11.21° | 17.51 | 5.30 | 97.3 |
 | 82% | 6 | 20.44° | 15.36 | 12.19 | 37.1 |
+| 82% | 14 | 18.96° | 15.24 | 12.12 | 37.1 |
 | Neutral from 18.5 kn | 5 | 0.13° | — | — | — |
 | Neutral from 18.5 kn | 6 | 5.59° | — | — | — |
+| Neutral from 17.64 kn | 14 | 4.21° | 11.43 | 3.27 | 103.1 |
 
-The radius estimate divides horizontal speed by the magnitude of angular velocity about the vertical in radians per second. It assumes a steady turn with constant sideslip. It does not measure tactical diameter. Version 6 trades some speed for the tighter turn. At 100% throttle the largest ground-track slip during the 15 s turn is 14.49° and peak heel is 11.87°. The earlier version is included as a recorded comparison. The tests reproduce the current build.
+The radius estimate divides horizontal speed by the magnitude of angular velocity about the vertical in radians per second. It assumes a steady turn with constant sideslip. It does not measure tactical diameter. At 100% throttle the largest simulated ground-track slip during the 15 s turn in version 14 is 13.11° and peak heel is 11.48°. The tests reproduce version 14. Versions 5 and 6 are historical comparisons.
 
 Calibration requires measured leg geometry, thrust and angle settings, heading, speed through water, heading rate, course over ground and current for turns in both directions. The results describe this simulation only.
+
+## Waterjet installation roll
+
+For a straight hull with no inflow, position each nozzle at a lateral offset of 0.59 m. The port installation rolls +15° about the fore–aft axis and the starboard installation −15°. Use the same 30° starboard steering angle, retracted buckets and a fully immersed 15.5 kN jet on each side.
+
+Each nozzle generates a vertical force of 15,500 × sin(30°) × sin(15°) = 2,006 N in opposite directions. The vertical forces cancel, but their 1.18 m separation produces a roll moment of 2.37 kN·m. The full moment about the CG also includes the height of the lateral thrust line relative to the CG. At zero steering those vertical components vanish. The test in `tests/jet-roll.test.js` isolates the couple at pump height. This calculation omits any hull restoring action.
 
 ## Drive discharge estimates
 

@@ -1,3 +1,5 @@
+import {bankTexture,bankElevation,bedGLSL} from './sandbanks.js';
+import {opticsDefaults,usesSandbanks} from './water-settings.js';
 import {Weather,weatherSky} from './weather.js';
 import {SkyRadiance,skyGLSL,solarTransmission} from './atmosphere.js';
 import {SunMask,sunVisibility} from './sun-mask.js';
@@ -9,10 +11,27 @@ import {foamTexture,CrestHistory} from './foam.js';
 import {HullWaves} from './interaction.js';
 import {WaterCutout} from './cutout.js';
 import {waterFragment} from './water-light.js';
+import {waterProfile} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 
 const TAU = Math.PI * 2;
 const G = 9.80665;
+// Irregular, depth-limited incident seas. Apply this bound to Hm0, not to
+// each crest as though every spectral line were an independent breaker.
+const BREAKER = .60;
+
+// Solve omega^2 = g k tanh(k h) in dimensionless form, with initial
+// estimates from the shallow and deep limits. Only called for new spectra.
+function waveNumber(omega,depth) {
+  const deep=omega*omega/G, y=deep*depth;
+  if(y>20)return deep;
+  let x=y<1?Math.sqrt(y):y;
+  for(let i=0;i<5;i++){
+    const t=Math.tanh(x);
+    x-=(x*t-y)/(t+x*(1-t*t));
+  }
+  return x/depth;
+}
 
 // Linear interpolation of a periodic sine table keeps the inverse query
 // inexpensive on dense imported hulls (max interpolation error < 8e-8).
@@ -33,17 +52,22 @@ const BINS = [
   [2.931, -54, .595, .09], [3.375,   6, .128, .06]
 ];
 
-// A close grid samples the hull cut at 16 cm. Gradually widen the pitch
+// Sample the hull cut on a fine uniform grid. Gradually widen the pitch
 // into the distance. The vertex shader filters each wavelength as its
 // projected grid spacing grows, removing spikes on the sea horizon.
-const gridStep=.16;
-function oceanPatch() {
-  const N=288,half=N/2;
+function oceanPatch({segments:N,triangles,pitch,inner,transition,growth}) {
+  const half=N/2;
   const coords=new Float32Array(half+2);
-  const pos=new Float32Array((N+1)*(N+1)*3);
-  const idx=new Uint32Array(N*N*6);
+  // One and one-and-a-half million triangles don't form square grids.
+  // Split a compact symmetric group of near-hull cells into four faces
+  // each. Their outside edges stay intact, so no T-junctions are needed.
+  let centre=(N+1)*(N+1);
+  const extra=triangles/2-N*N,perQuadrant=extra/4;
+  const side=Math.ceil(Math.sqrt(perQuadrant));
+  const pos=new Float32Array((centre+extra)*3);
+  const idx=new Uint32Array(triangles*3);
   for(let i=1;i<coords.length;i++){
-    const step=gridStep*Math.pow(1.072,clamp(i-65,0,50))*Math.pow(1.21,Math.max(0,i-115));
+    const step=pitch*Math.pow(growth,clamp(i-inner,0,transition))*Math.pow(1.21,Math.max(0,i-inner-transition));
     coords[i]=coords[i-1]+step;
   }
   for(let z=0,j=0;z<=N;z++)for(let x=0;x<=N;x++){
@@ -53,6 +77,20 @@ function oceanPatch() {
     pos[a*3+1]=coords[m+1]-coords[m];
     pos[a*3+2]=Math.sign(z-half)*coords[iz];
     if(z<N&&x<N){
+      if(extra){
+        const i=Math.abs(x+.5-half)-.5,k=Math.abs(z+.5-half)-.5;
+        if(i<side&&k*side+i<perQuadrant){
+          const c=centre++;
+          pos[c*3]=(x+.5-half)*pitch;
+          pos[c*3+1]=pitch;
+          pos[c*3+2]=(z+.5-half)*pitch;
+          idx[j++]=a;idx[j++]=b;idx[j++]=c;
+          idx[j++]=b;idx[j++]=b+1;idx[j++]=c;
+          idx[j++]=b+1;idx[j++]=a+1;idx[j++]=c;
+          idx[j++]=a+1;idx[j++]=a;idx[j++]=c;
+          continue;
+        }
+      }
       idx[j++]=a;idx[j++]=b;idx[j++]=a+1;
       idx[j++]=a+1;idx[j++]=b;idx[j++]=b+1;
     }
@@ -194,6 +232,11 @@ const oceanVertex = /* glsl */`
 #include <common>
 #include <shadowmap_pars_vertex>
 uniform vec4 harmonics[${BINS.length}];
+uniform vec2 orbital[${BINS.length}];
+uniform sampler2D bankMap;
+uniform float shallows,bankDepth,localHs;
+uniform bool islandsOn;
+${bedGLSL}
 uniform float chop;
 uniform vec2 windDir;
 uniform vec3 spectrumGain;
@@ -203,12 +246,14 @@ uniform sampler2D swellMap, windMap;
 uniform float mirrorLevel;
 varying vec2 materialXZ;
 varying vec4 resolvedSwell;
+varying float swellGain;
 varying float waterSpeed;
 varying float compression;
 varying vec3 hullWave;
 uniform sampler2D hostMap;
 uniform vec4 hostRect;
 uniform vec4 responseRect;
+uniform float responseScale;
 uniform sampler2D responseMap;
 varying vec3 world, waveN;
 varying vec4 reprojection, cameraClip;
@@ -227,19 +272,29 @@ void main() {
     float c=amplitude*cos(theta), s=amplitude*sin(theta);
     vec2 d=normalize(k.xy);
     eta+=c;
-    waterSpeed+=sqrt(9.80665*length(k.xy))*s;
+    waterSpeed+=orbital[i].y*s;
     slope-=k.xy*s;
-    offset-=d*(chop*s);
-    jac-=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(chop*c);
+    float q=chop*orbital[i].x;
+    offset-=d*(q*s);
+    jac-=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(q*c);
   }
   compression=1.-(jac.x*jac.z-jac.y*jac.y);
   p+=offset;
   // Transform dη/dq through the inverse horizontal Gerstner Jacobian.
   slope=mat2(jac.z,-jac.y,-jac.y,jac.x)*slope/(jac.x*jac.z-jac.y*jac.y);
+  // The representative spectrum can reach a shallower shoal or dry beach.
+  // Sample the bed at the displaced position, as in the inverse query.
+  float depth=shallows>0.?max(0.,-bedY(p)):1.e6;
+  swellGain=shallows>0.?min(1.,${BREAKER}*depth/max(.000001,localHs)):1.;
+  slope*=swellGain;
+  compression*=swellGain;
+  eta*=swellGain;
+  waterSpeed*=swellGain;
   resolvedSwell=vec4(slope,compression,eta);
+  float blend=0.;
   if(hostRect.z>0.) {
     vec2 uv=(p-hostRect.xy)/hostRect.z+.5;
-    float blend=smoothstep(0.,.08,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+    blend=smoothstep(0.,.08,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
     if(blend>0.) {
       vec2 f=uv*(hostRect.w-1.);
       ivec2 ij=ivec2(f);
@@ -261,9 +316,11 @@ void main() {
     // a low-pass portion of the two larger bands also moves the silhouette.
     float fade=smoothstep(hullZone.z,hullZone.w,length(p-hullZone.xy));
     vec2 w=vec2(dot(materialXZ,windDir),dot(materialXZ,vec2(-windDir.y,windDir.x)));
-    float a=textureLod(swellMap,w/41.,max(0.,log2(position.y*3.12))).b-128./255.;
-    float b=textureLod(windMap,w/8.3,max(0.,log2(position.y*15.42))).b-128./255.;
-    eta+=fade*(a*.5125*spectrumGain.x*(1.-smoothstep(.5,2.3,position.y))
+    float texels=float(textureSize(swellMap,0).x);
+    vec2 origin=vec2(.5*(1./texels-1./128.));
+    float a=textureLod(swellMap,w/41.+origin,max(0.,log2(position.y*texels/41.))).b-128./255.;
+    float b=textureLod(windMap,w/8.3+origin,max(0.,log2(position.y*texels/8.3))).b-128./255.;
+    eta+=swellGain*fade*(a*.5125*spectrumGain.x*(1.-smoothstep(.5,2.3,position.y))
         + b*.10375*spectrumGain.y*(1.-smoothstep(.16,.42,position.y)));
   }
   // Sample the same height correction as Ocean.sample, including X-ray.
@@ -290,11 +347,14 @@ void main() {
         grad=.5*vec2(mix(mix(b,d,t.y)-l,r-mix(a,c,t.y),t.x),
                      mix(mix(c,d,t.x)-f,k-mix(a,b,t.x),t.y))/responseRect.z;
       }
-      hullWave=vec3(rise/responseRect.z,length(grad),rise);
+      // Foam and overlays depend on physical height, never the number
+      // of samples in the patch. Gradients still use the real cell size.
+      hullWave=vec3(rise/responseScale,length(grad),rise);
       slope+=grad;
       compression+=.62*max(0.,hullWave.x);
     }
   }
+  if(shallows>0.)eta=mix(clamp(eta,-.95*depth,depth),eta,blend);
   world=vec3(p.x,eta,p.y);
   waveN=normalize(vec3(-slope.x,1.,-slope.y));
   vec4 worldPosition=vec4(world,1.);
@@ -309,13 +369,14 @@ void main() {
 const oceanFragment=waterFragment(atmosphere);
 
 // Linear RGB coefficients for water-leaving light, light scattered
-// within crests, and the attenuation of a submerged hull per metre.
+// within crests, local crest thickness and RGB beam extinction per metre.
+// The extinction triplets are illustrative integrated colour bands.
 const waters={
-  atlantic:[[.00065,.055,.091],[.005,.330,.302],[1.9,.61,.41]],
-  coastal:[[.002,.068,.071],[.044,.285,.202],[2.25,.78,.9]],
-  tropical:[[.001,.135,.175],[.018,.46,.384],[1.16,.29,.2]],
-  lagoon:[[.001,.194,.233],[.012,.517,.397],[.78,.208,.153]],
-  nordic:[[.008,.028,.041],[.064,.146,.177],[2.66,1.24,.94]]
+  atlantic:[[.00065,.055,.091],[.005,.330,.302],[1.9,.61,.41],[.414,.122,.091]],
+  coastal:[[.002,.068,.071],[.044,.285,.202],[2.25,.78,.9],[.53,.174,.207]],
+  tropical:[[.001,.135,.175],[.018,.46,.384],[1.16,.29,.2],[.377,.119,.078]],
+  lagoon:[[.001,.194,.233],[.012,.517,.397],[.78,.208,.153],[.347,.105,.072]],
+  nordic:[[.008,.028,.041],[.064,.146,.177],[2.66,1.24,.94],[.59,.195,.156]]
 };
 
 function bilinear(g,x,z,data) {
@@ -330,11 +391,15 @@ export class Ocean {
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
+    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,
+      ...opticsDefaults,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
     this.components=[];
     this.harmonics=new Float32Array(4*BINS.length);
+    this.orbital=new Float32Array(2*BINS.length);
+    this._waveX=this._waveZ=this._waveRadius=0;
+    this._waveTime=null;
     this.air=new SkyRadiance();this.weather=new Weather();
     this.skyLight=new THREE.HemisphereLight(0xd9edff,0x6995b4,1.3);
     this.light=new THREE.DirectionalLight();
@@ -351,10 +416,11 @@ export class Ocean {
       this.probe=horizonProbe();
       scene.environment=this.probe;
     }
-    this.interaction=new HullWaves();
-    this.cutout=new WaterCutout();
-    this.spectral=new SpectralDetail();
-    this.crests=new CrestHistory();
+    this.profile=waterProfile(this.conditions.waterResolution);
+    this.interaction=new HullWaves(this.conditions.wakeResolution);
+    this.cutout=new WaterCutout(this.profile.cutout);
+    this.spectral=new SpectralDetail(this.profile.spectrum);
+    this.crests=new CrestHistory(this.profile.spectrum);
     this.level={};
     const U=value=>({value});
     this.uniforms={
@@ -364,14 +430,16 @@ export class Ocean {
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
+      orbital:U(this.orbital),localHs:U(0),islandsOn:U(false),
       hasClouds:U(false), cloudLayer:U(null), clearSky:U(false),
       cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),
       swellMap:U(this.spectral.large),windMap:U(this.spectral.medium),capillaryMap:U(this.spectral.fine),
       foamMap:U(foamTexture()),crestMap:U(this.crests.mask),spectrumGain:U(new THREE.Vector3()),microGain:U(0),waveReach:U(1),shallows:U(0),
+      bankMap:U(null),lensActivity:U(0),bankDepth:U(0),extinction:U(new THREE.Vector3()),waterIOR:U(0),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),attenuation:U(new THREE.Vector3()),
       capStrength:U(1),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
       underMap:U(null),underDepth:U(null),cameraRange:U(new THREE.Vector2()),underOn:U(false),
-      responseRect:U(this.interaction.rect),responseMap:U(this.interaction.map),
+      responseRect:U(this.interaction.rect),responseMap:U(this.interaction.map),responseScale:U(1),
       hullRect:U(this.cutout.rect),hullMask:U(this.cutout.texture),
       mirrorVP:U(new THREE.Matrix4()), mirrorMap:U(null), mirrorOn:U(false)
     };
@@ -381,7 +449,7 @@ export class Ocean {
       side:THREE.BackSide,depthWrite:false, toneMapped:false
     }));
     this.sky.frustumCulled=false; this.sky.renderOrder=10;
-    this.water=new THREE.Mesh(oceanPatch(),new THREE.ShaderMaterial({
+    this.water=new THREE.Mesh(oceanPatch(this.profile),new THREE.ShaderMaterial({
       name:'Gerstner ocean', uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),...this.uniforms},
       vertexShader:oceanVertex,fragmentShader:oceanFragment,
       side:THREE.DoubleSide, lights:true, toneMapped:false, forceSinglePass:true
@@ -397,10 +465,78 @@ export class Ocean {
     this.set({});
   }
 
+  bedHeight(x,z) {
+    const u=this.uniforms;
+    return u.shallows.value>0 ? bankElevation(x,z,u.bankDepth.value,u.islandsOn.value) : -Infinity;
+  }
+
+  // Only rebuild resources that change size. Keep the existing water
+  // material so wake history, camera state and shader hooks survive.
+  setResolution({
+    waterResolution=this.conditions.waterResolution,
+    waterTriangles=this.conditions.waterTriangles,
+    spectralResolution=this.conditions.spectralResolution,
+    wakeResolution=this.interaction.size,
+    wakeSpacing=this.interaction.spacing??0
+  }){
+    const profile=waterProfile(waterResolution,waterTriangles,spectralResolution);
+    const f=this.interaction,old=this.profile,u=this.uniforms;
+    // Stage new resources first. If a large allocation fails we can
+    // retain the previous shader bindings and stop any new FFT worker.
+    let geometry,cutout,spectral,crests;
+    try{
+      if(old.triangles!==profile.triangles)geometry=oceanPatch(profile);
+      if(old.cutout!==profile.cutout)cutout=new WaterCutout(profile.cutout);
+      if(old.spectrum!==profile.spectrum){
+        spectral=new SpectralDetail(profile.spectrum);
+        crests=new CrestHistory(profile.spectrum);
+      }
+      if(wakeResolution!==f.size||wakeSpacing!==(f.spacing??0)){
+        f.setSize(wakeResolution,wakeSpacing);
+      }
+    }catch(error){
+      geometry?.dispose();cutout?.dispose();spectral?.dispose();crests?.dispose();
+      throw error;
+    }
+    // Record explicit overrides even when equal to the current preset:
+    // a later change of preset must not reset an independently chosen size.
+    Object.assign(this.conditions,{waterResolution,waterTriangles,spectralResolution,wakeResolution,wakeSpacing});
+    if(geometry){
+      this.water.geometry.dispose();
+      this.water.geometry=geometry;
+    }
+    if(cutout){
+      this.cutout.dispose();
+      this.cutout=cutout;
+      u.hullMask.value=cutout.texture;
+      u.hullRect.value=cutout.rect;
+    }
+    if(spectral){
+      this.spectral.dispose();
+      this.crests.dispose();
+      this.spectral=spectral;
+      this.crests=crests;
+      u.swellMap.value=spectral.large;
+      u.windMap.value=spectral.medium;
+      u.capillaryMap.value=spectral.fine;
+      u.crestMap.value=crests.mask;
+    }
+    this.profile=profile;
+    if(this.target&&old.reflection!==profile.reflection)this._sizeViews();
+  }
+
+  _sizeViews(){
+    const i=this.hardware?0:1;
+    const w=this.profile.reflection[i],r=this.profile.refraction[i];
+    this.target.setSize(w,Math.round(w*.625));
+    this.underwater.setSize(r,Math.round(r*.6));
+  }
+
   set(settings) {
     const s=this.conditions, u=this.uniforms;
     const spectrumChanged=!this.components.length || ['wind','direction','wave','period','steepness','choppiness']
        .some(k=>k in settings && settings[k]!==s[k]);
+    this.setResolution(settings);
     Object.assign(s,settings);
     this.weather.set(s,this.time);
     this.interaction.setEnabled(s.interaction!==false);
@@ -416,7 +552,22 @@ export class Ocean {
     u.crestTint.value.fromArray(palette[1]);
     u.attenuation.value.fromArray(palette[2]);
     u.waveReach.value=clamp(s.reach,0,2);
-    u.shallows.value=s.waterColor==="lagoon"?1:s.waterColor==="tropical"?.44:0;
+    const shallow=usesSandbanks(s), islands=shallow&&s.islands!==false;
+    const depth=clamp(s.bankDepth,.1,12);
+    const bedChanged=shallow!==!!u.shallows.value||islands!==u.islandsOn.value||
+      (shallow&&depth!==u.bankDepth.value);
+    if(bedChanged)this.interaction.cancelWork?.();
+    u.shallows.value=shallow?1:0;
+    u.islandsOn.value=islands;
+    u.lensActivity.value=smoothstep(s.wave+.06*s.wind,.01,.23);
+    u.bankDepth.value=depth;
+    u.waterIOR.value=clamp(s.ior,1.30,1.40);
+    u.extinction.value.fromArray(palette[3]).multiplyScalar(1/clamp(s.clarity,.25,2));
+    // Less suspended matter reduces backscatter even in deep water.
+    const haze=1-clamp(s.clarity,.25,2);
+    u.seaTint.value.y*=1+.34*haze;
+    u.seaTint.value.x+=.018*Math.max(0,haze);
+    if(u.shallows.value)u.bankMap.value??=bankTexture();
     u.capStrength.value=clamp(s.whitecaps,0,2);
     // RMS slope grows with local wind and chop. A swell on a windless
     // surface has very little capillary activity.
@@ -431,7 +582,11 @@ export class Ocean {
     this.water.material.depthWrite=!s.xray;
     const windAngle=(s.windDirection??s.direction)*Math.PI/180;
     u.windDir.value.set(Math.sin(windAngle),-Math.cos(windAngle));
-    if(!spectrumChanged) {this._sunlight(); return;}
+    if(!spectrumChanged) {
+      if(bedChanged)this._fitSpectrum(this._referenceDepth(),this._waveX,this._waveZ);
+      this._sunlight();
+      return;
+    }
     const angle=s.direction*Math.PI/180;
     const spread=.58+.69*clamp(s.wind/15,0,1);
     const peak=TAU/Math.max(.4,s.period);
@@ -440,7 +595,7 @@ export class Ocean {
     // preserves Hs, and the same amplitudes feed the CPU and vertex shader.
     const tilt=(u.choppiness.value-.5)*3.4;
     let variance=0;
-    this.components=BINS.map(([ratio,offset,phase,weight])=>{
+    this.components=BINS.map(([ratio,offset,phase,weight],i)=>{
       const omega=peak*ratio;
       const k=omega*omega/G;
       const bearing=angle+offset*spread*Math.PI/180;
@@ -448,22 +603,85 @@ export class Ocean {
       const shortBand=smoothstep(ratio,1.02,2.95);
       const a=weight*(ratio<1.3?1:clamp(.6+s.wind*.08,.6,1.8))*Math.exp(tilt*shortBand);
       variance+=a*a*.5;
-      return {a,dx,dz,k,kx:k*dx,kz:k*dz,omega,initial:phase*TAU};
+      const shift=this.components[i]?.shift??0;
+      return {a,dx,dz,k,kx:k*dx,kz:k*dz,omega,initial:phase*TAU,shift};
     });
     // For independent phases Hs ~= 4 sigma. The sum of |Q k a| is bounded
     // below one so x(q) is invertible, including when a user enters steep seas.
     const scale=u.waveHeight.value/(4*Math.sqrt(variance));
+    for(const c of this.components)c.deepA=c.a*scale;
+    this._fitSpectrum(this._referenceDepth());
+    this._sunlight();
+  }
+
+  // A local plane-wave approximation. Use a smoothed depth near the hull
+  // for dispersion, and the actual local depth for wetting and breaking.
+  _referenceDepth(x=this._waveX,z=this._waveZ,r=this._waveRadius) {
+    if(!this.uniforms.shallows.value)return Infinity;
+    const centre=Math.max(0,-this.bedHeight(x,z));
+    if(!r)return Math.max(.1,centre);
+    return Math.max(.1,.5*centre+.125*(Math.max(0,-this.bedHeight(x-r,z))+
+      Math.max(0,-this.bedHeight(x+r,z))+Math.max(0,-this.bedHeight(x,z-r))+
+      Math.max(0,-this.bedHeight(x,z+r))));
+  }
+
+  // The worker can predict dispersion without advancing the visible sea.
+  nextDepth(body,dt,reset=this._waveTime===null||this.time<this._waveTime){
+    const depth=this._referenceDepth(body.pos.x,body.pos.z,clamp(.24*(body.length||0),0,6));
+    if(reset||depth===this.waveDepth||!(dt>0&&Number.isFinite(depth)&&Number.isFinite(this.waveDepth)))return depth;
+    const value=lerp(this.waveDepth,depth,1-Math.exp(-dt/.22));
+    return Math.abs(value-this.waveDepth)<1.e-7?this.waveDepth:value;
+  }
+
+  prepareStep(body,dt=0) {
+    const x=body.pos.x,z=body.pos.z,reset=this._waveTime===null||this.time<this._waveTime;
+    const midX=.5*(x+this._waveX),midZ=.5*(z+this._waveZ);
+    const depth=this.nextDepth(body,dt,reset);
+    this._waveX=x; this._waveZ=z; this._waveTime=this.time;
+    this._waveRadius=clamp(.24*(body.length||0),0,6);
+    if(reset)for(const c of this.components)c.shift=0;
+    if(!reset&&depth===this.waveDepth)return;
+    this._fitSpectrum(depth,reset?0:midX,reset?0:midZ);
+  }
+
+  _fitSpectrum(depth,anchorX=0,anchorZ=0) {
+    const s=this.conditions,u=this.uniforms;
+    this.waveDepth=depth;
+    this.peakWavelength=TAU/waveNumber(TAU/Math.max(.4,s.period),depth);
+    let variance=0;
+    for(const c of this.components){
+      c.k=waveNumber(c.omega,depth);
+      const kx=c.k*c.dx,kz=c.k*c.dz;
+      // Integrate k·dx along the boat track. Changing k without correcting
+      // the origin would jump the wave phase by Δk times the world position.
+      c.shift=(c.shift+(c.kx-kx)*anchorX+(c.kz-kz)*anchorZ)%TAU;
+      c.kx=kx; c.kz=kz;
+      const kh=c.k*depth;
+      c.orbit=1; c.a=c.deepA;
+      if(kh<20){
+        // Conserve energy flux a² Cg in each incident frequency band.
+        // Linear theory gives horizontal / vertical orbit ratio coth(kh).
+        const cg=.5*c.omega/c.k*(1+2*kh/Math.sinh(2*kh));
+        c.a*=Math.sqrt((.5*G/c.omega)/cg);
+        c.orbit=1/Math.tanh(kh);
+      }
+      variance+=.5*c.a*c.a;
+    }
+    const hs=4*Math.sqrt(variance);
+    const limit=hs>0?Math.min(1,BREAKER*depth/hs):1;
+    this.localHs=u.localHs.value=hs*limit;
     let steepSum=0;
     this.components.forEach((c,i)=>{
-      c.a*=scale; steepSum+=c.a*c.k;
+      c.a*=limit; steepSum+=c.a*c.k*c.orbit;
       this.harmonics[4*i]=c.kx;
       this.harmonics[4*i+1]=c.kz;
       this.harmonics[4*i+2]=c.a;
+      this.orbital[2*i]=c.orbit;
+      this.orbital[2*i+1]=c.omega;
     });
     this.chop=Math.min(clamp(s.steepness,0,1),.85/Math.max(1.e-9,steepSum));
     u.chop.value=this.chop;
     this.lastTime=NaN;
-    this._sunlight();
   }
 
   setClouds(tex,deck=false) {
@@ -507,7 +725,7 @@ export class Ocean {
     this.uniforms.time.value=this.time;
     for(let i=0;i<this.components.length;i++) {
       const c=this.components[i];
-      c.phase=(c.initial-c.omega*this.time)%TAU;
+      c.phase=(c.initial+c.shift-c.omega*this.time)%TAU;
       this.harmonics[4*i+3]=c.phase;
     }
   }
@@ -541,15 +759,19 @@ export class Ocean {
       const a=c.a*(SINE[ci]+f*(SINE[ci+1]-SINE[ci]));
       const b=c.a*(SINE[si]+f*(SINE[si+1]-SINE[si]));
       h+=a;curvature+=a*c.k*c.k;
-      x-=Q*b*c.dx;z-=Q*b*c.dz;
-      vx+=a*c.omega*c.dx;vz+=a*c.omega*c.dz;vy+=b*c.omega;
-      jxx-=Q*a*c.kx*c.dx;jxz-=Q*a*c.kx*c.dz;jzz-=Q*a*c.kz*c.dz;
+      const q=Q*c.orbit;
+      x-=q*b*c.dx;z-=q*b*c.dz;
+      vx+=a*c.omega*c.dx*c.orbit;vz+=a*c.omega*c.dz*c.orbit;vy+=b*c.omega;
+      jxx-=q*a*c.kx*c.dx;jxz-=q*a*c.kx*c.dz;jzz-=q*a*c.kz*c.dz;
     }
     if(h<=0||curvature<=0)return false;
-    out.x=x;out.z=z;out.h=h;
-    out.vx=vx*Q;out.vz=vz*Q;out.vy=vy;
-    out.squeeze=1-(jxx*jzz-jxz*jxz);
-    out.curvature=curvature;
+    const depth=-this.bedHeight(x,z);
+    if(depth<=0)return false;
+    const gain=Math.min(1,BREAKER*depth/Math.max(.000001,this.localHs));
+    out.x=x;out.z=z;out.h=Math.min(h*gain,depth);
+    out.vx=vx*Q*gain;out.vz=vz*Q*gain;out.vy=vy*gain;
+    out.squeeze=(1-(jxx*jzz-jxz*jxz))*gain;
+    out.curvature=curvature*gain;
     return true;
   }
 
@@ -557,6 +779,11 @@ export class Ocean {
     if(this.lastTime!==this.time) this._phase();
     const g=this.grid;
     const blend=g?smoothstep(.5-Math.max(Math.abs(x-g.x),Math.abs(z-g.z))/g.span,0,.08):0;
+    const depth=blend===1?Infinity:Math.max(0,-this.bedHeight(x,z));
+    if(!depth&&!blend){
+      out.h=out.vx=out.vy=out.vz=0;
+      return out;
+    }
     let h=0, vx=0, vy=0, vz=0;
     if(blend<1 && this.conditions.wave>0) {
       let qx=x,qz=z;
@@ -572,10 +799,11 @@ export class Ocean {
           const a=c.a*(SINE[ci]+f*(SINE[ci+1]-SINE[ci]));
           const b=c.a*(SINE[si]+f*(SINE[si+1]-SINE[si]));
           h+=a;
-          vx+=a*c.omega*c.dx; vz+=a*c.omega*c.dz;
+          vx+=a*c.omega*c.dx*c.orbit; vz+=a*c.omega*c.dz*c.orbit;
           vy+=b*c.omega;
-          rx-=Q*b*c.dx; rz-=Q*b*c.dz;
-          jxx-=Q*a*c.kx*c.dx; jxz-=Q*a*c.kx*c.dz; jzz-=Q*a*c.kz*c.dz;
+          const q=Q*c.orbit;
+          rx-=q*b*c.dx; rz-=q*b*c.dz;
+          jxx-=q*a*c.kx*c.dx; jxz-=q*a*c.kx*c.dz; jzz-=q*a*c.kz*c.dz;
         }
         if(rx*rx+rz*rz<1.e-10) break;
         const inv=1/(jxx*jzz-jxz*jxz);
@@ -583,6 +811,10 @@ export class Ocean {
         qz-=(jxx*rz-jxz*rx)*inv;
       }
       vx*=Q; vz*=Q;
+      if(depth<Infinity){
+        const gain=Math.min(1,BREAKER*depth/Math.max(.000001,this.localHs));
+        h*=gain;vx*=gain;vy*=gain;vz*=gain;
+      }
     }
     if(blend>0) {
       const y=bilinear(g,x,z,g.data), old=g.previous;
@@ -597,7 +829,9 @@ export class Ocean {
       vy=lerp(vy,dy,blend);
     }
     out.h=h; out.vx=vx; out.vy=vy; out.vz=vz;
-    return this.interaction.add(x,z,out);
+    this.interaction.add(x,z,out);
+    if(depth<Infinity)out.h=lerp(clamp(out.h,-.95*depth,depth),out.h,blend);
+    return out;
   }
 
   _sunlight() {
@@ -655,10 +889,10 @@ export class Ocean {
     const side=u.eyeDepth.value>0?-1:1;
     if((camera.position.y-level)*side<=.05)return;
     if(!this.target) {
-      this.target=colourTarget(this.hardware?896:448,this.hardware?560:280,this.format);
+      this.target=colourTarget(1,1,this.format);
       u.mirrorMap.value=this.target.texture;
-      const w=this.hardware?640:384,h=this.hardware?384:224;
-      this.underwater=colourTarget(w,h,this.format,true);
+      this.underwater=colourTarget(1,1,this.format,true);
+      this._sizeViews();
       u.underMap.value=this.underwater.texture;
       u.underDepth.value=this.underwater.depthTexture;
     }
@@ -708,6 +942,10 @@ export class Ocean {
     const p=boatPosition || camera.position;
     this.light.target.position.copy(p);
     this.light.position.copy(p).addScaledVector(this.uniforms.keyDir.value,57);
+    // Keep foam and inspection colours in physical units when a new
+    // spacing changes the width of the field independently of the hull.
+    this.uniforms.responseScale.value=this.interaction.sourceScale??1;
+    const gridStep=this.profile.pitch;
     this.water.position.set(Math.round(p.x/gridStep)*gridStep,0,Math.round(p.z/gridStep)*gridStep);
     const u=this.uniforms;
     const extent=boat ? Math.hypot(.5*boat.length+Math.abs(boat.cg[2]),.5*boat.beam+Math.abs(boat.cg[0])):6;
@@ -719,7 +957,9 @@ export class Ocean {
       u.mirrorLevel.value=this.sample(p.x,p.z,this.level).h;
       if(u.spectrumGain.value.x>0){
         this.spectral.update(this.time);
-        this.crests.update(this.spectral,this.time);
+        // An asynchronous spectrum can span several displayed frames.
+        // Advance the foam only when a complete field is available.
+        if(this.spectral.ready!==false)this.crests.update(this.spectral,this.spectral.time);
       }
     }
     // Diffuse return from the column keeps underwater geometry readable.
@@ -756,6 +996,7 @@ export class Ocean {
     this.spectral.dispose();
     this.crests.dispose();
     this.uniforms.foamMap.value.dispose();
+    this.uniforms.bankMap.value?.dispose();
     this.target?.dispose(); this.light.shadow.dispose();
     this.probe?.dispose(); this.uniforms.detailMap.value.dispose();
     this.setGrid(null);

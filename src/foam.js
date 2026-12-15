@@ -1,4 +1,4 @@
-import {DataTexture,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three';
+import {DataTexture,RGFormat,RGBAFormat,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three';
 
 // Periodic turbulence and irregular bubble boundaries. Bake once per process
 // so white water on the crests and on the propeller wash shares a texture.
@@ -60,26 +60,34 @@ export function foamTexture(){
 // Hold remnants in material space after a crest has passed. Both layers
 // decay with elapsed simulation time, independent of the display rate.
 export class CrestHistory {
-  constructor() {
-    this.values = new Float32Array(2*128*128);
-    this.mask = new DataTexture(new Uint8Array(4*128*128),128,128);
+  constructor(size=128) {
+    // Only the two large cascades contribute to foam. At 4096² the
+    // compact RG mask and 16-bit history save 96 MiB of CPU memory.
+    const compact=size>=512;
+    this.channels=compact?2:4;
+    this.range=compact?65535:1;
+    this.values=compact?new Uint16Array(2*size*size):new Float32Array(2*size*size);
+    this.mask=new DataTexture(new Uint8Array(this.channels*size*size),size,size,compact?RGFormat:RGBAFormat);
     this.mask.wrapS=this.mask.wrapT=RepeatWrapping;
     this.mask.magFilter=LinearFilter;this.mask.minFilter=LinearMipmapLinearFilter;
     this.mask.generateMipmaps=true;
   }
   update(spectral,time) {
+    if(spectral.ready===false)return;
+    if(spectral.background)time=spectral.time;
     if(this.last===time)return;
     const dt=time-this.last;
     this.last=time;
     const retain=dt>0&&dt<3 ? Math.exp(-dt*1.35):0;
     const a=spectral.large.image.data,b=spectral.medium.image.data;
     const out=this.mask.image.data,history=this.values;
-    for(let i=0,k=0;i<out.length;i+=4,k+=2) {
+    const range=this.range,step=this.channels;
+    for(let i=3,k=0,j=0;i<a.length;i+=4,k+=2,j+=step) {
       // Compression lives in the alpha channel, centred on 128.
-      const large=Math.max(history[k]*retain,Math.min(1,(a[i+3]-167)/27));
-      const small=Math.max(history[k+1]*retain*retain,Math.min(1,(b[i+3]-172)/28));
-      history[k]=large;history[k+1]=small;
-      out[i]=255*large;out[i+1]=255*small;
+      const large=Math.max(history[k]/range*retain,Math.min(1,(a[i]-167)/27));
+      const small=Math.max(history[k+1]/range*retain*retain,Math.min(1,(b[i]-172)/28));
+      history[k]=large*range;history[k+1]=small*range;
+      out[j]=255*large;out[j+1]=255*small;
     }
     this.mask.needsUpdate=true;
   }

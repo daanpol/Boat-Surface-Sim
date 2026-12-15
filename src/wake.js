@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-const N=352, lifetime=9, count=224;
+const lifetime=9, count=224;
 const {clamp,smoothstep}=THREE.MathUtils;
 
 // RGBA encodes surface froth, aerated water, crest height and agitation.
@@ -25,10 +25,11 @@ const normalGLSL=/* glsl */`
           // some prop wash in its centre but let the sloping walls show.
           float clearHollow=smoothstep(.04,.77,-hullWave.x);
           wakeCell.rga*=vec3(1.)-clearHollow*vec3(.76,.80,.77);
-          vec2 dx=vec2(1./${N}.,0.);
+          float size=float(textureSize(trailMask,0).x);
+          vec2 dx=vec2(1./size,0.);
           vec2 gradient=vec2(texture2D(trailMask,adv+dx).b-texture2D(trailMask,adv-dx).b,
                              texture2D(trailMask,adv+dx.yx).b-texture2D(trailMask,adv-dx.yx).b);
-          slope+=gradient*((1.-.86*clearHollow)*.010*${N}.*trailRect.z/trailRect.w);
+          slope+=gradient*((1.-.86*clearHollow)*.010*size*trailRect.z/trailRect.w);
           slope+=wakeCell.a*(.40*fine+.23*eddy);
         }
       }
@@ -57,8 +58,8 @@ const wakeGLSL=/* glsl */`
 `;
 
 export class Wake {
-  constructor(){
-    this.visible=true;
+  constructor(N=352){
+    this.visible=true;this.size=N;
     this.field=new Uint8Array(N*N*4);
     this.mask=new THREE.DataTexture(this.field,N,N,THREE.RGBAFormat);
     this.mask.magFilter=this.mask.minFilter=THREE.LinearFilter;
@@ -103,7 +104,7 @@ export class Wake {
   }
 
   _stamp(x,z,radius,foam,air,crest,agitation){
-    const s=N/this.span;
+    const N=this.size,s=N/this.span;
     const px=(x-this.rect.x)*s+N*.5-.5, pz=(z-this.rect.y)*s+N*.5-.5;
     const r=Math.max(1.85,radius*s);
     const x0=Math.max(1,Math.ceil(px-r)), x1=Math.min(N-2,Math.floor(px+r));
@@ -175,7 +176,7 @@ export class Wake {
       const strike=clamp((.14+.79*hit)*power+(.33+.66*hit)*slam,0,1);
       if(strike<.02)continue;
       const ax=line[j],az=line[j+2],dx=line[j+3]-ax,dz=line[j+5]-az;
-      const steps=Math.min(budget,1+Math.floor(Math.hypot(dx,dz)*N/this.span));
+      const steps=Math.min(budget,1+Math.floor(Math.hypot(dx,dz)*this.size/this.span));
       budget-=steps;
       for(let k=0;k<steps;k++){
         const t=(k+.5)/steps;
@@ -234,7 +235,15 @@ export class Wake {
   }
 
   update(dt,body,sea,boat,driveSpray){
-    const material=sea.water?.material;
+    const material=sea.water?.material,N=sea.profile?.trail??this.size;
+    if(N!==this.size){
+      this.size=N;
+      this.field=new Uint8Array(N*N*4);
+      this.mask.dispose();
+      this.mask.image={data:this.field,width:N,height:N};
+      this.mask.needsUpdate=true;
+      this.dirty=!!this.span;
+    }
     if(material!==this.material)this._install(material);
     this.rect.z=this.visible&&this.span?1/this.span:0;
     if(!(dt>0)&&!this.dirty)return;

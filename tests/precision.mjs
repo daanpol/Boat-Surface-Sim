@@ -23,7 +23,9 @@ try {
         return request(fn);
       };
       gl.drawElements=function(...args){
-        if(args[1]===165888*3&&this.canvas.id==='scene')
+        // Identify the ocean pass by its shader, independently of mesh density.
+        if(this.canvas.id==='scene'&&args[1]>=100000&&
+          this.getUniformLocation(this.getParameter(this.CURRENT_PROGRAM),'microGain'))
           window.bits=this.getFramebufferAttachmentParameter(this.DRAW_FRAMEBUFFER,this.COLOR_ATTACHMENT0,
             this.FRAMEBUFFER_ATTACHMENT_RED_SIZE);
         return draw.apply(this,args);

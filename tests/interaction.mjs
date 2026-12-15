@@ -115,12 +115,22 @@ try{
   await click('#wakeMap');await tick(1,true);
   assert.equal(await page.textContent('#cameraName'),'Overhead');
   const grid=await csv('#wakeCSV');
-  assert.equal(grid.length,128*128);
+  const n=256,step=.20;
+  assert.equal(grid.length,n*n);
+  // Preserve the full Aster patch, with twice as many samples per metre.
+  const {east_m:east,north_m:north}=grid[0];
+  assert.ok(grid.every((r,i)=>Math.abs(r.east_m-east-(i%n)*step)<1e-6&&
+    Math.abs(r.north_m-north+Math.floor(i/n)*step)<1e-6));
   assert.ok(grid.every(r=>r.incident_m===0&&r.surface_m===r.hull_change_m));
   assert.ok(grid.some(r=>Math.abs(r.hull_north_m_s)>.001&&Math.abs(r.hull_up_m_s)>.001));
-  const delta=grid.map(r=>r.hull_change_m);
-  assert.ok(Math.abs(Math.max(...delta)-underway.crest)<.00051);
-  assert.ok(Math.abs(Math.min(...delta)-underway.trough)<.00051);
+  // Avoid spreading the entire grid onto the JavaScript argument stack.
+  let crest=-Infinity,trough=Infinity;
+  for(const {hull_change_m:h} of grid){
+    crest=Math.max(crest,h);
+    trough=Math.min(trough,h);
+  }
+  assert.ok(Math.abs(crest-underway.crest)<.00051);
+  assert.ok(Math.abs(trough-underway.trough)<.00051);
   await click('#wakeMap');await tick();
   assert.equal(await page.textContent('#cameraName'),'Starboard view');
   await click('#xray');await panel('waves');await click('#interaction');

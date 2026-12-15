@@ -34,7 +34,7 @@ test('An equilibrated pontoon keeps its Archimedes draft. A dry moving shell nev
 });
 
 test('Two oblique gravity modes advance with the analytical deep-water phase and damping',t=>{
-  const h=box(),f=new HullWaves();
+  const h=box(),f=new HullWaves(128);
   t.after(()=>f.dispose());
   for(const [a,b] of [[4,3],[-9,7]]){
     f.reset();f.advance(dt,h);f.active=true;

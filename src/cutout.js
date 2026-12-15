@@ -1,13 +1,14 @@
 import {DataTexture,RedFormat,LinearFilter,Vector4} from 'three';
 
-const N=384, samples=3;
+const samples=3;
 const ascending=(a,b)=>a-b;
 
 // Occupied part of the free surface, rasterised from the pressure shell's
 // clipped edges. An even/odd fill handles tunnels, islands and concave ends
 // independently of the face order and the direction of each segment.
 export class WaterCutout {
-  constructor(){
+  constructor(N=384){
+    this.size=N;
     this.rect=new Vector4(0,0,0,0);
     this.pixels=new Uint8Array(N*N);
     const t=this.texture=new DataTexture(this.pixels,N,N,RedFormat);
@@ -24,7 +25,7 @@ export class WaterCutout {
 
   update(body,boat){
     this.reset();
-    const line=body.waterline;
+    const N=this.size,line=body.waterline;
     if(!line||line.length<18||line.length%6)return;
     let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
     for(let i=0;i<line.length;i+=3){

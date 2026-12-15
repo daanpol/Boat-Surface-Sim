@@ -54,7 +54,9 @@ export function readings(body,input,time,drives,env){
     throttle_pct:input.throttle*100,steer_pct:input.steer*100,trim_offset_deg:input.trim,bucket_override:input.bucket,
     thrust_N:drives.telemetry.reduce((t,d,i)=>t+(drives.items[i].type==='ducktail'?0:d.thrust),0),
     Hs_m:env.wave,Tp_s:env.period,choppiness_pct:100*(env.choppiness??.5),wind_mps:env.wind,bearing_deg:env.direction,local_hour:env.hour,
-    hull_interaction:Number(coupled),bow_wave_m:coupled?(s.bowWave??0):0,wake_crest_m:coupled?(s.wakeCrest??0):0,wake_trough_m:coupled?(s.wakeTrough??0):0};
+    hull_interaction:Number(coupled),bow_wave_m:coupled?(s.bowWave??0):0,wake_crest_m:coupled?(s.wakeCrest??0):0,wake_trough_m:coupled?(s.wakeTrough??0):0,
+    water_depth_m:s.depth??null,under_keel_m:s.clearance??null,grounded:Number(!!s.grounded),
+    ground_load_N:s.groundN??0,shallow_drag_N:s.shallowDragN??0,squat_N:s.squatN??0};
 }
 export function instruments(r,pilot,env){
   const n=r.speed_kn;
@@ -73,23 +75,138 @@ export function instruments(r,pilot,env){
   $('wave').textContent=env.wave.toFixed(2)+' m';
   $('tod').textContent=hours(env.hour);
   $('clock').textContent=clock(r.time_s);
+  const bed=$('groundReadout');
+  bed.hidden=r.water_depth_m==null;
+  if(!bed.hidden){
+    const state=r.grounded?'Grounded':'Afloat';
+    bed.classList.toggle('grounded',!!r.grounded);
+    if($('groundState').textContent!==state)$('groundState').textContent=state;
+    $('groundDepth').textContent=r.water_depth_m.toFixed(2)+' m';
+    $('groundClearance').textContent=r.under_keel_m==null?'—':r.under_keel_m.toFixed(2)+' m';
+    $('groundLoad').textContent=(r.ground_load_N*.001).toFixed(2)+' kN';
+    $('groundLoad').hidden=!r.grounded;
+  }
 }
 export function download(data,name,type='application/octet-stream'){
   const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');
   a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),20000);
 }
+
+// 4096² points produce roughly 1.6 GB of CSV, beyond a single JS string.
+// Each part gets its own header. Keep the existing units, row order and
+// precision, with at most 8192 formatted samples alive at a time.
+const wakeHeader='time_s,east_m,north_m,incident_m,hull_change_m,surface_m,hull_east_m_s,hull_north_m_s,hull_up_m_s';
+export function* wakeGridChunks(sea,time,start=0,end=sea.interaction.rect.w**2){
+  const field=sea.interaction,{x,y,z:step,w:n}=field.rect;
+  const t=time.toFixed(6),sample={};
+  const east=Array.from({length:n},(_,i)=>x+step*(i-n/2));
+  const prefixes=east.map(value=>t+','+value.toFixed(7)+',');
+  for(let base=start;base<end;base+=8192){
+    const stop=Math.min(end,base+8192);
+    const rows=[base===start?wakeHeader:''];
+    let south,north;
+    for(let i=base;i<stop;i++){
+      const col=i%n;
+      if(i===base||!col){
+        south=y+step*(Math.floor(i/n)-n/2);
+        north=(-south).toFixed(7);
+      }
+      const h=sea.sample(east[col],south,sample).h,delta=field.height[i];
+      rows.push(prefixes[col]+north+','+(h-delta).toFixed(7)+','+delta.toFixed(7)+','+h.toFixed(7)+','+
+        field.east[i].toFixed(7)+','+(-field.south[i]).toFixed(7)+','+field.vertical[i].toFixed(7));
+    }
+    yield rows.join('\r\n');
+  }
+}
+
+export async function exportWakeGrid(sea,time,{notify,showDialog,closeDialog}){
+  if(!sea.interaction.active){notify('No hull waves at this instant.');return}
+  const count=sea.interaction.rect.w**2,name='Keel-wake.csv';
+  if(count<=256**2){
+    download(new Blob([...wakeGridChunks(sea,time)]),name,'text/csv');
+    return;
+  }
+  // The dialog freezes the physics clock and all four hull fields. Hold
+  // the current incident grid even if an external readback arrives later.
+  const snapshot=Object.create(sea);
+  snapshot.grid=sea.grid;
+  showDialog('Export wake grid',`
+    <p id="wakeExportStatus">Trial paused at ${time.toFixed(3)} s · ${count.toLocaleString('en-GB')} points</p>
+    <progress id="wakeExportProgress" aria-label="Export progress" max="${count}" value="0" style="width:100%;accent-color:var(--a)"></progress>
+    <button class="primary" id="wakeExportNext" hidden></button>
+    <button class="soft" id="wakeExportCancel">Cancel</button>`);
+  const modal=$('modal'),status=$('wakeExportStatus'),progress=$('wakeExportProgress'),next=$('wakeExportNext');
+  $('wakeExportCancel').onclick=closeDialog;
+  const active=()=>modal.open&&progress.isConnected;
+  let writer;
+  try{
+    const partSize=1024**2;
+    if(count>partSize&&typeof globalThis.showSaveFilePicker==='function'){
+      try{
+        const handle=await globalThis.showSaveFilePicker({suggestedName:name,
+          types:[{description:'CSV',accept:{'text/csv':['.csv']}}]});
+        writer=await handle.createWritable();
+      }catch(error){
+        // Embedded viewers may expose the method but disallow the picker.
+        // A user cancellation must stop the export.
+        if(error.name!=='SecurityError')throw error;
+      }
+    }
+    // On browsers without a file stream, bound the browser-managed Blob
+    // too. Each new part requires a deliberate click to start its download.
+    const parts=writer?1:Math.ceil(count/partSize);
+    for(let part=0;part<parts;part++){
+      const start=part*partSize,end=writer?count:Math.min(count,start+partSize);
+      const chunks=[];
+      let written=start;
+      for(const chunk of wakeGridChunks(snapshot,time,start,end)){
+        if(!active())return;
+        if(writer)await writer.write(chunk);
+        else chunks.push(new Blob([chunk]));
+        written=Math.min(end,written+8192);
+        progress.value=written;
+        status.textContent='Trial paused · '+Math.floor(100*written/count)+'% of '+count.toLocaleString('en-GB')+' points';
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(!active())return;
+      }
+      if(writer){
+        await writer.close();writer=null;
+      }else{
+        if(parts>1){
+          status.textContent='Trial paused. This browser saves the full grid in '+parts+' CSV files with matching columns.';
+          next.textContent='Download part '+(part+1)+' of '+parts;
+          next.hidden=false;
+          await new Promise(resolve=>{
+            modal.addEventListener('close',resolve,{once:true});
+            next.onclick=()=>{modal.removeEventListener('close',resolve);resolve()};
+          });
+          if(!active())return;
+          next.hidden=true;
+        }
+        download(new Blob(chunks),parts===1?name:'Keel-wake-'+pad(part+1)+'-of-'+pad(parts)+'.csv','text/csv');
+      }
+    }
+  }catch(error){
+    if(active()&&error.name!=='AbortError')notify('Wake export failed. '+error.message);
+  }finally{
+    if(writer)await writer.abort().catch(()=>{});
+    if(active())closeDialog();
+  }
+}
 export class Recorder{
   constructor(){this.reset()}
   reset(){this.samples=[];this.next=0}
   add(r){
-    if(r.time_s+1e-5<this.next)return;
-    this.samples.push(r);this.next+=.1;
+    // Also retain brief strikes and release between the 10 Hz samples.
+    if(r.time_s+1e-5>=this.next)this.next+=.1;
+    else if(r.grounded===this.samples.at(-1)?.grounded)return;
+    this.samples.push(r);
     if(this.samples.length>36000)this.samples.splice(0,100);
   }
   csv(){
     if(!this.samples.length)return;
     const rows=[Object.keys(this.samples[0]).join(',')];
-    for(const r of this.samples)rows.push(Object.values(r).map(x=>x.toFixed(5)).join(','));
+    for(const r of this.samples)rows.push(Object.values(r).map(x=>x==null?'':x.toFixed(5)).join(','));
     download(rows.join('\r\n'),'Keel-trial.csv','text/csv');
   }
   render(c){

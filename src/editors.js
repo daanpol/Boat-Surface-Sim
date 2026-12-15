@@ -1,8 +1,11 @@
-import {hours,download} from './instruments.js';
+import {hours,download,exportWakeGrid} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {Vector3} from 'three';
 import {levelProperties} from './mass-ui.js';
-import {defaults,waterColors,toneMaps,cloudDetails} from './storage.js';
+import {defaults,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
+  resolutionDefaults,triangleOptions,spectralResolutions,wakeSpacings} from './storage.js';
+import {waterProfile} from './water-resolution.js';
+import {tropicalPreset,seabeds,usesSandbanks} from './water-settings.js';
 const $=id=>document.getElementById(id);
 const slider=(key,label,min,max,step,value)=>`<label class="slider"><span>${label}<output id="out-${key}"></output></span><input id="set-${key}" aria-label="${label}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
 const option=(id,label,pairs,current)=>`<label class="field">${label}<select id="${id}">${pairs.map(([value,name])=>`<option value="${value}" ${value===current?'selected':''}>${name}</option>`).join('')}</select></label>`;
@@ -20,8 +23,26 @@ function bind(key,env,update,format){
   refresh();return refresh;
 }
 const unmutedLevels=new WeakMap();
-export function renderOptions(env,cine,sound){
+export function renderOptions(env,cine,sound,sea,changeResolution,body){
   $('editor').innerHTML=`
+    <div class="split">
+      <h3>Water &amp; wake</h3>
+      <button class="soft" id="resolutionReset" aria-label="Reset water and wake settings">Reset defaults</button>
+    </div>
+    <div class="grid2" id="resolutionSettings">
+      ${option('waterResolution','Water resolution',waterResolutions,env.waterResolution)}
+      ${option('waterTriangles','Water triangles',triangleOptions,env.waterTriangles)}
+      ${option('spectralResolution','Spectral resolution',spectralResolutions,env.spectralResolution)}
+      <output id="waterMeshInfo" for="waterResolution waterTriangles spectralResolution"></output>
+      <p id="spectralStatus" role="status" hidden>Preparing the first wave spectrum…</p>
+      ${option('wakeResolution','Hull wave grid',wakeResolutions,env.wakeResolution)}
+      ${option('wakeSpacing','Grid spacing',wakeSpacings,env.wakeSpacing)}
+      <output id="wakeGridInfo" for="wakeResolution wakeSpacing"></output>
+      <p id="wakeLimit" class="warn" role="status" hidden></p>
+      <p id="resolutionHelp">Auto follows the water preset for graphics and hull size for spacing. Larger grids use more CPU time and memory. Hull grid settings affect loads.</p>
+      <p id="resolutionWarning" class="warn" role="status" hidden>High resolutions can slow the simulation below real time or exhaust device memory.</p>
+    </div>
+    <hr>
     <div class="split" id="soundHeader">
       <h3>Sound</h3><output id="soundStatus"></output>
       <button class="soft" id="soundToggle">Enable sound</button>
@@ -35,6 +56,9 @@ export function renderOptions(env,cine,sound){
       <button>Off</button><button>Default</button><button>Strong</button>
     </div>
     <p>Blur affects the view, keeping instruments sharp. Save the project to keep your settings.</p>
+    <hr><h3>Spray rendering</h3>
+    ${option('sprayVolume','Volumetric spray',sprayVolumes,env.sprayVolume)}
+    <p>Sets the quality of mist in bow spray, stern wash and jet rooster tails. The Waves panel controls bow and stern spray intensity separately.</p>
     <hr><h3>Colour precision</h3>
     <output id="colourPrecision"></output>
     <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
@@ -82,24 +106,71 @@ export function renderOptions(env,cine,sound){
     button.onclick=()=>{env.blur=presets[i];refresh();select()};
   });
   select();
+  $('sprayVolume').onchange=e=>{env.sprayVolume=e.target.value};
+  const resolutionKeys=Object.keys(resolutionDefaults);
+  const spectralStatus=$('spectralStatus');
+  function updateSpectrum(){
+    const s=sea.spectral;
+    const hide=!s.pending||s.ready;
+    if(spectralStatus.hidden!==hide)spectralStatus.hidden=hide;
+  }
+  function syncResolution(){
+    // The device may reject a requested size. Only show applied settings.
+    for(const key of resolutionKeys)$(key).value=env[key];
+    const {triangles,spectrum}=waterProfile(env.waterResolution,env.waterTriangles,env.spectralResolution);
+    $('waterMeshInfo').textContent=triangles.toLocaleString('en-GB')+' triangles · '+spectrum+'² spectra';
+    const field=sea.interaction;
+    const dx=field.cellSize(body);
+    const side=Number((field.size*dx).toFixed(2));
+    const step=dx.toFixed(Math.abs(dx*100-Math.round(dx*100))<1e-8?2:3);
+    $('wakeGridInfo').textContent=env.interaction?
+      step+' m cells · '+side+' × '+side+' m':
+      'Hull interaction is off in Waves';
+    const limit=$('wakeLimit');
+    limit.hidden=!env.interaction||!env.wakeSpacing||dx<=env.wakeSpacing+1e-8;
+    limit.textContent=limit.hidden?'':'Spacing increased to fit the hull. A larger grid allows smaller cells.';
+    $('resolutionWarning').hidden=spectrum<1024&&field.size<1024;
+    updateSpectrum();
+  }
+  for(const key of resolutionKeys){
+    const select=$(key);
+    select.setAttribute('aria-describedby',key.startsWith('wake')?
+      'wakeGridInfo wakeLimit resolutionHelp':'waterMeshInfo resolutionHelp');
+    select.onchange=()=>{
+      env[key]=typeof resolutionDefaults[key]==='number'?Number(select.value):select.value;
+      changeResolution(key);
+      syncResolution();
+    };
+  }
+  $('resolutionReset').onclick=()=>{
+    Object.assign(env,resolutionDefaults);
+    changeResolution('all');
+    syncResolution();
+  };
+  syncResolution();
   const precision=$('colourPrecision');
   const update=()=>{
     updateSound();
+    updateSpectrum();
     if(precision.textContent!==cine.formatLabel)precision.textContent=cine.formatLabel;
   };
   update();
   return update;
 }
-export function waves(env,sea,change,external,body){
+export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   const presets=[['Flat',0,4,0,0],['Breeze',.3,4.7,4,.5],['Swell',1.5,8,7,.2],['Storm',4.5,9,23,.9]];
+  const tropical=tropicalPreset;
   $('editor').innerHTML=`
     <div class="split"><h3>Sea state</h3><span style="color:var(--a);font-size:12px">${external.enabled?'External grid':'Gerstner waves'}</span></div>
     <div class="seg">${presets.map(([n])=>'<button>'+n+'</button>').join('')}</div>
-    <button class="soft" id="headSeas">Head seas · Spray test</button>
+    <div class="grid2" id="seaTrials">
+      <button class="soft" id="headSeas">Head seas · Spray test</button>
+      <button class="soft" id="sandbanks" title="Clear lagoon · 0.16 m waves · 2 m/s wind">Tropical sandbanks</button>
+    </div>
     ${slider('sprayGain','Bow spray',0,2,.05,env.sprayGain)}
     ${slider('driveSprayGain','Stern spray &amp; rooster tail',0,2,.05,env.driveSprayGain)}
     ${slider('crestSprayGain','Wind-blown crest spray',0,2,.05,env.crestSprayGain)}
-    ${slider('wave','Significant height',0,8,.05,env.wave)}
+    ${slider('wave','Significant height',0,8,.01,env.wave)}
     ${slider('period','Peak period',1.5,18,.1,env.period)}
     ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
     ${slider('steepness','Steepness',0,1,.01,env.steepness)}
@@ -120,19 +191,51 @@ export function waves(env,sea,change,external,body){
     ${slider('airCdSide','Side drag coefficient',0,2,.05,env.airCdSide)}
     <p>Air resistance depends on apparent wind and exposed area. The defaults are published speedboat estimates. A boat moving through still air feels drag.</p>
     ${external.available?check('provider','Use local height provider',external.enabled):''}
-    <hr><h3>Water appearance</h3>
-    ${option('waterColor','Water colour',waterColors,env.waterColor)}
+    <hr><div class="split" id="bedHeader"><h3>Water &amp; seabed</h3>
+      <button class="soft" id="groundingTrial" title="Run Aster 12 into shallow water">Grounding trial</button>
+    </div>
+    <div id="waterOptics">
+      <div class="grid2">
+        ${option('waterColor','Water colour',waterColors,env.waterColor)}
+        ${option('seabed','Seabed',seabeds,env.seabed)}
+      </div>
+      ${check('islands','Tropical islands',env.islands)}
+      ${slider('bankDepth','Offshore bank depth',.1,12,.1,env.bankDepth)}
+      <p id="bankInfo" hidden></p>
+      <p>Automatic enables sandbanks with Tropical turquoise and Clear lagoon. Bank depth sets the minimum offshore depth in still water. Island beaches can be shallower.</p>
+      <p>Depth follows the waves at the centre of gravity. Clearance is the smallest vertical gap from the hull or any enabled drive tip to the seabed.</p>
+      ${slider('clarity','Water clarity',.25,2,.01,env.clarity)}
+      ${slider('ior','Index of refraction (IOR)',1.30,1.40,.001,env.ior)}
+    </div>
+    <h3>Surface detail</h3>
     ${slider('reach','Distant waves',0,2,.05,env.reach)}
     ${slider('microWaves','Animated wave detail',0,2,.05,env.microWaves)}
     ${slider('detail','Wind ripples',0,1.5,.01,env.detail)}
     ${slider('whitecaps','Whitecaps',0,2,.01,env.whitecaps)}
-    <p>Raise Distant waves to keep swell and whitecaps visible farther out. Clear lagoon adds a shallow-water tint. Appearance controls leave water heights and loads unchanged.</p>`;
+    <p>Raise Distant waves to keep swell and whitecaps visible farther out. Surface detail controls leave water heights and loads unchanged.</p>`;
+  function localConditions(){
+    const finite=usesSandbanks(env)&&Number.isFinite(sea.waveDepth);
+    const wavelength=sea.peakWavelength??9.80665*env.period**2/(2*Math.PI);
+    $('waveinfo').textContent=external.enabled?'Local height provider active.':
+      'Peak wavelength '+wavelength.toFixed(1)+' m'+
+      (finite?' · Local significant height '+sea.localHs.toFixed(2)+' m':'')+
+      (sea.chop+1e-4<env.steepness?' · Steepness limited to '+sea.chop.toFixed(2)+' to prevent folding.':'');
+    const s=body.stats,info=$('bankInfo');
+    info.hidden=!usesSandbanks(env)||s.depth==null||s.clearance==null;
+    if(!info.hidden){
+      info.classList.toggle('grounded',!!s.grounded);
+      info.textContent=(s.grounded?'Grounded':'Afloat')+' · Depth\u00a0'+s.depth.toFixed(2)+'\u00a0m · Clearance\u00a0'+s.clearance.toFixed(2)+'\u00a0m';
+    }
+  }
   function reflect(){
     $('slipAlert').hidden=env.grip>=1;
+    $('islands').checked=env.islands;
+    $('islands').disabled=$('set-bankDepth').disabled=!usesSandbanks(env);
+    $('sandbanks').setAttribute('aria-pressed',String(Object.keys(tropical).every(k=>env[k]===tropical[k])));
     $('editor').querySelectorAll('.seg button').forEach((el,i)=>{
       const [,h,t,w,c]=presets[i];el.classList.toggle('on',env.wave===h&&env.period===t&&env.wind===w&&env.choppiness===c);
     });
-    $('waveinfo').textContent='Peak wavelength '+(9.80665*env.period**2/(2*Math.PI)).toFixed(1)+' m'+(sea.chop+1e-4<env.steepness?' · Steepness limited to '+sea.chop.toFixed(2)+' to prevent folding.':'');
+    localConditions();
   }
   const bearing=v=>Math.round(v)+'° '+['N','NE','E','SE','S','SW','W','NW'][Math.round(v/45)%8];
   const percent=v=>Math.round(v*100)+'%';
@@ -169,11 +272,27 @@ export function waves(env,sea,change,external,body){
   };
   $('windage').onchange=e=>{env.windage=e.target.checked;change()};
   $('windLinked').onchange=e=>{env.windLinked=e.target.checked;input()};
-  const appearance=key=>sea.set({[key]:env[key]});
-  $('waterColor').onchange=e=>{env.waterColor=e.target.value;appearance('waterColor')};
-  for(const key of ['reach','microWaves','detail','whitecaps'])bind(key,env,appearance,v=>Math.round(v*100)+'%');
+  const appearance=key=>{sea.set({[key]:env[key]});reflect()};
+  for(const key of ['waterColor','seabed'])$(key).onchange=e=>{env[key]=e.target.value;input()};
+  $('islands').onchange=e=>{env.islands=e.target.checked;input()};
+  $('groundingTrial').onclick=()=>groundingTrial?.();
+  const optics=[
+    bind('bankDepth',env,input,v=>v.toFixed(1)+' m'),
+    bind('clarity',env,appearance,percent),
+    bind('ior',env,appearance,v=>v.toFixed(3))
+  ];
+  $('sandbanks').onclick=()=>{
+    Object.assign(env,tropical);
+    $('waterColor').value=env.waterColor;
+    $('seabed').value=env.seabed;
+    [...refresh,...optics].forEach(fn=>fn());
+    input();
+    showBanks?.();
+  };
+  for(const key of ['reach','microWaves','detail','whitecaps'])bind(key,env,appearance,percent);
   if($('provider'))$('provider').onchange=e=>external.set(e.target.checked);
   reflect();
+  return localConditions;
 }
 export function lights(env,change){
   const presets=[['Day',15.5],['Sunset',17.8],['Night',23]];
@@ -295,8 +414,13 @@ export function lights(env,change){
   refresh();
   return refresh;
 }
-export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wakeMap,isMap}){
+export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wakeMap,isMap,showDialog,closeDialog}){
   const properties=levelProperties(boat.triangles,body.designDraft);
+  const bottom=[
+    ['water_depth_m','Water depth at CG','m',1],['under_keel_m','Min. under-keel clearance','m',1],
+    ['ground_load_N','Ground load','kN',.001],['shallow_drag_N','Shallow-water drag','kN',.001],
+    ['squat_N','Squat force','kN',.001]
+  ];
   const impacts=[
     ['bow_slam_N','Bow slam','kN',.001],['bow_peak_N','Peak over 1 s','kN',.001],
     ['bow_impulse_Ns','Bow impulse per step','N·s',1],['bow_power_W','Impact power','kW',.001],
@@ -327,6 +451,10 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   ${env.interaction?'<div class="grid2"><button class="soft" id="wakeMap">Wake map</button><button class="soft" id="wakeCSV">Wake grid CSV</button></div>':''}
   <dl>${rows.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>${env.interaction?'Bow wave measures the rise just outside the leading 12% of hull length from first contact. Generated crest and trough show the largest rise and drop caused by the hull across the local water surface, relative to the incoming waves.':'Hull interaction is off. Bow wave, crest and trough are zero.'}</p>
+  <h3>Shallow water</h3>
+  <dl><div><dt>Hull status</dt><dd id="stat-grounded"></dd></div>
+    ${bottom.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
+  <p>Ground load measures support from the bed. The extra drag slows the hull. Squat pulls it down as water flows underneath.</p>
   <h3>Bow impact &amp; drift</h3>
   <dl>${impacts.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>Bow slam sums forward panel impact loads. Leeway uses water-relative speed. Positive sideways values point to starboard. Grip is the added hull force. Drive yaw includes all installed units. Speed divided by yaw rate estimates radius in a steady turn.</p>
@@ -348,21 +476,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   const map=$('wakeMap');
   if(map){
     map.onclick=wakeMap;
-    $('wakeCSV').onclick=()=>{
-      const field=sea.interaction;
-      if(!field.active){notify('No hull waves at this instant.');return}
-      const {x,y,z:step,w:n}=field.rect;
-      const data=['time_s,east_m,north_m,incident_m,hull_change_m,surface_m,hull_east_m_s,hull_north_m_s,hull_up_m_s'];
-      const t=clockNow().toFixed(6),sample={};
-      for(let i=0;i<n*n;i++){
-        const east=x+step*(i%n-n/2),south=y+step*(Math.floor(i/n)-n/2);
-        const surface=sea.sample(east,south,sample).h;
-        const delta=field.height[i];
-        data.push([t,...[east,-south,surface-delta,delta,surface,
-          field.east[i],-field.south[i],field.vertical[i]].map(value=>value.toFixed(7))].join(','));
-      }
-      download(data.join('\r\n'),'Keel-wake.csv','text/csv');
-    };
+    $('wakeCSV').onclick=()=>exportWakeGrid(sea,clockNow(),{notify,showDialog,closeDialog});
   }
   $('wlCSV').onclick=()=>{
     if(!body.waterline.length){notify('No hull intersection at the current water level.');return}
@@ -375,11 +489,13 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     }
     download(data.join('\r\n'),'Keel-waterline.csv','text/csv');
   };
-  const parameters=[...rows,...impacts,...winds];
+  const parameters=[...rows,...bottom,...impacts,...winds];
   return r=>{
     if(map)map.textContent=isMap()?'Side view':'Wake map';
+    $('stat-grounded').textContent=r.water_depth_m==null?'Deep water':r.grounded?'Grounded':'Afloat';
+    $('stat-grounded').classList.toggle('grounded',!!r.grounded);
     for(const [key,,unit,scale,signed] of parameters){
-      if(key==='turn_rate_radius_m'&&r[key]===0){$('stat-'+key).textContent='—';continue}
+      if(r[key]==null||(key==='turn_rate_radius_m'&&r[key]===0)){$('stat-'+key).textContent='—';continue}
       const value=r[key]*scale;
       const label=signed ? (Math.abs(value)<.0005?'0.000':(value>0?'+':'')+value.toFixed(3)) : value.toFixed(2);
       $('stat-'+key).textContent=label+' '+unit;

@@ -5,6 +5,8 @@ import {makeVessel} from './vessel.js';
 import {download} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {weigh} from './mass-ui.js';
+import {opticsDefaults,seabeds} from './water-settings.js';
+import {waterTriangleCounts} from './water-resolution.js';
 
 export const waterColors=[
   ['atlantic','Atlantic blue'],['coastal','Coastal jade'],
@@ -12,12 +14,21 @@ export const waterColors=[
 ];
 export const toneMaps=[['agx','AgX filmic'],['neutral','Neutral'],['off','Off']];
 export const cloudDetails=[[0,'Performance'],[1,'High'],[2,'Ultra']];
+export const sprayVolumes=[['off','Off'],['performance','Performance'],['high','High'],['ultra','Ultra']];
+export const waterResolutions=[['standard','Standard'],['high','High'],['ultra','Ultra']];
+export const wakeResolutions=[128,256,512,1024,2048,4096].map(n=>[n,n+' × '+n]);
+export const spectralResolutions=[[0,'Auto'],...wakeResolutions];
+export const triangleOptions=[[0,'Auto'],...waterTriangleCounts.map(n=>[n,n.toLocaleString('en-GB')])];
+export const wakeSpacings=[[0,'Auto'],...[2,4,5,8,10,20,40].map(cm=>[cm/100,cm+' cm'])];
+export const resolutionDefaults={
+  waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0
+};
 const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
   haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0};
-const surfaceDefaults={blur:.75,ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1};
+const surfaceDefaults={blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
-export const defaults={...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults,...lightingDefaults};
+export const defaults={...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults,...lightingDefaults,...resolutionDefaults};
 export async function exportProject(boat,items,env){
   const {name,mass,cg,inertia,loads,rho,source}=boat;
   const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env};
@@ -39,10 +50,17 @@ export async function importProject(file){
   if(!files['keel.json'])throw Error('Missing keel.json');
   const spec=JSON.parse(strFromU8(files['keel.json']));
   const {version,name,mass,cg,inertia,loads,rho,items}=spec;
-  // Only backfill controls introduced after v1. Older projects have a 50% spectrum.
-  const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,...spec.env};
+  // Keep the 128² pressure coupling in projects predating the grid control.
+  const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,
+    ...resolutionDefaults,wakeResolution:128,...spec.env};
   if(env.windLinked)env.windDirection=env.direction;
   if(!Number.isFinite(env.blur)||env.blur<0||env.blur>2)throw Error('Invalid motion blur strength.');
+  if(!sprayVolumes.some(([id])=>id===env.sprayVolume))throw Error('Invalid volumetric spray quality.');
+  if(!waterResolutions.some(([id])=>id===env.waterResolution))throw Error('Invalid water resolution.');
+  if(!triangleOptions.some(([id])=>id===env.waterTriangles))throw Error('Invalid water triangle count.');
+  if(!spectralResolutions.some(([id])=>id===env.spectralResolution))throw Error('Invalid spectral resolution.');
+  if(!wakeResolutions.some(([id])=>id===env.wakeResolution))throw Error('Invalid hull wave grid size.');
+  if(!wakeSpacings.some(([id])=>id===env.wakeSpacing))throw Error('Invalid hull wave grid spacing.');
   if(!toneMaps.some(([id])=>id===env.toneMap)||!Number.isFinite(env.exposure)||env.exposure< -3||env.exposure>3)
     throw Error('Invalid tone mapping or exposure.');
   if(!cloudDetails.some(([id])=>id===env.cloudDetail)||!Number.isFinite(env.cloudCover)||env.cloudCover<0||env.cloudCover>1.5)
@@ -71,6 +89,13 @@ export async function importProject(file){
   if(env.wave<0||env.wave>8||env.period<1||env.period>20||env.wind<0||env.wind>40||env.steepness<0||env.steepness>1||env.choppiness<0||env.choppiness>1||env.hour<0||env.hour>=24)throw Error('Invalid sea settings.');
   if(env.microWaves<0||env.microWaves>2||!waterColors.some(([id])=>id===env.waterColor)||env.whitecaps<0||env.whitecaps>2||env.detail<0||env.detail>1.5)
     throw Error('Invalid water appearance settings.');
+  if(!seabeds.some(([id])=>id===env.seabed)||env.bankDepth<.1||env.bankDepth>12||
+     env.clarity<.25||env.clarity>2||env.ior<1.30||env.ior>1.40)
+    throw Error('Invalid seabed or water optics settings.');
+  for(const d of items)if(d.type==='jet'){
+    if(d.roll===undefined)d.roll=0;
+    if(!Number.isFinite(d.roll)||Math.abs(d.roll)>180)throw Error('Invalid waterjet roll angle.');
+  }
   let boat;
   if(spec.import){
     const {options,names}=spec.import;

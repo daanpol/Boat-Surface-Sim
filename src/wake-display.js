@@ -1,6 +1,6 @@
 import {Vector3} from 'three';
 const p=new Vector3(),sample={};
-const points=new Float32Array(129);
+const points=new Float32Array(257);
 const fmt=x=>(Math.abs(x)<.005?'0.00':(x>0?'+':'−')+Math.abs(x).toFixed(2))+' m';
 
 // Plot the signed hull contribution, excluding the incident swell, along the

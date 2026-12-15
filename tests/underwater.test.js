@@ -52,3 +52,18 @@ test('Submerged panning follows the same local point during turns and reset rece
   pilot.view(7);
   assert.equal(Math.hypot(pilot.panX,pilot.panY,pilot.panZ),0);
 });
+
+test('Orbit and Underwater lenses stay clear of sloping banks without moving the boat',()=>{
+  const {pilot,sea,tick,group}=setup();
+  const position=group.position.clone();
+  sea.bedHeight=(x,z)=>-2.1-.6*Math.sin(x*.2)*Math.cos(z*.13);
+  for(const mode of [0,7]){
+    pilot.view(mode);pilot.orbit(.1,-1.45);
+    for(let i=0;i<32;i++){
+      pilot.orbit(.21,0);
+      const p=tick();
+      assert.ok(p.y<0&&p.y>sea.bedHeight(p.x,p.z)+.2);
+      assert.deepEqual(group.position,position);
+    }
+  }
+});

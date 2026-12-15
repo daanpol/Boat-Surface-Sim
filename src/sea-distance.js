@@ -14,9 +14,11 @@ export const windGroups=[
 const groupTerms=windGroups.map(({x,y,omega,amplitude,phase})=>
   'windBand(w,uv,dx,dy,vec2('+x.toFixed(7)+','+y.toFixed(7)+'),'+omega.toFixed(7)+','+amplitude.toFixed(7)+','+phase.toFixed(7)+');').join('\n');
 export const distantSurface=String.raw`
-uniform float waveReach, chop, shallows;
+uniform float waveReach, chop;
 uniform vec4 harmonics[16],hostRect;
+uniform vec2 orbital[16];
 varying vec4 resolvedSwell;
+varying float swellGain;
 float resolvePhase(vec2 k,vec2 dx,vec2 dy) {
   vec2 rad=abs(vec2(dot(k,dx),dot(k,dy)));
   return 1.-smoothstep(.72,3.06,max(rad.x,rad.y));
@@ -47,30 +49,18 @@ vec4 resolveSwell(vec2 uv,vec2 dx,vec2 dy){
     eta+=h;
     grad-=k.xy*(a*sin(theta));
     vec2 d=normalize(k.xy);
-    jac-=chop*h*vec3(k.x*d.x,k.x*d.y,k.y*d.y);
+    jac-=chop*orbital[i].x*h*vec3(k.x*d.x,k.x*d.y,k.y*d.y);
   }
   float J=max(.08,jac.x*jac.z-jac.y*jac.y);
   grad=mat2(jac.z,-jac.y,-jac.y,jac.x)*grad/J;
-  return vec4(grad,1.-J,eta);
+  return vec4(grad,1.-J,eta)*swellGain;
 }
-// Soft cloud shadow and large-scale variation in water-leaving light.
-// A virtual sand return is used only in the two tropical palettes.
-vec3 waterColumnColor(vec3 incoming,vec3 eyeDir,vec3 normal,float pixelSize,float distanceM,float sunlight){
-  vec3 refr=refract(-eyeDir,normal,.7502);
+// Large-scale variation in open-water scattering. The bottom has its
+// own stationary height field, separate from the wind-driven spectrum.
+vec3 waterColumnColor(vec3 incoming,vec3 refr,float pixelSize){
   vec2 uv=world.xz+refr.xz*3.2;
   vec2 broad=textureLod(foamMap,uv*.00143+vec2(.1,.73),max(0.,log2(pixelSize*.77))).rb;
   float tone=smoothstep(.22,.85,.67*broad.r+.33*broad.g);
-  vec3 blue=incoming*mix(vec3(.79,.66,.85),vec3(1.,1.22,1.06),tone);
-  if(shallows>.0 && distanceM<780.){
-    vec2 beds=textureLod(foamMap,uv*.00526+broad*.105,max(0.,log2(pixelSize*2.7))).rb;
-    float shoal=smoothstep(.32,.75,.39*broad.r+.31*beds.g+.30*beds.r);
-    float shallow=shallows*shoal*(1.-smoothstep(220.,780.,distanceM));
-    vec2 q=uv*.108;
-    vec2 caustic=textureLod(foamMap,q+time*vec2(.007,-.004),max(0.,log2(pixelSize*55.))).rg;
-    float beam=caustic.y*caustic.x*(1.-smoothstep(10.,55.,distanceM));
-    vec3 causticTint=vec3(.078,.445,.313)*(.55+1.73*beam)*sunlight;
-    blue+=shallow*causticTint;
-  }
-  return blue;
+  return incoming*mix(vec3(.79,.66,.85),vec3(1.,1.22,1.06),tone);
 }
 `;

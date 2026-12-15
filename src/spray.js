@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {makeSprayMesh} from './spray-render.js';
 
 const { clamp, smoothstep }=T.MathUtils;
 const g=9.80665;
@@ -24,126 +25,21 @@ export function splashTip(entry,deadrise,out={}){
   return out;
 }
 
-// One draw for the spray sheet, fine droplets and wind-blown mist.
-// Project velocity into the image plane so fast drops leave short streaks.
-// These are world-space particles, independent of subsequent hull motion.
-const vertexShader=/* glsl */`
-attribute vec4 originSize;
-attribute vec4 velocityMist;
-attribute vec2 opacitySeed;
-varying vec2 coord;
-varying vec3 style;
-uniform float bufferHeight;
-void main(){
-  vec4 p=modelViewMatrix*vec4(originSize.xyz,1.);
-  vec3 v=mat3(modelViewMatrix)*velocityMist.xyz;
-  vec2 flow=v.xy-p.xy*(v.z/min(-.1,p.z));
-  float speed=length(flow);
-  vec2 along=speed>.001 ? flow/speed : vec2(0.,1.);
-  vec2 across=vec2(-along.y,along.x);
-  float unitPerPx=max(.00001,-2.*p.z/(bufferHeight*projectionMatrix[1][1]));
-  float width=max(1.65*unitPerPx,originSize.w);
-  float streak=velocityMist.w<.5 ? min(3.6*width,speed*.008) : 0.;
-  // Thin sheets open along the projected ejection direction. When seen
-  // end on they foreshorten into patches of aerated water.
-  #ifdef DRIVE_SPRAY
-    if(velocityMist.w>1.5)streak=min(1.2*width,speed*.033);
-  #else
-    if(velocityMist.w>1.5)streak=min(2.6*width,speed*.059);
-  #endif
-  #ifdef SPINDRIFT
-    // Stretch a soft tuft along the projected wind. Viewed end-on, the
-    // same plume foreshortens to a patch instead of a horizontal streak.
-    if(velocityMist.w>.5)streak=min(6.7*width,speed*.245);
-  #endif
-  float stretch=width+streak;
-  coord=2.*position.xy;
-  p.xy+=.5*(across*width*coord.x+along*stretch*coord.y);
-  float fade=clamp(originSize.w/width,.095,1.);
-  style=vec3(opacitySeed.x*fade,opacitySeed.y,velocityMist.w);
-  gl_Position=projectionMatrix*p;
-}`;
-const fragmentShader=/* glsl */`
-varying vec2 coord;
-varying vec3 style;
-uniform vec3 tint;
-float hash(vec2 p){
-  vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-  q+=dot(q,q.yzx+33.33);
-  return fract((q.x+q.y)*q.z);
-}
-float noise2(vec2 p){
-  vec2 f=fract(p),k=floor(p);
-  f=f*f*(3.-2.*f);
-  return mix(mix(hash(k),hash(k+vec2(1.,0.)),f.x),
-             mix(hash(k+vec2(0.,1.)),hash(k+1.),f.x),f.y);
-}
-void main(){
-  float r2=dot(coord,coord);
-  if(r2>=1.)discard;
-  float opacity;
-  if(style.z>1.5){
-    // Narrow streams break into ribs as the sheet fans out. The pattern
-    // is fixed to each parcel so noise does not flicker between frames.
-    float t=.5+.5*coord.y;
-    float x=(coord.x+.13*coord.y*(style.y-.5))/(.42+.58*t);
-    vec2 p=vec2(4.3*x,1.3*t)+style.y*61.;
-    float jets=.62*noise2(p)+.38*noise2(2.7*p);
-    float mask=(1.-smoothstep(.15,1.,abs(x)))*(1.-r2);
-    #ifdef DRIVE_SPRAY
-      // The coherent stream frays into filaments and diffuse droplets.
-      vec2 fine=vec2(12.,7.)*coord+style.y*75.;
-      float scatter=noise2(fine)*.6+noise2(fine*2.7)*.4;
-      opacity=mask*(.16+.84*smoothstep(.2,.72,jets))*smoothstep(.13,.60,scatter);
-    #else
-      opacity=mask*(.28+.72*smoothstep(.22,.62,jets));
-    #endif
-  }else if(style.z>.5){
-    vec2 p=coord*3.1+style.y*177.;
-    float cloud=.58*noise2(p)+.29*noise2(p*2.7)+.13*noise2(p*6.4);
-    #ifdef SPINDRIFT
-      // Taper the upwind end and fray the spray downwind.
-      float rib=coord.x/(.76+.24*coord.y);
-      float filaments=noise2(vec2(rib*10.,coord.y*2.7)+style.y*40.);
-      r2=min(1.,rib*rib+coord.y*coord.y);
-      opacity=(1.-r2)*smoothstep(.31,.77,cloud*.58+.42*filaments);
-    #else
-      opacity=(1.-r2)*(1.-r2)*smoothstep(.17,.70,cloud);
-    #endif
-  }else{
-    opacity=1.-smoothstep(.12,1.,r2);
-  }
-  float a=opacity*style.x;
-  if(a<.003)discard;
-  gl_FragColor=vec4(tint*(.77+.40*style.y),min(a,1.));
-  #include <colorspace_fragment>
-}`;
-
-function makeMesh(name,capacity){
-  const geo=new T.InstancedBufferGeometry();
-  const plane=new T.PlaneGeometry(1,1);
-  geo.setIndex(plane.index);geo.setAttribute('position',plane.attributes.position);
-  const buffer=new T.InstancedInterleavedBuffer(new Float32Array(capacity*10),10);
-  buffer.setUsage(T.DynamicDrawUsage);
-  geo.setAttribute('originSize',new T.InterleavedBufferAttribute(buffer,4,0));
-  geo.setAttribute('velocityMist',new T.InterleavedBufferAttribute(buffer,4,4));
-  geo.setAttribute('opacitySeed',new T.InterleavedBufferAttribute(buffer,2,8));
-  geo.instanceCount=0;
-  const mat=new T.ShaderMaterial({vertexShader,fragmentShader,
-    uniforms:{tint:{value:new T.Vector3(1,1,1)},bufferHeight:{value:720}},
-    transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
-    side:T.DoubleSide,forceSinglePass:true});
-  const mesh=new T.Mesh(geo,mat);
-  mesh.name=name;
-  mesh.frustumCulled=false;mesh.renderOrder=5;
-  return {mesh,buffer};
+// Exact step for gravity and linear drag toward ground-frame wind.
+// Mist entrains quickly while heavy drops keep their launch speed.
+function advanceDrop(d,dt,windX,windZ){
+  const drag=1-Math.exp(-d.drag*dt),travel=drag/d.drag;
+  d.x+=d.vx*travel+windX*(dt-travel);
+  d.z+=d.vz*travel+windZ*(dt-travel);
+  d.y+=d.vy*travel-g*(dt-travel)/d.drag;
+  d.vx+=(windX-d.vx)*drag;d.vz+=(windZ-d.vz)*drag;
+  d.vy-=d.vy*drag+g*travel;
 }
 
 export class SprayPool{
-  constructor(scene,name,capacity){
-    const {mesh,buffer}=makeMesh(name,capacity);
-    this.mesh=mesh;this.buffer=buffer;
-    scene.add(mesh);
+  constructor(scene,name,capacity,vessel=false){
+    Object.assign(this,makeSprayMesh(name,capacity,vessel));
+    scene.add(this.mesh);
     this.particles=Array.from({length:capacity},()=>({}));
     this.retired=[];
     this.water={};
@@ -155,6 +51,7 @@ export class SprayPool{
     this.count=this.credit=this.emissions=0;
     this.pulse=this.intensity=0;
     this.mesh.geometry.instanceCount=0;
+    if(this.fines)this.fines.geometry.instanceCount=0;
     this.mesh.visible=false;
   }
 
@@ -175,6 +72,18 @@ export class SprayPool{
     }
   }
 
+  // Track the faster wind response of atomised droplets as a second
+  // trajectory alongside each liquid parcel. These share a launch point
+  // and gravity. Relative drift builds up continuously, even after a turn
+  // or a sudden change of wind. Only the parent creates re-entry foam.
+  _release(d,x,y,z){
+    d.sourceX=x;d.sourceY=y;d.sourceZ=z;
+    const fine=d.fine??={};
+    fine.x=d.x;fine.y=d.y;fine.z=d.z;
+    fine.vx=d.vx;fine.vy=d.vy;fine.vz=d.vz;
+    fine.drag=d.drag*(d.mist?1.31:1.75+.47*d.seed);
+  }
+
   _advance(dt,sea,env){
     const angle=(env.windDirection??env.direction??0)*Math.PI/180;
     const windX=Math.sin(angle)*(env.wind??0),windZ=-Math.cos(angle)*(env.wind??0);
@@ -184,20 +93,14 @@ export class SprayPool{
       const d=drops[i];
       d.age+=dt;
       if(d.age>=d.life)continue;
-      // Exact step for gravity and linear drag toward ground-frame wind.
-      // Mist entrains quickly while heavy drops keep their launch speed.
-      const drag=1-Math.exp(-d.drag*dt),travel=drag/d.drag;
-      d.x+=d.vx*travel+windX*(dt-travel);
-      d.z+=d.vz*travel+windZ*(dt-travel);
-      d.y+=d.vy*travel-g*(dt-travel)/d.drag;
-      d.vx+=(windX-d.vx)*drag;d.vz+=(windZ-d.vz)*drag;
-      d.vy-=d.vy*drag+g*travel;
+      advanceDrop(d,dt,windX,windZ);
       // Retire descending drops as they hit the moving water. The sea depth
       // buffer also hides particles overtaken by a crest during ascent.
       if(d.vy<0 && d.y<d.waterY+.5*(env.wave??0)+.04){
         sea.sample(d.x,d.z,this.water);
         if(d.y<=this.water.h){this.onHit?.(d);continue}
       }
+      advanceDrop(d.fine,dt,windX,windZ);
       if(live!==i){drops[i]=drops[live];drops[live]=d}
       live++;
     }
@@ -208,19 +111,33 @@ export class SprayPool{
     gain=clamp(gain,0,2);
     this.mesh.visible=!xray && this.count>0 && gain>0;
     this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
+    if(this.fines)this.fines.geometry.instanceCount=this.mesh.geometry.instanceCount;
     if(!this.mesh.visible)return;
     const uniforms=this.mesh.material.uniforms;
-    const day=sea.uniforms.day.value,dusk=sea.uniforms.dusk.value;
-    uniforms.tint.value.set(.94,.988,1).multiplyScalar(.056+.98*day)
-      .lerp(sunset,dusk*.69);
+    const {day,dusk,overcast,keyDir,keyRGB,flash}=sea.uniforms;
+    const clouds=overcast?.value??0;
+    uniforms.tint.value.set(.80,.91,1).multiplyScalar((.046+.77*day.value)*(1-.32*clouds))
+      .lerp(sunset,dusk.value*.55).addScalar(1.38*(flash?.value??0));
+    if(keyDir)uniforms.lightDir.value.copy(keyDir.value);
+    uniforms.beam.value.copy(keyRGB?.value??white).multiplyScalar(1-.90*clouds);
     uniforms.bufferHeight.value=height;
-    const out=this.buffer.array,size=Math.sqrt(gain);
+    const out=this.buffer.array,extra=this.flight?.array,size=Math.sqrt(gain);
     for(let j=0,i=0;j<this.count;j++,i+=10){
       const d=this.particles[j],age=d.age/d.life;
       out[i]=d.x;out[i+1]=d.y;out[i+2]=d.z;
       out[i+3]=d.diameter*(d.mist ? .72+age*1.48 : d.sheet ? .75+age : 1-.34*age)*size;
       out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?2:d.mist;
       out[i+8]=gain*d.alpha*(1-smoothstep(age,d.mist ? .10 : d.sheet ? .18 : .52,1));out[i+9]=d.seed;
+      if(extra){
+        const k=8*j;
+        extra[k]=d.sourceX;extra[k+1]=d.sourceY;extra[k+2]=d.sourceZ;extra[k+3]=d.age;
+        extra[k+4]=d.fine.x-d.x;extra[k+5]=d.fine.y-d.y;extra[k+6]=d.fine.z-d.z;extra[k+7]=age;
+      }
+    }
+    if(extra){
+      this.flight.clearUpdateRanges();
+      this.flight.addUpdateRange(0,8*this.count);
+      this.flight.needsUpdate=true;
     }
     this.buffer.clearUpdateRanges();
     this.buffer.addUpdateRange(0,10*this.count);
@@ -230,13 +147,16 @@ export class SprayPool{
   dispose(){
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();this.mesh.material.dispose();
+    if(this.fines){
+      this.fines.geometry.dispose();this.fines.material.dispose();
+    }
     this.reset();
   }
 }
 
 export class BowSpray extends SprayPool{
   constructor(scene){
-    super(scene,'Bow spray',limit);
+    super(scene,'Bow spray',limit,true);
     this.forward=new T.Vector3();
     this.edges=[];
     this.jet={};
@@ -320,13 +240,15 @@ export class BowSpray extends SprayPool{
       const rise=up*(mist ? .35+.64*this.random() : sheet ? .38+.48*this.random() : .28+.89*this.random());
       d.vy=c.wy+Math.min(maxRise,Math.hypot(rise,packet*tip.vertical));
       d.mist=mist?1:0;d.sheet=sheet?1:0;d.seed=this.random();
-      d.drag=(mist ? 2.45+1.65*d.seed : sheet ? .72+.32*d.seed : .40+.31*d.seed)/root;
-      const diameter=mist ? .32+.50*this.random() : sheet ? .10+.15*this.random() : .014+.031*this.random()**2;
-      d.diameter=scale*diameter*(1+(mist ? .78 : sheet ? .57 : .27)*strength);
-      d.alpha=mist ? .34+.23*d.seed : sheet ? .53+.29*d.seed : .74+.25*d.seed;
+      const size=this.random();
+      d.drag=(mist ? 2.45+1.65*d.seed : sheet ? .72+.32*d.seed : .79-.43*size)/root;
+      const diameter=mist ? .23+.37*size : sheet ? .076+.118*size : .010+.022*size**2;
+      d.diameter=scale*diameter*(1+(mist ? .37 : sheet ? .42 : .12)*strength);
+      d.alpha=mist ? .16+.14*d.seed : sheet ? .52+.25*d.seed : .75+.24*d.seed;
       const life=mist ? (.32+.31*this.random())*(1+.56*strength) : sheet ? .11+.12*this.random()+.12*strength : .27+1.8*d.vy/(g*root);
       d.life=clamp(life*root,.08,2.5);
       d.age=0;
+      this._release(d,c.vx+c.wx,c.vy+c.wy,c.vz+c.wz);
     }
   }
 
@@ -383,4 +305,4 @@ export class BowSpray extends SprayPool{
   }
 
 }
-const sunset=new T.Vector3(.97,.64,.41);
+const sunset=new T.Vector3(.80,.48,.30),white=new T.Vector3(1,1,1);

@@ -1,10 +1,35 @@
 import {build} from 'esbuild';
 import fs from 'node:fs/promises';
+import {gzipSync} from 'node:zlib';
 const licenses=['three/LICENSE','lucide/LICENSE','@fontsource-variable/inter/LICENSE','@fontsource/ibm-plex-mono/LICENSE','occt-import-js/dist/license.occt-import-js.txt','occt-import-js/dist/license.occt.txt'];
 // Retain Cloud Lab's field construction, light volume and ray integration.
 // Store three linear transport terms plus opacity instead of applying the
 // standalone viewer's sky, bloom, film curve and gamma inside the volume.
 const cloudPlugin={name:'cloud-transport',setup(b){
+  // Keep the CAD engine embedded for file:// use and inflate it on first import.
+  b.onLoad({filter:/occt-import-js\.wasm$/},async({path})=>({
+    contents:gzipSync(await fs.readFile(path),{level:9}),loader:'binary'
+  }));
+  // Keep the vessel plume's erosion and scattering equations in sync
+  // with the vendored renderer. Fail the build if its GLSL contract changes.
+  b.onLoad({filter:/spray-volume\.glsl$/},async({path})=>{
+    const [shader,field,trace]=await Promise.all([path,'vendor/cloud-lab/volume.glsl',
+      'vendor/cloud-lab/trace.glsl'].map(f=>fs.readFile(f,'utf8')));
+    function snippet(source,from,to){
+      const start=source.indexOf(from),end=source.indexOf(to,start+1);
+      if(start<0||end<0)throw Error('Missing Cloud Lab shader block '+from);
+      return source.slice(start,end);
+    }
+    const common=[
+      snippet(field,'float textureStrength()', 'const vec3 UP'),
+      snippet(field,'vec4 noise3(', 'vec3 coord('),
+      snippet(field,'float cell(', 'float macro('),
+      snippet(trace,'float boundary(', 'vec3 scatter(')
+    ].join('\n');
+    return {contents:shader.replace('#include <cloudlab_mist>',common)
+      .replace('#include <cloudlab_phase>',snippet(trace,'float phase=.22','\n'))
+      .replace('#include <cloudlab_multiple>',snippet(trace,'float multiple=','\n')),loader:'text'};
+  });
   b.onLoad({filter:/cloud-lab[/\\]index\.mjs$/}, async ({path})=>{
     const code=(await fs.readFile(path,'utf8'))
       .replace(/const finish=header\+[\s\S]*?const shapeSize/,`
@@ -45,7 +70,19 @@ const cloudPlugin={name:'cloud-transport',setup(b){
   });
 }};
 const cache=process.argv.includes('--cloud-cache');
-const out=await build({entryPoints:[cache?'src/bake.js':'src/app.js'],bundle:true,format:'iife',target:'es2022',minify:true,write:false,plugins:[cloudPlugin],external:['path','crypto','fs'],loader:{'.wasm':'binary','.dat':'binary','.glsl':'text','.png':'dataurl'},legalComments:'inline'});
+async function workerSource(path,entry){
+  const source="import {"+entry+"} from './src/"+path+".js';"+entry+"()";
+  // Numerical workers need only core math and textures. Omit the renderer and GLSL.
+  const worker=await build({alias:{three:'./node_modules/three/build/three.core.js'},
+    stdin:{contents:source,resolveDir:process.cwd()},bundle:true,
+    format:'iife',target:'es2022',minify:true,write:false});
+  return JSON.stringify(worker.outputFiles[0].text);
+}
+const define={
+  __KEEL_SPECTRAL_WORKER__:await workerSource('spectral','startSpectralWorker'),
+  __KEEL_WAKE_WORKER__:await workerSource('wake-worker','startWakeWorker')
+};
+const out=await build({define,entryPoints:[cache?'src/bake.js':'src/app.js'],bundle:true,format:'iife',target:'es2022',minify:true,write:false,plugins:[cloudPlugin],external:['path','crypto','fs'],loader:{'.wasm':'binary','.dat':'binary','.glsl':'text','.png':'dataurl'},legalComments:'inline'});
 const js=out.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 if(cache){
   await fs.writeFile('bake.html','<!doctype html><meta charset="utf-8"><script>'+js+'</script>');
@@ -56,6 +93,8 @@ if(cache){
   for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
   const html=(await fs.readFile('src/shell.html','utf8')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
-  await fs.writeFile('Keel.html',html);
-  console.log('Keel.html',Math.round(html.length/1024),'KiB');
+  const banks=process.argv.includes('--sandbanks');
+  const file=banks?'Keel-15-Islands.html':'Keel.html';
+  await fs.writeFile(file,banks?html.replace('<body>','<body data-scene="sandbanks">'):html);
+  console.log(file,Math.round(html.length/1024),'KiB');
 }

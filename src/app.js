@@ -5,14 +5,18 @@ import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
 import {HullLighting} from './illumination.js';
 import {Cinema} from './cinema.js';
+import {Archipelago} from './islands.js';
 import {Ocean} from './ocean.js';
+import {tropicalPreset} from './water-settings.js';
 import {Drives,makeDrive} from './drives.js';
 import {Wake} from './wake.js';
+import {prepareWakeStep} from './wake-worker.js';
 import {wakeDisplay} from './wake-display.js';
 import {MarineSound} from './sound.js';
 import {DriveSpray} from './drive-spray.js';
 import {Rain} from './rain.js';
 import {Spindrift} from './spindrift.js';
+import {SprayVolume} from './spray-volume.js';
 import {BowSpray} from './spray.js';
 import {CloudLayer} from './clouds.js';
 import {Pilot,views} from './pilot.js';
@@ -20,7 +24,7 @@ import {setupImport} from './import-ui.js';
 import {drivesEditor} from './drives-ui.js';
 import {massEditor} from './mass-ui.js';
 import {waves,lights,dataEditor,renderOptions} from './editors.js';
-import {defaults,exportProject,importProject} from './storage.js';
+import {defaults,exportProject,importProject,resolutionDefaults} from './storage.js';
 import {Survey,createDials,instruments,readings,Recorder} from './instruments.js';
 
 const $=id=>document.getElementById(id);
@@ -65,9 +69,11 @@ const camera=new T.PerspectiveCamera(38,1,.05,15000);
 const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false});
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);
+const land=new Archipelago(scene);
 const sea=new Ocean(scene,cine.format),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
 const spray=new BowSpray(scene),driveSpray=new DriveSpray(scene),hullLight=new HullLighting(sea);
 const spindrift=new Spindrift(scene),rain=new Rain(scene);
+cine.spray=new SprayVolume(cine.format,sea.uniforms,spray,driveSpray,spindrift);
 const sound=new MarineSound();
 function unlockSound(event){
   if(!event.isTrusted||navigator.userActivation?.isActive===false)return;
@@ -93,7 +99,9 @@ function resize(){
   cine.reset();
   const w=$('stage').clientWidth,h=$('stage').clientHeight;
   camera.viewportWidth=w;camera.viewportHeight=h;camera.aspect=w/h;
-  const ratio=Math.min(devicePixelRatio,clouds.software?1:1.75,Math.sqrt((clouds.software?950000:3300000)/(w*h)));
+  const profile=sea.profile;
+  const ratio=Math.min(devicePixelRatio,clouds.software?1:profile.pixelRatio,
+    Math.sqrt(profile.pixels[clouds.software?1:0]/(w*h)));
   renderer.setPixelRatio(ratio);renderer.setSize(w,h,false);
 }
 window.addEventListener('resize',resize);
@@ -109,7 +117,14 @@ function makeBody(spec){
   if(!Number.isFinite(sim.capacity)||sim.capacity<=0)throw Error('Invalid displacement shell.');
   return sim;
 }
+function checkGridSize(settings){
+  const limit=renderer.capabilities.maxTextureSize;
+  if(Math.max(settings.wakeResolution,settings.spectralResolution)>limit)
+    throw Error('This device supports grids up to '+limit+' × '+limit+'.');
+}
+const resolutionValues=source=>Object.fromEntries(Object.keys(resolutionDefaults).map(k=>[k,source[k]??resolutionDefaults[k]]));
 function install(next,config,settings){
+  if(settings)checkGridSize(settings);
   next.rho??=1025;
   const sim=makeBody(next),air=new WindLoad(next);
   hullLight.install(next.group);
@@ -130,11 +145,13 @@ function install(next,config,settings){
   if(boat.approximate)notify('This vessel uses an approximate pressure hull.');
   updatePlay();
 }
-function demo(jets=false){
+function demo(jets=false,roll=0){
   const vessel=makeVessel();vessel.name=jets?'Aster 12 · Jets':'Aster 12';
   const base=makeDrive(jets?'jet':'stern',vessel);
   const {volume,engineVolume,waterVolume}=env;
-  install(vessel,[{...base,x:-.61},{...base,x:.61}],{...defaults,volume,engineVolume,waterVolume});
+  const pair=[-.61,.61].map(x=>({...base,x}));
+  if(jets){pair[0].roll=roll;pair[1].roll=-roll}
+  install(vessel,pair,{...defaults,volume,engineVolume,waterVolume,...resolutionValues(env)});
 }
 function applyMass(values){
   try{
@@ -147,7 +164,7 @@ function reset(){
   cine.reset();
   pilot.clear();body.reset();acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
   sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
-  drives.update(0,body,sea,pilot.input);rec.add(readings(body,pilot.input,0,drives,env));syncHull();
+  rec.add(readings(body,pilot.input,0,drives,env));syncHull();
 }
 function syncHull(){
   group.quaternion.copy(body.q);
@@ -181,12 +198,36 @@ if(location.hostname==='127.0.0.1')fetch('/status').then(r=>r.json()).then(v=>{e
 function environment(){
   if(env.windLinked)env.windDirection=env.direction;
   body.grip=env.grip;
+  const previous=sea.profile;
   sea.set({...env,clear:env.cloud==='clear'});
+  if(previous!==sea.profile)resize();
   if(!env.interaction)setContours(false);
   $('xray').classList.toggle('active',env.xray);$('xray').setAttribute('aria-pressed',String(env.xray));
+  drives.update(0,body,sea,pilot.input);
   body.inspect(sea);
   aero.apply(null,body,env,sea);
   if(external.enabled)external.last=-1;
+}
+function changeResolution(key){
+  // A graphics change must leave every sample of the live trial intact,
+  // including when paused over a shallow shelf.
+  const old=resolutionValues(sea.conditions);
+  try{
+    checkGridSize(env);
+    sea.setResolution(env);
+  }catch(error){
+    Object.assign(env,old);
+    notify('Water settings unchanged. '+error.message);
+    return;
+  }
+  if(key==='waterResolution'||key==='all')resize();
+  else cine.reset();
+  if(key==='wakeResolution'||key==='wakeSpacing'||key==='all'){
+    const f=sea.interaction;
+    body.stats.wakeCrest=f.stats.crest;body.stats.wakeTrough=f.stats.trough;
+    body.stats.bowWave=f.active?f.bowRise(body):0;
+    acc=0;
+  }
 }
 function toggleXray(){
   if(!env.xray){
@@ -213,9 +254,9 @@ function panel(key){
   const callbacks={boat,body,showDialog,closeDialog,notify,escape};
   if(key==='drives')tickUI=drivesEditor({...callbacks,drives,items});
   if(key==='vessel')massEditor({...callbacks,apply:applyMass});
-  if(key==='waves')waves(env,sea,environment,external,body);
+  if(key==='waves')tickUI=waves(env,sea,environment,external,body,()=>setContours(false),groundingTrial);
   if(key==='light')tickUI=lights(env,()=>{initialHour=env.hour;environment()});
-  if(key==='options')tickUI=renderOptions(env,cine,sound);
+  if(key==='options')tickUI=renderOptions(env,cine,sound,sea,changeResolution,body);
   if(key==='data')tickUI=dataEditor({...callbacks,rec,env,sea,xray:toggleXray,clockNow:()=>elapsed,
     isMap:()=>env.xray&&pilot.mode===5,
     wakeMap:()=>{
@@ -286,7 +327,7 @@ function help(){
 function about(){
   showDialog('About Keel',`<p>Keel is a real-time simulator for early boat design. It uses SI units and reports speed over ground in knots.</p>
   <h3>Water and motion</h3><p>The six-axis hull model uses clipped triangles for buoyancy, skin friction, pressure drag and slamming, following Jacques Kerner’s two articles. A local wave solver adds the moving hull’s effect to 16 Gerstner components. The resulting water height and velocity feed back into hull loads. No NVIDIA runtime is included.</p>
-  <p>Waves → Hull interaction controls this effect. Data → Wake map shows how the hull raises or depresses the surface. The simulation uses a finite deep-water patch and empirical pressure estimates.</p>
+  <p>Waves → Hull interaction controls this effect. Data → Wake map shows how the hull raises or depresses the surface. Sandbanks change wave propagation and add estimates for squat and resistance. Hull and drive contacts use a rigid bed with friction. Depth is measured at the centre of gravity. Clearance includes drive tips.</p>
   <p>Drive loads, windage, drag, slamming and the default inertia are estimates. This program does not predict flooding, ventilation in detail or certified stability. Validate assumptions against measured data.</p>
   <h3>Graphics</h3><p>Three.js and Cloud Lab by Lovis Odin. Cloud volumes respond to wind and sunlight. Lighting controls atmospheric scattering, fog, cloud shadows, rain, lightning, exposure and tone mapping. Lightning is off by default. Thunder follows the flash after a distance delay. CAD import uses Open CASCADE through occt-import-js.</p>
   <button id="licence" class="soft">Third-party notices</button>`);
@@ -294,7 +335,7 @@ function about(){
 }
 function action(name){
   switch(name){
-    case 'pause':paused=!paused;updatePlay();break;
+    case 'pause':paused=!paused;if(paused)acc=0;updatePlay();break;
     case 'reset':reset();notify('Trial reset');break;
     case 'step':paused=true;queued++;lastPanel=-1000;updatePlay();break;
     case 'flyby':toggleFlyby();break;
@@ -339,12 +380,32 @@ $('project').onclick=()=>menu($('project'),[
   ['Export trial CSV','Download',()=>rec.csv()],null,
   ['Import model','Upload',()=>openImport()],
   ['Waterjet demo','Waves',()=>{
-    showDialog('Run the twin waterjets?','<p>See both rooster tails at 90% throttle. Press B to redirect the jets with the reverse buckets. This replaces the current vessel and discards unsaved changes.</p><button class="primary" id="startJets">Start waterjet demo</button>');
-    $('startJets').onclick=()=>{closeDialog();paused=false;demo(true);launchTrial(true)};
+    showDialog('Run the twin waterjets?','<p>See both rooster tails at 90% throttle. Press B to redirect the jets with the reverse buckets. This replaces the current vessel and discards unsaved changes.</p><label class="check"><input type="checkbox" id="rolledJets">Roll jets outward 15° on each side</label><button class="primary" id="startJets">Start waterjet demo</button>');
+    $('startJets').onclick=()=>{
+      const banks=sea.uniforms.islandsOn.value;
+      const roll=$('rolledJets').checked?15:0;
+      closeDialog();paused=false;demo(true,roll);launchTrial(true,banks);
+    };
   }],
   ['Restore Aster 12','RefreshCw',()=>{showDialog('Restore the demo vessel?','<p>This replaces the current vessel and resets the trial. Unsaved changes will be lost.</p><button class="primary" id="restore">Restore Aster 12</button>');$('restore').onclick=()=>{closeDialog();demo()}}],
   null,['About Keel','Info',about]
 ]);
+function groundingTrial(){
+  showDialog('Run the grounding trial?',`<p>Aster 12 will approach a sandy beach in calm water. Watch the clearance fall and the bottom load rise on contact. Press R to return to open water.</p>
+    <p>This replaces the current vessel and discards unsaved changes.</p>
+    <button class="primary" id="startGround">Start grounding trial</button>`);
+  $('startGround').onclick=()=>{
+    closeDialog();demo();
+    Object.assign(env,tropicalPreset,{wave:0,wind:0,choppiness:0,islands:true});
+    reset();
+    body.pos.z=-63;body.v.z=-6;
+    pilot.launch=true;pilot.held=pilot.input.throttle=.25;
+    drives.update(0,body,sea,pilot.input);
+    body.prime(sea);aero.apply(null,body,env,sea);
+    rec.reset();rec.add(readings(body,pilot.input,0,drives,env));
+    syncHull();view(0);pilot.pitch=.21;pilot.distance=1.12;paused=false;updatePlay();
+  };
+}
 function driveAndWindLoads(){
   const out=drives.update(dt,body,sea,pilot.input);
   aero.apply(out,body,env,sea);
@@ -360,24 +421,43 @@ function simulate(){
   sound.capture(body);
   spray.step(dt,body,sea,boat,env);
   driveSpray.step(dt,body,sea,drives,env);
-  if(elapsed+1e-6>=rec.next)rec.add(readings(body,pilot.input,elapsed,drives,env));
+  if(elapsed+1e-6>=rec.next||body.stats.grounded!==!!rec.samples.at(-1)?.grounded)rec.add(readings(body,pilot.input,elapsed,drives,env));
 }
 function frame(now){
   const real=lastFrame?Math.min(.1,(now-lastFrame)/1000):1/60;lastFrame=now;
   pilot.poll(real);
   if(!paused&&!modal.open)acc+=real*rate;
+  const field=sea.interaction;
+  // Large grids can take longer than real time. Never accumulate a backlog
+  // or skip a physical step. Let the viewport continue while the FFT runs.
+  const large=field.enabled&&field.size>=1024;
+  if(large)acc=Math.min(acc,dt);
   let count=0;
-  while((acc+1e-9>=dt||queued>0)&&count<12&&!modal.open){
+  while(((!paused&&acc+1e-9>=dt)||queued>0)&&count<(large?1:12)&&!modal.open){
+    try{
+      if(!prepareWakeStep(field,body,sea,dt))break;
+    }catch(error){
+      field.cancelWork?.();paused=true;queued=0;acc=0;
+      updatePlay();notify('Paused. '+error.message);break;
+    }
     if(queued)queued--;else acc-=dt;
     simulate();count++;
   }
-  if(!count)drives.update(0,body,sea,pilot.input);
+  const waiting=!!field.work?.running&&!field.work?.result;
+  $('lamp').classList.toggle('computing',waiting);
+  $('lamp').title=waiting?'Computing the next hull wave step':'';
+  $('lamp').dataset.busy=String(waiting);
+  if(!count){
+    drives.update(0,body,sea,pilot.input);
+    if(active==='drives'&&body.hasBed)body.bottom.scan(body,sea,body.appendages,false);
+  }
   external.poll();
   syncHull();
   wake.visible=!env.xray;wake.update(count*dt,body,sea,boat,driveSpray);
   const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
   if(pilot.snap)cine.reset();
   pilot.aim(camera,real,group,body,boat,cover,env.xray,sea);
+  land.update(camera.position,sea.uniforms.islandsOn.value&&!env.xray);
   clouds.update(env,elapsed,now);
   spray.draw(sea,renderer.domElement.height,env.xray,env.sprayGain);
   driveSpray.draw(sea,renderer.domElement.height,env.xray,env.driveSprayGain);
@@ -385,11 +465,15 @@ function frame(now){
   sea.uniforms.contourWake.value=contours&&env.interaction&&!env.xray;
   hullLight.update(env);
   rain.mesh.visible=spindrift.mesh.visible=false;
+  // Secondary views use the original mist proxies for reflected spray.
+  spray.mesh.material.uniforms.volumeMist.value=false;
+  driveSpray.mesh.material.uniforms.volumeMist.value=false;
   sea.draw(camera,body.pos,renderer,boat);
   const depth=sea.uniforms.eyeDepth.value;
-  if(depth>0)spray.mesh.visible=driveSpray.mesh.visible=false;
+  if(depth>0)spray.mesh.visible=driveSpray.mesh.visible=spindrift.mesh.visible=false;
   else spindrift.update(sea,camera,env,renderer.domElement.height);
   rain.update(sea,camera,env,renderer.domElement.height);
+  cine.spray.prepare(env.sprayVolume);
   cine.render(renderer,sea,camera,group,{
     time:elapsed,delta:real,mode:pilot.mode,shot:pilot.mode===6?pilot.shot:null,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,
@@ -423,24 +507,39 @@ function frame(now){
 // Only the demonstrations start under way. Real panel forces create
 // the initial wake. Reset, imports and opened projects start at rest.
 demo();
-function launchTrial(jets=false){
-  env.wave=.1;env.wind=2.8;
+function launchTrial(jets=false,banks=false){
+  if(banks){
+    Object.assign(env,tropicalPreset);
+    // Follow the channel on launch. The grounding trial aims at the beach.
+    body.q.setFromAxisAngle(new T.Vector3(0,1,0),-T.MathUtils.degToRad(30));
+    pilot.yaw=1.23;pilot.pitch=.085;pilot.distance=1.09;
+  }else{
+    env.wave=.1;env.wind=2.8;
+  }
   environment();
   pilot.launch=true;
   pilot.held=pilot.input.throttle=jets?.90:.53;
-  body.v.z=jets?-10:-8;
+  body.v.set(0,0,jets?-10:-8).applyQuaternion(body.q);
   body.prime(sea);
   aero.apply(null,body,env,sea);
   rec.reset();
   rec.add(readings(body,pilot.input,0,drives,env));
-  setContours(!jets);
+  setContours(!jets&&!banks);
   if(jets)view(9);
+  // Only demo launches pre-roll two seconds. Avoid a multi-minute startup
+  // on a large grid. Regrid the demonstration wake before showing frame 1.
+  const warm=env.wakeResolution>=1024&&env.interaction;
+  if(warm)sea.interaction.setSize(256,0);
   for(let i=0;i<120;i++){
     simulate();
     if(i%6===5)wake.update(6*dt,body,sea,boat,driveSpray);
   }
+  if(warm){
+    sea.interaction.setSize(env.wakeResolution,env.wakeSpacing);
+    notify('Demo initialized at 256². Running at '+env.wakeResolution+'².');
+  }
   syncHull();
 }
-launchTrial();
+launchTrial(false,document.body.dataset.scene==='sandbanks' || location.hash==='#sandbanks');
 document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();lastFrame=0});
 requestAnimationFrame(frame);

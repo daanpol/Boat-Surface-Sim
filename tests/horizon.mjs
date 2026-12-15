@@ -44,7 +44,8 @@ try {
       return arrays.apply(this,args);
     };
     gl.drawElements=function(...args){
-      if(args[1]===3*165888){
+      // Only the instrumented ocean shader exposes rangeTest.
+      if(this.canvas.id==='scene'&&args[1]>=100000){
         const loc=this.getUniformLocation(this.getParameter(this.CURRENT_PROGRAM),'rangeTest');
         if(loc)this.uniform1f(loc,window.mask?1:0);
       }
@@ -59,6 +60,9 @@ try {
     document.querySelector('[data-id="waves"]').click();
     const group=document.querySelectorAll('#editor .seg button');
     [...group].find(b=>b.textContent==='Swell').click();
+    // Keep an unobstructed deep-water horizon while changing the palette.
+    document.querySelector('#seabed').value='deep';
+    document.querySelector('#seabed').dispatchEvent(new Event('change'));
     document.querySelector('#waterColor').value='lagoon';
     document.querySelector('#waterColor').dispatchEvent(new Event('change'));
     document.querySelector('#close').click();

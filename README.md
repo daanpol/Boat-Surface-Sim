@@ -1,8 +1,22 @@
-# Keel 11 · Boat simulator
+# Keel 15 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
+
+**Waterjet roll.** Open the boat name menu, choose **Waterjet demo**, tick **Roll jets outward 15° on each side** and start the demo. In **Drives**, select either waterjet and change **Installation roll (°)**. The setting is independent for each pump. [Aster-Rolled-Jets](examples/Aster-Rolled-Jets.keel) provides the same angles in a paused project.
+
+**Options → Water & wake** now lets you set up to **2,000,000 triangles**, **4096 × 4096 samples per spectral band** and a **4096 × 4096 hull wave grid**. On Aster 12, select **2048 × 2048** or **4096 × 4096** and **2 cm** spacing. New trials retain the [existing defaults](#water-and-wake-resolution). Large grids can take several seconds per simulation step.
+
+**Waves → Tropical sandbanks** sets a gentle 0.16 m sea, 2 m/s wind and clear lagoon water. Seven palm-covered islands, channels and submerged sandbanks share a repeating 512 m map. The preset keeps your vessel and hides the wake contours. In **Water & seabed**, turn off **Tropical islands** to remove the beaches and retain the offshore banks.
+
+![Aster 12 underway between tropical islands with depth and clearance on the right](examples/Islands.png)
+
+**Waves → Water & seabed → Grounding trial** starts Aster 12 at 6 m/s on a course toward the beach. The trial replaces the current vessel after confirmation. Watch the depth, minimum clearance and bottom reaction. Use **S** to reverse off the shelf or **R** to return to the start at rest. The [shallow-water notes](#shallow-water-and-grounding) explain the assumptions.
+
+![Aster 12 making contact with the shore at zero clearance](examples/Grounding.png)
+
+**Options → Volumetric spray** controls the 3D mist from bow impacts, sterndrives, waterjet rooster tails and nearby wave crests. High is the default. Performance reduces rendering work and Ultra resolves finer structure. Off keeps the original particle rendering. The two vessel spray intensity sliders are in **Waves**.
 
 **Lighting → Atmosphere → Sun shafts** moves the sun to 17:30, selects broken cumulus and sets a light layer of sea fog. Look toward the setting sun in Orbit. For a comparison at the same instant, pause with Space and change **God rays** from 160% to 0%. The [sun shafts trial](examples/Aster-Sunshafts.keel) starts with these atmospheric conditions.
 
@@ -18,7 +32,7 @@ Keel runs a six-axis boat simulation with editable mass properties and drive har
 
 **Lighting** controls the cloud formation, detail, coverage, exposure and tone mapping. The default is High detail with AgX filmic at 0 EV. The weather presets preserve the wave height, period and wind settings.
 
-**Waterjet demo** opens from the vessel name in the top bar. Save your design first. The demo loads Aster 12 with twin jets at 90% throttle in **Stern view**. Press B on the keyboard or Xbox controller to deploy the reverse buckets. Press B again to restore the rooster tails. Press N to coast.
+**Waterjet demo** opens from the vessel name in the top bar. Save your design first. The demo loads Aster 12 with twin jets at 90% throttle in **Stern view**. With tropical islands active it starts on the lagoon course. Press B on the keyboard or Xbox controller to deploy the reverse buckets. Press B again to restore the rooster tails. Press N to coast.
 
 ![Aster 12 with both waterjets running in Stern view](examples/Waterjet-demo.png)
 
@@ -26,13 +40,13 @@ Keel runs a six-axis boat simulation with editable mass properties and drive har
 
 **Options → Motion blur strength** runs from 0% to 200% in steps of 5%. The gear in the top bar opens Options. Choose Off (0%), Default (75%) or Strong (150%). The slider takes effect immediately. Save the project to keep the value. Older projects start at 75%. The same panel shows the active colour precision.
 
-**To see the ocean and hull lighting**, choose **Waves → Water appearance → Clear lagoon** and set **Distant waves** to 135%. Toggle **Wake** to hide the contour overlay. Press **G** for a long flyby. **Lighting → Hull lighting** controls the shadowing in recesses and the light reflected from the water and nearby parts of the boat. The [lagoon project](examples/Aster-Lagoon.keel) includes these water settings.
+**To see the ocean and hull lighting**, choose **Waves → Water & seabed → Clear lagoon** and set **Distant waves** to 135%. Toggle **Wake** to hide the contour overlay. Press **G** for a long flyby. **Lighting → Hull lighting** controls the shadowing in recesses and the light reflected from the water and nearby parts of the boat. The [lagoon project](examples/Aster-Lagoon.keel) includes these water settings.
 
 ## Start a sea trial
 
 Open **Keel.html** in a desktop browser with WebGL 2 and hardware acceleration. The standalone file contains the program, fonts, CAD engine, cloud renderer and demonstration boat. It runs locally without a web server or installation. An attachment preview may block graphics, gamepads and downloads. Open the downloaded file in a normal browser window.
 
-**To check coasting steering**, press N while underway and hold D. Watch heading increase as the stern moves to port. In **Drives**, the submerged leg can generate side force even when thrust reads zero. In **Waves → Water appearance**, vary **Animated wave detail** while paused to compare reflections at the same instant.
+**To check coasting steering**, press N while underway and hold D. Watch heading increase as the stern moves to port. In **Drives**, the submerged leg can generate side force even when thrust reads zero. In **Waves → Surface detail**, vary **Animated wave detail** while paused to compare reflections at the same instant.
 
 **To see an impact**, tap **Bow wave**, then choose **Waves → Head seas · Spray test** and close the editor. Watch the one-second peak next to the wake graph. Toggle **Wake** to remove the overlay. Change **Bow spray** from 0% to 200% to compare the same paused view. The default is 100%.
 
@@ -46,10 +60,12 @@ The vessel name in the top bar opens the project menu. **Save project** download
 
 ## Example projects
 
-Use **Open project** for the eleven .keel files in the examples folder. Each loads paused.
+Use **Open project** for the thirteen .keel files in the examples folder. Each loads paused.
 
 | Project | Configuration | First check |
 | --- | --- | --- |
+| [Aster-Rolled-Jets](examples/Aster-Rolled-Jets.keel) | Port +15°, starboard −15°, 256 × 256 wave grid | In Drives, inspect the two angles. Press Space, hold W and steer with A or D. B deploys both buckets. |
+| [Aster-Sandbanks](examples/Aster-Sandbanks.keel) | Twin sterndrives, 2.2 m bank depth, 0.16 m significant height, 2 m/s wind | In Overhead, zoom out and change Seabed from Sandbanks to Deep water at the same instant. |
 | [Aster-Sunshafts](examples/Aster-Sunshafts.keel) | Sunset, 0.82 m swell, cloud coverage 120%, god rays 160% | Hold Page Down briefly to bring more sky into view. Compare Mist and Fog without moving the boat. |
 | [Aster-Thunderstorm](examples/Aster-Thunderstorm.keel) | Crosswind, rain, lightning and 2.65 m significant wave height | Press Space to start. The first strike occurs after 1.25 simulated seconds. Thunder arrives several seconds later. |
 | [Aster-Storm](examples/Aster-Storm.keel) | Wind blowing toward 130°, waves travelling toward 32°, 135% crest spray, Ultra clouds and AgX at −0.3 EV | Press Space with the drives idle. Pause on a crest and compare Wind-blown crest spray at 0% and 135%. |
@@ -100,6 +116,18 @@ Drive positions are the local mount points. The resulting moments use the offset
 | Electric thruster | Enter the direction of positive force clockwise from the bow. Headings within 45° of either side use lateral controls. Other headings use forward and reverse controls. |
 | Ducktail plate | Adjustable stern extension, interpreted from “DuckTales”. Positive angle lowers the trailing edge. Local flow and wetting determine the normal load over four patches. |
 
+### Waterjet installation roll
+
+In **Drives**, select a waterjet and adjust the slider or type an angle from −180° to +180° in 0.1° steps. Viewed from astern looking forward, positive roll tilts the top toward port. **Mirror** reverses both the X offset and roll angle. **Duplicate** on the centreline retains the angle. A project with no roll value opens at 0°.
+
+Roll sets a fixed mounting angle about the fore–aft pump shaft. It turns the steering plane, reverse bucket and intake with the casing. A straight, fully immersed jet still pushes forward. At nonzero helm the transverse reaction splits into sideways and vertical components in proportion to the cosine and sine of the installation angle. Their moments use the offset from the specified CG. Opposite angles can create a roll moment even when the vertical forces cancel. This model has no active roll stabilizer.
+
+![Port jet set to 15 degrees in the installed hardware editor with twin rooster tails in Stern view](examples/Jet-roll.png)
+
+The nozzle outlet, force arrow, intake immersion, intake side force, bucket and nozzle clearance samples and spray emitter follow the mounted frame. Once droplets leave the nozzle, wind and gravity act in world coordinates. Reverse uses the existing empirical thrust factor. The model omits detailed duct flow, bucket efficiency curves, cavitation and interactions between separate jets.
+
+### Sterndrive side forces
+
 In **Drives**, each sterndrive has a **Leg side area** and **Leg span**. Use the projected area of one complete lower unit in side view, including the strut, gearcase and skeg, and the vertical extent of that profile. Aster starts with 0.15 m² and 0.64 m per drive. The solver computes wetting separately for five bands, so enter full dimensions even when part of the leg is dry. These parameters change the forces. The visible drive keeps its standard shape. An area of zero isolates propeller thrust. Disabling the unit removes both contributions.
 
 **Data** gives the summed leg side force and total moment from all drive hardware about the CG. Positive side force points to starboard. Positive yaw turns the bow to starboard. The estimated radius is horizontal speed divided by the absolute vertical angular velocity. It is most useful after a steady turn develops. Rates below 0.2°/s show a dash and export as zero radius. Trial CSV includes `leg_side_N`, `drive_yaw_Nm`, `yaw_rate_dps` and `turn_rate_radius_m`.
@@ -140,7 +168,7 @@ Choose **Underwater** in the top-right camera menu. The camera looks toward the 
 
 For a close look at the stern, press Space to pause, hold K to move the focus aft, and zoom in. Right-drag to reposition the view. Pan follows the boat when the trial resumes. V opens the waterline inspection and V again restores the previous underwater angle, zoom and pan. Double-click to recentre. The camera can pass into an imported mesh at close range.
 
-The submerged view uses depth-dependent colour absorption, water-column scattering, moving caustic patterns and reflections from the underside of the surface. The sky can be seen through the refracted cone of light overhead. These effects approximate visibility in deep water. They do not change the hull loads.
+The submerged view uses depth-dependent colour absorption, water-column scattering, moving caustic patterns and reflections from the underside of the surface. The sky can be seen through the refracted cone of light overhead. On a bank the underwater camera follows the bottom relief to keep the lens clear of the sand. The optics do not change the hull loads.
 
 ![Underwater view of the Aster hull, keel and sterndrives](examples/Underwater.png)
 
@@ -153,6 +181,20 @@ Select **Bow wave** in the live readout or **Bow view** in the camera menu. Drag
 Select **Stern view** in the camera menu on any vessel. Drag to orbit around the transom and the wake. Use the wheel or D-pad to zoom. The camera tracks the hull heading and stays above the local water.
 
 Each enabled sterndrive emits a low fan that responds to propeller immersion, trim and steering. A running waterjet throws an arcing stream with a thinner mist layer. The reverse bucket splits the intercepted fraction out to the sides. A working pump can still produce spray at the bucket position for zero net thrust. A dry intake, a disabled drive or zero power stops new emissions. Wind carries the lighter droplets farther off course. Falling water adds patches of foam to the wake.
+
+### Volumetric vessel spray
+
+The particle simulation supplies positions, velocity, age and optical weights to separate 3D fields for the bow, drives and near-camera wave crests. Each field follows the live spray in world space. A second trajectory for finer droplets responds more quickly to wind. The mist consumes no additional random numbers, so changing quality leaves the underlying trial reproducible. Heavy droplets and tearing ribbons stay visible within the volume.
+
+The build uses Cloud Lab's 96³ cellular texture, three-scale erosion, scattering phase function and multiple-scattering terms. The renderer follows each camera ray through the occupied parts of all three fields, adds optical density where the plumes overlap and stops at the water, terrain or hull. Each sample attenuates the remaining light exponentially. Short secondary rays estimate self-shadowing toward the sun or moon. The result is composited in linear light before the exposure and tone curve.
+
+| Volumetric spray | Grid per source | Vessel steps per view ray |
+| --- | --- | --- |
+| Performance | 40 × 18 × 40 | 28 |
+| High | 56 × 26 × 56 | 53 |
+| Ultra | 72 × 30 × 72 | 86 |
+
+Rays that also pass through a crest field can take 12, 25 or 38 extra steps respectively. The quality setting also changes the screen resolution of the ray pass. The field stores up to 8 m⁻¹ of estimated extinction. Opacity, atomisation, optical weights and turbulence are visual estimates. The fine trajectory shares its parent parcel's lifetime and water contact. The main view fades from volumetric crest spray to particles over 20–36 m from the camera. Reflections use lower-cost particles. X-ray and underwater views skip the airborne volume.
 
 ### Wind-blown crest spray
 
@@ -209,7 +251,7 @@ Use the **Flyby** button at the top or press G. The camera follows the boat as i
 
 ## Water, sky and instruments
 
-The built-in surface uses 16 directional Gerstner components with deep-water dispersion. Significant height sets the target variance. Peak period sets the dominant wavelength. The steepness limit keeps horizontal displacement invertible. Bearings are clockwise from north and describe where waves and air travel. Wind speed affects higher harmonic weights and surface roughness. Clear **Wind follows wave direction** to set a separate wind bearing. A northbound boat experiences a headwind at 180°. Zero ambient wind still leaves aerodynamic drag on a moving vessel. Switch off **Air resistance & wind loads** to disable those forces. Significant wave height and period can be selected independently of wind.
+The built-in surface uses 16 directional Gerstner components with dispersion appropriate to the selected bottom. Significant height sets the target variance. Peak period sets the dominant wavelength. The steepness limit keeps horizontal displacement invertible. Bearings are clockwise from north and describe where waves and air travel. Wind speed affects higher harmonic weights and surface roughness. Clear **Wind follows wave direction** to set a separate wind bearing. A northbound boat experiences a headwind at 180°. Zero ambient wind still leaves aerodynamic drag on a moving vessel. Switch off **Air resistance & wind loads** to disable those forces. Significant wave height and period can be selected independently of wind.
 
 **Waves → Choppiness** varies from 0% to 100%. Low values favour long swell. Higher values move more energy into short crossing waves and add fine surface ripples. The target significant height and peak period stay fixed. **Steepness** separately controls crest shape. Set wave height to zero to remove the Gerstner displacement. Older projects open at 50% choppiness, preserving their original spectrum. An external provider controls its own wave field within its local grid.
 
@@ -237,11 +279,16 @@ Switching off hull interaction clears the local wave field. The boat still respo
 
 ### Water appearance
 
-**Waves → Water appearance** is below the wind settings. All five controls are saved with the project. Missing settings default to Atlantic blue and 100% on each slider.
+**Waves → Water & seabed** and **Surface detail** are below the wind settings. Projects save all of these controls. Older projects use Automatic, 2.2 m, 100% clarity and a refractive index of 1.339.
 
 | Control | Effect |
 | --- | --- |
 | Water colour | Atlantic blue, Coastal jade, Tropical turquoise, Clear lagoon and Nordic slate change the light returned by the water, the tint of the crests and the visibility of submerged surfaces. |
+| Seabed | Automatic shows banks in Tropical turquoise and Clear lagoon. Sandbanks and Deep water override the choice in every palette. |
+| Tropical islands | Adds dry land and sloping shelves to the physical bed. Available with sandbanks enabled. |
+| Offshore bank depth | 0.1–12 m below still water. Offsets the sand field. The beaches stay in place and may be shallower. Inactive in deep water. |
+| Water clarity | 25–200%. Higher clarity lowers attenuation, revealing more of the bottom and the submerged hull. |
+| Index of refraction (IOR) | 1.300–1.400. Changes reflection strength, refraction through wave faces and the underwater viewing cone. |
 | Distant waves | From 0% to 200%. Recovers swell between coarse mesh vertices and shows distant wind waves. Atmospheric haze is controlled separately in Lighting. Zero keeps the base swell and the normal distance filtering. |
 | Animated wave detail | From 0% to 200%. Wind and swell excite small moving facets. Zoom in to see reflections move in real time. At zero wind and zero wave height this layer is still. |
 | Wind ripples | From 0% to 150%. Controls the separate spectral detail layers. Zero leaves the Gerstner waves and the independently adjustable animated detail. |
@@ -251,15 +298,48 @@ At a distance, the shader evaluates the 16 incident Gerstner phases again at the
 
 The wind waves use filtered second harmonics to sharpen crests and broaden troughs. Large sets vary across the ocean. The lee of a steep wave shelters fine ripples. Grazing light passes through thin crests and troughs reflect less of the sky. Fresh foam builds on the advancing face, breaks into open patches and stretches downwind. The independent wake mask retains the propeller wash and turn history.
 
-The tropical colours simulate light returned from shallow patches. Clear lagoon has the strongest effect. The simulated water depth, underwater view and collision model contain no seabed. The colour is purely visual.
+![Overhead view of sand ridges, deep channels and Aster’s wake](examples/Sandbanks-Overhead.png)
+
+The renderer uses [Snell’s law and the two dielectric Fresnel equations](https://www.pbr-book.org/3ed-2018/Reflection_Models/Specular_Reflection_and_Transmission) on the local wave normal. At IOR 1.339 the interface reflects about 2.1% of unpolarised light at normal incidence. Reflection grows toward grazing angles. Below water the same calculation with the indices reversed gives total internal reflection outside the viewing cone. The default is a single representative value. Keel does not vary it with wavelength, temperature or salinity. See [Quan and Fry, 1995](https://doi.org/10.1364/AO.34.003477).
+
+A repeating 512 m square height field combines 13 m of offshore relief with a separate elevation channel for the islands. Above water, each visible wave point launches a refracted ray toward the bed. The underwater camera tests the same relief against the actual scene depth. A submerged ray can intersect the side of a bank before reaching the hull. The renderer projects the waterline shadow in the refracted sun direction and animates the caustic patterns over stationary sand ripples and darker patches.
+
+Light loses red, green and blue at different rates on the path from the surface to the sand and again on the return to the viewer. Keel uses illustrative RGB coefficients and approximates the caustics and light scattered in the water. For the distinction between bottom and water-column contributions see [Lee et al., 1998](https://www.faculty.umb.edu/zhongping.lee/Files/Lee_1998_sh1.pdf). The bathymetry is synthetic. X-ray hides the islands and seabed while retaining the depth-dependent physics.
 
 The pixel shader combines up to 16 gravity–capillary components with wavelengths from 2.9 cm to 1.32 m. They evolve with simulation time in the surface coordinates of the water and rotate with wind direction. Screen-space filtering fades unresolved slopes and broadens highlights. The normal changes reflection and refraction above and below water. No vertices are added or moved by this layer. In the browser test the ocean stays at 165,888 triangles and all 16,384 exported wake samples are unchanged. See [GPU Gems, chapter 1](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) for the separation of geometric and fine-scale surface waves.
 
-The rendering uses an original browser implementation of the spectral approach used in [aaOcean](https://github.com/oyaGG/aaOcean). No aaOcean executable or source code is bundled. Three independent 128 × 128 inverse fast Fourier transforms evolve wind-aligned waves over patches 41 m, 8.3 m and 1.57 m wide. Each band has a seeded directional spectrum and gravity–capillary dispersion. Fine waves change the normals used for reflection and lighting. The two longer bands also displace the visible surface away from the hull. A compression estimate combined with the Gerstner horizontal Jacobian drives whitecaps. Residual foam decays in simulation time. This is a visual approximation of breaking crests.
+### Water and wake resolution
+
+**Water resolution** sets reflection, refraction and rendering quality. **Auto** for triangles or spectra follows this preset. Manual selections override those two values independently. Near the boat the mesh is uniform. Farther away it stretches to the horizon. Target widths below are for a hardware GPU. Software rendering uses smaller targets.
+
+| Water resolution | Near spacing | Triangles | Samples per spectral band | Reflection width | Refraction width |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Standard | 16 cm | 165,888 | 128 × 128 | 896 px | 640 px |
+| High (default) | 8 cm | 401,408 | 256 × 256 | 1,344 px | 1,024 px |
+| Ultra | 5 cm | 663,552 | 256 × 256 | 1,920 px | 1,536 px |
+
+High and Ultra also resolve shorter wind waves, filter elongated pixel footprints along the viewing direction and recover fine contrast within the water surface. The filter excludes the sky, hull silhouettes and X-ray. The renderer raises the pixel budget from 3.3 to 5.2 or 8.4 megapixels on hardware. Screen size and device pixel ratio can limit the output.
+
+| Control | Default on Aster 12 | Manual choices |
+| --- | --- | --- |
+| Water triangles | Auto, 401,408 | 165,888 · 401,408 · 663,552 · 1,000,000 · 1,500,000 · 2,000,000 |
+| Spectral resolution | Auto, 256² per band | 128² · 256² · 512² · 1024² · 2048² · 4096² |
+| Hull wave grid | 256² | 128² · 256² · 512² · 1024² · 2048² · 4096² |
+| Grid spacing | Auto, 20 cm | 2 · 4 · 5 · 8 · 10 · 20 · 40 cm |
+
+**Hull wave grid** and **Grid spacing** control the simulated indentation, water velocity and hull forces. The panel reports actual spacing and coverage. On Aster 12, 2 cm cells cover 40.96 × 40.96 m at 2048² or 81.92 × 81.92 m at 4096². A smaller grid automatically widens the cells if the patch would clip the hull. The requested value stays selected and the panel shows a warning.
+
+Changing the mesh or spectrum alone preserves the physical wake. Changing the hull grid resamples it. Coarsening can remove short waves. For measurements of trim, speed, impact loads or turning, start a fresh run on the chosen grid. Project files retain these settings, including the original 128² grid in projects without a grid setting. **Reset defaults** restores High, Auto, Auto, 256² and Auto.
+
+![Aster 12 with the maximum water and hull grid settings in the Options panel](examples/Water-settings.png)
+
+**Performance.** A 4096² grid contains 16,777,216 samples. The largest settings together can require several gigabytes of memory. From 1024², the standalone simulator runs the spectrum and hull calculations in background workers. The image can use the last completed spectrum while a new one is in progress. The amber indicator marks a pending hull calculation. Physics waits for each 1/60 s step and can run far below real time. At 1024² or above the two-second demo lead-in uses 256² before resampling the wake to the selected grid. Reset the trial to start from rest on the selected grid.
+
+The rendering uses an original browser implementation of the spectral approach used in [aaOcean](https://github.com/oyaGG/aaOcean). No aaOcean executable or source code is bundled. Three independent inverse fast Fourier transforms evolve wind-aligned waves over patches 41 m, 8.3 m and 1.57 m wide. Each band has a seeded directional spectrum and gravity–capillary dispersion. Fine waves change the normals used for reflection and lighting. The two longer bands also displace the visible surface away from the hull. A compression estimate combined with the Gerstner horizontal Jacobian drives whitecaps. Residual foam decays in simulation time. This is a visual approximation of breaking crests.
 
 The renderer combines Cloud Lab reflections with a local mirror of the boat, sun or moon glitter, light scattered through crests and a depth-based estimate of how the submerged hull looks through the water. Reflections and refraction are approximations, especially on steep waves. Foam follows the turn history. Its spread and spacing depend on beam, speed and length. The propeller wash is an illustration of disturbed water and cannot predict individual propulsor performance.
 
-**Design measurements** use the incoming Gerstner waves or active external grid plus the hull-generated surface. The extra spectral displacement fades out around the hull. X-ray retains hull-generated displacement and hides the fine spectral detail, foam, spray and reflections. Water appearance settings leave the pressure calculation, mass, CG, measured draft and CSV waterline coordinates unchanged. Changing **Choppiness**, significant height, period, steepness or wind in the sea-state controls can change the trial.
+**Design measurements** use the incoming Gerstner waves or active external grid plus the hull-generated surface. The extra spectral displacement fades out around the hull. X-ray retains hull-generated displacement and hides the fine spectral detail, foam, spray and reflections. Clarity, IOR and spray controls leave the simulation unchanged. With Automatic selected, choosing a tropical palette also enables the physical seabed. Select Deep water explicitly for colour comparisons under identical dynamics. Changing **Choppiness**, significant height, period, steepness or wind in the sea-state controls can change the trial.
 
 **Bow spray** uses three visible components, fast droplets, breaking sheets and fine mist. Entry speed and local deadrise set the initial ejection estimate. The impulse, peak load and impact power control each burst. Spray starts where the forward part of the simulated hull intersects the moving water. The flow into each hull panel and the vertical entry speed control the bursts. A wave can throw spray even at zero throttle. Wind and gravity carry the mist and droplets. The spray pauses with the trial, clears on reset and disappears in X-ray. It is a visual effect and applies no additional force to the hull.
 
@@ -278,8 +358,8 @@ Cloud Lab integrates direct light, multiple scattering, diffuse fill and opacity
 
 **Data** includes a one-second bow slam peak, step impulse, impact power, leeway, sideways speed, added grip, air forces, moments and projected areas. It also displays instantaneous waterline extents, deepest sampled immersion, wetted area, pressure-derived displacement, forces, and a 30-second pitch and roll plot. **X-ray** isolates the pressure mesh, the mint waterline and amber CG marker. Two lines in a side view can be the port and starboard intersections at different heights.
 
-- **Export trial CSV** contains up to one hour at 10 samples per simulated second. The bow_slam_N, bow_peak_N, bow_impulse_Ns and bow_power_W columns record the current step, one-second peak, step impulse and power. The 10 Hz samples may miss a short hit. Use bow_peak_N to track peaks. The choppiness_pct column records the slider value at each sample. The hull_interaction column is 1 when enabled and 0 when disabled. The bow_wave_m column records the local bow gauge in metres. The wake_crest_m and wake_trough_m columns record the largest rise and drop across the grid. Pitch is positive bow-up and roll positive starboard-down. Drag, friction and slamming columns sum panel magnitudes. Thrust is the algebraic sum of device thrusts, excluding plate loads. None of those columns is the net longitudinal hull force.
-- **Wake grid CSV** exports a snapshot of all 16,384 points during an active disturbance. It records simulation time, east and north coordinates, incident height, signed hull change, combined surface height and three hull-induced water velocity components. Positions and heights are in metres, velocities in m/s. Positive vertical velocity points up. Heights are relative to mean water level. The incident column excludes the hull contribution and the appearance-only detail.
+- **Export trial CSV** holds up to 36,000 samples at 10 Hz with extra samples for grounding and release between regular intervals. The bow_slam_N, bow_peak_N, bow_impulse_Ns and bow_power_W columns record the current step, one-second peak, step impulse and power. The 10 Hz samples may miss a short hit. Use bow_peak_N to track peaks. The choppiness_pct column records the slider value at each sample. The hull_interaction column is 1 when enabled and 0 when disabled. The bow_wave_m column records the local bow gauge in metres. The wake_crest_m and wake_trough_m columns record the largest rise and drop across the grid. Pitch is positive bow-up and roll positive starboard-down. Drag, friction and slamming columns sum panel magnitudes. Thrust is the algebraic sum of device thrusts, excluding plate loads. None of those columns is the net longitudinal hull force.
+- **Wake grid CSV** exports the complete active field, from 16,384 points at 128² to 16,777,216 at 4096². A 4096² snapshot can occupy about 1.6 GB. Above 1024² the browser streams the CSV to disk when supported or offers separate downloads of up to 1,048,576 points each. It records simulation time, east and north coordinates, incident height, signed hull change, combined surface height and three hull-induced water velocity components. Positions and heights are in metres, velocities in m/s. Positive vertical velocity points up. Heights are relative to mean water level. The incident column excludes the hull contribution and the appearance-only detail.
 - **Waterline CSV** exports both endpoints of each clipped segment in local and world coordinates at the current simulation time. Pair A and B by segment index. The segments are independent and can form multiple contours. Pause or single-step for repeatable snapshots.
 
 ## Physics and checks
@@ -288,21 +368,33 @@ The pressure shell is integrated as a rigid body with six degrees of freedom. Ea
 
 The surface-intersection and force models follow Jacques Kerner’s [first article](https://www.gamedeveloper.com/programming/water-interaction-model-for-boats-in-video-games) and [second article](https://www.gamedeveloper.com/programming/water-interaction-model-for-boats-in-video-games-part-2). Coefficients and stabilization are implementation choices. [Cloud Lab](https://github.com/lovisdotio/cloud-lab) by Lovis Odin is integrated from commit f248776f42401642afb877dee238faee870b957b. The build embeds its shaders and noise volume, adapts the volume projection to each formation and passes linear lighting coefficients and opacity to the scene.
 
+### Shallow water and grounding
+
+**Depth** measures the instantaneous water column at the horizontal position of the CG. **Clearance** is the smallest vertical gap over the sampled pressure shell and enabled drive tips, including the sterndrive skeg and propeller rim, trim plates, jet nozzles, buckets and electric thruster housings. Trim and steering move the contact points. The two readouts can differ substantially on a slope. **Data** and trial CSV include depth, clearance, contact state, normal load, additional resistance and downward squat force. The force columns are in newtons. Depth and clearance are blank in deep water.
+
+- **Wave propagation.** The 16 incident components conserve approximate energy flux as group speed changes. The model solves ω² = g k tanh(kh) at a smoothed representative depth near the hull. The significant height is limited to 0.60 times depth. Local wetting, breaking limits and hull wake damping use the underlying bed. The surface and the solver sample the same map. An external height grid supplies its own incident waves.
+- **Shallow resistance.** The depth Froude number is the horizontal water-relative speed divided by √(g h). A regularised Tuck-number curve estimates squat. The downward load is limited to the hydrostatic equivalent of 30% of design draft, applied at the submerged horizontal projection centroid. Additional resistance peaks near critical speed. Both estimates fade in deep water. The force coefficients, high-speed reduction and caps are empirical choices.
+- **Ground contact.** The solver samples hull vertices and subdivides large panels to detect local ridges. Up to 28 separated contacts apply unilateral linear and angular impulses at the bed normal, with zero restitution and a friction disk. The assumed friction coefficients range from 0.56 at rest to 0.37 in sliding. The reported normal load sums the impulses over the 1/60 s step. A blocked intake loses thrust. A hull can rotate, slide, settle and refloat.
+- **Scope.** These approximations support comparative trials. The bottom is rigid. Soil penetration, equipment damage, sediment transport, full refraction and diffraction around the islands, and coupled breaking-wave flow are outside the model. The shoreline repeats and is unrelated to real navigation charts. Contact peaks depend on the time step and pressure-shell resolution. Validate squat, trim, resistance and grounding loads with measured data before using them for engineering decisions.
+
+Background on the assumptions is available in [Gourlay on varying depth](https://www.perthhydro.com/pdf/Gourlay2003VaryingDepth.pdf), [maximum sinkage](https://www.perthhydro.com/pdf/Gourlay2001MaxSinkage.pdf), the [ECMWF wave model](https://www.ecmwf.int/sites/default/files/elibrary/2017/17739-part-vii-ecmwf-wave-model.pdf) and the [Illinois Beach design report, section 4.2.4.2](https://cdb.illinois.gov/content/dam/soi/en/web/cdb/procurement/illinois-state-beach/bd00-rpt-2021-0429-ibsp-basis-of-design.pdf). The specific simulator coefficients have not been calibrated for Aster or imported vessels.
+
 ### How the boat generates waves
 
-The simulator uses a local linear deep-water model with empirical hull forcing. Each wetted triangle deposits normal volume flux and a speed-dependent pressure head. The flux includes rotation about the CG and motion relative to the water. A submerged panel contributes less as its depth increases. The source is spread over long facets and filtered over adjacent grid cells. For each nonzero Fourier mode with wavenumber magnitude k, the solver evolves surface height η and surface velocity potential φ according to
+The simulator uses a local linear wave model with empirical hull forcing. Each wetted triangle deposits normal volume flux and a speed-dependent pressure head. The flux includes rotation about the CG and motion relative to the water. A submerged panel contributes less as its depth increases. The source is spread over long facets and filtered over adjacent grid cells. For each nonzero Fourier mode with wavenumber magnitude k, the solver evolves surface height η and surface velocity potential φ according to
 
 ```text
-dη/dt = k φ + q
+D = k tanh(k h) for a finite depth h, or k in deep water
+dη/dt = D φ + q
 dφ/dt = −g η − p/ρ
-ω² = g k
+ω² = g D
 ```
 
 Here q is the distributed volume flux per unit surface area and p is the running pressure estimate. At each 1/60 s step, the solver advances the previous panel sources and the wave modes, then samples the resulting field for drive loads and the next hull calculation. The surface gradient of φ gives horizontal velocity. The vertical velocity excludes the direct contribution of q. The normal view and X-ray use the same height array as the force calculation. The pressure mesh interpolates the waterline between vertices, so coarse meshes can miss local peaks.
 
 Bow run-up adds an empirical contribution to q from the advancing waterline edges. Each edge contributes according to its transverse span, the incident speed, the velocity head normal to the waterline and a draft-based limit. The solver moves water ahead of the contact and out toward both shoulders. Each deposit has an equal withdrawal slightly aft before numerical limits are applied. The resulting waves propagate on the same grid and feed back into hull loads. Foam follows the raised shoulders and spray comes from the wet edges. Neither effect adds another force.
 
-The 128 × 128 grid uses a cell size of max(length / 30, beam / 11, 0.015 m). Aster 12 has 0.40 m cells and a 51.2 m patch. The patch follows the boat in whole-cell increments. Waves remain in world coordinates during turns and can affect the vessel again while in range. Damping and an absorbing edge remove energy. The model discards waves outside the patch. It limits source impulses, height and water velocity for stability. Pressure coefficients, damping and limits are estimates. This model does not resolve overturning waves, propeller jets, seabed or bank effects, or long-range wake wash.
+For a grid of N × N cells, automatic spacing is max(length / 30, beam / 11, 0.015 m) × 128 / N, with a minimum of 2 cm for N above 256. Manual spacing is at least 2.4 × max(length, beam) / N so the boat fits within the absorbing boundary. Aster 12 uses 0.20 m cells at N = 256 and 0.40 m cells at N = 128. Both grids cover a 51.2 m square. The patch follows the boat in whole-cell increments. Waves remain in world coordinates during turns and can affect the vessel again while in range. Damping and an absorbing edge remove energy. The model discards waves outside the patch. It limits source impulses, height and water velocity for stability. Pressure coefficients, damping and limits are estimates. With sandbanks enabled the solver uses one depth for the spectral patch, damps the wake toward shore, limits wave elevation to 35% of local depth and excludes dry cells and disconnected pools. It omits overturning waves, resolved propeller flows and long-range wake wash.
 
 ### Controlled Aster 12 trial
 
@@ -311,7 +403,7 @@ The repeatable test in `tests/interaction.test.js` starts a level Aster 12 in st
 | Hull interaction | Speed (kn) | Bow-up pitch | Bow wave (m) | Generated crest (m) | Generated trough (m) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Off | 24.038 | 1.532° | 0.000 | 0.000 | 0.000 |
-| On | 21.394 | 3.604° | +0.382 | +0.387 | −0.411 |
+| On (256 × 256) | 21.180 | 3.688° | +0.423 | +0.426 | −0.426 |
 
 The run demonstrates feedback into hull motion. These figures are internal checks and have no experimental calibration.
 
@@ -343,10 +435,21 @@ npm run build
 npm test
 ```
 
+Run `npm run build -- --sandbanks` to produce **Keel-15-Islands.html** with the boat already travelling across the lagoon. The standard **Keel.html** opens on the Atlantic trial. Starting it with `#sandbanks` in the URL selects the same lagoon view.
+
+Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
+
 The optional browser tests use a locally installed Chromium executable and a simulated gamepad. Set CHROME to the executable path before running these commands.
 
 ```sh
 npm run browser
+node tests/resolution.mjs
+node tests/resolution-large.mjs
+node tests/jet-roll.mjs
+node tests/optics.mjs
+node tests/sandbanks.mjs
+node tests/grounding.mjs
+node tests/volumetric-spray.mjs
 node tests/atmosphere.mjs
 node tests/weather.mjs
 node tests/sky.mjs

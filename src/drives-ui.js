@@ -65,6 +65,7 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       return;
     }
     const plate = d.type==='ducktail', electric=d.type==='electric', jet=d.type==='jet';
+    if(jet)d.roll??=0;
     const mount = `<div class="grid3">${['x','y','z'].map(k=>number(d,k,k.toUpperCase()+' (m)',0.01,-posLimit,posLimit)).join('')}</div>`;
     const rating = number(d,'thrust','Max thrust (N)',100,0,1e9);
     const steering = number(d,'steer','Steer limit (°)',1,0,65);
@@ -78,6 +79,16 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       </select></div>
       ${mount}
       <p>+X starboard · +Y above keel · +Z aft of midships</p>
+      ${jet?`<div class="field">
+        <div class="split">
+          <label for="jetRoll">Installation roll (°)</label>
+          <input type="number" id="jetRoll" data-num="roll" min="-180" max="180" step="0.1"
+            value="${Number(d.roll)}" aria-describedby="rollHint" style="width:82px">
+        </div>
+        <label class="slider"><input type="range" aria-label="Installation roll" aria-describedby="rollHint"
+          data-slider="roll" min="-180" max="180" step="0.1" value="${Number(d.roll)}"></label>
+        <p id="rollHint">Viewed from astern, positive roll tilts the top of the jet toward port. Mirror reverses the angle.</p>
+      </div>`:''}
       ${plate ?
         `<div class="grid2">${number(d,'width','Width (m)',0.01,0.01,posLimit)}${number(d,'chord','Chord (m)',0.01,0.01,posLimit)}</div>${slider(d,'trim','Plate angle',-30,45,0.1)}` :
         `<div class="grid2">${rating}${electric?heading:steering}</div>
@@ -108,7 +119,11 @@ export function drivesEditor({boat,body,items,drives,notify}) {
     updateName();
     get('[data-current]').onchange = e => { index=Number(e.target.value); render(); };
     get('[data-enable]').onchange = e => { d.enabled=e.target.checked; };
-    get('[data-copy]').onclick = () => insert({...d,x:-d.x},d.x!==0);
+    get('[data-copy]').onclick = () => {
+      const mirrored=d.x!==0,copy={...d,x:-d.x};
+      if(jet&&mirrored)copy.roll=-d.roll;
+      insert(copy,mirrored);
+    };
     get('[data-remove]').onclick = () => {
       items.splice(index,1);
       index = Math.max(0,Math.min(index,items.length-1));
@@ -123,6 +138,11 @@ export function drivesEditor({boat,body,items,drives,notify}) {
           if(key==='width'||key==='chord') drives.rebuild(items,boat);
           if(key==='x')updateName();
           if(key==='heading') hint();
+          if(key==='roll'){
+            const range=get('[data-slider="roll"]');
+            range.value=d.roll;
+            range.oninput();
+          }
         }
         input.value=d[key];
       };
@@ -132,7 +152,8 @@ export function drivesEditor({boat,body,items,drives,notify}) {
       const key=input.dataset.slider;
       const paint = () => {
         const val=input.valueAsNumber;
-        input.previousElementSibling.querySelector('output').textContent=val.toFixed(1)+(key==='bucket'?'%':'°');
+        if(key==='roll')get('[data-num="roll"]').value=val;
+        else input.previousElementSibling.querySelector('output').textContent=val.toFixed(1)+(key==='bucket'?'%':'°');
         input.style.setProperty('--val',100*(val-input.min)/(input.max-input.min)+'%');
       };
       input.oninput = () => {

@@ -35,6 +35,7 @@ test('Breaking crests retain foam over time, pause without fading, then release 
 test('All colour and texture controls preserve Gerstner elevations, particle velocities and X-ray waterline settings',t=>{
   const ocean=new Ocean(new Scene());
   t.after(()=>ocean.dispose());
+  ocean.set({seabed:'deep'});
   ocean.time=2.7;
   const before=Array.from({length:50},(_,i)=>ocean.sample(27*Math.sin(i),i*.7,{}));
   const terms=ocean.harmonics.slice();
@@ -82,12 +83,12 @@ test('The actual ocean receives wake displacement, normals and foam and releases
 test('Distant wave visibility and lagoon colour leave the physical surface and mesh unchanged',t=>{
   const sea=new Ocean(new Scene());
   t.after(()=>sea.dispose());
-  sea.set({wave:1.5,wind:7,period:8,waterColor:'atlantic',reach:0});
+  sea.set({wave:1.5,wind:7,period:8,seabed:'sand',waterColor:'atlantic',reach:0});
   sea.time=4.2;
   const surface=()=>Array.from({length:101},(_,i)=>sea.sample(i*7.7,-i*.23,{}));
   const before=surface(),base=sea.harmonics.slice();
   const geometry=sea.water.geometry,points=geometry.attributes.position.array.slice();
-  assert.equal(geometry.index.count/3,165888);
+  assert.equal(geometry.index.count/3,2*448**2);
   for(const reach of [0,1,2]){
     sea.set({waterColor:'lagoon',reach});
     assert.equal(sea.uniforms.shallows.value,1);
@@ -100,4 +101,35 @@ test('Distant wave visibility and lagoon colour leave the physical surface and m
   sea.set({wave:0,wind:0});
   assert.equal(sea.uniforms.spectrumGain.value.length(),0);
   assert.deepEqual(sea.sample(480,29,{}),{h:0,vx:0,vy:0,vz:0});
+});
+
+test('Live resolution switches preserve the horizon, pressure field and shader bindings',t=>{
+  const sea=new Ocean(new Scene()),wake=new Wake();
+  const mat=sea.water.material,u=mat.uniforms;
+  const response=sea.interaction.height;
+  t.after(()=>{wake.dispose();sea.dispose()});
+  for(const [waterResolution,n,pitch,spectrum,cut,trail] of [
+    ['high',448,.08,256,640,528],
+    ['standard',288,.16,128,384,352],
+    ['ultra',576,.05,256,896,704],
+    ['high',448,.08,256,640,528]
+  ]){
+    sea.setResolution({waterResolution});
+    wake.update(0,{},sea,{});
+    const geo=sea.water.geometry,pos=geo.attributes.position;
+    const centre=n*(n+2)/2;
+    assert.equal(geo.index.count,6*n*n);
+    assert.ok(Math.abs(pos.getX(centre+1)-pitch)<1e-6);
+    assert.ok(Math.abs(pos.getZ(centre+n+1)-pitch)<1e-6);
+    assert.ok(pos.getX(n)>7000&&pos.getZ(0)<-7000);
+    assert.equal(sea.water.material,mat);
+    for(const id of ['swellMap','windMap','capillaryMap','crestMap']){
+      assert.equal(u[id].value.image.width,spectrum);
+    }
+    assert.equal(u.hullMask.value.image.width,cut);
+    assert.equal(u.trailMask.value.image.width,trail);
+    assert.equal(u.responseMap.value.image.data,response);
+    sea.setResolution({waterResolution});
+    assert.equal(geo,sea.water.geometry);
+  }
 });

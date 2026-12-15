@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><title>Keel 11 · Boat simulator</title><style>/*STYLES*/</style></head>
+<meta name="color-scheme" content="dark"><title>Keel 15 · Boat simulator</title><style>/*STYLES*/</style></head>
 <body>
 <div id="stage"><canvas id="scene" aria-label="Boat simulation. Drag to orbit, scroll to zoom."></canvas>
 <div id="fade"></div></div>
 <header>
- <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">11</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
+ <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">15</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
  <div id="transport" class="row">
  <button id="restart" class="icon" title="Reset run (R)" aria-label="Reset"><i data-i="RotateCcw"></i></button>
  <button class="icon" id="play" title="Pause (Space)" aria-label="Pause"><i data-i="Pause"></i></button>
@@ -30,12 +30,18 @@
  <button id="camera" class="float" aria-label="Camera views" aria-expanded="false"><span id="compactCam">Views</span><i data-i="Video"></i><span id="cameraName">Orbit camera</span><span id="cameraDepth" hidden></span><i data-i="ChevronDown"></i></button>
  <button id="xray" class="float"><i data-i="ScanLine"></i><span>X-ray</span></button><button id="full" class="float icon" title="Fullscreen" aria-label="Fullscreen"><i data-i="Maximize"></i></button></div>
 </section>
-<section id="wakeReadout" class="float" hidden aria-label="Hull-generated waves">
+<div id="waterReadouts">
+ <section id="groundReadout" class="float" hidden aria-label="Water depth and grounding">
+  <div id="bedStatus"><b id="groundState" role="status">Afloat</b><span id="groundLoad" aria-label="Ground load" hidden></span></div>
+  <div id="bedNums"><span>Depth<b id="groundDepth" aria-label="Water depth at CG">—</b></span><span>Clearance<b id="groundClearance" aria-label="Minimum under-keel clearance">—</b></span></div>
+ </section>
+ <section id="wakeReadout" class="float" hidden aria-label="Hull-generated waves">
   <div id="wakeNums"><span>Depression<b id="troughValue">0.00 m</b></span><button id="quickBow" aria-label="Toggle bow camera" title="Bow view" aria-pressed="false"><span>Bow wave <i data-i="Video"></i></span><b id="crestValue">0.00 m</b></button></div>
   <div id="profile"><canvas width="440" height="90" id="wakeGraph"></canvas><div><span>Bow</span><span>Stern</span><span>Aft</span></div></div>
   <div id="loadLine"><span>Bow slam · 1 s peak</span><strong id="bowPeak">0.0 kN</strong></div>
   <div id="demoHint">Demo · Reset to start at rest</div>
  </section>
+</div>
 <nav class="float" id="rail" aria-label="Vessel and simulation editors"></nav>
 <aside id="panel" class="float" hidden><div class="ph"><h2 id="panelTitle"></h2><button class="icon" id="close" aria-label="Close panel"><i data-i="X"></i></button></div><div id="editor"></div></aside>
 <div id="hud">

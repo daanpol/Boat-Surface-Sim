@@ -1,64 +1,132 @@
-Keel 11 verification
+Keel 15 verification
 
 Test platform
   Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2
   C++17 reference adapter compiled with g++
 
 Automated suite
-  148 core tests passed with npm test. Node also counts the empty
-  weather audio test module as a pass when CHROME is unset.
-  150 passed, 0 failed, 0 skipped with CHROME set for offline audio
-    10 rigid-body, hydrostatics and hydrodynamics
-    15 propulsion, immersion, steering symmetry, torque and energy
-     8 import, transformation and geometry
-     7 wave and surface sampling
-     7 atmospheric optics, aerosol extinction, solar angles and fog
-     5 rain, lightning, sound delay, replay and unchanged sea samples
-     3 spectral tile statistics, dispersion and temporal continuity
-     4 crest history, display settings, distance detail and shader integration
-     6 colour targets, format selection, motion reprojection and shutter timing
-     4 hull voxel coverage, transforms, colour and model data
-     2 camera framing checks for the bow and deepest running trough
-     2 bow camera tracking, framing, orbit and water clearance
-     5 flyby placement, framing, pause, reversal, shot cadence and clearance
-     2 underwater positioning, panning and waterline crossing
-     8 hull radiation, pressure coupling, velocity and surface readback
-     5 bow-wave flux, speed, heading, contact gating and gauge locality
-     3 waterline cutout and mask handling
-     2 wake contact, turn history and decay
-    13 bow contact, impact energy, wedge speed, mist and spray motion
-     5 crest position, grid curvature, wind, pause and spray visibility
-     8 drive discharge, immersion, direction, wake foam, reset and capacity
-     4 engine response, jet buckets, electric drives and impact capture
-     9 wind loads, projected silhouettes, relative flow and oblique wind
-     7 grip, yaw damping, bow impact history, drift and turning trials
-     4 integrated, mass and draft calculations
+  224 passed, 0 failed, 0 skipped with KEEL_LARGE_GRID=1 and CHROME set.
+  The tests cover the six-axis hull, geometry and import, propulsion and
+  grip, aerodynamics, hydrostatics, cameras, audio, sky, lighting, water,
+  spray and their interaction. Selected checks follow.
+
+  * tests/fft-large.test.js and tests/spectral-large.test.js check the
+    two-channel inverse transforms and all three spectral grids up to
+    4096². tests/hull-grid.test.js checks spacing, regridding and the
+    dispersion and damping of an oblique wave through 4096². A standalone
+    4096² wake step took about four seconds on the test CPU. This is a
+    single measurement, not a real-time performance guarantee.
+  * tests/wake-worker.test.js compares the seven worker fields with the
+    synchronous solver byte for byte after two 1024² steps with changing
+    hull position and depth. It checks buffer reuse and texture binding.
+  * tests/mesh-large.test.js checks the six mesh counts, near spacing,
+    horizon and live replacement. tests/wake-csv.test.js checks that a
+    chunked export reaches the last point on the largest grid.
+  * tests/wake-resolution.test.js compares the 128 and 256 grids over a
+    fixed area. Aster spacing changes from 40 to 20 cm. For one 2.48 m
+    test mode, off-grid RMS height error dropped from 4.56 to 1.18 mm.
+    The suite checks short waves and transfer of an active wake.
+  * tests/spectral.test.js exercises both Fourier grid sizes and their
+    dispersion, slope and phase relationships. tests/water.test.js checks
+    that all three meshes keep a horizon beyond 7 km and that changing
+    graphics resources preserves pressure data and material bindings.
+  * tests/jet-roll.test.js checks the force vector, torque, outlet,
+    selection arrow, bucket clearance, intake position, spray direction
+    and water re-entry. Opposing 15 degree installations at 30 degrees of
+    helm produced 2,366.9 N m of roll moment at pump height with zero net
+    vertical thrust in the fully immersed static test.
+
+  * tests/shallows.test.js checks finite-depth dispersion, energy flux,
+    phase continuity, reset, local height limits and external grid behaviour.
+  * tests/radiation-depth.test.js checks depth-limited wake propagation,
+    masking of islands and continuity in the original deep-water case.
+  * tests/grounding.test.js checks a 24 t pontoon with a 0.75 m draft in
+    fresh water. A 0.5 m shelf supports the missing 8 t of displacement.
+    Checks include refloating with a rising tide, static and sliding
+    friction, directional stopping distance, a ridge under a large face,
+    an appendage strike, relative flow, squat and resistance.
+  * tests/appendages.test.js checks the transition from skeg contact to
+    positive clearance under trim, gear changes, a blocked jet intake
+    and the elevation of all seven repeating islands.
+  * tests/spray-flight.test.js and tests/mist-field.test.js cover spray
+    breakup, drag-driven separation, 3D optical density and the near
+    and distant limits of the crest mist field.
 
 Optional native reference adapter
   2 passed, 0 failed, 0 skipped with KEEL_REFERENCE set
 
 Browser verification
+
+  tests/resolution-large.mjs with KEEL_TEST_4096=1 verified 2,000,000
+  drawn triangles, three populated 4096² spectra and the 4096² physical
+  wake texture at 2 cm spacing. Aster 12 completed two steps and recycled
+  the worker buffers. The same run exercised defaults, live overrides,
+  hull coverage limits, reset, save/load, old files and invalid inputs.
+
+  tests/browser.mjs exercised the compressed offline STEP reader, OBJ,
+  embedded project files and controls. tests/live.mjs loaded all 13
+  examples. The earlier Keel 14 measurements below used 25 scripts.
+  Framebuffer counts are
+  single-run observations on SwiftShader. They can vary with GPU, browser,
+  cached textures and startup timing.
+
+  tests/resolution.mjs measured 165,888, 401,408 and 663,552 triangles
+  on Standard, High and Ultra. The spectral textures had 128, 256 and
+  256 samples per side respectively. Visual changes preserved every byte
+  in the paused wake CSV. The finer solver generated 4,077 odd-index
+  samples differing from a midpoint by more than 0.1 mm. Both grid sizes
+  retained an active wake when resampled. The script checks rendering,
+  persistence, compatibility with existing projects.
+
+  tests/jet-roll.mjs checks editing by slider and number, the 15 degree
+  demo, mirrored and duplicated units, project round trip and validation.
+  With the same steering input, the centred drive yaw moment fell from
+  30,261.72 N m at zero roll to less than 0.03 N m at either 90 degree
+  installation angle. Pitch changed in opposite directions.
+
+  tests/volumetric-spray.mjs checks actual sampler3D draws, isolating
+  bow spray and twin jets. It checks the render area at each setting,
+  paused and restored images, zero intensity, X-ray and saved settings.
+
+  tests/grounding.mjs recorded 11.7 kn and 8.11 m clearance at the start
+  of the beach trial. The first grounded HUD frame showed 7.4 kn, 1.46 m
+  depth at the CG and zero clearance. The peak reaction captured in the
+  exported sample window was 15.19 kN. Pausing preserved contact.
+  Reset returned to zero speed with positive clearance. Project loading
+  respected both explicit island settings and the default for older files.
+
+  tests/optics.mjs runs the actual shader code in WebGL 2. Ten Fresnel
+  samples agreed with an independent angular formulation to within
+  0.00003. Five ray tests agreed within 3 cm with a millimetre-step
+  search, including tile crossings and an underwater channel side.
+  tests/sandbanks.mjs changed 114,406 of 126,768 samples when toggling
+  the seabed in Overhead and 73,838 just below the surface. Mean absolute
+  RGB difference from deep water fell from 44.57 to 7.47 at 12 m bank
+  depth and to 8.82 at 25% clarity. In open water, changing IOR from
+  1.300 to 1.400 changed 66,538 pixels. Paused repeats, restored settings
+  and X-ray each had zero differences. The test also checks project
+  round trips, legacy defaults and rejection of an invalid IOR.
   tests/atmosphere.mjs checks the Sun shafts preset and the independent
   haze, density, height and light controls. The shaft control changed
-  42,463 of 126,768 samples. With a clear sky, at night and in X-ray
+  43,371 of 126,768 samples. With a clear sky, at night and in X-ray
   it changed zero. Restoring settings reproduced the original image.
   tests/weather.mjs checks Dry, Drizzle, Rain and Thunderstorm, paused
   weather, X-ray, project save and reload and defaults in legacy projects.
   At the same simulation time, returning to the same rain rate reproduced
   every pixel. Changing rain from 0 to 100 mm/h in X-ray changed none.
-  During the first lightning strike 113,003 of 126,768 samples rose by
+  During the first lightning strike 112,929 of 126,768 samples rose by
   more than 15 blue-channel levels. Pausing held the flash unchanged.
   With CHROME set, tests/weather-audio.test.js renders eight seconds of
   stereo sound. It checks drizzle, heavy rain, submerged filtering,
   thunder, independent volume, pause and mute.
   tests/spindrift.mjs isolates the Storm preset with both boat spray
-  controls at zero. At 100% crest spray, 37,397 of 133,440 pixels
-  brightened by over three levels, including 16,400 in the outer quarters.
-  That rose to 48,850 at 200%. Returning to zero restored the same paused
+  controls at zero. At 100% crest spray, 58,985 of 133,440 pixels
+  brightened by over three levels, including 30,515 in the outer quarters.
+  That rose to 73,100 at 200%. Returning to zero restored the same paused
   frame. X-ray, zero wind in high waves and Flat gave identical frames
   with crest spray at both 0% and 200%.
   tests/sky.mjs compares cloud detail and coverage, clear sky, AgX,
-  Neutral, Off and exposure. Mean display luma was 112, 142 and 171
+  Neutral, Off and exposure. Mean display luma was 111, 140 and 169
   at -1, 0 and +1 EV in the test scene. It also checks X-ray, paused
   frames, project saving, restored settings and older files.
   tests/sound.mjs uses an AnalyserNode to sample the actual stereo mix at
@@ -67,10 +135,8 @@ Browser verification
   switching from sterndrives to jets. With CHROME set, tests/sound.test.js
   adds a separate eight-second offline stereo render to check the engine,
   underwater filtering, a hull impact and fades to silence.
-  tests/motion.mjs queries the actual framebuffer during the ocean draw.
-  Chromium reported four floating-point channels with 32 bits each.
-  Comparing the same input frame at 200% versus 0% shutter, 36,562 of
-  160,256 sampled pixels changed by more than two green-channel levels.
+  tests/motion.mjs observed RGBA32F during the ocean draw. With blur
+  enabled, 52,496 of 160,256 samples changed by over two green levels.
   The test also covers presets, camera cuts, pause, single-step, X-ray,
   saving a project and applying defaults to a pre-8 project.
   tests/precision.mjs hides selected WebGL extensions in two browser
@@ -83,21 +149,17 @@ Browser verification
   waterline coordinates and project save and reload.
   tests/loads.mjs checks the Head seas button, paused spray comparison,
   independent wind, air coefficients, grip, telemetry, trial CSV, saved
-  sound and spray levels and older files. The paused comparison brightened 7,942 out
+  sound and spray levels and older files. The paused comparison brightened 8,932 out
   of 82,500 sampled pixels when the spray control rose from 0% to 200%.
   tests/steer-editor.mjs checks keyboard turns under power and in neutral,
   leg area and span, zero area, signed forces, CSV, save and legacy loading.
-  tests/ripples.mjs compares a real WebGL frame with and without the new
-  wave layer. The ocean always used 165,888 triangles. The full scene
-  triangle count was unchanged. All 16,384 exported wake samples matched
-  byte for byte. Of 31,464 sampled pixels, 26,220 changed during animation,
-  with no changes in the zero-gain control. Paused frames were identical.
-  tests/horizon.mjs uses a separate colour mask to select fragments by
-  actual camera distance. Changing Distant waves from 0% to 100% in Swell
-  changed 4,731 of 5,752 samples at 120-260 m and 1,749 of 2,682 samples
-  at 260-620 m. The sum of horizontal green-channel contrast increased
-  by 12% and 85% respectively. Returning the slider to zero restored
-  the test pixels. These are framebuffer comparisons for one viewpoint.
+  tests/ripples.mjs compares a real WebGL frame with and without the
+  animated ripple layer. The High ocean uses 401,408 triangles with
+  either setting. All 65,536 exported wake samples matched byte for byte.
+  tests/horizon.mjs uses an independent mask to isolate surface pixels.
+  Wave detail changed 4,946 of 5,701 samples at 120-260 m and 1,931 of
+  2,758 at 260-620 m. Horizontal green-channel contrast increased by
+  13% and 131% respectively. The restored image was stable in both bands.
   tests/illumination.mjs isolates the boat silhouette, checks ambient
   occlusion and indirect light independently, verifies that the same
   settings restore the same paused frame, then checks saved projects
@@ -106,8 +168,8 @@ Browser verification
   whitecap strength, presets, saved settings and older projects.
   tests/bow-render.mjs counts the spray particles submitted to WebGL at rest,
   at speed and in head seas. With bow spray hidden, the controlled trial
-  submitted 589 sterndrive particles, then 2,209 in the separate jet demo.
-  Hiding and restoring the jets while paused produced 0 and 2,209.
+  submitted 595 sterndrive particles, then 2,214 in the separate jet demo.
+  Hiding and restoring the jets while paused produced 0 and 2,214.
   The bucket redirected the stream and switching to neutral left zero
   airborne drive particles after 4.2 simulated seconds. The test also
   checks pause, X-ray and reset behaviour.
@@ -115,7 +177,7 @@ Browser verification
   and mouse and touch selection across 12 desktop and mobile layouts.
   tests/interaction.mjs checks the opening wake by comparing actual WebGL
   pixels with the contours on and off at the same instant. The test recorded
-  a +0.29 m bow wave and -0.52 m local trough at the first controlled frame.
+  a +0.44 m bow wave and -0.54 m local trough at the first controlled frame.
   It also checks the bow gauge shortcut, calm equilibrium, running
   wake, overhead map, signed extrema, grid velocities, CSV output, paused
   X-ray, reset, disabled state, legacy and saved projects.
@@ -123,23 +185,23 @@ Browser verification
   zoom, gamepad movement, crossing the surface, the air and underwater passes,
   X-ray view restoration, cycling all ten cameras, the bow and stern cameras and
   paused and running flybys.
-  tests/live.mjs uses the real browser animation clock and all eleven examples.
+  tests/live.mjs uses the real browser animation clock and all thirteen examples.
 
 Controlled simulation at t = 10.0 s
   Aster 12, 8500 kg, twin stern drives, no waves or wind, full command.
   Off    24.038 kn     1.532 degrees bow up     no generated waves
-  On     21.394 kn     3.604 degrees bow up     bow wave +0.382 m
-         global crest +0.387 m, global trough -0.411 m
+  On     21.180 kn     3.688 degrees bow up     bow wave +0.423 m
+         global crest +0.426 m, global trough -0.426 m
   The test also checks force and moment changes at an identical hull pose.
   These numbers are regression results for the model. They do not measure
   real vessel performance.
 
 Turning trials
   Calm water, hull interaction on, air loads off. Full starboard helm
-  after 10 s at 100% command changed heading by 22.99 degrees in 2 s.
-  After 15 s, speed was 18.19 kn and yaw rate was 11.90 degrees/s.
-  In a separate run, a switch to neutral from an 18.5 kn approach and
-  full starboard helm changed heading by 5.59 degrees in 2 s.
+  after 10 s at 100% command changed heading by 23.54 degrees in 2 s.
+  After 15 s, speed was 18.29 kn and yaw rate was 11.83 degrees/s.
+  In a separate run, a switch to neutral from a 17.64 kn approach and
+  full starboard helm changed heading by 4.21 degrees in 2 s.
   Run node --test tests/lateral.test.js for the complete readings.
 
 Research checks

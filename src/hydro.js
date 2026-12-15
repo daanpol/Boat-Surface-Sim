@@ -7,6 +7,7 @@
  * keeping the pressure and torque sums independent of the distance sailed.
  * Mesh winding must be outward. Wave velocity is measured in world axes.
  */
+import {prepareBottom, depthLoads} from './grounding.js';
 import { Vector3, Quaternion } from 'three';
 
 const G = 9.80665;
@@ -247,6 +248,11 @@ export class Hydro {
     s.wetted+=A;
 
     const x=sx/3, y=sy/3, z=sz/3;
+    if(this.hasBed&&n.y<0){
+      const projection=-A*n.y;
+      this._waterplane+=projection;
+      this._wpX+=x*projection;this._wpZ+=z*projection;
+    }
     const w=this.omega;
     const vx=this.v.x+w.y*z-w.z*y-(a.vx+b.vx+c.vx)/3;
     const vy=this.v.y+w.z*x-w.x*z-(a.vy+b.vy+c.vy)/3;
@@ -376,6 +382,7 @@ export class Hydro {
     const p=this.pos, sample=this._wave, r=this._r, s=this.stats;
     s.draft=s.wetted=s.buoyancy=s.friction=s.pressure=s.slamming=0;
     s.sideArea=s.gripN=s.gripYaw=this._flowX=this._flowZ=0;
+    this._waterplane=this._wpX=this._wpZ=0;
     this._bowLoad=this._bowWork=0;
     this._hits.length=0;
     const fwd=this._heading.set(0,0,-1).applyQuaternion(this.q);
@@ -440,6 +447,7 @@ export class Hydro {
         c.slamN=face.impulse/this._mainDt;
       }
     }
+    if(this.hasBed)depthLoads(this,sea,dt);
     s.dragScale=scale;
     s.volume=s.buoyancy/(this.rho*G);
     s.waterlineLength=Math.max(0,this._maxZ-this._minZ);
@@ -459,6 +467,8 @@ export class Hydro {
 
   inspect(sea=calm) {
     // Diagnostic sampling does not advance the slamming history.
+    prepareBottom(this,sea,0);
+    if(this.hasBed)this.bottom.scan(this,sea,this.appendages,false);
     return this._evaluate(sea,0,null);
   }
 
@@ -473,11 +483,15 @@ export class Hydro {
     this._impactStep++;
     this.stats.bowImpactN=this.stats.bowImpulse=this._bowEnergy=0;
     this._radiation=sea.interaction;
-    this._radiation?.advance(dt,this);
+    prepareBottom(this,sea,dt);
+    this._radiation?.advance(dt,this,sea);
+    let impulse=0;
     // Sample propeller and intake immersion on this step's water surface.
     // Resolve controls once, even when a light hull needs several substeps.
     if(typeof external==='function')external=external();
-    const count=Math.ceil(dt/this._maxDt);
+    // Bound the transverse distance swept through a 1 m terrain cell.
+    const travel=this.hasBed?(this.v.length()+this.omega.length()*this.length*.6)*dt:0;
+    const count=Math.max(Math.ceil(dt/this._maxDt),Math.min(480,Math.ceil(travel/.28)));
     const h=dt/count;
     for (let i=0;i<count;i++) {
       // Drift then kick (symplectic Euler). Preserve world angular momentum
@@ -489,10 +503,19 @@ export class Hydro {
       this._angularVelocity(L,this._midQ,this._midW);
       this.q.copy(rotate(this.q,this._midW,h,this._midQ));
       this._angularVelocity(L,this.q,this.omega);
+      if(this.hasBed)this.bottom.scan(this,sea,this.appendages,true);
       this._evaluate(sea,h,external);
       this.v.addScaledVector(this.force,h/this.mass);
       L.addScaledVector(this.torque,h);
       this._angularVelocity(L,this.q,this.omega);
+      if(this.hasBed)impulse+=this.bottom.solve(this,h);
+    }
+    if(this.hasBed){
+      this.stats.groundN=impulse/dt;
+      if(impulse>0){
+        this.stats.clearance=0;
+        this.stats.grounded=true;
+      }
     }
     this.stats.bowImpactPower=this._bowEnergy/dt;
     this._impactTime+=dt;
