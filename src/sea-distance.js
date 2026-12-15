@@ -35,8 +35,33 @@ vec2 windGradient(vec2 grad,vec2 shear){
   return grad;
 }`;
 
+// A compact displacement of the outer grid towards the camera, with
+// independent X and Z radii. For normalised distance r, the derivative
+// is 1-gain*(1-r^4)*(1-9r^4) and stays positive. The patch joins its
+// unchanged neighbours with zero displacement and unit derivative.
+export const gridShader=String.raw`
+uniform vec4 gridFocus,pitchLaw;
+uniform vec2 gridWeight;
+varying float meshPitch;
+vec2 waterGrid(vec3 grid,out float pitch){
+  pitch=grid.y;
+  if(max(gridWeight.x,gridWeight.y)==0.)return grid.xz;
+  vec2 offset=gridFocus.xy-grid.xz;
+  vec2 r=min(abs(offset)*gridFocus.zw,vec2(1.));
+  vec2 r4=(r*r)*(r*r);
+  vec2 taper=gridWeight*(1.-r4);
+  vec2 step0=max(vec2(pitchLaw.x),max(
+    pitchLaw.x+pitchLaw.y*(abs(grid.xz)-pitchLaw.z),
+    pitchLaw.w+.21*abs(grid.xz)));
+  vec2 steps=step0*(1.-taper*(1.-9.*r4));
+  pitch=max(steps.x,steps.y);
+  return grid.xz+offset*taper*(1.-r4);
+}`;
+
 export const distantSurface=harmonics=>String.raw`
 uniform float waveReach, chop;
+uniform float maxWaveK;
+varying float meshPitch;
 uniform vec4 harmonics[${harmonics}],hostRect;
 uniform vec2 orbital[${harmonics}];
 uniform int waveCount;
@@ -47,8 +72,9 @@ float resolvePhase(vec2 k,vec2 dx,vec2 dy) {
   return 1.-smoothstep(.72,3.06,max(rad.x,rad.y));
 }
 void windBand(inout vec3 w,vec2 uv,vec2 dx,vec2 dy,vec2 k,float rate,float a,float offset) {
-  float t=dot(k,uv)-time*rate+offset;
   float weight=resolvePhase(k,dx,dy)*a;
+  if(weight==0.)return;
+  float t=dot(k,uv)-time*rate+offset;
   // Bound harmonics concentrate energy near the lip and broaden the
   // trough. Attenuate the second harmonic before it becomes subpixel.
   float c=cos(t),s=sin(t);
@@ -61,14 +87,20 @@ vec3 windSea(vec2 uv,vec2 dx,vec2 dy) {
   return w;
 }
 vec4 resolveSwell(vec2 uv,vec2 dx,vec2 dy){
+  // Use the interpolated result while both the grid and the pixel resolve
+  // even the shortest wave. Blend in reconstruction before either aliases.
+  float span=max(meshPitch,max(length(dx),length(dy)))*maxWaveK;
+  float restore=smoothstep(.22,.62,span);
+  if(restore==0. || swellGain==0.)return resolvedSwell;
   vec2 grad=vec2(0.);
   vec3 jac=vec3(1.,0.,1.);
   float eta=0.;
   for(int i=0;i<${harmonics};i++){
     if(i>=waveCount)break;
     vec4 k=harmonics[i];
-    float theta=dot(uv,k.xy)+k.w;
     float a=k.z*resolvePhase(k.xy,dx,dy);
+    if(a==0.)continue;
+    float theta=dot(uv,k.xy)+k.w;
     float h=a*cos(theta);
     eta+=h;
     grad-=k.xy*(a*sin(theta));
@@ -77,7 +109,7 @@ vec4 resolveSwell(vec2 uv,vec2 dx,vec2 dy){
   }
   float J=max(.08,jac.x*jac.z-jac.y*jac.y);
   grad=mat2(jac.z,-jac.y,-jac.y,jac.x)*grad/J;
-  return vec4(grad,1.-J,eta)*swellGain;
+  return mix(resolvedSwell,vec4(grad,1.-J,eta)*swellGain,restore);
 }
 // Large-scale variation in open-water scattering. The bottom has its
 // own stationary height field, separate from the wind-driven spectrum.

@@ -89,7 +89,7 @@ const drives=new Drives(group);
 let env={...defaults},boat,body,aero,items,paused=false,rate=1,elapsed=0,acc=0,queued=0,active='',tickUI,night=false;
 const dt=1/60;
 let contours=false,returnMode=0;
-let bowReturn=0,previousCamera=0,previousPanel='',previousView=null,lastFrame=0,lastPanel=0,initialHour=env.hour;
+let troughReturn=null,bowReturn=0,previousCamera=0,previousPanel='',previousView=null,lastFrame=0,lastPanel=0,initialHour=env.hour;
 const panels=[
   ['vessel','Vessel','Ship','Mass & centre of gravity'],
   ['drives','Drives','Fan','Propulsion & trim'],
@@ -279,6 +279,8 @@ for(const [id,title,ico,full] of panels){
   btn.onclick=()=>panel(active===id?'':id);$('rail').append(btn);
 }
 function view(mode){
+  troughReturn=null;
+  $('quickTrough').setAttribute('aria-pressed','false');
   if(mode===6&&pilot.mode!==6)returnMode=pilot.mode;
   if(mode===8&&pilot.mode!==8)bowReturn=pilot.mode;
   pilot.view(mode);$('cameraName').textContent=views[mode];
@@ -371,7 +373,7 @@ function help(){
   showDialog('Controls',`<div class="row">${icon('Gamepad2')}<p>${pilot.connected?'Standard controller connected':'Connect an Xbox controller and press a button to activate it.'}</p></div>
   <div class="helpgrid"><h3>Action</h3><h3>Keyboard</h3><h3>Xbox</h3>${rows.map(([a,b,c])=>'<span>'+a+'</span><div>'+b+'</div><div>'+c+'</div>').join('')}</div>
   <p>W and S work while held. T holds the current throttle. B deploys the reverse bucket on waterjets. Reverse also deploys it automatically. Lateral thrust needs a transverse electric thruster.</p>
-  <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
+  <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Select it for a close view astern. Toggle Wake off to see the same surface without contours. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
   <p>For a spray test, select Waves → Head seas while underway, then Bow view. Choose Stern view to inspect a drive or open the Waterjet demo in the vessel menu. Storm strips spray from wave crests. The three spray sliders affect visibility only. Data shows impact loads, wind forces and sideslip.</p>
   <p>Tap Enable sound or press a control key. Options has separate volume controls for engines, water and wind. Pause silences the simulator.</p>
   <p>Orbit can cross the waterline. Underwater stays submerged. Drag vertically to change depth and horizontally to circle the boat. Right-drag or slide two fingers to pan. I and K move toward bow and stern. J and L move toward port and starboard.</p>
@@ -413,6 +415,23 @@ $('conditions').onclick=()=>panel(active==='waves'?'':'waves');
 $('xray').onclick=toggleXray;$('full').onclick=()=>action('full');$('close').onclick=()=>panel('');
 $('flyby').onclick=toggleFlyby;
 $('quickBow').onclick=()=>{pop.hidden=true;view(pilot.mode===8?bowReturn:8)};
+$('quickTrough').onclick=()=>{
+  pop.hidden=true;
+  if(troughReturn){
+    const {mode,angles,bow,flyby}=troughReturn;
+    view(mode);
+    bowReturn=bow;returnMode=flyby;
+    Object.assign(pilot,angles);
+    return;
+  }
+  // Inspect the actual surface behind the transom. Keep the camera when
+  // toggling contours off, so the two views can be compared while paused.
+  const {mode,pitch,yaw,distance,panX,panY,panZ}=pilot;
+  view(9);
+  troughReturn={mode,angles:{pitch,yaw,distance,panX,panY,panZ},bow:bowReturn,flyby:returnMode};
+  pilot.pitch=.50;pilot.yaw=.74;pilot.distance=.49;
+  $('quickTrough').setAttribute('aria-pressed','true');
+};
 $('wakeView').onclick=toggleContours;
 new MutationObserver(()=>$('camera').setAttribute('aria-expanded',String(!pop.hidden&&pop.dataset.anchor==='camera')))
   .observe(pop,{attributes:true,attributeFilter:['hidden','data-anchor']});
@@ -518,7 +537,7 @@ function frame(now){
   let depth;
   cine.begin(renderer,camera,displayState);
   try{
-    land.update(camera.position,sea.uniforms.islandsOn.value&&!env.xray);
+    land.update(camera.position,sea.uniforms.islandsOn.value&&!env.xray,sea.uniforms);
     land.temporal=false;
     clouds.update(env,elapsed,now);
     spray.draw(sea,cine.size.y,env.xray,env.sprayGain);

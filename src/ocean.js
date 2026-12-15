@@ -11,7 +11,7 @@ import {foamTexture,CrestHistory} from './foam.js';
 import {HullWaves} from './interaction.js';
 import {WaterCutout} from './cutout.js';
 import {waterFragment} from './water-light.js';
-import {spectralDomain} from './sea-distance.js';
+import {spectralDomain,gridShader} from './sea-distance.js';
 import {waterProfile} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 
@@ -110,7 +110,32 @@ function oceanPatch({segments:N,triangles,pitch,inner,transition,growth}) {
   const geo=new THREE.BufferGeometry();
   geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
   geo.setIndex(new THREE.BufferAttribute(idx,1));
+  // In each geometric progression the next step is linear in position.
+  // Store the two line equations so the shader can recover the separate
+  // X and Z pitches when the camera redistributes the outer cells.
+  const last=inner+transition;
+  geo.userData.pitchLaw=new THREE.Vector4(pitch,growth-1,coords[inner-1],
+    coords[last+1]-1.21*coords[last]);
   return geo;
+}
+
+// Keep the dense centre on the boat. For an offset, low camera place a
+// second focus just inside the visible water in front of the lens. Fade
+// out for high aerial views, and never move the outer horizon boundary.
+function focusGrid(u,origin,eye) {
+  const gain=u.gridWeight.value;
+  gain.set(0,0);
+  if(!eye||u.inspectMode.value||u.hostRect.value.z>0.)return;
+  const x=eye.x-origin.x,z=eye.z-origin.z,range=Math.hypot(x,z);
+  const core=Math.max(u.hullZone.value.w+.25,u.pitchLaw.value.z+.5,
+    Math.min(15,.26*u.responseRect.value.z*u.responseRect.value.w));
+  if(range<core||range>=1600)return;
+  const elevation=Math.abs(eye.y)/range;
+  const weight=.91*(1-smoothstep(elevation,.15,.8))*(1-smoothstep(range,600,1600));
+  const f=1-Math.min(.28,1.35*elevation);
+  const rx=Math.max(.1,f*Math.abs(x)-core),rz=Math.max(.1,f*Math.abs(z)-core);
+  u.gridFocus.value.set(f*x,f*z,1/rx,1/rz);
+  gain.set(weight*smoothstep(rx,1,13),weight*smoothstep(rz,1,13));
 }
 
 // Periodic, band-limited normal detail. These are short capillary ripples
@@ -272,20 +297,31 @@ uniform sampler2D responseMap;
 varying vec3 world, waveN;
 varying vec4 reprojection, cameraClip;
 uniform mat4 mirrorVP;
+${gridShader}
 void main() {
-  vec2 p=position.xz+modelMatrix[3].xz;
+  vec2 p=waterGrid(position,meshPitch)+modelMatrix[3].xz;
   materialXZ=p;
   float eta=0.;
   waterSpeed=0.;
   vec2 slope=vec2(0.), offset=vec2(0.);
   vec3 jac=vec3(1.,0.,1.);
-  for(int i=0; i<${MAX_WAVES}; i++) {
-    if(i>=waveCount)break;
+  // Evaluate the lowest frequencies first. The four optional long waves
+  // follow the local sea in storage. Both groups are sorted by frequency,
+  // so we can stop once a whole band lies beyond the mesh cutoff.
+  float filterPitch=max(0.,meshPitch-.16);
+  for(int j=0; j<${MAX_WAVES}; j++) {
+    if(j>=waveCount)break;
+    int i=j+${BINS.length};
+    if(i>=waveCount)i-=waveCount;
     vec4 k=harmonics[i];
+    float freq=length(k.xy);
+    float span=freq*filterPitch;
+    if(span>=2.7)break;
+    if(k.z==0.)continue;
     float theta=dot(p,k.xy)+k.w;
-    float amplitude=k.z*(1.-smoothstep(.72,2.7,length(k.xy)*max(0.,position.y-.16)));
+    float amplitude=k.z*(1.-smoothstep(.72,2.7,span));
     float c=amplitude*cos(theta), s=amplitude*sin(theta);
-    vec2 d=normalize(k.xy);
+    vec2 d=k.xy/freq;
     eta+=c;
     waterSpeed+=orbital[i].y*s;
     slope-=k.xy*s;
@@ -326,7 +362,7 @@ void main() {
       compression*=1.-blend;
     }
   }
-  if(!inspectMode && hostRect.z==0. && spectrumGain.x>0.){
+  if(!inspectMode && hostRect.z==0. && spectrumGain.x>0. && meshPitch<2.3){
     // Retain the exact load surface within the hull footprint. Outside it,
     // a low-pass portion of the two larger bands also moves the silhouette.
     float fade=smoothstep(hullZone.z,hullZone.w,length(p-hullZone.xy));
@@ -334,10 +370,10 @@ void main() {
     w=windDomain(w).xy;
     float texels=float(textureSize(swellMap,0).x);
     vec2 origin=vec2(.5*(1./texels-1./128.));
-    float a=textureLod(swellMap,w/41.+origin,max(0.,log2(position.y*texels/41.))).b-128./255.;
-    float b=textureLod(windMap,w/8.3+origin,max(0.,log2(position.y*texels/8.3))).b-128./255.;
-    eta+=swellGain*fade*(a*.5125*spectrumGain.x*(1.-smoothstep(.5,2.3,position.y))
-        + b*.10375*spectrumGain.y*(1.-smoothstep(.16,.42,position.y)));
+    float a=textureLod(swellMap,w/41.+origin,max(0.,log2(meshPitch*texels/41.))).b-128./255.;
+    float b=meshPitch<.42?textureLod(windMap,w/8.3+origin,max(0.,log2(meshPitch*texels/8.3))).b-128./255.:0.;
+    eta+=swellGain*fade*(a*.5125*spectrumGain.x*(1.-smoothstep(.5,2.3,meshPitch))
+        + b*.10375*spectrumGain.y*(1.-smoothstep(.16,.42,meshPitch)));
   }
   // Sample the same height correction as Ocean.sample, including X-ray.
   hullWave=vec3(0.);
@@ -408,7 +444,7 @@ export class Ocean {
     this.scene=scene;
     this.time=0;
     this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,
-      ...opticsDefaults,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
+      ...opticsDefaults,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
     this.components=[];
@@ -444,6 +480,7 @@ export class Ocean {
       sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),
+      causticGain:U(1),crossRipples:U(1),shoreFoam:U(1),peakPeriod:U(4.7),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
       orbital:U(this.orbital),waveCount:U(0),localHs:U(0),islandsOn:U(false),
@@ -454,6 +491,7 @@ export class Ocean {
       bankMap:U(null),lensActivity:U(0),bankDepth:U(0),extinction:U(new THREE.Vector3()),waterIOR:U(0),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),attenuation:U(new THREE.Vector3()),
       capStrength:U(1),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
+      pitchLaw:U(null),gridFocus:U(new THREE.Vector4()),gridWeight:U(new THREE.Vector2()),maxWaveK:U(0),
       underMap:U(null),underDepth:U(null),cameraRange:U(new THREE.Vector2()),underOn:U(false),
       responseRect:U(this.interaction.rect),responseMap:U(this.interaction.map),responseScale:U(1),
       hullRect:U(this.cutout.rect),hullMask:U(this.cutout.texture),
@@ -470,6 +508,7 @@ export class Ocean {
       vertexShader:oceanVertex,fragmentShader:oceanFragment,
       side:THREE.DoubleSide, lights:true, toneMapped:false, forceSinglePass:true
     }));
+    this.uniforms.pitchLaw.value=this.water.geometry.userData.pitchLaw;
     this.water.receiveShadow=true; this.water.frustumCulled=false;
     scene.add(this.water,this.sky);
     this.reflectionCam=new THREE.PerspectiveCamera();
@@ -520,6 +559,7 @@ export class Ocean {
     if(geometry){
       this.water.geometry.dispose();
       this.water.geometry=geometry;
+      u.pitchLaw.value=geometry.userData.pitchLaw;
     }
     if(cutout){
       this.cutout.dispose();
@@ -550,7 +590,7 @@ export class Ocean {
 
   set(settings) {
     const s=this.conditions, u=this.uniforms;
-    const seaChanged=!this.components.length || ['wind','direction','wave','period','steepness','choppiness']
+    const seaChanged=!this.components.length || ['wind','direction','wave','period','steepness','choppiness','spread']
        .some(k=>k in settings && settings[k]!==s[k]);
     const spectrumChanged=seaChanged||('swell' in settings&&settings.swell!==s.swell);
     this.setResolution(settings);
@@ -586,6 +626,10 @@ export class Ocean {
     u.seaTint.value.x+=.018*Math.max(0,haze);
     if(u.shallows.value)u.bankMap.value??=bankTexture();
     u.capStrength.value=clamp(s.whitecaps,0,2);
+    u.peakPeriod.value=s.period;
+    u.causticGain.value=clamp(s.causticGain,0,2);
+    u.crossRipples.value=clamp(s.crossRipples,0,2);
+    u.shoreFoam.value=clamp(s.shoreFoam,0,2);
     // RMS slope grows with local wind and chop. A swell on a windless
     // surface has very little capillary activity.
     const breeze=1-Math.exp(-.205*s.wind);
@@ -605,7 +649,8 @@ export class Ocean {
       return;
     }
     const angle=s.direction*Math.PI/180;
-    const spread=.58+.69*clamp(s.wind/15,0,1);
+    const fan=clamp(s.spread,0,2);
+    const spread=fan*(.58+.69*clamp(s.wind/15,0,1));
     const peak=TAU/Math.max(.4,s.period);
     // Tilt the spectrum toward short crossing waves without rephasing the
     // swell. The 50% setting gives the original weights. Normalization below
@@ -632,7 +677,7 @@ export class Ocean {
       const gain=relative*Math.sqrt(variance/LONG_VARIANCE);
       for(const [ratio,offset,phase,weight] of LONG_BINS){
         const omega=longPeak*ratio,k=omega*omega/G;
-        const bearing=angle+offset*Math.PI/180;
+        const bearing=angle+offset*fan*Math.PI/180;
         const dx=Math.sin(bearing),dz=-Math.cos(bearing);
         const a=gain*weight,shift=prior[this.components.length]?.shift??0;
         this.components.push({a,dx,dz,k,kx:k*dx,kz:k*dz,omega,initial:phase*TAU,shift});
@@ -724,6 +769,7 @@ export class Ocean {
     });
     this.chop=Math.min(clamp(s.steepness,0,1),.85/Math.max(1.e-9,steepSum));
     u.chop.value=this.chop;
+    u.maxWaveK.value=this.components[BINS.length-1].k;
     this.lastTime=NaN;
   }
 
@@ -994,6 +1040,7 @@ export class Ocean {
     if(camera?.position)u.cloudEye.value.copy(camera.position);
     const extent=boat ? Math.hypot(.5*boat.length+Math.abs(boat.cg[2]),.5*boat.beam+Math.abs(boat.cg[0])):6;
     u.hullZone.value.set(p.x,p.z,extent,extent+Math.max(4,extent*.72));
+    focusGrid(u,this.water.position,camera?.position);
     u.eyeDepth.value=0;
     if(renderer&&!this.conditions.xray){
       const eye=camera.position;

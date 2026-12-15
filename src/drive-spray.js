@@ -17,7 +17,7 @@ export function streamSpeed(jet,thrust,advance,rho,scale){
 
 export class DriveSpray extends SprayPool{
   constructor(scene){
-    super(scene,'Drive spray',capacity,true);
+    super(scene,'Drive spray',capacity,8);
     this.sources=[];
     this.foam=Array.from({length:patches},()=>({}));
     this.reset();
@@ -65,6 +65,28 @@ export class DriveSpray extends SprayPool{
     const {point:p,velocity:v,axis:a,right:r,water:w,scale,jet,speed,reverse,power}=s;
     const root=Math.sqrt(scale);
     const pulse=.98+.065*Math.sin(24*this.time+index*2)+.052*Math.sin(43*this.time+index);
+    // Resolve the forward pump core or the top of the propeller wash.
+    // Buckets divert the rest into the existing split, atomised plumes.
+    const load=power*(1-reverse);
+    const row=load>.05&&this.film.emit(index,(jet?.35:.20)*root,scale);
+    if(row)for(let j=0;j<row.length;j++){
+      const d=row[j],u=2*j/(row.length-1)-1;
+      const aft=s.reach,side=u*scale*(jet?.136:.22);
+      const ripples=Math.sin(27*this.time+index*2+u*6);
+      const along=speed*(jet?.876:.73)*(1-.085*u*u);
+      const cross=speed*u*(jet?.091:.24);
+      const lift=speed*(jet?.424-.13*u*u:.275-.10*u*u)*(.44+.56*power)
+        *(.66+.34*s.exposure)*pulse*(1+.043*ripples);
+      d.x=p.x+a.x*aft+r.x*side;
+      d.z=p.z+a.z*aft+r.z*side;
+      d.waterY=w.h;
+      d.y=Math.max(w.h,p.y+(jet?a.y*aft+r.y*side:0))+.026*scale;
+      d.vx=v.x+a.x*along+r.x*cross+s.up.x*lift;
+      d.vz=v.z+a.z*along+r.z*cross+s.up.z*lift;
+      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-11:.3)*root,11*root);
+      d.drag=(jet?.34:.73)/root;
+      d.alpha=smoothstep(load,.045,.78)*(jet?.84:.68);
+    }
     for(let i=0;i<n;i++){
       const d=this.particles[this.count++];
       const back=this.random()<reverse;
@@ -161,7 +183,7 @@ export class DriveSpray extends SprayPool{
   step(dt,body,sea,drives,env){
     if(!(dt>0))return;
     this.time+=dt;
-    if(this.count)this._advance(dt,sea,env);
+    this._advance(dt,sea,env);
     while(this.used&&this.time-this.foam[(this.next+patches-this.used)%patches].time>=foamLife)this.used--;
     this.jetIntensity=this.sternIntensity=0;
     let rate=0;

@@ -1,8 +1,12 @@
-# Keel 16 · Boat simulator
+# Keel 17 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
+
+**Inspect the hull wake.** The launch runs with hull interaction enabled. Select **Wake → Depression** for a close view of the trough astern. Toggle **Wake** off to keep that camera and hide the measurement overlay. The moving surface, forces and wake remain active. To switch back, turn on **Wake** and select **Depression** again.
+
+**Change the ocean.** Use **Waves → Directional spread** to line up the swell or make waves cross. Scroll to **Surface detail** to change the pattern of reflections, foam at the beach and sunlight on the sand. All four sliders start at 100%. For the impact view, select **Wake → Bow wave** and then **Waves → Head seas · Spray test**. For a jet plume use **Aster 12 → Waterjet demo**. Both views combine droplets, sheets and volumetric mist.
 
 **The demo starts in the island channel.** Seven palm-covered islands share the sandbank map. Use **Islands → View nearest island** to turn the camera toward land from anywhere, including open water. This enables the lagoon seabed if needed and keeps the boat in place. **Start in island channel** resets the trial and its data, keeping your vessel edits. **Open ocean** removes the islands and seabed.
 
@@ -52,11 +56,11 @@ Open **Keel.html** in a desktop browser with WebGL 2 and hardware acceleration. 
 
 **To check coasting steering**, press N while underway and hold D. Watch heading increase as the stern moves to port. In **Drives**, the submerged leg can generate side force even when thrust reads zero. In **Waves → Surface detail**, vary **Animated wave detail** while paused to compare reflections at the same instant.
 
-**To see an impact**, tap **Bow wave**, then choose **Waves → Head seas · Spray test** and close the editor. Watch the one-second peak next to the wake graph. Toggle **Wake** to remove the overlay. Change **Bow spray** from 0% to 200% to compare the same paused view. The default is 100%.
+**To see an impact**, select **Bow view** in the camera menu, then choose **Waves → Head seas · Spray test** and close the editor. Watch the one-second peak next to the wake graph. Toggle **Wake** to remove the overlay. Change **Bow spray** from 0% to 200% to compare the same paused view. The default is 100%.
 
 **Aster 12 starts underway.** The opening demo has twin sterndrives at 53% throttle. It starts at 8 m/s and advances two seconds before the first rendered frame so the bow wave and stern depression are visible immediately. Use **Reset** or R to start at rest. W, S, either controller trigger or the touch throttle takes over from the demo. N selects neutral. Imports and saved projects still load paused at rest.
 
-**Flyby** and **Wake** have dedicated buttons at the top. Tap **Flyby** or press G to watch the pass and repeat to return. **Wake** shows signed 0.10 m contours on the moving surface. Blue marks the depression and orange marks raised water. Toggle Wake off for plain water with the same physical movement. **Depression** gives the deepest drop in the grid. **Bow wave** gives the local rise near the forward waterline. Select the Bow wave reading to switch to a close view of the bow. The small graph follows the centreline from the bow to one hull length aft of the stern. It scales automatically and can miss peaks away from the centreline. The live readout is hidden while editing.
+**Flyby** and **Wake** have dedicated buttons at the top. Tap **Flyby** or press G to watch the pass and repeat to return. **Wake** shows signed 0.10 m contours on the moving surface. Blue marks the depression and orange marks raised water. Toggle Wake off for plain water with the same physical movement. **Depression** gives the deepest drop anywhere in the grid. The shortcut frames the transom and the wake behind it, so a detached trough can be outside the close-up. **Bow wave** gives the local rise near the forward waterline. Select the Bow wave reading to switch to a close view of the bow. The small graph follows the centreline from the bow to one hull length aft of the stern. It scales automatically and can miss peaks away from the centreline. The live readout is hidden while editing.
 
 Hold W for forward power and A or D to steer. Release W to coast. Drag to orbit and scroll to zoom. Use the camera menu or press C to switch views, including Bow view, Stern view, Underwater and Flyby. V opens the X-ray waterline view, Space pauses, and R restarts the trial. The left toolbar opens the design editors.
 
@@ -186,6 +190,10 @@ Select **Stern view** in the camera menu on any vessel. Drag to orbit around the
 
 Each enabled sterndrive emits a low fan that responds to propeller immersion, trim and steering. A running waterjet throws an arcing stream with a thinner mist layer. The reverse bucket splits the intercepted fraction out to the sides. A working pump can still produce spray at the bucket position for zero net thrust. A dry intake, a disabled drive or zero power stops new emissions. Wind carries the lighter droplets farther off course. Falling water adds patches of foam to the wake.
 
+### Spray sheets and particles
+
+At fresh impacts, nine positions on each side of the wetted bow feed short-lived sheets. Adjacent rows form a surface only while they stay close and retain water contact at emission. Gaps open as the water tears apart. The first eight drive positions can also emit a connected fan. All drives retain their particle and mist effects where applicable. Individual drops and the connected surface move through the air under wind, drag and gravity. The mist field fills the spray plume between the visible drops. These visual layers do not add another force to the vessel.
+
 ### Volumetric vessel spray
 
 The particle simulation supplies positions, velocity, age and optical weights to separate 3D fields for the bow, drives and near-camera wave crests. Each field follows the live spray in world space. A second trajectory for finer droplets responds more quickly to wind. The mist consumes no additional random numbers, so changing quality leaves the underlying trial reproducible. Heavy droplets and tearing ribbons stay visible within the volume.
@@ -271,6 +279,10 @@ Use the **Flyby** button at the top or press G. The camera follows the boat as i
 
 ## Water, sky and instruments
 
+The design draws on Jamie Marland’s [ocean overview](https://jamesmarland.co.uk/portfolio/stylised-ocean-shader/), [Gerstner wave loop](https://jamesmarland.co.uk/portfolio/stylised-ocean-shader/gerstner-waves/), [camera-dependent level of detail](https://jamesmarland.co.uk/portfolio/stylised-ocean-shader/realtime/) and [water details](https://jamesmarland.co.uk/portfolio/stylised-ocean-shader/water-details/). KEEL implements these ideas in WebGL alongside its own spectral waves, pressure hull and local wave solver.
+
+**Waves → Directional spread** changes the bearings in both the local sea and the long swell. At 0% the Gerstner components share one travel bearing. At 100% they keep their original spread, including wind-dependent variation. At 200% each original angular offset doubles. This preserves the target deep-water variance and component periods while changing how individual waves hit the boat.
+
 The built-in surface uses 16 directional Gerstner components and up to four longer swell components with dispersion appropriate to the selected bottom. Significant height sets the target variance. Peak period sets the dominant wavelength. The steepness limit keeps horizontal displacement invertible. Bearings are clockwise from north and describe where waves and air travel. Wind speed affects higher harmonic weights and surface roughness. Clear **Wind follows wave direction** to set a separate wind bearing. A northbound boat experiences a headwind at 180°. Zero ambient wind still leaves aerodynamic drag on a moving vessel. Switch off **Air resistance & wind loads** to disable those forces. Significant wave height and period can be selected independently of wind.
 
 **Waves → Long swell** ranges from 0% to 200%. At 100%, about 30% of the deep-water variance goes into four longer waves with different bearings and phases. At 0% only the original 16 components remain. The combined spectrum is normalised to the requested significant height. The long waves affect displacement, water velocity and hull forces. The surface remains flat when significant height is zero. External height grids supply their own local surface.
@@ -316,9 +328,18 @@ Switching off hull interaction clears the local wave field. The boat still respo
 | Distant waves | From 0% to 200%. Recovers swell between coarse mesh vertices and shows distant wind waves. Atmospheric haze is controlled separately in Lighting. Zero keeps the base swell and the normal distance filtering. |
 | Animated wave detail | From 0% to 200%. Wind and swell excite small moving facets. Zoom in to see reflections move in real time. At zero wind and zero wave height this layer is still. |
 | Wind ripples | From 0% to 150%. Controls the separate spectral detail layers. Zero leaves the Gerstner waves and the independently adjustable animated detail. |
+| Cross ripples | From 0% to 200%. Blends additional directions and drift rates into the spectral normals. At zero the original wind ripples remain. |
+| Shore foam | From 0% to 200%. Controls the coverage of breaking water where a wave meets the sloping beach. |
+| Seabed caustics | From 0% to 200%. Changes the sunlight focused on the sand. Requires a visible seabed, moving water and daylight. |
 | Whitecaps | From 0% to 200%. Changes the amount of foam on compressed crests. The boat can still produce wake foam and spray with whitecaps disabled. |
 
+The dense centre of the water mesh stays around the vessel so camera movement leaves the indentation intact. Outside it, the renderer moves extra samples toward low cameras and flyby viewpoints within the same triangle budget. When the mesh resolves the waves, the renderer reuses interpolated height, compression and slope. The wave loop skips components too small for the current sample without renumbering the rest. The surviving waves keep their phase.
+
 At a distance, the shader evaluates up to 20 incident Gerstner phases again at the visible water point, subtracts the part already present in the mesh and restores the missing slope, compression and shading height. The correction fades in from 23 to 119 m and stays off with an external height grid. Twelve additional directional wind components with wavelengths from 7.6 to 109 m supply small visual variations in the wave groups. Filtering accounts for how much each phase changes over one pixel. Haze eventually blends the sea into the horizon. The shader does not change buoyancy, waterline measurements or mesh size.
+
+The 8.3 m and 41 m spectral bands each supply four directions of surface detail. A gradual overlap shifts emphasis from one band to the other. The shader rotates each slope back into a common frame and normalises the combined energy. It then tilts the fine detail onto the large wave face. These extra samples affect reflection, refraction and highlight width.
+
+An exterior distance field follows the clipped waterline, including the space between pontoons. Foam forms where the hull produces an active shoulder. In the trough, the renderer reduces foam and direct reflection to reveal the depression. Offshore whitecaps follow crest compression. Near shore, actual water depth and bottom slope control the width of the moving foam band.
 
 The wind waves use filtered second harmonics to sharpen crests and broaden troughs. Large sets vary across the ocean. The lee of a steep wave shelters fine ripples. Grazing light passes through thin crests and troughs reflect less of the sky. Fresh foam builds on the advancing face, breaks into open patches and stretches downwind. The independent wake mask retains the propeller wash and turn history.
 
@@ -327,6 +348,8 @@ The wind waves use filtered second harmonics to sharpen crests and broaden troug
 The renderer uses [Snell’s law and the two dielectric Fresnel equations](https://www.pbr-book.org/3ed-2018/Reflection_Models/Specular_Reflection_and_Transmission) on the local wave normal. At IOR 1.339 the interface reflects about 2.1% of unpolarised light at normal incidence. Reflection grows toward grazing angles. Below water the same calculation with the indices reversed gives total internal reflection outside the viewing cone. The default is a single representative value. Keel does not vary it with wavelength, temperature or salinity. See [Quan and Fry, 1995](https://doi.org/10.1364/AO.34.003477).
 
 A repeating 512 m square height field combines 13 m of offshore relief with a separate elevation channel for the islands. Above water, each visible wave point launches a refracted ray toward the bed. The underwater camera tests the same relief against the actual scene depth. A submerged ray can intersect the side of a bank before reaching the hull. The renderer projects the waterline shadow in the refracted sun direction and animates the caustic patterns over stationary sand ripples and darker patches.
+
+Caustics come from a precomputed texture of refracted rays. Two moving projections at different scales follow the seabed in world coordinates. Sun angle, depth, bottom slope, cloud cover and the hull shadow affect their visibility. Sand near the waterline darkens and gains a reflective film as the incoming wave phases change. This swash approximation does not erode the bed or add a new grounding force.
 
 Light loses red, green and blue at different rates on the path from the surface to the sand and again on the return to the viewer. Keel uses illustrative RGB coefficients and approximates the caustics and light scattered in the water. For the distinction between bottom and water-column contributions see [Lee et al., 1998](https://www.faculty.umb.edu/zhongping.lee/Files/Lee_1998_sh1.pdf). The bathymetry is synthetic. X-ray hides the islands and seabed while retaining the depth-dependent physics.
 
@@ -459,7 +482,7 @@ npm run build
 npm test
 ```
 
-Both **Keel.html** and the named **Keel-16-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps and 0% long swell for reference trials.
+Both **Keel.html** and the named **Keel-17-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps and 0% long swell for reference trials.
 
 Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
 
@@ -469,6 +492,7 @@ The optional browser tests use a locally installed Chromium executable and a sim
 npm run browser
 node tests/graphics.mjs
 node tests/island-demo.mjs
+node tests/coastal.mjs
 node tests/resolution.mjs
 node tests/resolution-large.mjs
 node tests/jet-roll.mjs

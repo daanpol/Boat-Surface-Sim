@@ -51,7 +51,7 @@ const wakeGLSL=/* glsl */`
       float bubbles=clamp(wakeCell.g*(.53+.8*rafts.b+1.05*(films.b-.5)),0.,1.);
       vec3 lightWake=(.048+.952*day)*vec3(1.,1.-.20*dusk,1.-.38*dusk)*(.55+.45*shadow);
       vec3 blueWake=lightWake*vec3(.034,.32,.366);
-      vec3 whiteWake=lightWake*vec3(.79,.92,.97)*(.58+.26*beads.a+.32*films.r+.26*rims);
+      vec3 whiteWake=lightWake*vec3(.79,.92,.97)*(.58+.26*beads.r+.32*films.r+.26*rims);
       color=mix(color,blueWake,.57*bubbles);
       color=mix(color,whiteWake,min(.96,.85*foam+.13*density));
     }

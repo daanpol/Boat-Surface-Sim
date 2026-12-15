@@ -26,7 +26,7 @@ export const resolutionDefaults={
 };
 const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
   haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0};
-const surfaceDefaults={blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
+const surfaceDefaults={crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
 export const defaults={...graphicsDefaults,swell:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...audioDefaults,...lightingDefaults,...resolutionDefaults};
@@ -90,6 +90,8 @@ export async function importProject(file){
     !Array.isArray(items)||!items.every(valid)||!Object.keys(defaults).every(k=>typeof env[k]===typeof defaults[k]&&(typeof env[k]!=='number'||Number.isFinite(env[k])))||
     ![...cloudList.map(v=>v[0]),'clear'].includes(env.cloud))throw Error('Incomplete or incompatible project.');
   if(env.wave<0||env.wave>8||env.period<1||env.period>20||env.wind<0||env.wind>40||env.steepness<0||env.steepness>1||env.choppiness<0||env.choppiness>1||env.hour<0||env.hour>=24)throw Error('Invalid sea settings.');
+  if(['crossRipples','shoreFoam','causticGain','spread'].some(key=>env[key]<0||env[key]>2))
+    throw Error('Invalid ocean surface setting.');
   if(env.microWaves<0||env.microWaves>2||!waterColors.some(([id])=>id===env.waterColor)||env.whitecaps<0||env.whitecaps>2||env.detail<0||env.detail>1.5)
     throw Error('Invalid water appearance settings.');
   if(!seabeds.some(([id])=>id===env.seabed)||env.bankDepth<.1||env.bankDepth>12||

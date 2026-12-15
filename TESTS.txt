@@ -1,3 +1,36 @@
+Keel 17 verification
+
+Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    252 tests passed with no failures or skips. Both native C++ relay
+    tests passed. New coverage includes spectral spread, camera mesh
+    focus, Gerstner vertex samples, spray sheets, waterline proximity,
+    wet sand, caustic illumination and unchanged surface kinematics.
+  * tests/coastal.mjs checked an unmodified launch. Aster 12 generated
+    a -0.544 m trough and +0.433 m crest with the overlay hidden. All
+    65,536 surface and velocity samples were identical when changing
+    the contour overlay, cross ripples, shore foam or caustics. Spread
+    changed incident heights. The test exercises the Depression shortcut,
+    checks project round trips and rejects invalid settings.
+  * tests/volumetric-spray.mjs checked particles alone, then the three
+    volume budgets. On a 405 x 243 sample, particles and sheets changed
+    10,332 pixels in Bow view and 10,530 in the twin waterjet demo.
+    High mist changed another 4,592 and 5,482 pixels compared with Off.
+    Repeated and restored paused frames matched exactly in both views.
+    Both spray controls at zero and X-ray each suppressed the volume.
+  * tests/sky.mjs verified exact restoration of the paused Stern view.
+    tests/optics.mjs checked 10 Fresnel cases and five seabed ray paths.
+    Sandbanks, underwater, horizon, visibility, graphics, interaction,
+    sea controls and island demo browser checks passed.
+  * The maximum-grid Chromium check exercised 2,000,000 triangles, three
+    4096 x 4096 spectral textures and the 4096 x 4096 hull grid at 2 cm.
+
+These measurements check this demonstration and the rendering pipeline.
+They do not establish full-scale vessel loads or predict GPU frame rate.
+
+Earlier release results follow for reference.
+
 Keel 16 verification
 
 Linux, Node.js 24.24.0, Three.js r180, Chromium with software WebGL 2

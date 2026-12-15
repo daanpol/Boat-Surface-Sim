@@ -95,7 +95,12 @@ void main(){
     vec4 billows=noise3(.32*q);
     float detail=boundary(q+.20*(billows.rgb-.5),0.,quality>0);
     detail+=.19*cell(billows)+.10*(billows.r-.5);
-    float local=k*clamp(.89+10.2*detail,.025,2.4)*smoothstep(.055,.54,t);
+    // Keep separated droplets legible inside the cloud. Larger
+    // eddies open gaps through the thick core rather than producing a
+    // uniformly opaque streamer. The finer lobes erode its boundaries.
+    float clump=cell(noise3(q*.61+.024*(billows.brg-.5)));
+    float breakup=smoothstep(-.095,.115,clump+.63*detail);
+    float local=k*(.15+1.19*breakup)*clamp(.61+8.8*detail,.035,1.8)*smoothstep(.055,.54,t);
     // Compact plumes resolve their optical path to the sun live. The
     // wider lobes include radiance from neighbouring droplets.
     float tau=.049*k+.16*density(p+.126*keyDir)+.29*density(p+.346*keyDir);
@@ -103,7 +108,8 @@ void main(){
     if(quality==2)tau+=1.02*density(p+1.57*keyDir);
     #include <cloudlab_multiple>
     float openSky=exp(-.19*tau);
-    vec3 light=direct*(.74*min(phase,6.)*exp(-tau)+multiple)+ambient*(.17+.71*openSky);
+    vec3 light=direct*(.54*min(phase,4.2)*exp(-tau)+.77*multiple)
+      +ambient*(.13+.59*openSky);
     float w=T*(1.-exp(-local*ds));
     sum+=w*light;
     T-=w;

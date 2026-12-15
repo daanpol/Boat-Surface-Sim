@@ -1,3 +1,4 @@
+import {surfaceDetail} from './surface-detail.js';
 import {bankGLSL} from './sandbanks.js';
 import {rainWater} from './weather.js';
 import {distantSurface,spectralDomain} from './sea-distance.js';
@@ -34,6 +35,7 @@ ${waveletShader}
 ${spectralDomain}
 ${distantSurface(harmonics)}
 ${rainWater}
+${surfaceDetail}
 
 float gridLines(vec2 p,float width) {
   vec2 delta=max(fwidth(p),vec2(.0001));
@@ -117,14 +119,17 @@ void main(){
   }else{
     // A closed displacement shell excludes free-surface pixels inside it.
     float beachDepth=10.;
-    if(islandsOn){
-      beachDepth=world.y-islandY(textureLod(bankMap,bedUV(world.xz),0.).a);
-      if(beachDepth<=0.)discard;
+    if(shallows>0.){
+      beachDepth=world.y-bedY(world.xz);
     }
-    if(hullRect.z>0. && texture2D(hullMask,(world.xz-hullRect.xy)*hullRect.z+.5).r>.65) discard;
+    vec2 shell=vec2(0.);
+    if(hullRect.z>0.){
+      vec2 uv=(world.xz-hullRect.xy)*hullRect.z+.5;
+      if(max(abs(uv.x-.5),abs(uv.y-.5))<.5) shell=textureLod(hullMask,uv,0.).rg;
+    }
     // Wind and capillary waves propagate through the material coordinates
     // of the longer swells. Use a separate, deliberately incommensurate
-    // period for each octave. None of the three wave fields are scrolled.
+    // period for each octave. Keep the primary FFT phases unshifted.
     vec2 axis=vec2(-windDir.y,windDir.x);
     vec2 windP=vec2(dot(materialXZ,windDir),dot(materialXZ,axis));
     vec4 domain=windDomain(windP);
@@ -174,7 +179,16 @@ void main(){
     vec2 fineCross=sampleSeaBand(capillaryMap,twist*high+.41+origin,l2,twist*reach/1.57,split).rg;
     vec2 capillaries=fine.rg+.63*mat2(.785,-.62,.62,.785)*fineCross;
     capillaries=windGradient(capillaries,domain.zw);
-    vec2 ripples=windGradient(waves.rg*gain.x+crossSea.rg*gain.y,domain.zw)+capillaries*gain.z;
+    // A broad overlap keeps both ripple fields phase-continuous through
+    // the transition. Filter individual taps over their own pixel footprint.
+    float fade=smoothstep(9.,68.,dist);
+    float driftTime=time*(.013+.0012*min(wind,25.));
+    float crossGain=crossRipples*smoothstep(.0,.12,gain.x+gain.y);
+    vec2 small=crossBand(windMap,crossSea.rg,middle,origin,l1,
+       crossGain*(1.-fade)*(1.-smoothstep(.15,.43,pixel)),driftTime);
+    vec2 large=crossBand(swellMap,waves.rg,p/41.,origin,l0,
+       crossGain*(.47+.53*fade)*(1.-smoothstep(.68,2.4,pixel)),.43*driftTime);
+    vec2 ripples=windGradient(large*gain.x+small*gain.y,domain.zw)+capillaries*gain.z;
     // Carry the energy of lost short waves in larger, resolved groups.
     float seaway=clamp(.65*gain.x+.23*sqrt(waveHeight),0.,1.17);
     vec3 groups=vec3(0.);
@@ -223,7 +237,17 @@ void main(){
     }
     float entrained=0.;
     /* KEEL_WAKE_NORMAL */
-    vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
+    float contact=hullFroth(shell.g,hullWave.y,hullWave.x,pixel);
+    entrained=max(entrained,contact);
+    vec3 n=facetNormal(baseSlope,slope-baseSlope);
+    // Transfer subpixel slope variance into specular width. Derivatives
+    // are evaluated before the surface splits into the air/water paths.
+    vec3 normalDX=dFdx(n),normalDY=dFdy(n);
+    float specWidth=min(.074,.21*sqrt(dot(normalDX,normalDX)+dot(normalDY,normalDY)));
+    // Finish the derivative quad before removing dry pixels. Otherwise
+    // adjacent fragments can read undefined slopes along the beach or
+    // hull, causing tiny changes even when simulation time is frozen.
+    if(shell.r>.65 || (islandsOn&&beachDepth<=0.))discard;
     if(eyeDepth>0.){
       // Below water the interface normal points towards the eye. Beyond
       // Snell's window only the reflected underwater scene is visible.
@@ -294,7 +318,10 @@ void main(){
     // edges of crests, including at a low viewing angle.
     float ridge=smoothstep(.33,.96,peak)*smoothstep(.008,.33,squeeze+.085);
     float sheen=(.22+.78*sunThrough)*highSun*(.5+.5*nl);
-    vec3 through=refract(-eye,n,1./waterIOR);
+    // Footprint-filtered refraction avoids refracting an entire sandbar
+    // through one sparkly facet at a grazing angle.
+    float smoothRay=.48*smoothstep(.035,.49,pixel);
+    vec3 through=refract(-eye,normalize(mix(n,normalize(vec3(-baseSlope.x,1.,-baseSlope.y)),smoothRay)),1./waterIOR);
     depthTint=waterColumnColor(depthTint,through,max(.001,pixel));
     depthTint*=vec3(.9,.89,.97)*(.76+.46*peak);
     // A grazing ray through a thin, converging lip sees light from
@@ -364,11 +391,18 @@ void main(){
     color+=crestTint*(.31*ridge+.36*max(0.,groups.z))*day*distant*(.43+.57*shadow);
     // Let less skylight into the hollow behind the transom and brighten
     // the forward faces of the raised shoulders. No change to elevation.
-    float shelterWake=smoothstep(.025,.93,-hullWave.x);
-    color*=mix(vec3(1.),vec3(.31,.43,.58),shelterWake);
+    float shelterWake=smoothstep(.025,.87,-hullWave.x);
+    float wall=smoothstep(.07,.53,hullWave.y);
+    // Strongly curved shoulders and the sheltered trough are distinct
+    // even over bright shallow sand. The sign and gradient come from
+    // the solver, so this disappears with hull interaction disabled.
+    float cavity=shelterWake*(.90+.10*wall);
+    color*=mix(vec3(1.),vec3(.23,.39,.53),cavity);
+    color+=crestTint*wall*smoothstep(.045,.72,hullWave.x)*(.17+.55*nl)*day*shadow;
     color+=crestTint*max(0.,hullWave.x)*(.13+.54*nl)*(.03+.97*day)*shadow;
     float alpha=.0048+rough*(.010+.043*unresolved)+.081*sqrt(microVariance);
     alpha+=.013*distant+.031*sqrt(rainRate);
+    alpha=sqrt(alpha*alpha+.55*specWidth*specWidth);
     float spec=glitter(n,eye,nv,nl,alpha);
     float glint=spec*(.61+.56*highSun)*smoothstep(.002,.11,nv);
     glint*=shadow*(1.-occlusion)*(.27+.73*day);
@@ -405,7 +439,7 @@ void main(){
       // Widen the transition as the pixel outgrows individual bubbles.
       float pockets=dot(vec4(raft.r,raft.b,lace.r,threads.b)-.5,vec4(.34,.22,.28,.16));
       float rims=.52*raft.g+.33*lace.g+.15*flecks.g;
-      float holes=.56*lace.b+.28*flecks.r+.16*flecks.a;
+      float holes=.56*lace.b+.28*flecks.r+.16*flecks.b;
       float cells=smoothstep(.32,.68,holes+.36*(rims-.37)+.52*pockets);
       float unresolvedFoam=smoothstep(.05,.48,pixel);
       float edgeWidth=.033+.09*unresolvedFoam;
@@ -436,20 +470,12 @@ void main(){
     }
     color+=vec3(.69,.85,.98)*impacts*(.065+.65*day+flash)*(.38+.62*nv);
     color+=vec3(.11,.18,.28)*flash*(.38+.62*peak);
-    // Broken swash on the wet side of the waterline. The shelf slopes
-    // vary around each island, so depth controls the width of the band.
-    if(beachDepth<.55 && dist<315.){
-      vec2 uv=world.xz*.19;
-      vec3 wash=texture2D(foamMap,uv+time*vec2(.014,-.011)).rgb;
-      float bubbles=texture2D(foamMap,uv.yx*2.7+.23*wash.rg-time*.013).r;
-      float tide=beachDepth+.038*sin(1.65*time+wash.g*7.)+.12*(wash.r-.5);
-      float rim=1.-smoothstep(.01,.16,tide);
-      float lace=1.-smoothstep(.015,.083,abs(tide-.23+.12*sin(time*1.12+wash.b*2.)));
-      float broken=smoothstep(.22,.74,.52*bubbles+.48*wash.b);
-      float wet=(rim*(.33+.67*broken)+.51*lace*broken)*(1.-smoothstep(170.,315.,dist));
-      color=mix(color,vec3(.85,.96,.96)*(.05+.95*day)*(.54+.46*shadow),clamp(wet,0.,.9));
-    }
     /* KEEL_WAKE_COLOUR */
+    float wash=swash(beachDepth,pixel,dist,squeeze,peak);
+    float aeration=1.-(1.-wash)*(1.-contact);
+    vec3 bubbleLight=vec3(.84,.95,.97)*vec3(1.,1.-.19*dusk,1.-.32*dusk);
+    bubbleLight*=(.048+.952*day)*(.54+.46*shadow)*(.72+.28*nl);
+    color=mix(color,bubbleLight,aeration);
     if(contourWake){
       // Bathymetric-style lines are measured from the incoming surface
       // at each fragment. They track real 10 cm steps on the model grid.

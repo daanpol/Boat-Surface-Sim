@@ -118,8 +118,10 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 #waterOptics #islands:disabled{opacity:.42;cursor:default}
 #quickBow{display:block;text-align:right;height:auto;margin:-5px -5px -5px 0;padding:5px;pointer-events:auto}
 #quickBow span{display:flex;align-items:center;gap:4px;justify-content:end;color:var(--a)}
-#quickBow .i{height:12px;width:12px}
-#quickBow[aria-pressed=true]{background:#4ef2db18}
+#quickTrough{display:block;text-align:left;height:auto;margin:-5px 0 -5px -5px;padding:5px;pointer-events:auto}
+#quickTrough span{display:flex;align-items:center;gap:4px;color:#a6d2ff}
+#quickTrough .i,#quickBow .i{height:12px;width:12px}
+#quickTrough[aria-pressed=true],#quickBow[aria-pressed=true]{background:#4ef2db18}
 #wakeNums b{display:block;color:#81c1ff;font:500 18px Plex,monospace;letter-spacing:-.03em;text-transform:none;margin-top:3px}
 #wakeNums #crestValue{color:#ffb488}
 #loadLine{display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#cbdbe8;border-top:1px solid #cbdbe82b;margin-top:8px;padding-top:7px;gap:4px}

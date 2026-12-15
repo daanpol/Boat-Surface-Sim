@@ -227,13 +227,14 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('wave','Significant height',0,8,.01,env.wave)}
     ${slider('period','Peak period',1.5,18,.1,env.period)}
     ${slider('swell','Long swell',0,2,.05,env.swell)}
+    ${slider('spread','Directional spread',0,2,.05,env.spread)}
     ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
     ${slider('steepness','Steepness',0,1,.01,env.steepness)}
     <p id="waveinfo"></p>
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}
     <p id="slipAlert" class="warn" hidden>Low grip can let the stern slide out in hard turns. Aster 12 uses 100% as its baseline.</p>
-    <p>Long swell shifts wave energy into longer waves and changes hull motion. Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>
+    <p>Long swell shifts wave energy into longer waves and changes hull motion. Directional spread steers the waves apart. At 0% all Gerstner waves travel on the same bearing. Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>
     <hr><h3>Wind &amp; direction</h3>
     ${slider('wind','Wind speed',0,40,.1,env.wind)}
     ${slider('direction','Wave travel bearing',0,359,1,env.direction)}
@@ -266,8 +267,11 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('reach','Distant waves',0,2,.05,env.reach)}
     ${slider('microWaves','Animated wave detail',0,2,.05,env.microWaves)}
     ${slider('detail','Wind ripples',0,1.5,.01,env.detail)}
+    ${slider('crossRipples','Cross ripples',0,2,.05,env.crossRipples)}
     ${slider('whitecaps','Whitecaps',0,2,.01,env.whitecaps)}
-    <p>Raise Distant waves to keep swell and whitecaps visible farther out. Surface detail controls leave water heights and loads unchanged.</p>`;
+    ${slider('shoreFoam','Shore foam',0,2,.05,env.shoreFoam)}
+    ${slider('causticGain','Seabed caustics',0,2,.05,env.causticGain)}
+    <p>Cross ripples break up reflections near the boat and on distant water. Caustics are sunlight patterns on the seabed. Raise Distant waves to keep swell and whitecaps visible farther out. Surface detail controls leave water heights and loads unchanged.</p>`;
   function localConditions(){
     const finite=usesSandbanks(env)&&Number.isFinite(sea.waveDepth);
     const wavelength=sea.peakWavelength??9.80665*env.period**2/(2*Math.PI);
@@ -307,6 +311,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   bind('crestSprayGain',env,()=>{},percent);
   bind('grip',env,input,percent);
   bind('swell',env,input,percent);
+  bind('spread',env,input,percent);
   bind('airCdFront',env,input,v=>v.toFixed(2));
   bind('airCdAft',env,input,v=>v.toFixed(2));
   bind('airCdSide',env,input,v=>v.toFixed(2));
@@ -349,7 +354,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     input();
     showBanks?.();
   };
-  for(const key of ['reach','microWaves','detail','whitecaps'])bind(key,env,appearance,percent);
+  for(const key of ['reach','microWaves','detail','whitecaps','crossRipples','shoreFoam','causticGain'])bind(key,env,appearance,percent);
   if($('provider'))$('provider').onchange=e=>external.set(e.target.checked);
   reflect();
   return localConditions;

@@ -63,7 +63,7 @@ try {
     attach(gl.FRAGMENT_SHADER,`#version 300 es
       precision highp float;
       precision highp sampler2D;
-      uniform vec3 keyDir,keyRGB,origin,direction;
+      uniform vec3 keyDir,keyRGB,sun,origin,direction;
       uniform float time,day,flash,ratio,mu,reach;
       uniform sampler2D foamMap;
       out vec4 colour;

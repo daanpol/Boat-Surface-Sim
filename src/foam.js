@@ -1,3 +1,4 @@
+import {bakeLenses} from './caustics.js';
 import {DataTexture,RGFormat,RGBAFormat,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three';
 
 // Periodic turbulence and irregular bubble boundaries. Bake once per process
@@ -34,6 +35,9 @@ function generate() {
     const edge=(Math.sqrt(b)-Math.sqrt(a))*5.7;
     return Math.max(0,1-edge*edge);
   }
+  // Pack four repeats of the ray-density map into alpha. No additional
+  // sampler is available on devices with 16 fragment texture units.
+  const lenses=bakeLenses();
   for(let y=0,i=0;y<N;y++)for(let x=0;x<N;x++,i+=4){
     const u=x/N,v=y/N;
     const w=value(u,v,8),q=value(u+.417,v+.511,8);
@@ -43,7 +47,7 @@ function generate() {
     bytes[i]=137+258*a;
     bytes[i+1]=255*Math.max(bubbles(s,t,32),.62*bubbles(s+.1,t,64));
     bytes[i+2]=137+258*b;
-    bytes[i+3]=255*rand();
+    bytes[i+3]=lenses[(x&255)+256*(y&255)];
   }
   return new Uint8Array(bytes.buffer);
 }

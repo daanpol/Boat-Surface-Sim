@@ -43,11 +43,12 @@ void main(){
     // variation is in world space and follows the simulation clock.
     vec3 h=random3(seed*179.+position.z*29.);
     vec3 kick=random3(seed*47.+position.z*101.)-.5;
-    float spread=min(.62,release.w)*(.36+.14*min(16.,length(stream)));
+    float spread=min(.62,release.w)*(.35+.18*min(16.,length(stream)));
     centre+=breakup.xyz*(.16+.84*h.z)+kick*spread;
     axis=velocity+kick*(spread/max(.01,release.w));
-    diameter*=mode<.5 ? .24+.48*h.x : mode>1.5 ? .041+.080*h.x : .010+.020*h.x;
-    alpha*=mode<.5 ? .62 : mode>1.5 ? .83 : 1.24;
+    diameter*=mode<.5 ? .27+.56*h.x : mode>1.5 ? .058+.102*h.x : .015+.026*h.x;
+    float torn=smoothstep(.04,.31,age);
+    alpha*=mode<.5 ? .65 : mode>1.5 ? .46+.79*torn : .71+1.40*torn;
     alpha*=.50+.67*h.z;
     seed=h.y;
     mode=0.;
@@ -70,6 +71,9 @@ void main(){
   float width=max(1.38*unitPerPx,diameter);
   coord=2.*position.xy;
   float streak=min(3.9*width,speed*.0045);
+  #ifdef FINES
+    streak=min(4.5*width,speed*.006);
+  #endif
   #ifdef SPINDRIFT
     if(mode>.5){
       streak=min(6.7*width,speed*.245);
@@ -104,10 +108,7 @@ void main(){
   gl_Position=projectionMatrix*p;
 }`;
 
-const fragmentShader=/* glsl */`
-varying vec2 coord;
-varying vec4 style;
-varying vec3 radiance;
+const sheetNoise=/* glsl */`
 float hash(vec2 p){
   vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
   q+=dot(q,q.yzx+33.33);
@@ -119,6 +120,13 @@ float noise2(vec2 p){
   return mix(mix(hash(k),hash(k+vec2(1.,0.)),f.x),
              mix(hash(k+vec2(0.,1.)),hash(k+1.),f.x),f.y);
 }
+`;
+
+const fragmentShader=/* glsl */`
+varying vec2 coord;
+varying vec4 style;
+varying vec3 radiance;
+${sheetNoise}
 void main(){
   float r2=dot(coord,coord);
   if(r2>=1.)discard;
@@ -209,4 +217,176 @@ export function makeSprayMesh(name,capacity,vessel){
   const mesh=layer(1),fines=vessel?layer(4):null;
   if(fines)mesh.add(fines);
   return {mesh,fines,buffer,flight};
+}
+
+// A young spray sheet is connected water. Keep short rows of material
+// points emitted by one wetted edge or one outlet. Only neighbours emitted
+// on consecutive simulation steps form a surface. Each row moves freely in
+// the world, so steering can bend the sheet without moving its old end.
+const columns=9,rows=32;
+const adjacent=(a,b,limit2)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2<limit2;
+export class SprayFilm{
+  constructor(parent,limit){
+    this.limit=limit;
+    this.lanes=[];
+    const total=limit*rows*columns;
+    const geo=new T.BufferGeometry();
+    this.vertices=new T.InterleavedBuffer(new Float32Array(total*7),7).setUsage(T.DynamicDrawUsage);
+    geo.setAttribute('position',new T.InterleavedBufferAttribute(this.vertices,3,0));
+    geo.setAttribute('film',new T.InterleavedBufferAttribute(this.vertices,4,3));
+    geo.setIndex(new T.BufferAttribute(new Uint16Array(total*6),1).setUsage(T.DynamicDrawUsage));
+    const material=new T.ShaderMaterial({
+      name:'Aerated water sheets',uniforms:parent.material.uniforms,
+      transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
+      side:T.DoubleSide,forceSinglePass:true,
+      blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
+      blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
+      vertexShader:`
+        attribute vec4 film;
+        varying vec4 vFilm;
+        varying vec3 eye;
+        void main(){
+          vFilm=film;
+          eye=cameraPosition-position;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        }`,
+      fragmentShader:`
+        varying vec4 vFilm;
+        varying vec3 eye;
+        uniform vec3 tint,beam,lightDir;
+        ${sheetNoise}
+        void main(){
+          // The texture follows the launch coordinates, independent of
+          // view or vessel motion. Thin liquid tears first between ribs.
+          vec2 uv=vFilm.xy;
+          float age=vFilm.z;
+          float fine=1.-smoothstep(.15,.55,length(fwidth(uv)));
+          float warp=noise2(uv*vec2(4.,.75));
+          vec2 q=vec2(uv.x*21.+1.7*warp,uv.y);
+          float strands=noise2(q);
+          float holes=noise2(q*vec2(.72,2.4)+strands*.44);
+          float grain=mix(.5,noise2(q*vec2(2.94,5.1)),fine);
+          float web=.35*strands+.40*holes+.25*grain;
+          float remain=web-.08-.64*age;
+          float width=.065+min(.23,fwidth(remain)*.65);
+          float mask=smoothstep(-width,width,remain);
+          float border=smoothstep(0.,.11,min(uv.x,1.-uv.x));
+          float alpha=vFilm.w*border*mask*(1.-smoothstep(.46,1.,age));
+          vec3 n=cross(dFdx(eye),dFdy(eye));
+          n*=inversesqrt(max(dot(n,n),1.e-16));
+          vec3 view=normalize(eye);
+          float edge=pow(1.-clamp(abs(dot(view,n)),0.,1.),3.);
+          float rim=1.-smoothstep(width,width+.15,abs(remain));
+          float back=pow(max(0.,dot(-view,lightDir)),5.);
+          float glint=pow(max(0.,dot(reflect(-view,n),lightDir)),28.);
+          vec3 water=tint*vec3(.39,.66,.76);
+          vec3 froth=tint*(.70+.39*grain)+beam*(.17+.54*edge+.7*back);
+          vec3 color=mix(water,froth,clamp(.06+strands*.8+rim*.58+age*.47,0.,1.));
+          color+=beam*(5.2*glint+.72*rim*grain);
+          alpha*=smoothstep(.18,.86,length(eye))*(.48+.38*strands+.30*rim+.25*edge);
+          if(alpha<.004)discard;
+          gl_FragColor=vec4(color,min(.93,alpha));
+          #include <colorspace_fragment>
+        }`
+    });
+    this.mesh=new T.Mesh(geo,material);
+    this.mesh.name=parent.name+' sheets';
+    this.mesh.frustumCulled=false;
+    this.mesh.renderOrder=4;
+    parent.add(this.mesh);
+    this.reset();
+  }
+
+  reset(){
+    this.clock=this.tick=0;
+    this.mesh.geometry.setDrawRange(0,0);
+    for(const lane of this.lanes)if(lane)lane.count=lane.head=0;
+  }
+
+  // A bounded number of connected fans shares one draw. Additional drive
+  // units retain the independent particle and volumetric transport passes.
+  emit(id,life,scale){
+    if(id>=this.limit)return;
+    const lane=this.lanes[id]??={head:0,count:0,history:[]};
+    const row=lane.history[lane.head]??={points:Array.from({length:columns},()=>({}))};
+    lane.head=(lane.head+1)%rows;
+    lane.count=Math.min(rows,lane.count+1);
+    row.birth=this.clock;
+    row.tick=this.tick;
+    row.life=Math.min(.46,life);
+    row.scale=scale;
+    for(const p of row.points)p.alpha=0;
+    return row.points;
+  }
+
+  advance(dt,sea,env,windX,windZ,advanceDrop){
+    this.clock+=dt;this.tick++;
+    for(const lane of this.lanes){
+      if(!lane)continue;
+      for(let j=0;j<lane.count;j++){
+        const row=lane.history[(lane.head-1-j+rows)%rows];
+        if(this.clock-row.birth>=row.life){
+          // An older, more energetic row can have a longer lifetime.
+          if(this.clock-row.birth>=.46){lane.count=j;break}
+          continue;
+        }
+        for(const p of row.points){
+          if(!p.alpha)continue;
+          advanceDrop(p,dt,windX,windZ);
+          if(p.vy<0&&p.y<p.waterY+.5*(env.wave??0)+.04){
+            sea.sample(p.x,p.z,this.water??={});
+            if(p.y<=this.water.h)p.alpha=0;
+          }
+        }
+      }
+    }
+  }
+
+  draw(gain){
+    const geometry=this.mesh.geometry,data=this.vertices.array,indices=geometry.index.array;
+    if(!gain){geometry.setDrawRange(0,0);return}
+    let n=0,k=0;
+    for(let id=0;id<this.lanes.length;id++){
+      const lane=this.lanes[id];
+      if(!lane)continue;
+      let previous=null;
+      for(let j=0;j<lane.count;j++){
+        const row=lane.history[(lane.head-1-j+rows)%rows];
+        const age=(this.clock-row.birth)/row.life;
+        if(age>=1){previous=null;continue}
+        const join=previous&&row.tick===previous.tick-1;
+        const maxGap2=(1.03*row.scale)**2;
+        let left=false;
+        for(let i=0;i<columns;i++,n++){
+          const p=row.points[i];
+          if(!p.alpha){left=false;continue}
+          const offset=n*7;
+          data[offset]=p.x;data[offset+1]=p.y;data[offset+2]=p.z;
+          data[offset+3]=i/(columns-1);data[offset+4]=row.birth*13+id*57;
+          data[offset+5]=age;data[offset+6]=p.alpha*gain;
+          if(!join)continue;
+          const q=previous.points[i];
+          const connected=q.alpha&&adjacent(p,q,maxGap2);
+          if(connected&&left&&adjacent(p,row.points[i-1],maxGap2)&&adjacent(q,previous.points[i-1],maxGap2)){
+            indices[k++]=n-1;indices[k++]=n;indices[k++]=n-columns;
+            indices[k++]=n-1;indices[k++]=n-columns;indices[k++]=n-columns-1;
+          }
+          left=connected;
+        }
+        previous=row;
+      }
+    }
+    geometry.setDrawRange(0,k);
+    if(k){
+      for(const field of [this.vertices,geometry.index]){
+        field.clearUpdateRanges();
+        field.addUpdateRange(0,field===this.vertices?n*7:k);
+        field.needsUpdate=true;
+      }
+    }
+  }
+
+  dispose(){
+    this.mesh.geometry.dispose();this.mesh.material.dispose();
+  }
 }

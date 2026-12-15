@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {makeSprayMesh} from './spray-render.js';
+import {makeSprayMesh,SprayFilm} from './spray-render.js';
 
 const { clamp, smoothstep }=T.MathUtils;
 const g=9.80665;
@@ -37,8 +37,9 @@ function advanceDrop(d,dt,windX,windZ){
 }
 
 export class SprayPool{
-  constructor(scene,name,capacity,vessel=false){
-    Object.assign(this,makeSprayMesh(name,capacity,vessel));
+  constructor(scene,name,capacity,lanes=0){
+    Object.assign(this,makeSprayMesh(name,capacity,lanes>0));
+    if(lanes)this.film=new SprayFilm(this.mesh,lanes);
     scene.add(this.mesh);
     this.particles=Array.from({length:capacity},()=>({}));
     this.retired=[];
@@ -47,6 +48,7 @@ export class SprayPool{
   }
 
   clearPool(){
+    this.film?.reset();
     this.seed=0x5badbeef;
     this.count=this.credit=this.emissions=0;
     this.pulse=this.intensity=0;
@@ -87,6 +89,7 @@ export class SprayPool{
   _advance(dt,sea,env){
     const angle=(env.windDirection??env.direction??0)*Math.PI/180;
     const windX=Math.sin(angle)*(env.wind??0),windZ=-Math.cos(angle)*(env.wind??0);
+    this.film?.advance(dt,sea,env,windX,windZ,advanceDrop);
     const drops=this.particles;
     let live=0;
     for(let i=0;i<this.count;i++){
@@ -112,6 +115,7 @@ export class SprayPool{
     this.mesh.visible=!xray && this.count>0 && gain>0;
     this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
     if(this.fines)this.fines.geometry.instanceCount=this.mesh.geometry.instanceCount;
+    this.film?.draw(this.mesh.visible?gain:0);
     if(!this.mesh.visible)return;
     const uniforms=this.mesh.material.uniforms;
     const {day,dusk,overcast,keyDir,keyRGB,flash}=sea.uniforms;
@@ -146,6 +150,7 @@ export class SprayPool{
 
   dispose(){
     this.mesh.removeFromParent();
+    this.film?.dispose();
     this.mesh.geometry.dispose();this.mesh.material.dispose();
     if(this.fines){
       this.fines.geometry.dispose();this.fines.material.dispose();
@@ -156,7 +161,7 @@ export class SprayPool{
 
 export class BowSpray extends SprayPool{
   constructor(scene){
-    super(scene,'Bow spray',limit,true);
+    super(scene,'Bow spray',limit,2);
     this.forward=new T.Vector3();
     this.edges=[];
     this.jet={};
@@ -204,6 +209,42 @@ export class BowSpray extends SprayPool{
     this.impulse=impulse;this.newArea=newArea;
   }
 
+  // Sample the actual forward waterline at nine stations on either side.
+  // Leave holes where a crest loses contact. The leading membrane and its
+  // free spray use the same local water, wedge and running velocities.
+  _sheet(body,front,span,fx,fz,scale,root){
+    const line=body.waterline;
+    for(const side of [-1,1]){
+      const row=this.film.emit(side<0?0:1,(.195+.098*this.intensity)*root,scale);
+      for(let j=0;j<row.length;j++){
+        const u=(j+.21)/row.length,target=front+u*span;
+        let best=null,t=0;
+        for(let i=0;i<this.edgeCount;i++){
+          const e=this.edges[i],c=e.c;
+          if(target<Math.min(c.az,c.bz)||target>Math.max(c.az,c.bz)||c.az===c.bz)continue;
+          const along=(target-c.az)/(c.bz-c.az);
+          if(side*(c.ax+along*(c.bx-c.ax))<=0)continue;
+          if(!best||e.c.impact>best.c.impact){best=e;t=along}
+        }
+        if(!best)continue;
+        const {c,dx,dy,dz,entry,push,up,forward}=best,i=c.offset;
+        const jet=splashTip(entry,c.deadrise,this.jet),p=row[j];
+        const ripple=Math.sin(27*this.film.clock+19*u+side);
+        const packet=.62+.07*ripple;
+        const spread=side*Math.min(17*root,Math.hypot((.88+.045*ripple)*push,packet*jet.lateral));
+        const rise=Math.min(14*root,Math.hypot((.77+.06*ripple)*up,packet*jet.vertical));
+        p.vx=c.wx+fx*.51*forward-fz*spread+.15*c.vx;
+        p.vz=c.wz+fz*.51*forward+fx*spread+.15*c.vz;
+        p.vy=c.wy+rise;
+        p.x=line[i]+t*dx-fz*side*.025*scale;
+        p.z=line[i+2]+t*dz+fx*side*.025*scale;
+        p.waterY=line[i+1]+t*dy;p.y=p.waterY+.012*scale;
+        p.drag=(.80+.08*ripple)/root;
+        p.alpha=(.68+.21*this.intensity)*smoothstep(rise/root,.36,2.1)*(1-.7*u*u);
+      }
+    }
+  }
+
   _launch(e,n,line,fx,fz,scale,root,strength){
     const {c,a,z,dx,dy,dz,forward,entry}=e,i=c.offset;
     const tip=splashTip(entry,c.deadrise,this.jet);
@@ -214,6 +255,7 @@ export class BowSpray extends SprayPool{
     const running=root*smoothstep(forward/root,.05,1);
     const push=(.29*forward+.87*horizontal+.48*running)*(1+.85*strength);
     const up=(.20*forward+.77*horizontal+.37*running)*(1+1.55*strength);
+    e.push=push;e.up=up;
     const maxSpread=Math.max(15,17*root),maxRise=Math.max(5,14*root);
     const taper=1/(1+strength);
     for(let j=0;j<n;j++){
@@ -254,7 +296,7 @@ export class BowSpray extends SprayPool{
 
   step(dt,body,sea,boat,env){
     if(!(dt>0))return;
-    if(this.count)this._advance(dt,sea,env);
+    this._advance(dt,sea,env);
     const scale=clamp(boat.beam/3.5,.13,4),root=Math.sqrt(scale);
     const stats=body.stats,front=stats.forwardContactZ;
     const f=this.forward.set(0,0,-1).applyQuaternion(body.q);
@@ -297,11 +339,11 @@ export class BowSpray extends SprayPool{
       acc+=fraction*count;
       const target=i===this.edgeCount-1?count:Math.min(count,Math.ceil(acc-phase));
       const n=target-launched;
-      if(!n)continue;
       launched=target;this.emissions+=n;
       const strength=severity*Math.min(1.20,.62+.38*Math.sqrt(share/base));
       this._launch(e,n,body.waterline,f.x/flat,f.z/flat,scale,root,strength);
     }
+    this._sheet(body,front,Math.min(-front,.192*boat.length),f.x/flat,f.z/flat,scale,root);
   }
 
 }

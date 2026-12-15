@@ -16,16 +16,9 @@ const fragment=/* glsl */`
 varying vec2 screen;
 uniform sampler2D frame,depthMap,foamMap;
 uniform mat4 invProject,eyeToWorld;
-uniform vec3 keyDir,keyRGB,seaTint,crestTint;
+uniform vec3 sun,keyDir,keyRGB,seaTint,crestTint;
 uniform float time,day,eyeDepth,mirrorLevel,flash,overcast;
 ${bankGLSL}
-vec2 illum(vec2 p,float lod){
-  // Radiance on a plane normal to the refracted sun. Ripples of different
-  // scale move past each other to form transient, thin bands of focused light.
-  vec2 a=textureLod(foamMap,p*.042+time*vec2(.013,-.009),lod).rb;
-  vec2 b=textureLod(foamMap,p*.081+.12*(a-.5)+time*vec2(-.011,.016),lod).rg;
-  return vec2(1.-smoothstep(.0,.062,abs(a.x+.37*b.x-.71)),b.y);
-}
 void main(){
   float depth=texture2D(depthMap,screen).x;
   vec4 hit=invProject*vec4(screen*2.-1.,depth*2.-1.,1.);
@@ -43,7 +36,7 @@ void main(){
   vec3 point=origin+ray*path;
   vec3 sunlight=sunInWater();
   vec2 project=sunlight.xz/max(.2,sunlight.y);
-  float sun=day*smoothstep(-.05,.64,keyDir.y);
+  float direct=day*smoothstep(.01,.64,sun.y)*(1.-.86*overcast);
   float down=max(.0,mirrorLevel-point.y);
   float viewUp=smoothstep(-.42,.78,ray.y);
   float trans=exp(-.060*(eyeDepth+max(0.,-ray.y)*min(path,24.)*.8));
@@ -60,17 +53,22 @@ void main(){
   float forward=pow(max(0.,dot(ray,sunlight)),5.);
   vec3 fog=(seaTint*(.056+.98*viewUp)+crestTint*(.009+.094*viewUp))
           *(.054+.946*day)*(.10+.90*trans)*vec3(.79,.81,1.23);
-  fog+=(.002+.24*veil)*(.10+.90*viewUp+1.8*forward)*sun*trans*vec3(.18,.76,.96);
+  fog+=(.002+.24*veil)*(.10+.90*viewUp+1.8*forward)*direct*trans*vec3(.18,.76,.96);
   vec4 raw=texture2D(frame,screen);
   vec3 rgb;
+  float pixelWidth=max(.001,2.*path*invProject[1].y/float(textureSize(frame,0).y));
+  vec3 normal=cross(dFdx(point),dFdy(point));
+  float mu=max(.0,dot(normal,sunlight)/max(.0000001,length(normal)));
   if(isBed){
-    float pixelWidth=max(.001,2.*path*invProject[1].y/float(textureSize(frame,0).y));
     rgb=sandRadiance(point,pixelWidth,1.-.86*overcast);
   }else{
-    vec2 caustic=illum(point.xz+down*project,clamp(log2(max(.05,path)*.097),.0,5.));
-    float focus=(.68*caustic.x+.46*caustic.y)*exp(-.24*down)*sun*smoothstep(.04,.44,down);
-    rgb=raw.rgb*exp(-down*vec3(.14,.059,.038))*(1.+focus*vec3(.58,.94,1.05));
-    rgb+=focus*vec3(.013,.045,.055);
+    rgb=raw.rgb*exp(-down*vec3(.14,.059,.038));
+    if(depth<.999999 && direct*mu>.0001 && down>.01){
+      float sunPath=max(0.,-point.y)/max(.2,sunlight.y);
+      vec2 entry=point.xz+sunPath*sunlight.xz;
+      float focus=focusedLight(entry,sunPath,pixelWidth/max(.35,mu));
+      rgb*=1.+(focus-1.)*direct*mu*hullSun(entry,sunPath)*vec3(.42,.53,.56);
+    }
   }
   vec3 light=depth>.999999&&!isBed?vec3(0.):exp(-extinction*path);
   vec3 result=mix(fog,rgb,light);
@@ -81,7 +79,7 @@ void main(){
 export class WaterColumn{
   constructor(shared,format){
     const uniforms={};
-    for(const k of ['islandsOn','hullMask','hullRect','lensActivity','bankMap','bankDepth','waterIOR','extinction','shallows','flash','overcast','foamMap','keyDir','keyRGB','seaTint','crestTint','time','day','eyeDepth','mirrorLevel'])
+    for(const k of ['islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bankMap','bankDepth','waterIOR','extinction','shallows','flash','overcast','foamMap','keyDir','keyRGB','seaTint','crestTint','time','day','eyeDepth','mirrorLevel'])
       uniforms[k]=shared[k];
     this.target=colourTarget(1,1,format,true);
     this.size=new T.Vector2();

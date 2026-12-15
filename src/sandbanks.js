@@ -92,7 +92,7 @@ float bedY(vec2 p){return fieldY(textureLod(bankMap,bedUV(p),0.));}
 export const bankGLSL=/* glsl */`
 uniform sampler2D bankMap,hullMask;
 uniform vec4 hullRect;
-uniform float lensActivity;
+uniform float lensActivity,causticGain;
 uniform float waterIOR,bankDepth,shallows;
 uniform bool islandsOn;
 uniform vec3 extinction;
@@ -158,16 +158,27 @@ float traceBank(vec3 start,vec3 ray,float limit){
   return limit;
 }
 
-// Two drifting wave trains focus light into bright moving filaments
-// projected along the refracted solar direction. Keep the seabed fixed.
-float sandLight(vec2 p,float footprint){
-  vec2 stretch=vec2(dot(p,vec2(.81,.59)),dot(p,vec2(-.59,.81)));
-  vec2 q=stretch*.040;
-  float level=max(.0,log2(footprint*22.));
-  vec2 flow=textureLod(foamMap,q*.45+time*vec2(.014,-.009),level).rb;
-  float a=textureLod(foamMap,q+flow*.046-time*vec2(.013,.005),level).g;
-  float b=textureLod(foamMap,q.yx*1.35-flow.yx*.035+time*vec2(.010,-.006),level+.45).g;
-  return (.46*a+.36*b+1.8*a*b-.32)*(1.-smoothstep(.045,.28,footprint));
+// Follow the refracted sun to the entry point on the mean free surface.
+// The world-space projection automatically bends over banks and shelves.
+// Two differently oriented moving copies of the ray-density bake distort
+// independently. Coarse mip levels approach unit irradiance without shimmer.
+float focusedLight(vec2 entry,float sunPath,float footprint){
+  float gain=causticGain*lensActivity*smoothstep(.06,1.18,sunPath)*exp(-.11*sunPath)
+            *(1.-smoothstep(.09,.32,footprint));
+  if(gain<.001)return 1.;
+  vec2 q=mat2(.8,.6,-.6,.8)*entry;
+  float level=max(0.,log2(max(.001,footprint)*28.44));
+  vec2 flow=textureLod(foamMap,q*.039+vec2(-.008,.007)*time,level).rb-.53;
+  vec2 drift=textureLod(foamMap,q.yx*.067+vec2(.019,-.012)*time,level+.25).br-.53;
+  vec2 uv=q/9.+flow*.063+drift*.025+time*vec2(-.021,.009);
+  vec2 uv2=mat2(.932,-.362,.362,.932)*q*.173+drift*.056-flow.yx*.068-time*vec2(.007,.027);
+  // The lens tile occupies half the width of the shared foam map.
+  float a=textureLod(foamMap,.5*uv,level).a;
+  float b=textureLod(foamMap,.5*uv2,level+.64).a;
+  float density=(255./32.)*mix(a,b,.38);
+  // Only redistribute the direct beam. Both peaks and troughs are
+  // attenuated by depth, cloud cover, hull shadow and the local normal.
+  return max(.10,1.+.78*gain*(density-1.));
 }
 // Project the current waterline silhouette onto the banks along the
 // refracted sun. Widen the penumbra as the sand falls away.
@@ -202,11 +213,14 @@ vec3 sandRadiance(vec3 hit,float footprint,float sunlit){
   vec3 L=sunInWater();
   float sunPath=max(0.,-hit.y)/max(.2,L.y);
   vec2 lens=p+L.xz*sunPath;
-  float focus=lensActivity*sandLight(lens,max(.001,footprint))*exp(-.12*sunPath);
-  float sun=day*smoothstep(-.01,.44,keyDir.y)*sunlit*hullSun(lens,sunPath);
-  float beam=max(0.,dot(normal,L))*(1.-waterReflectance(keyDir.y,1./waterIOR));
+  float direct=day*smoothstep(.01,.45,sun.y)*sunlit*hullSun(lens,sunPath);
+  float mu=max(0.,dot(normal,L));
+  float beam=mu*(1.-waterReflectance(keyDir.y,1./waterIOR));
   vec3 incident=vec3(.006,.011,.023)+day*vec3(.19,.254,.32)+flash*vec3(.44,.55,.72);
-  incident+=sun*keyRGB*beam*(1.00+.97*focus);
+  if(direct*beam>.0001){
+    float focus=focusedLight(lens,sunPath,footprint/max(.35,mu));
+    incident+=direct*keyRGB*beam*focus;
+  }
   return sand*incident*exp(-extinction*sunPath);
 }
 `;

@@ -5,7 +5,7 @@ import {islandForest} from './palms.js';
 
 const {sin,cos}=Math;
 const {smoothstep}=MathUtils;
-const wet=new Color(0xb19465),dry=new Color(0xffedc4),grass=new Color(0x87a33a),shade=new Color(0x314920);
+const dry=new Color(0xffedc4),grass=new Color(0x87a33a),shade=new Color(0x314920);
 
 // Opaque moving hardware and static land need different reprojection.
 // Only tag the main temporal pass. The secondary views use real opacity.
@@ -30,7 +30,7 @@ function beach({x,z,rx,rz,seed},material){
     pos.push(X,h,Z);
     const patch=sin(.61*i+.27*j+seed)*cos(.78*j)+.42*cos(1.43*i-1.11*j);
     const grain=.5+.5*sin(X*317.17+Z*243.77+seed);
-    colour.copy(wet).lerp(dry,smoothstep(h+.04*patch,.06,.52))
+    colour.copy(dry)
       .lerp(grass,smoothstep(h+.24*patch,.88,1.52))
       .lerp(shade,smoothstep(h-.32*patch,1.41,2.1))
       .multiplyScalar(.93+.14*grain);
@@ -60,20 +60,60 @@ export class Archipelago{
   }
   get temporal(){return this.shoreTag.value}
   set temporal(enabled){this.shoreTag.value=enabled}
-  build(){
+  build(water){
     const sand=new MeshStandardMaterial({vertexColors:true,roughness:.96});
-    // Stop rasterizing the skirt just below the tideline. Deeper sand
-    // is traced through the water, including in the reflected view.
+    // A swash proxy at the beach, where the depth-limited water itself
+    // has zero amplitude. Follow the actual incoming sea at each vertex.
+    // The thin film recedes faster than the saturated sand underneath.
+    const {harmonics,orbital,waveCount,localHs}=water??{};
+    const count=harmonics?harmonics.value.length/4:1;
     sand.onBeforeCompile=shader=>{
-      shader.vertexShader='varying vec3 shore;\n'+shader.vertexShader.replace(
-        '#include <begin_vertex>', '#include <begin_vertex>\nshore=position;');
-      shader.fragmentShader='varying vec3 shore;\n'+shader.fragmentShader.replace(
+      Object.assign(shader.uniforms,{
+        swashWaves:harmonics??{value:new Float32Array(4)},swashMotion:orbital??{value:new Float32Array(2)},
+        swashCount:waveCount??{value:0},swashHs:localHs??{value:0}
+      });
+      shader.vertexShader=`
+        uniform vec4 swashWaves[${count}];
+        uniform vec2 swashMotion[${count}];
+        uniform int swashCount;
+        uniform float swashHs;
+        varying vec3 shore;
+        varying vec2 runup;
+      `+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        shore=(modelMatrix*vec4(position,1.)).xyz;
+        vec2 wetLine=vec2(0.);
+        if(shore.y<1.4 && swashHs>0.){
+          for(int i=0;i<${count};i++){
+            if(i>=swashCount)break;
+            vec4 k=swashWaves[i];
+            // Filter short waves that this one-metre beach grid cannot
+            // resolve. The second sample trails the crest by 0.9 seconds.
+            float a=k.z*(1.-smoothstep(.85,2.85,length(k.xy)));
+            float phase=dot(shore.xz,k.xy)+k.w;
+            wetLine+=a*cos(vec2(phase,phase+.90*swashMotion[i].y));
+          }
+        }
+        float film=clamp(.035+.38*swashHs+1.50*wetLine.x,.01,.77);
+        float damp=clamp(.125+.76*swashHs+.73*max(wetLine.y,wetLine.x),.11,.94);
+        runup=vec2(film,max(film+.075,damp));`);
+      shader.fragmentShader='varying vec3 shore;\nvarying vec2 runup;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`#include <color_fragment>
+        // The optically traced bottom covers the deeper part of the shelf.
         if(shore.y<-.035)discard;
         float grain=fract(52.982*fract(dot(floor(shore.xz*86.),vec2(.06711,.00584))));
         float band=sin(dot(shore.xz,vec2(4.,2.))+sin(shore.z*2.7)+shore.y*3.);
         float sand=1.-smoothstep(.72,1.52,shore.y);
-        diffuseColor.rgb*=1.+sand*(.045*band+.16*(grain-.5));`);
+        float edge=shore.y+.012*band+.008*(grain-.5);
+        float width=.022+.5*fwidth(shore.y);
+        float film=1.-smoothstep(runup.x-width,runup.x+width,edge);
+        float damp=1.-smoothstep(runup.y-.145-width,runup.y+width,edge);
+        diffuseColor.rgb*=1.+sand*(.045*band+.16*(grain-.5));
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.57,.48,.39),damp);
+        diffuseColor.rgb*=1.-.18*film;`).replace(
+        '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,.62,damp);
+        roughnessFactor=mix(roughnessFactor,.19,film);`);
     };
     markShore(sand,this.shoreTag);
     this.groves=islands.map(island=>{
@@ -88,10 +128,10 @@ export class Archipelago{
       return {copies,x:island.x,z:island.z};
     });
   }
-  update(eye,on){
+  update(eye,on,water){
     this.root.visible=on;
     if(!on)return;
-    if(!this.groves)this.build();
+    if(!this.groves)this.build(water);
     for(const {copies,x,z} of this.groves){
       const a=Math.floor((eye.x-x)/512),b=Math.floor((eye.z-z)/512);
       for(let i=0;i<4;i++){
