@@ -284,3 +284,5 @@ dialog:has(#fleet){width:min(856px,96vw)}
  #fleetFoot{display:grid;gap:9px}
  #content #fleetFoot p{font-size:11px}
 }
+
+#seaStates button{flex:1 1 auto;padding-inline:3px;white-space:nowrap}

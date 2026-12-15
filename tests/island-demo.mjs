@@ -54,7 +54,7 @@ try{
   await click('#project');
   const bytes=await download(()=>page.getByRole('button',{name:'Save project',exact:true}).click());
   const files=unzipSync(bytes),config=JSON.parse(strFromU8(files['keel.json']));
-  const changes={antiAliasing:'smaa',rayShadows:'high',upscaler:'balanced',fsrSharpness:.8,swell:1.45};
+  const changes={antiAliasing:'smaa',rayShadows:'high',waterShadows:false,upscaler:'balanced',fsrSharpness:.8,swell:1.45};
   for(const [k,v] of Object.entries(changes))assert.equal(config.env[k],v);
   const load=async (name,env)=>{
     const data=zipSync({...files,'keel.json':strToU8(JSON.stringify({...config,name,env}))});
@@ -65,6 +65,7 @@ try{
     await page.waitForFunction(n=>document.querySelector('#name').textContent===n,name,{polling:100});
     await click('#options');
     for(const k of ['antiAliasing','rayShadows','upscaler'])assert.equal(await page.inputValue('#'+k),expected[k]);
+    assert.equal(await page.isChecked('#waterShadows'),expected.waterShadows);
     assert.equal(+await page.inputValue('#set-fsrSharpness'),expected.fsrSharpness);
     await click('[data-id="waves"]');assert.equal(+await page.inputValue('#set-swell'),expected.swell);
     await click('#close');
@@ -72,8 +73,8 @@ try{
   await check('Island graphics',config.env,changes);
   const legacy={...config.env};
   for(const k in changes)delete legacy[k];
-  await check('Legacy boat',legacy,{antiAliasing:'edge',rayShadows:'off',upscaler:'native',fsrSharpness:.6,swell:0});
-  for(const [k,v] of Object.entries({antiAliasing:'msaa64',rayShadows:'invalid',upscaler:'unavailable',fsrSharpness:2,swell:-1})){
+  await check('Legacy boat',legacy,{antiAliasing:'edge',rayShadows:'off',waterShadows:true,upscaler:'native',fsrSharpness:.6,swell:0});
+  for(const [k,v] of Object.entries({antiAliasing:'msaa64',rayShadows:'invalid',waterShadows:'false',upscaler:'unavailable',fsrSharpness:2,swell:-1})){
     await load('Invalid '+k,{...config.env,[k]:v});
     await page.waitForFunction(()=>document.querySelector('#notice').textContent.startsWith('Cannot load project.'),null,{polling:60,timeout:6000});
     assert.equal(await page.textContent('#name'),'Legacy boat');

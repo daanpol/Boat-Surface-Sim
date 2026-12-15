@@ -1,4 +1,4 @@
-import {crestGLSL} from './crest-shape.js';
+import {crestGLSL,localCrestGLSL} from './crest-shape.js';
 // Restore the actual swell slope lost when the geometry is low-pass
 // filtered. A separate directional tail represents groups of wind waves
 // across the middle distance. Filter each phase over the pixel, rather
@@ -60,6 +60,8 @@ vec2 waterGrid(vec3 grid,out float pitch){
 
 export const distantSurface=harmonics=>String.raw`
 ${crestGLSL}
+${localCrestGLSL}
+uniform vec4 hullZone;
 uniform float waveReach, chop;
 uniform float maxWaveK;
 varying float meshPitch;
@@ -96,6 +98,8 @@ vec4 resolveSwell(vec2 uv,vec2 dx,vec2 dy){
   vec2 grad=vec2(0.);
   vec3 jac=vec3(1.,0.,1.);
   float eta=0.;
+  vec4 shape=crestAt(min(length(uv-hullZone.xy),length(uv-cloudEye.xz)));
+  vec4 selfTerms=vec4(0.);
   for(int i=0;i<${harmonics};i++){
     if(i>=waveCount)break;
     vec4 k=harmonics[i];
@@ -103,13 +107,17 @@ vec4 resolveSwell(vec2 uv,vec2 dx,vec2 dy){
     if(a==0.)continue;
     float theta=dot(uv,k.xy)+k.w;
     float c=cos(theta);
-    vec2 profile=a*crestProfile(c,sin(theta),max(abs(dot(k.xy,dx)),abs(dot(k.xy,dy))));
-    float h=a*c;
-    eta+=profile.x;
-    grad-=k.xy*profile.y;
+    vec4 profile=a*pairedProfile(c,sin(theta),max(abs(dot(k.xy,dx)),abs(dot(k.xy,dy))),shape.xy);
+    vec4 line=vec4(profile.x,-k.xy*profile.y,0.);
+    selfTerms+=crestProducts(line);
+    eta+=line.x;
+    grad+=line.yz;
     vec2 d=normalize(k.xy);
-    jac-=chop*orbital[i].x*h*vec3(k.x*d.x,k.x*d.y,k.y*d.y);
+    jac-=chop*orbital[i].x*profile.w*vec3(k.x*d.x,k.x*d.y,k.y*d.y);
   }
+  vec4 localSea=concentrate(vec4(eta,grad,0.),selfTerms,shape.zw);
+  eta=localSea.x;
+  grad=localSea.yz;
   float J=max(.08,jac.x*jac.z-jac.y*jac.y);
   grad=mat2(jac.z,-jac.y,-jac.y,jac.x)*grad/J;
   return mix(resolvedSwell,vec4(grad,1.-J,eta)*swellGain,restore);

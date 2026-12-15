@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Scene} from 'three';
 import {Ocean} from '../src/ocean.js';
+import {reference} from './crest-reference.js';
 
 function setup(t,conditions){
   const sea=new Ocean(new Scene());
@@ -50,18 +51,13 @@ test('the hull and spray use the same sharpened crests, material velocity and cu
     near(p.vy,sampled.vy,.00025);
     // Evaluate the Fourier series directly instead of using the rational
     // profile or its derivative from the production code.
-    function at(offset){
-      let h=0,laplace=0;
-      for(const c of sea.components){
-        const theta=c.kx*x+c.kz*z+c.phase-c.omega*offset;
-        let a=c.a*Math.sqrt(1-sea.crestBias**2);
-        for(let j=1;j<=40;j++,a*=sea.crestBias){
-          const y=a*Math.cos(j*theta);
-          h+=y; laplace-=y*(j*c.k)**2;
-        }
-      }
-      return {h,laplace};
-    }
+    const at=dt=>reference(sea,x,z,dt);
+    const centre=at(0);
+    near(p.x,centre.x,.00001);
+    near(p.z,centre.z,.00001);
+    near(p.vx,(at(dt).x-at(-dt).x)/(2*dt),.00004);
+    near(p.vz,(at(dt).z-at(-dt).z)/(2*dt),.00004);
+    near(p.squeeze,1-centre.J,.00001);
     near(p.curvature,-at(0).laplace,.00003);
     near(p.vy,(at(dt).h-at(-dt).h)/(2*dt),.00004);
     count++;
@@ -77,4 +73,50 @@ test('distant waves and water filtering cannot change the measured sea',t=>{
   assert.deepEqual(read(),reference);
   sea.set({crestShape:0});
   assert.notDeepEqual(read(),reference);
+});
+
+test('intersecting crests steepen without folding or changing the target variance',t=>{
+  const sea=setup(t,{swell:1,wind:12,steepness:1,spread:0,direction:90});
+  for(const [wave,period] of [[.16,5.2],[1.65,5.2],[4.5,9],[8,1.5]]){
+    sea.set({wave,period});
+    for(const depth of [Infinity,1.2]){
+      sea._fitSpectrum(depth);
+      for(const crestShape of [0,.5,1,1.5,2]){
+        sea.set({crestShape});
+        let target=0,pairs=0;
+        for(const [i,c] of sea.components.entries()){
+          target+=.5*c.a*c.a;
+          for(const d of sea.components.slice(0,i))pairs+=c.a*c.a*d.a*d.a;
+          c.phase=0;
+        }
+        const {crestCoupling:gain,crestNorm:norm}=sea;
+        near(norm**2*(target+gain*gain*pairs),target,1.e-10);
+        // Worst case for horizontal compression, all the bearings and
+        // all the phase maxima coincide. Read the independent Fourier sum.
+        const top=reference(sea,0,0);
+        assert.ok(top.J>=.10999&&top.J<1);
+        if(crestShape>0){
+          const separate=sea.components.reduce((h,c)=>h+c.a*sea.crestScale/(1-sea.crestBias),0);
+          assert.ok(top.h>separate);
+        }else near(gain,0,1.e-12);
+      }
+    }
+  }
+});
+
+test('near-field shape is continuous and gives way to the old offshore profile',t=>{
+  const sea=setup(t,{swell:1,wave:1.65,period:5.2,wind:12,choppiness:.67,crestShape:1});
+  sea.sample(0,0,{});
+  const far=reference(sea,6,9,0,0,160);
+  const old=sea.uniforms.crestBias.value;
+  let y=0,x=6,z=9;
+  for(const c of sea.components){
+    const theta=c.kx*6+c.kz*9+c.phase;
+    const orbit=sea.chop*c.orbit*c.a*Math.sin(theta);
+    x-=c.dx*orbit;z-=c.dz*orbit;
+    y+=c.a*Math.sqrt(1-old*old)*(Math.cos(theta)-old)/(1+old*old-2*old*Math.cos(theta));
+  }
+  near(far.h,y,1.e-9);near(far.x,x,1.e-9);near(far.z,z,1.e-9);
+  for(const d of [48,160])for(const field of ['x','z','h','vy','sx','sz'])
+    near(reference(sea,6,9,0,0,d-.001)[field],reference(sea,6,9,0,0,d+.001)[field],1.e-7);
 });

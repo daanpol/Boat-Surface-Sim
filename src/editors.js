@@ -8,7 +8,7 @@ import {levelProperties} from './mass-ui.js';
 import {lightFoam,originalFoam,defaults,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
   resolutionDefaults,triangleOptions,spectralResolutions,wakeSpacings} from './storage.js';
 import {waterProfile} from './water-resolution.js';
-import {tropicalPreset,seabeds,usesSandbanks} from './water-settings.js';
+import {tropicalPreset,windSeaPreset,seabeds,usesSandbanks} from './water-settings.js';
 const $=id=>document.getElementById(id);
 const slider=(key,label,min,max,step,value)=>`<label class="slider"><span>${label}<output id="out-${key}"></output></span><input id="set-${key}" aria-label="${label}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
 const option=(id,label,pairs,current)=>`<label class="field">${label}<select id="${id}">${pairs.map(([value,name])=>`<option value="${value}" ${value===current?'selected':''}>${name}</option>`).join('')}</select></label>`;
@@ -36,6 +36,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
       ${option('antiAliasing','Anti-aliasing',aaOptions.filter(([id])=>cine.supported(id)||id===env.antiAliasing),env.antiAliasing)}
       ${option('anisotropy','Water mipmaps',filterSteps.map(n=>[n,n+'×']),env.anisotropy)}
       ${option('rayShadows','Sun shadows',shadowOptions,env.rayShadows)}
+      ${check('waterShadows','Shadows on water',env.waterShadows)}
       ${option('upscaler','AMD FidelityFX',upscaleOptions,env.upscaler)}
       <div id="fsrControls">${slider('fsrSharpness','FSR sharpness',0,1,.05,env.fsrSharpness)}</div>
       <output id="renderInfo" for="antiAliasing anisotropy rayShadows upscaler"></output>
@@ -44,6 +45,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
         <p id="aaHelp"></p>
         <p>Water mipmaps use anisotropic filtering to keep ripples and foam sharp at shallow viewing angles. 1× retains the original filtering. Higher levels can increase GPU load.</p>
         <p>Ray tracing tests the hull against sunlight and adds contact shadows for nearby scenery. High casts three rays per sample. X-ray and underwater views skip this pass.</p>
+        <p>Enable shadows on water to see object and cloud shadows on the sea. Turning them off skips shadow sampling and ray tracing on water. Boats and islands still receive shadows.</p>
         <p>FSR 1 renders at a lower resolution and sharpens the upscaled image. It works with the selected anti-aliasing mode. NVIDIA DLSS needs a native renderer and is unavailable in WebGL.</p>
       </details>
     </div>
@@ -107,16 +109,20 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     filter.value=Math.min(env.anisotropy,limit);
     filter.disabled=limit===1;
   }
-  function changeFilter(){
-    sea.set({anisotropy:env.anisotropy});
+  function applyWaterGraphics(){
+    sea.set({anisotropy:env.anisotropy,waterShadows:env.waterShadows});
     showFilter();
     cine.reset();
   }
   filter.onchange=()=>{
     env.anisotropy=Number(filter.value);
-    changeFilter();
+    applyWaterGraphics();
   };
   showFilter();
+  $('waterShadows').onchange=e=>{
+    env.waterShadows=e.target.checked;
+    applyWaterGraphics();
+  };
   const refreshSharpness=bind('fsrSharpness',env,()=>{},v=>Math.round(v*100)+'%');
   for(const key of ['antiAliasing','rayShadows','upscaler']){
     $(key).onchange=e=>{env[key]=e.target.value;cine.reset();showGraphics()};
@@ -124,7 +130,8 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   $('graphicsReset').onclick=()=>{
     Object.assign(env,graphicsDefaults);
     for(const key of ['antiAliasing','rayShadows','upscaler'])$(key).value=env[key];
-    refreshSharpness();showGraphics();changeFilter();
+    $('waterShadows').checked=env.waterShadows;
+    refreshSharpness();showGraphics();applyWaterGraphics();
   };
   showGraphics();
   engineSampleControls($('engineSamples'),sound,boat);
@@ -241,11 +248,12 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   return update;
 }
 export function waves(env,sea,change,external,body,showBanks,groundingTrial){
-  const presets=[['Flat',0,4,0,0],['Breeze',.3,4.7,4,.5],['Swell',1.5,8,7,.2],['Storm',4.5,9,23,.9]];
+  const presets=[['Flat',0,4,0,0],['Breeze',.3,4.7,4,.5],['Swell',1.5,8,7,.2],
+    ['Wind sea',windSeaPreset.wave,windSeaPreset.period,windSeaPreset.wind,windSeaPreset.choppiness],['Storm',4.5,9,23,.9]];
   const tropical=tropicalPreset;
   $('editor').innerHTML=`
     <div class="split"><h3>Sea state</h3><span style="color:var(--a);font-size:12px">${external.enabled?'External grid':'Gerstner waves'}</span></div>
-    <div class="seg">${presets.map(([n])=>'<button>'+n+'</button>').join('')}</div>
+    <div class="seg" id="seaStates">${presets.map(([n])=>'<button>'+n+'</button>').join('')}</div>
     <div class="grid2" id="seaTrials">
       <button class="soft" id="headSeas">Head seas · Spray test</button>
       <button class="soft" id="sandbanks" title="Clear lagoon · 0.16 m waves · 2 m/s wind">Tropical sandbanks</button>
@@ -260,7 +268,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
     ${slider('steepness','Steepness',0,1,.01,env.steepness)}
     ${slider('crestShape','Crest sharpness',0,2,.05,env.crestShape)}
-    <p>Higher crest sharpness narrows the wave tops and changes how the hull rides them. At 0% the crests keep their original profile.</p>
+    <p>Wind sea gives short, steep waves. Crest sharpness narrows the tops where waves meet and changes the forces on the hull. At 0% each component keeps its original Gerstner profile.</p>
     <p id="waveinfo"></p>
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}

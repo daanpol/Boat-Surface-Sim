@@ -20,6 +20,8 @@ try{
           const matrix=gl.getUniform(program,gl.getUniformLocation(program,'projectionMatrix'));
           window.sceneDraw={
             projection:[matrix[8],matrix[9]],samples:gl.getParameter(gl.SAMPLES),
+            shadowMap:!!gl.getUniformLocation(program,'directionalShadowMap[0]'),
+            cloudMask:!!gl.getUniformLocation(program,'sunMask'),
             size:Array.from(gl.getParameter(gl.VIEWPORT)).slice(2)
           };
         }
@@ -58,6 +60,8 @@ try{
   await click('#options');
   assert.equal(await page.inputValue('#antiAliasing'),'taa');
   assert.equal(await page.inputValue('#rayShadows'),'medium');
+  assert.equal(await page.isChecked('#waterShadows'),false);
+  assert.ok(!first.shadowMap&&!first.cloudMask,'Disabled water still samples shadows');
   assert.equal(await page.inputValue('#upscaler'),'native');
 
   // Hold the panel and camera mode fixed while checking subpixel jitter.
@@ -125,6 +129,17 @@ try{
     assert.ok(changes[quality]>0,quality+' shadows absent');
   }
   assert.equal((await frame(null,'high')).changed,0,'Shadows changed while paused');
+  await click('#waterShadows');
+  const shadowed=await frame('water','high');
+  assert.ok(shadowed.shadowMap&&shadowed.cloudMask,'Missing water shadow samplers');
+  assert.ok(shadowed.changed>0,'Water shadow switch had no effect');
+  await click('#waterShadows');
+  assert.equal((await frame(null,'high')).changed,0,'Turning water shadows off changed the original image');
+  await click('#waterShadows');
+  await click('#graphicsReset');
+  assert.equal(await page.isChecked('#waterShadows'),false);
+  const defaults=await frame();
+  assert.ok(!defaults.shadowMap&&!defaults.cloudMask);
   assert.equal(await page.textContent('#clock'),clock);
   await aa('taa');await option('upscaler','quality');
   await click('#close');await click('#play');

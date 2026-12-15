@@ -93,8 +93,9 @@ if(cache){
   for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
   const html=(await fs.readFile('src/shell.html','utf8')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
-  const banks=process.argv.includes('--sandbanks');
-  const file=banks?'Keel-19-Islands.html':'Keel.html';
-  await fs.writeFile(file,banks?html.replace('<body>','<body data-scene="sandbanks">'):html);
+  const wind=process.argv.includes('--windsea'),banks=process.argv.includes('--sandbanks');
+  const scene=wind?'windsea':banks?'sandbanks':'';
+  const file=wind?'Keel-20-Wind-Sea.html':banks?'Keel-20-Islands.html':'Keel.html';
+  await fs.writeFile(file,scene?html.replace('<body>',`<body data-scene="${scene}">`):html);
   console.log(file,Math.round(html.length/1024),'KiB');
 }

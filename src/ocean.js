@@ -1,6 +1,6 @@
 import {offshoreGLSL} from './offshore.js';
 import {oceanPatch} from './water-mesh.js';
-import {crestGLSL} from './crest-shape.js';
+import {crestGLSL,localCrestGLSL,fitCrests} from './crest-shape.js';
 import {applyWaterFilter} from './water-filter.js';
 import {bankTexture,bankElevation,bedGLSL} from './sandbanks.js';
 import {opticsDefaults,usesSandbanks} from './water-settings.js';
@@ -216,7 +216,9 @@ void main() {
 
 const oceanVertex = /* glsl */`
 #include <common>
+#ifdef KEEL_WATER_SHADOWS
 #include <shadowmap_pars_vertex>
+#endif
 uniform vec4 harmonics[${MAX_WAVES}];
 uniform vec2 orbital[${MAX_WAVES}];
 uniform int waveCount;
@@ -248,10 +250,14 @@ varying vec4 reprojection, cameraClip;
 uniform mat4 mirrorVP;
 ${gridShader}
 ${crestGLSL}
+${localCrestGLSL}
 ${offshoreGLSL}
 void main() {
   vec2 p=waterGrid(position,meshPitch)+modelMatrix[3].xz;
   materialXZ=p;
+  float range=min(length(p-hullZone.xy),length(p-cloudEye.xz));
+  vec4 shape=crestAt(range);
+  vec4 selfTerms=vec4(0.);
   float eta=0.;
   waterSpeed=0.;
   vec2 slope=vec2(0.), offset=vec2(0.);
@@ -272,15 +278,21 @@ void main() {
     float theta=dot(p,k.xy)+k.w;
     float amplitude=k.z*(1.-smoothstep(.72,2.7,span));
     float c=cos(theta),s=sin(theta);
-    vec2 profile=amplitude*crestProfile(c,s,span);
+    vec4 profile=amplitude*pairedProfile(c,s,span,shape.xy);
     vec2 d=k.xy/freq;
-    eta+=profile.x;
-    waterSpeed+=orbital[i].y*profile.y;
-    slope-=k.xy*profile.y;
-    float q=chop*orbital[i].x*amplitude;
-    offset-=d*(q*s);
-    jac-=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(q*c);
+    vec4 line=vec4(profile.x,-k.xy*profile.y,orbital[i].y*profile.y);
+    selfTerms+=crestProducts(line);
+    eta+=line.x;
+    slope+=line.yz;
+    waterSpeed+=line.w;
+    float q=chop*orbital[i].x;
+    offset-=d*(q*profile.z);
+    jac-=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(q*profile.w);
   }
+  vec4 localSea=concentrate(vec4(eta,slope,waterSpeed),selfTerms,shape.zw);
+  eta=localSea.x;
+  slope=localSea.yz;
+  waterSpeed=localSea.w;
   compression=1.-(jac.x*jac.z-jac.y*jac.y);
   p+=offset;
   // Transform dη/dq through the inverse horizontal Gerstner Jacobian.
@@ -333,6 +345,9 @@ void main() {
     vec2 origin=vec2(.5*(1./texels-1./128.));
     float a=textureLod(swellMap,w/41.+origin,max(0.,log2(meshPitch*texels/41.))).b-128./255.;
     float b=meshPitch<.42?textureLod(windMap,w/8.3+origin,max(0.,log2(meshPitch*texels/8.3))).b-128./255.:0.;
+    float power=windFocus(range,eta,waveHeight);
+    a=windCrest(a,power*(1.-smoothstep(.35,1.5,meshPitch))).x;
+    b=windCrest(b,power*(1.-smoothstep(.08,.38,meshPitch))).x;
     eta+=swellGain*fade*(a*.5125*spectrumGain.x*(1.-smoothstep(.5,2.3,meshPitch))
         + b*.10375*spectrumGain.y*(1.-smoothstep(.16,.42,meshPitch)));
   }
@@ -373,8 +388,10 @@ void main() {
   world=vec3(p.x,eta,p.y);
   waveN=normalize(vec3(-slope.x,1.,-slope.y));
   vec4 worldPosition=vec4(world,1.);
+  #ifdef KEEL_WATER_SHADOWS
   vec3 transformedNormal=mat3(viewMatrix)*waveN;
   #include <shadowmap_vertex>
+  #endif
   reprojection=mirrorVP*vec4(p.x,mirrorLevel,p.y,1.);
   gl_Position=projectionMatrix*viewMatrix*worldPosition;
   cameraClip=gl_Position;
@@ -406,7 +423,7 @@ export class Ocean {
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,crestShape:0,anisotropy:1,
+    this.conditions={waterResolution:'high',waterTriangles:0,spectralResolution:0,wakeResolution:256,wakeSpacing:0,swell:0,crestShape:0,anisotropy:1,waterShadows:false,
       ...opticsDefaults,foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
@@ -443,7 +460,7 @@ export class Ocean {
       sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),
-      causticGain:U(1),crossRipples:U(1),shoreFoam:U(1),peakPeriod:U(4.7),crestBias:U(0),swellDir:U(new THREE.Vector2()),
+      causticGain:U(1),crossRipples:U(1),shoreFoam:U(1),peakPeriod:U(4.7),crestBias:U(0),nearCrest:U(new THREE.Vector4()),swellDir:U(new THREE.Vector2()),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
       orbital:U(this.orbital),waveCount:U(0),localHs:U(0),islandsOn:U(false),
@@ -472,7 +489,7 @@ export class Ocean {
       side:THREE.DoubleSide, lights:true, toneMapped:false, forceSinglePass:true
     }));
     this.uniforms.pitchLaw.value=this.water.geometry.userData.pitchLaw;
-    this.water.receiveShadow=true; this.water.frustumCulled=false;
+    this.water.frustumCulled=false;
     scene.add(this.water,this.sky);
     this.reflectionCam=new THREE.PerspectiveCamera();
     this.plane=new THREE.Plane();
@@ -562,6 +579,15 @@ export class Ocean {
     this.interaction.setEnabled(s.interaction!==false);
     u.wind.value=Math.max(s.wind,0);
     u.inspectMode.value=!!s.xray;
+    // Drop shadow coordinates and PCF samplers entirely in the faster
+    // water program. The shared scene light still illuminates geometry.
+    if(this.water.receiveShadow!==!!s.waterShadows){
+      this.water.receiveShadow=!!s.waterShadows;
+      const material=this.water.material;
+      if(s.waterShadows)material.defines.KEEL_WATER_SHADOWS=1;
+      else delete material.defines.KEEL_WATER_SHADOWS;
+      material.needsUpdate=true;
+    }
     u.cloudCover.value=clamp(s.cloudCover??1,0,1.5);
     u.cloudDetail.value=s.cloudDetail??1;
     u.clearSky.value=!!s.clear||u.cloudCover.value===0;
@@ -594,8 +620,7 @@ export class Ocean {
     // The local height, velocity and spray solvers use exactly the same
     // profile as the mesh. Preserve the original linear setting at zero.
     const sharp=clamp(s.crestShape,0,2),base=.232+.069*clamp(s.choppiness,0,1);
-    this.crestBias=u.crestBias.value=base*Math.min(1,sharp)+(.46-base)*Math.max(0,sharp-1);
-    this.crestScale=Math.sqrt(1-this.crestBias*this.crestBias);
+    u.crestBias.value=base*Math.min(1,sharp)+(.46-base)*Math.max(0,sharp-1);
     u.causticGain.value=clamp(s.causticGain,0,2);
     u.crossRipples.value=clamp(s.crossRipples,0,2);
     u.shoreFoam.value=clamp(s.shoreFoam,0,2);
@@ -614,6 +639,7 @@ export class Ocean {
     u.windDir.value.set(Math.sin(windAngle),-Math.cos(windAngle));
     if(!spectrumChanged) {
       if(bedChanged)this._fitSpectrum(this._referenceDepth(),this._waveX,this._waveZ);
+      else this._fitCrests();
       this._sunlight();
       return;
     }
@@ -739,8 +765,19 @@ export class Ocean {
     });
     this.chop=Math.min(clamp(s.steepness,0,1),.85/Math.max(1.e-9,steepSum));
     u.chop.value=this.chop;
+    this._fitCrests();
     u.maxWaveK.value=this.components[BINS.length-1].k;
     this.lastTime=NaN;
+  }
+
+  _fitCrests(){
+    const s=this.conditions,u=this.uniforms;
+    const fit=fitCrests(this.components,clamp(s.crestShape,0,2),u.choppiness.value,this.chop,u.nearCrest.value);
+    this.crestBias=fit.x;
+    this.crestScale=Math.sqrt(1-fit.x*fit.x);
+    this.crestPack=fit.y;
+    this.crestCoupling=fit.z;
+    this.crestNorm=fit.w;
   }
 
   setClouds(tex,deck=false) {
@@ -811,7 +848,9 @@ export class Ocean {
       return true;
     }
     const Q=this.chop,bias=this.crestBias,scale=this.crestScale;
+    const pack=this.crestPack,coupling=this.crestCoupling,norm=this.crestNorm;
     let x=qx,z=qz,h=0,vx=0,vy=0,vz=0,jxx=1,jxz=0,jzz=1,curvature=0;
+    let gx=0,gz=0,h2=0,hv=0,hc=0;
     for(const c of this.components){
       const t=(c.kx*qx+c.kz*qz+c.phase+c.omega*age)*(8192/TAU);
       const base=Math.floor(t),f=t-base,si=base&8191,ci=(base+2048)&8191;
@@ -820,13 +859,24 @@ export class Ocean {
       const a=c.a*cosine,b=c.a*sine;
       const inv=1/(1+bias*bias-2*bias*cosine);
       const derivative=scale*scale*scale*inv*inv;
-      h+=c.a*scale*inv*(cosine-bias);
-      curvature+=c.k*c.k*derivative*(a-4*bias*inv*b*sine);
+      const line=c.a*scale*inv*(cosine-bias);
+      const grad=b*derivative;
+      const bend=c.k*c.k*derivative*(a-4*bias*inv*b*sine);
+      h+=line;curvature+=bend;vy+=grad*c.omega;
+      gx+=grad*c.kx;gz+=grad*c.kz;
+      h2+=line*line;hv+=line*grad*c.omega;
+      hc+=line*bend-c.k*c.k*grad*grad;
       const q=Q*c.orbit;
-      x-=q*b*c.dx;z-=q*b*c.dz;
-      vx+=a*c.omega*c.dx*c.orbit;vz+=a*c.omega*c.dz*c.orbit;vy+=derivative*b*c.omega;
-      jxx-=q*a*c.kx*c.dx;jxz-=q*a*c.kx*c.dz;jzz-=q*a*c.kz*c.dz;
+      const swing=b*(1+pack*(scale*inv-1));
+      const rate=a+pack*(c.a*scale*inv*inv*((1+bias*bias)*cosine-2*bias)-a);
+      x-=q*swing*c.dx;z-=q*swing*c.dz;
+      vx+=rate*c.omega*c.dx*c.orbit;vz+=rate*c.omega*c.dz*c.orbit;
+      jxx-=q*rate*c.kx*c.dx;jxz-=q*rate*c.kx*c.dz;jzz-=q*rate*c.kz*c.dz;
     }
+    // Minus the material Laplacian includes the gradient cross terms.
+    curvature=norm*(curvature+2*coupling*(h*curvature-gx*gx-gz*gz-hc));
+    vy=norm*(vy+2*coupling*(h*vy-hv));
+    h=norm*(h+coupling*(h*h-h2));
     if(h<=0||curvature<=0)return false;
     const depth=-this.bedHeight(x,z);
     if(depth<=0)return false;
@@ -851,33 +901,44 @@ export class Ocean {
     if(blend<1 && this.conditions.wave>0) {
       let qx=x,qz=z;
       const Q=this.chop,C=this.components,bias=this.crestBias,scale=this.crestScale;
+      const pack=this.crestPack,coupling=this.crestCoupling,norm=this.crestNorm;
+      let h2=0,hv=0;
+      // Keep errors in *phase* small on short, steep waves where the
+      // orbital velocity changes appreciably over a millimetre.
+      const epsilon=1.e-10/Math.max(1,this.components[BINS.length-1].k**2);
       // Recover material coordinates q for the requested world point by
       // Newton iteration, using the same Jacobian as the surface shader.
-      for(let it=0;it<5;it++) {
+      for(let it=0;it<8;it++) {
         let rx=qx-x, rz=qz-z, jxx=1, jxz=0, jzz=1;
-        h=vx=vy=vz=0;
+        h=vx=vy=vz=h2=hv=0;
         for(let i=0;i<C.length;i++) {
           const c=C[i], t=(c.kx*qx+c.kz*qz+c.phase)*(8192/TAU);
           const base=Math.floor(t), f=t-base, si=base&8191, ci=(base+2048)&8191;
           const cosine=SINE[ci]+f*(SINE[ci+1]-SINE[ci]);
           const a=c.a*cosine,b=c.a*(SINE[si]+f*(SINE[si+1]-SINE[si]));
+          let swing=b,rate=a;
           if(bias){
             const inv=1/(1+bias*bias-2*bias*cosine);
-            h+=c.a*scale*inv*(cosine-bias);
-            vy+=b*c.omega*scale*scale*scale*inv*inv;
+            const line=c.a*scale*inv*(cosine-bias);
+            const speed=b*c.omega*scale*scale*scale*inv*inv;
+            h+=line;vy+=speed;h2+=line*line;hv+=line*speed;
+            swing*=1+pack*(scale*inv-1);
+            rate+=pack*(c.a*scale*inv*inv*((1+bias*bias)*cosine-2*bias)-a);
           }else{
             h+=a;vy+=b*c.omega;
           }
-          vx+=a*c.omega*c.dx*c.orbit; vz+=a*c.omega*c.dz*c.orbit;
+          vx+=rate*c.omega*c.dx*c.orbit; vz+=rate*c.omega*c.dz*c.orbit;
           const q=Q*c.orbit;
-          rx-=q*b*c.dx; rz-=q*b*c.dz;
-          jxx-=q*a*c.kx*c.dx; jxz-=q*a*c.kx*c.dz; jzz-=q*a*c.kz*c.dz;
+          rx-=q*swing*c.dx; rz-=q*swing*c.dz;
+          jxx-=q*rate*c.kx*c.dx; jxz-=q*rate*c.kx*c.dz; jzz-=q*rate*c.kz*c.dz;
         }
-        if(rx*rx+rz*rz<1.e-10) break;
+        if(rx*rx+rz*rz<epsilon) break;
         const inv=1/(jxx*jzz-jxz*jxz);
         qx-=(jzz*rx-jxz*rz)*inv;
         qz-=(jxx*rz-jxz*rx)*inv;
       }
+      vy=norm*(vy+2*coupling*(h*vy-hv));
+      h=norm*(h+coupling*(h*h-h2));
       vx*=Q; vz*=Q;
       if(depth<Infinity){
         const gain=Math.min(1,BREAKER*depth/Math.max(.000001,this.localHs));

@@ -8,7 +8,7 @@ import {HullLighting} from './illumination.js';
 import {Cinema} from './cinema.js';
 import {Archipelago} from './islands.js';
 import {Ocean} from './ocean.js';
-import {tropicalPreset} from './water-settings.js';
+import {tropicalPreset,windSeaPreset} from './water-settings.js';
 import {islands} from './atoll.js';
 import {graphicsDefaults,legacyGraphics} from './graphics.js';
 import {Drives,makeDrive,bollardThrust} from './drives.js';
@@ -615,12 +615,15 @@ function frame(now){
 // Only the demonstrations start under way. Real panel forces create
 // the initial wake. Reset, imports and opened projects start at rest.
 demo();
-function launchTrial(jets=false,banks=false){
+function launchTrial(jets=false,banks=false,windSea=false){
   if(banks){
     Object.assign(env,tropicalPreset);
     // Follow the channel on launch. The grounding trial aims at the beach.
     body.q.setFromAxisAngle(new T.Vector3(0,1,0),-T.MathUtils.degToRad(30));
     pilot.yaw=1.23;pilot.pitch=.085;pilot.distance=1.09;
+  }else if(windSea){
+    Object.assign(env,windSeaPreset,{direction:146,seabed:'deep'});
+    pilot.yaw=.94;pilot.pitch=.105;pilot.distance=1.28;
   }else{
     env.wave=.1;env.wind=2.8;
   }
@@ -632,7 +635,7 @@ function launchTrial(jets=false,banks=false){
   aero.apply(null,body,env,sea);
   rec.reset();
   rec.add(readings(body,pilot.input,0,drives,env));
-  setContours(!jets&&!banks);
+  setContours(!jets&&!banks&&!windSea);
   if(jets)view(9);
   // Only demo launches pre-roll two seconds. Avoid a multi-minute startup
   // on a large grid. Regrid the demonstration wake before showing frame 1.
@@ -648,9 +651,11 @@ function launchTrial(jets=false,banks=false){
   }
   syncHull();
 }
-// The default file and the named demo both open with the islands in view.
+// The standard file opens in the island channel. The wind sea build
+// starts on open water, with the same boat and rendering settings.
 // Preserve the original Atlantic reference trial for existing comparisons.
 if(location.hash==='#classic')Object.assign(env,legacyGraphics,originalFoam,{swell:0,crestShape:0});
-launchTrial(false,!['#atlantic','#classic'].includes(location.hash));
+const showWindSea=location.hash==='#windsea'||(!location.hash&&document.body.dataset.scene==='windsea');
+launchTrial(false,!showWindSea&&!['#atlantic','#classic'].includes(location.hash),showWindSea);
 document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();lastFrame=0});
 requestAnimationFrame(frame);

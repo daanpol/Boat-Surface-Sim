@@ -1,7 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Scene,PerspectiveCamera,Vector3,MathUtils} from 'three';
+import {Scene,PerspectiveCamera,Vector3} from 'three';
 import {Ocean} from '../src/ocean.js';
+import {reference} from './crest-reference.js';
 import {waterTriangleCounts} from '../src/water-resolution.js';
 
 // The centre row continues through the midpoint of each outer edge.
@@ -93,7 +94,7 @@ test('Flyby vertices refine around the eye, keep the hull fixed and match the fu
       attach(gl.VERTEX_SHADER,'in vec3 position;uniform mat4 viewMatrix,modelMatrix,projectionMatrix;\n'+
         source.replace(/#include <.*>/g,'').replaceAll('varying ','out '));
       attach(gl.FRAGMENT_SHADER,'out vec4 colour;void main(){colour=vec4(0.);}');
-      gl.transformFeedbackVaryings(program,['materialXZ','meshPitch','world','waterSpeed'],gl.INTERLEAVED_ATTRIBS);
+      gl.transformFeedbackVaryings(program,['materialXZ','meshPitch','world','waterSpeed','waveN'],gl.INTERLEAVED_ATTRIBS);
       gl.linkProgram(program);
       if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
       gl.useProgram(program);
@@ -110,7 +111,7 @@ test('Flyby vertices refine around the eye, keep the hull fixed and match the fu
       gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(grid.flat()),gl.STATIC_DRAW);
       gl.vertexAttribPointer(attr,3,gl.FLOAT,false,0,0);
       gl.enableVertexAttribArray(attr);
-      const target=gl.TRANSFORM_FEEDBACK_BUFFER,out=new Float32Array(grid.length*7);
+      const target=gl.TRANSFORM_FEEDBACK_BUFFER,out=new Float32Array(grid.length*10);
       gl.bindBufferBase(target,0,gl.createBuffer());
       gl.bufferData(target,out.byteLength,gl.STREAM_READ);
       gl.enable(gl.RASTERIZER_DISCARD);
@@ -119,11 +120,11 @@ test('Flyby vertices refine around the eye, keep the hull fixed and match the fu
       gl.endTransformFeedback();
       gl.getBufferSubData(target,0,out);
       if(gl.getError()!==0)throw Error('Vertex feedback failed');
-      return grid.map((_,i)=>Array.from(out.slice(i*7,i*7+7)));
+      return grid.map((_,i)=>Array.from(out.slice(i*10,i*10+10)));
     },{
       source:sea.water.material.vertexShader,grid:row,count:u.waveCount.value,chop:sea.chop,
       crestBias:u.crestBias.value,
-      uniforms:{harmonics:[...sea.harmonics],orbital:[...sea.orbital],
+      uniforms:{nearCrest:u.nearCrest.value.toArray(),harmonics:[...sea.harmonics],orbital:[...sea.orbital],
         gridWeight:u.gridWeight.value.toArray(),gridFocus:u.gridFocus.value.toArray(),pitchLaw:u.pitchLaw.value.toArray()}
     });
     // GPU trig approximations amplify at sharp crests. The sum of the
@@ -131,27 +132,16 @@ test('Flyby vertices refine around the eye, keep the hull fixed and match the fu
     // This leaves the original linear-wave tolerances intact at b=0.
     const sensitivity=Math.sqrt(1-sea.crestBias**2)/(1-sea.crestBias)**2;
     let oldCount=0,newCount=0,dh=0,dv=0;
-    for(const [index,[qx,qz,step,x,y,z,speed]] of result.entries()){
+    for(const [index,[qx,qz,step,x,y,z,speed,nx,ny,nz]] of result.entries()){
       if(index)assert.ok(qx>result[index-1][0],'reversed face');
       assert.ok(step>0);
       if(row[index][0]<10||row[index][0]>140)assert.equal(qx,row[index][0]);
       const near=v=>Math.abs(v-u.gridFocus.value.x)<3;
       if(near(row[index][0]))oldCount++;
       if(near(qx))newCount++;
-      let h=0,vy=0;
-      for(const c of sea.components){
-        const span=c.k*Math.max(step-.16,0);
-        const gain=1-MathUtils.smoothstep(span,.72,2.7);
-        const b=sea.crestBias*(1-MathUtils.smoothstep(span,.38,1.34));
-        const phase=c.kx*qx+c.kz*qz+c.phase;
-        // Sum the individual crest harmonics and their time derivatives
-        // independently of the closed form in the CPU and shader code.
-        let a=gain*c.a*Math.sqrt(1-b*b);
-        for(let n=1;n<=40&&a>1e-12;n++,a*=b){
-          h+=a*Math.cos(n*phase);
-          vy+=a*n*c.omega*Math.sin(n*phase);
-        }
-      }
+      const {x:wx,z:wz,h,vy,sx,sz}=reference(sea,qx,qz,0,step,Math.hypot(qx,qz));
+      assert.ok(Math.hypot(x-wx,z-wz)<.0006*sensitivity,'orbital displacement');
+      assert.ok(Math.hypot(sx+nx/ny,sz+nz/ny)<.001*sensitivity,'surface slope');
       dh=Math.max(dh,Math.abs(h-y));dv=Math.max(dv,Math.abs(vy-speed));
       if(qx<10){
         const sample=sea.sample(x,z,{});

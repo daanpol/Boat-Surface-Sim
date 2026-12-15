@@ -106,6 +106,12 @@ test('WebGL traces a true off-camera shadow and follows sun and hull motion',{sk
       const camera=new T.PerspectiveCamera(30,1,.05,15000);
       camera.position.set(1e6,5,-1e6);camera.up.set(0,0,-1);camera.lookAt(1e6,0,-1e6);
       const water=new T.Mesh(new T.PlaneGeometry(10,10),new T.MeshBasicMaterial());
+      const tag={value:1};
+      water.material.onBeforeCompile=shader=>{
+        shader.uniforms.surfaceTag=tag;
+        shader.fragmentShader='uniform float surfaceTag;\n'+shader.fragmentShader.replace(
+          '#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a=surfaceTag;');
+      };
       water.rotation.x=-Math.PI*.5;water.position.set(1e6,0,-1e6);
       const boat=new T.Group(),deck=new T.Mesh(new T.BoxGeometry(.78,.2,.6),new T.MeshBasicMaterial());
       deck.castShadow=true;boat.add(deck);boat.position.set(1e6+2,2,-1e6);
@@ -124,6 +130,12 @@ test('WebGL traces a true off-camera shadow and follows sun and hull motion',{sk
         return pixel[0];
       }
       const medium=render('medium'),high=render('high');
+      tag.value=.5;
+      const island=render('medium');
+      tag.value=.25;
+      const waterOff=render('high');
+      sea.conditions.waterShadows=true;
+      const waterOn=render('high');
       boat.position.z+=1;
       const moved=render('high');
       boat.position.z-=1;
@@ -136,13 +148,22 @@ test('WebGL traces a true off-camera shadow and follows sun and hull motion',{sk
       prop.position.set(1e6+.225,.83,-1e6);
       scene.add(prop);
       const contact=render('medium');
+      sea.conditions.waterShadows=false;
+      const noContact=render('medium');
+      tag.value=1;
+      const hullContact=render('medium');
       prop.visible=false;
       const clear=render('medium');
       ray.dispose();renderer.dispose();
-      return {medium,high,moved,turned,contact,clear};
+      return {medium,high,island,waterOff,waterOn,moved,turned,contact,noContact,hullContact,clear};
     });
     assert.deepEqual(errors,[]);
     assert.ok(result.medium<190&&result.high<190,JSON.stringify(result));
+    assert.equal(result.island,result.medium);
+    assert.equal(result.waterOff,result.clear);
+    assert.equal(result.waterOn,result.high);
+    assert.equal(result.noContact,result.clear);
+    assert.equal(result.hullContact,result.contact);
     assert.ok(result.moved>245&&result.turned>245,JSON.stringify(result));
     assert.ok(result.contact<215&&result.clear>245,JSON.stringify(result));
   }finally{await browser.close()}

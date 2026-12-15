@@ -8,3 +8,6 @@ export function usesSandbanks({seabed='auto',waterColor}){
 
 export const tropicalPreset={...opticsDefaults,waterColor:'lagoon',seabed:'sand',
   wave:.16,period:5.2,wind:2,choppiness:.40};
+
+// Short, oblique wind sea for comparing crest shape at a fixed sea state.
+export const windSeaPreset={wave:1.65,period:5.2,wind:12,choppiness:.67};

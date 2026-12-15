@@ -90,6 +90,10 @@ try {
   await expectChop(.78);
   await expectSurface('tropical',.86,1.35);
   assert.deepEqual(await otherValues(),baseline);
+  await page.getByRole('button',{name:'Wind sea',exact:true}).click();
+  await expectChop(.67);
+  assert.deepEqual((await otherValues()).slice(0,2),['1.65','5.2']);
+  assert.equal(await page.inputValue('#set-wind'),'12');
   await page.getByRole('button',{name:'Storm',exact:true}).click();
   assert.ok(Number(await slider.inputValue())>.5);
   await page.getByRole('button',{name:'Flat',exact:true}).click();

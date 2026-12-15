@@ -1,3 +1,46 @@
+Keel 20 verification
+
+Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    289 tests passed with no failures or skips. Both native adapter
+    checks passed with the C++17 reference executable.
+  * The independent reference sums up to 64 sine/cosine harmonics per
+    component and evaluates all distinct interaction pairs. Comparisons
+    cover the inverse sample, forward spray query, GPU displacement and
+    normal, velocities, crest curvature and the transition offshore.
+    Tests also align every wave to check worst-case horizontal compression.
+  * CHROME set, node tests/sea-appearance.mjs
+    Matched runs against Keel 19 (3d81f65) used the same bearing, time,
+    viewpoint and 100% sharpness. The 95th percentile of positive peak
+    curvature on rows of the actual rendered mesh in inverse metres was
+
+                          8 to 32 m             32 to 100 m
+                      Keel 19   Keel 20      Keel 19   Keel 20
+    Head seas           1.290     2.361         .466      .809
+    Swell                .155      .367         .088      .106
+    Storm                .705     1.551         .381      .676
+
+    These samples include wind detail. The separate Gerstner-only test
+    measures the incident sea. In all three runs the RMS height from
+    200 to 1,200 m differed by under 0.01%. Fifth-percentile display
+    luma at 160 to 310 m rose from 87 to 125, 98 to 142 and 86 to 114
+    respectively. Repeated offshore renders had zero unstable pixels.
+    These comparisons measure a fixed scene, not full-scale accuracy.
+  * WebGL checks covered reflection inside a crest, a returning ray,
+    total internal reflection across five IOR settings, flat water,
+    Fresnel values and seabed intersections. Horizon, offshore geometry,
+    sea controls, water filtering, graphics and island demo checks passed.
+  * Switching water shadows off removes the directional shadow and cloud
+    mask samplers from the water shader and skips the ray tests on water.
+    The toggle restores the original paused frame. Tests also cover hull
+    and island pixels, save/load, rendering reset and older projects.
+    Software rendering does not establish a hardware frame-rate gain.
+  * The downloadable Wind Sea build started with the new preset selected,
+    no WebGL errors and Shadows on water off. The controls fit a 378 CSS
+    pixel viewport. A separate 30 s Aster 12 trial at 53% throttle on
+    this sea state remained upright with a maximum tilt of 22.71 degrees.
+
 Keel 19 verification
 
 Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2

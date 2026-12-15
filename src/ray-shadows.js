@@ -114,6 +114,7 @@ export function buildShadowTree(root){
 
 const fragment=/* glsl */`
 uniform sampler2D hdr, opaqueDepth, nodes;
+uniform bool waterShadows;
 uniform int nodeEnd, contactSteps, budget;
 uniform mat4 eyeToHull;
 uniform vec3 sunView, lightHull, discU, discV;
@@ -198,12 +199,15 @@ void main(){
   float distanceZ=eyeDepth(z);
   vec3 view=vec3((uvRay*2.-1.+projection.zw)/projection.xy,-1.)*distanceZ;
   vec3 n=cross(dFdx(view),dFdy(view));
+  // Finish all derivative quads first. The same alpha tag used for TAA
+  // separates water from stationary islands (.5) and the hull (1).
+  gl_FragColor=raw;
+  if(z>=1.||distanceZ>=reach||(!waterShadows&&raw.a>.015&&raw.a<.49))return;
   float pixel=2.*distanceZ/(projection.y*float(textureSize(hdr,0).y));
   float area=length(n);
   n=area>1e-12&&area<20.*pixel*pixel?n/area:normalize(-view);
   float nl=dot(sunView,n);
-  gl_FragColor=raw;
-  if(z>=1.||distanceZ>=reach||nl<=0.)return;
+  if(nl<=0.)return;
   // Account for reconstruction error with a 24-bit or floating depth
   // buffer. Offset the ray before tracing to avoid grazing self hits.
   float error=distanceZ*distanceZ*(1.2e-7/planes.x);
@@ -233,7 +237,7 @@ export class RayShadows{
     this.uniforms={hdr:U(null),opaqueDepth:U(null),nodes:U(null),nodeEnd:U(0),contactSteps:U(0),budget:U(0),
       eyeToHull:U(new T.Matrix4()),sunView:U(new T.Vector3()),lightHull:U(new T.Vector3()),
       discU:U(new T.Vector3()),discV:U(new T.Vector3()),projection:U(new T.Vector4()),
-      planes:U(new T.Vector2()),gain:U(0),reach:U(0)};
+      planes:U(new T.Vector2()),gain:U(0),reach:U(0),waterShadows:U(false)};
     const geometry=new T.BufferGeometry();
     geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     this.screen=new T.Mesh(geometry,new T.ShaderMaterial({
@@ -274,6 +278,7 @@ export class RayShadows{
     }
     this.target.setSize(size.x,size.y);
     const u=this.uniforms,sun=light.keyDir.value,p=camera.projectionMatrix.elements;
+    u.waterShadows.value=!!sea.conditions?.waterShadows;
     u.hdr.value=input;u.opaqueDepth.value=depth;
     u.nodes.value=this.tree?.map??null;
     u.nodeEnd.value=this.tree?.texels??0;

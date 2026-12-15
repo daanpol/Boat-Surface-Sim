@@ -1,3 +1,4 @@
+import {waveReflection} from './wave-reflection.js';
 import {waterFilterGLSL} from './water-filter.js';
 import {surfaceDetail} from './surface-detail.js';
 import {bankGLSL} from './sandbanks.js';
@@ -10,11 +11,22 @@ export function waterFragment(atmosphere,harmonics){
   return /* glsl */`
 #include <common>
 #include <packing>
+#ifdef KEEL_WATER_SHADOWS
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
+#endif
 `+atmosphere+/* glsl */`
 varying vec3 world, waveN;
+float waterLight(out float skyLight){
+  #ifdef KEEL_WATER_SHADOWS
+    skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
+    return getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
+  #else
+    skyLight=1.;
+    return 1.-.86*overcast;
+  #endif
+}
 varying vec2 materialXZ;
 varying float waterSpeed;
 // The resolve pass reads this tag from the opaque scene buffer. The
@@ -39,6 +51,7 @@ ${spectralDomain}
 ${distantSurface(harmonics)}
 ${rainWater}
 ${surfaceDetail}
+${waveReflection}
 
 float gridLines(vec2 p,float width) {
   vec2 delta=max(fwidth(p),vec2(.0001));
@@ -180,11 +193,18 @@ void main(){
     float fade=smoothstep(9.,68.,dist);
     float driftTime=time*(.013+.0012*min(wind,25.));
     float crossGain=crossRipples*smoothstep(.0,.12,gain.x+gain.y);
-    vec2 small=crossBand(windMap,crossSea.rg,middle,origin,l1,
+    float power=windFocus(min(length(materialXZ-hullZone.xy),length(materialXZ-cloudEye.xz)),resolvedSwell.w,waveHeight);
+    vec2 bigShape=windCrest(waves.b,power*(1.-smoothstep(.35,1.5,pixel)));
+    vec2 chopShape=windCrest(crossSea.b,power*(1.-smoothstep(.08,.38,pixel)));
+    waves.b=bigShape.x;
+    vec2 small=crossBand(windMap,chopShape.y*crossSea.rg,middle,origin,l1,
        crossGain*(1.-fade)*(1.-smoothstep(.15,.43,pixel)),driftTime);
-    vec2 large=crossBand(swellMap,waves.rg,p/41.,origin,l0,
+    vec2 large=crossBand(swellMap,bigShape.y*waves.rg,p/41.,origin,l0,
        crossGain*(.47+.53*fade)*(1.-smoothstep(.68,2.4,pixel)),.43*driftTime);
-    vec2 ripples=windGradient(large*gain.x+small*gain.y,domain.zw)+capillaries*gain.z;
+    // Carry a coherent ridge through the small-scale highlight field.
+    // Avoid drowning its profile under uncorrelated capillary normals.
+    float lip=power*smoothstep(.04,.31,waves.b+.52*resolvedCompression);
+    vec2 ripples=windGradient(large*gain.x+small*gain.y,domain.zw)+capillaries*gain.z*(1.-.39*lip);
     // Carry the energy of lost short waves in larger, resolved groups.
     float seaway=clamp(.65*gain.x+.23*sqrt(waveHeight),0.,1.17);
     vec3 groups=vec3(0.);
@@ -210,7 +230,7 @@ void main(){
       vec2 warped=p+.44*waves.rg+.065*crossSea.rg+.095*eddies;
       vec4 facets=surfaceWavelets(warped,dx,dy,min(length(dx),length(dy)));
       facets.xy=windGradient(facets.xy,domain.zw);
-      float amplitude=blend*clamp(.85+.5*eddies.g+.44*squeeze,.46,1.25);
+      float amplitude=blend*(1.-.32*lip)*clamp(.85+.5*eddies.g+.44*squeeze,.46,1.25);
       microCrest=facets.z*amplitude;
       waveletSlope=(windDir*facets.x+axis*facets.y)*amplitude*clamp(1.+microCrest,.76,1.33);
       slope+=waveletSlope;
@@ -284,8 +304,8 @@ void main(){
           light=light*(1.-visible*o.a)+visible*o.rgb;
         }
       }
-      float skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
-      float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
+      float skyLight;
+      float shadow=waterLight(skyLight);
       vec3 result=mix(below,light*vec3(.71,.95,1.),transmission);
       result*=.66+.34*shadow;
       float froth=foamScale.x*clamp(entrained*(.79+.58*eddies.r),0.,1.);
@@ -298,8 +318,8 @@ void main(){
     nv=clamp(dot(n,eye),.001,1.);
     float nl=max(0.,dot(n,keyDir));
     vec3 reflected=reflect(-eye,n);
-    float skyLight=incidentSun(world-cameraPosition,cameraPosition.y);
-    float shadow=getShadowMask()*mix(.30,1.,skyLight)*(1.-.86*overcast);
+    float skyLight;
+    float shadow=waterLight(skyLight);
     float highSun=smoothstep(.02,.40,keyDir.y);
     float peak=clamp(.47+waterHeight/(.08+waveHeight+.34*abs(hullWave.x)+1.85*abs(offshoreData.x))+.87*waves.b*gain.x+.38*microCrest+1.82*groups.z,.0,1.);
     float sunThrough=pow(max(0.,dot(-eye,keyDir)),4.);
@@ -330,6 +350,13 @@ void main(){
     depthTint+=crestTint*ridge*sheen*day*.63+transmission*lipLight*vec3(.11,.39,.33);
     depthTint*=.71+.29*smoothstep(-.35,.73,dot(faceNormal,keyDir));
     depthTint*=(.29+.71*shadow);
+    // A portion of the upwelling field is trapped under the surface.
+    // Approximate one more scattering event in the upper water column.
+    // This source is lit by the same sky and shadows as the first pass.
+    float lit=(.057+.943*day)*(.36+.64*shadow)*beam;
+    vec3 upwelling=lit*(seaTint*(.83+.28*highSun)+crestTint*(.09+.27*ridge));
+    vec3 trapped=upwelling*diffuseInternal(waterIOR)*exp(-extinction*(2.2+.63*waveHeight));
+    depthTint+=trapped*(.34+.31*ridge)*smoothstep(.0,.28,beachDepth);
     // Trace from the moving wave, in world space. Attenuate sunlight
     // on its way down and the reflected bottom radiance on the return.
     float bedDistance=72.;
@@ -346,20 +373,30 @@ void main(){
         depthTint=mix(depthTint,column,visible);
       }
     }
+    float rise=.012+(.025+.16*(1.-peak))*waveHeight;
+    depthTint=crestReturn(depthTint,upwelling,through,faceNormal,ridge,rise,
+                         min(bedDistance,.3+1.6*waveHeight));
     if(underOn && dist<95.)depthTint=refraction(depthTint,through,bedDistance);
 
-    // Sky and planar hull reflections are evaluated separately. A ray that
-    // hits the next wave face below the horizon returns dark water light.
-    vec3 ray=normalize(vec3(reflected.x,max(.009,reflected.y),reflected.z));
     // The same physical footprint loses the same bands at either texture size.
     float unresolved=.34*smoothstep(.2,3.8,level-.73)+.37*smoothstep(.3,4.,level-3.13)+.29*smoothstep(.1,4.,level-5.58);
     float rough=clamp(length(gain)*.61+.28*agitation,.0,1.65);
+    // A grazing lobe can reflect off a neighbouring wave before
+    // reaching the sky. Use the unresolved slope and the local wave
+    // face to estimate the angular width of the obstructing surface.
+    float width=(.070+.049*unresolved)*rough+.28*min(.42,length(baseSlope));
+    vec4 lobe=waveBounce(reflected,width*(1.-.38*ridge));
+    vec3 ray=lobe.xyz;
     vec3 reflection=skyColor(ray);
-    if(hasClouds && !clearSky)reflection=withClouds(reflection,ray,.35+1.32*rough+1.42*unresolved);
+    if(hasClouds && !clearSky){
+      vec3 clouded=withClouds(reflection,ray,.35+1.32*rough+2.49*unresolved);
+      // The reflected cone spreads beyond an isolated cloud. A solid
+      // overcast layer still covers the full cone in weatherLight.
+      float blur=clamp(rough*(.13+.28*unresolved),0.,.50);
+      reflection=mix(clouded,reflection,blur);
+    }
     reflection=weatherLight(reflection,ray,1.+2.*unresolved);
-    float grazing=smoothstep(-.027,.1+.052*rough,reflected.y);
-    float interreflection=mix(.086+.13*unresolved,.88,grazing);
-    reflection*=mix(vec3(.39,.735,.98),vec3(1.,.959,.936),dusk)*interreflection;
+    reflection=mix(reflection,upwelling+trapped*.34,lobe.w);
     float occlusion=0.;
     if(mirrorOn && reprojection.w>0.){
       vec2 lowSlope=slope-.42*waveletSlope-steep*gain.z*.47*(windDir*capillaries.x+axis*capillaries.y);
@@ -370,20 +407,19 @@ void main(){
       occlusion=visible*image.a;
       reflection=reflection*(1.-occlusion)+image.rgb*visible;
     }
-    float fresnel=waterReflectance(nv,1./waterIOR);
-    float masking=1./(1.+rough*(.027+.057*unresolved)/(.073+max(.0,eye.y)));
-    vec3 color=mix(depthTint*(1.-.38*occlusion),reflection,fresnel*masking);
-    // Resolve the backlit lip and shadowed face together on the distant
-    // surface. Limit contrast against the last strip of sky.
+    // Integrate the unresolved projected slope into the incidence
+    // angle. At grazing angles a pixel sees more of the faces turned
+    // toward it, so a rough sea never becomes a perfect sky mirror.
+    float spread=rough*(.018+.079*unresolved);
+    float incidence=sqrt(nv*nv+spread*spread*(1.-nv*nv));
+    float fresnel=waterReflectance(incidence,1./waterIOR);
+    vec3 color=mix(depthTint*(1.-.38*occlusion),reflection,fresnel);
+    // Preserve the long-wave face contrast without re-shadowing the
+    // reflected sky and the returned light in every trough.
     float face=dot(baseSlope,eye.xz);
     float flank=dot(baseSlope,keyDir.xz);
-    float relief=clamp(4.7*groups.z+2.85*face-1.10*flank+1.40*resolvedCompression,-.68,.92);
-    // Long waves hide the reflected sky in their troughs. Estimated
-    // horizon masking uses the wave-scale normal, so short highlights
-    // can still sparkle on an exposed shoulder.
-    float hollow=smoothstep(.02,.38,-2.1*groups.z-.80*face-.60*resolvedCompression);
-    color*=(1.+distant*relief*(1.-smoothstep(800.,2450.,dist)))
-          *(1.-.48*distant*hollow);
+    float relief=clamp(3.2*groups.z+1.5*face-.89*flank+.96*resolvedCompression,-.27,.68);
+    color*=1.+distant*relief*(1.-smoothstep(800.,2450.,dist))*(1.-.67*fresnel);
     color+=crestTint*(.31*ridge+.36*max(0.,groups.z))*day*distant*(.43+.57*shadow);
     // Let less skylight into the hollow behind the transom and brighten
     // the forward faces of the raised shoulders. No change to elevation.
