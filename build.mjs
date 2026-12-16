@@ -82,21 +82,23 @@ const define={
   __KEEL_SPECTRAL_WORKER__:await workerSource('spectral','startSpectralWorker'),
   __KEEL_WAKE_WORKER__:await workerSource('wake-worker','startWakeWorker')
 };
-const out=await build({define,entryPoints:[cache?'src/bake.js':'src/app.js'],bundle:true,format:'iife',target:'es2022',minify:true,write:false,plugins:[cloudPlugin],external:['path','crypto','fs'],loader:{'.wasm':'binary','.dat':'binary','.glsl':'text','.png':'dataurl'},legalComments:'inline'});
+const out=await build({define,entryPoints:[cache?'src/bake.js':'src/app.js'],bundle:true,format:'iife',target:'es2022',minify:true,write:false,plugins:[cloudPlugin],external:['path','crypto','fs'],loader:{'.wasm':'binary','.dat':'binary','.glsl':'text','.png':'dataurl','.jpg':'dataurl'},legalComments:'inline'});
 const js=out.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 if(cache){
   await fs.writeFile('bake.html','<!doctype html><meta charset="utf-8"><script>'+js+'</script>');
 }else{
-  const license=await fs.readFile('src/engine-credits.txt','utf8')+'\n\nCloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab\n'+(await Promise.all(licenses.map(async path=>path+'\n'+await fs.readFile('node_modules/'+path,'utf8')))).join('\n\n');
+  // Keep the embedded simulator stable across Windows and Unix checkouts.
+  const source=async path=>(await fs.readFile(path,'utf8')).replaceAll('\r\n','\n');
+  const license=await source('src/engine-credits.txt')+'\n\nCloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab\n'+(await Promise.all(licenses.map(async path=>path+'\n'+await fs.readFile('node_modules/'+path,'utf8')))).join('\n\n');
   await fs.writeFile('NOTICES.txt',license);
-  let css=await fs.readFile('src/ui.css','utf8');
+  let css=await source('src/ui.css');
   for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
-  const html=(await fs.readFile('src/shell.html','utf8')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
+  const html=(await source('src/shell.html')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
   const pilot=process.argv.includes('--pilot'),hydro=process.argv.includes('--hydroplane');
   const wind=process.argv.includes('--windsea'),banks=process.argv.includes('--sandbanks');
   const scene=pilot?'pilot':hydro?'hydroplane':wind?'windsea':banks?'sandbanks':'';
-  const file=pilot?'Keel-23-Pilot.html':hydro?'Keel-23-Hydroplane.html':wind?'Keel-23-Wind-Sea.html':banks?'Keel-23-Islands.html':'Keel.html';
+  const file=pilot?'Keel-26-Pilot.html':hydro?'Keel-26-Hydroplane.html':wind?'Keel-26-Wind-Sea.html':banks?'Keel-26-Islands.html':'Keel.html';
   await fs.writeFile(file,scene?html.replace('<body>',`<body data-scene="${scene}">`):html);
   console.log(file,Math.round(html.length/1024),'KiB');
 }

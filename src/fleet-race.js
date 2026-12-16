@@ -5,6 +5,7 @@ import * as T from 'three';
 import {yard} from './vessel.js';
 import {paintWord,darts} from './race-graphics.js';
 import {installHydroplane} from './hydroplane.js';
+import {rearWing} from './flight.js';
 import {makeDrive,bollardThrust} from './drives.js';
 
 const lerp=(a,b,t)=>a+(b-a)*t;
@@ -260,6 +261,9 @@ export function makeRace(id){
       m.port.emissiveIntensity=m.starboard.emissiveIntensity=.6+4*amount;
     }};
   if(d.join)boat.tunnel=d.lines.filter(row=>row[0]>=d.join).map(([z,inner,outer,pad,chine,sheer,roof,centre])=>({z,inner,pad,roof,centre}));
+  // Two separated running pads resist drift. The Unlimited also carries
+  // a dedicated turning fin, so it only needs the single-bottom factor.
+  if(boat.tunnel)boat.chineGrip=id==='unlimited'?1:2.6;
   if(id==='unlimited')installHydroplane(boat);
   const items=[];
   function drive(type,hp,y,x=0){
@@ -270,6 +274,7 @@ export function makeRace(id){
   if(id==='cat')for(const s of [-1,1])drive('mercury',450,.534,1.035*s);
   if(id==='f1')drive('mercury',360,.332);
   if(id==='pwc'){
+    boat.planingHull=true;
     drive('jet',170,.10);
     items[0].steer=40;
   }
@@ -665,7 +670,7 @@ function racing(d,f,m,big){
     f.tube(m.silver,[p(.728,2.94,-.372),p(1.013,3.4),p(.685,3.92,-.347)],.024);
     f.box(m.dark,p(.698,3.574),[.136,.126,1.835],.051,[.039,0,0]);
   }
-  wing(f,m,1.939,4.082,3.612,.978,.172,.078,m.base);
+  wing(f,m,rearWing.y,rearWing.z,rearWing.span,rearWing.chord,.172,rearWing.slope,m.base);
 }
 
 function scooterTrim(f,m,hood,saddle,seat,pillion){

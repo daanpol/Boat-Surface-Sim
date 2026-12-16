@@ -128,3 +128,42 @@ test('inboard shaft angle stays fixed as the rudder deflects both wash and ambie
   d.enabled=false;update();
   assert.equal(body.appendages.length,0);
 });
+
+test('Steering pushes the stern out and banks the hull into the turn with the actual CG lever',t=>{
+  for(const type of ['shaft','mercury','stern','arneson','jet']){
+    const {body,sea,drives,update}=rig(t,type);
+    sea.h=1;
+    body.v.z=-10;
+    for(const dir of [-1,1]){
+      const {force,torque}=update({steer:.6*dir});
+      const side=force.x,heel=drives.heelMoment;
+      assert.ok(dir*side<0&&dir*torque.y<0&&dir*heel>0,type);
+      near(heel,-torque.z);
+      // Raise the CG while keeping the hull, waterline and drives fixed.
+      body.cg.y+=.2;body.pos.y+=.2;
+      update({steer:.6*dir});
+      near(force.x,side);
+      near(drives.heelMoment,heel-.2*side);
+      body.cg.y-=.2;body.pos.y-=.2;
+    }
+    sea.h=-3;
+    update({steer:1});
+    near(drives.heelMoment,0);
+  }
+});
+
+test('Rudder wash follows the wet part of the blade as the stern lifts',t=>{
+  const {body,sea,drives,update,stat,d,unit}=rig(t,'shaft',220);
+  const lever=()=>{
+    const {force}=update({steer:.8});
+    assert.ok(force.x<0);
+    return -drives.heelMoment/force.x;
+  };
+  const full=lever();
+  near(stat.legWet,1);
+  const top=d.y+unit.rudder.position.y*unit.scale;
+  sea.h=body.pos.y-body.cg.y+top-.45*d.legSpan;
+  const partial=lever();
+  assert.ok(stat.legWet>0&&stat.legWet<1);
+  assert.ok(partial>full&&partial<body.cg.y-top+d.legSpan);
+});

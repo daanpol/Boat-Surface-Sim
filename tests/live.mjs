@@ -4,7 +4,7 @@ const b=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chro
 const page=await b.newPage({viewport:{width:840,height:550},deviceScaleFactor:.28});
 const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
 try{
-  await page.goto(new URL('../Keel.html',import.meta.url).href,{timeout:80000});
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href,{timeout:80000});
   await page.waitForSelector('#startup',{state:'hidden',timeout:45000});
   console.log('Launched');
   await page.locator('#restart').click();

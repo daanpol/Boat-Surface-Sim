@@ -8,7 +8,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bi
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const {page,errors,capture,download,click}=await waterProbe(browser,true);
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   const launch=await capture();
   assert.equal(await page.getAttribute('#wakeView','aria-pressed'),'false');
   assert.equal(launch.filled.responseMap,true,'Missing hull displacement on the normal ocean draw');
@@ -77,8 +77,8 @@ try{
   assert.deepEqual(await frame(),plain);
   console.log({trough,crest,markedPixels:marked.blue,closeUpPixels:closeUp.blue});
 
-  const appearance={crossRipples:.45,shoreFoam:1.55,causticGain:.8};
-  const defaults={crossRipples:1,shoreFoam:1,causticGain:1,spread:1};
+  const appearance={normalIntensity:1.35,crossRipples:.45,shoreFoam:1.55,causticGain:.8};
+  const defaults={normalIntensity:1,crossRipples:1,shoreFoam:1,causticGain:1,spread:1};
   const custom={...appearance,spread:1.25};
   const slider=(key,value)=>page.locator('#set-'+key).fill(String(value));
   async function checkControls(expected){
@@ -131,7 +131,7 @@ try{
   const legacy={...config.env};
   for(const key in defaults)delete legacy[key];
   await open('Legacy ocean',legacy,defaults);
-  for(const [key,value] of Object.entries({crossRipples:-.1,shoreFoam:2.1,causticGain:999,spread:3})){
+  for(const [key,value] of Object.entries({normalIntensity:2.05,crossRipples:-.1,shoreFoam:2.1,causticGain:999,spread:3})){
     await open('Invalid '+key,{...config.env,[key]:value});
   }
   assert.deepEqual(errors,[]);

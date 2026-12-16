@@ -28,6 +28,7 @@ varying vec3 world,face;
 varying vec2 sheet;
 varying vec4 roll;
 uniform vec3 sun,keyDir,keyRGB,seaTint,crestTint,attenuation,foamScale,spectrumGain;
+uniform float normalIntensity;
 uniform float time,wind,day,dusk,night,capStrength,waveHeight;
 uniform vec2 windDir;
 uniform bool inspectMode;
@@ -85,7 +86,7 @@ void main(){
   vec2 ripple=texture2D(capillaryMap,domain.xy/1.57+.239*longWave+.059*midWave+bias).rg-128./255.;
   vec2 slope=windGradient(longWave*spectrumGain.x+midWave*spectrumGain.y+ripple*spectrumGain.z,domain.zw);
   // Carry variations in the slope into the vertical walls of the fold.
-  vec2 dx=windDir*slope.x+crossWind*slope.y;
+  vec2 dx=normalIntensity*(windDir*slope.x+crossWind*slope.y);
   vec3 perturb=vec3(dx.x,-dot(dx,base.xz),dx.y);
   vec3 fine=vec3(lace.r,beads.b,lace.b)-.5+.47*(froth.rbg-.5);
   perturb=mix(1.42*perturb,1.14*perturb+.59*fine,arc);
@@ -119,7 +120,7 @@ void main(){
   column*=exposure*tint*(.37+.65*focus)*(.77+.23*nl);
   column*=mix(vec3(1.),vec3(.62,.67,.91),cavity);
 
-  float width=min(.29,.067*length(spectrumGain)+.11*foam);
+  float width=min(.29,.067*normalIntensity*length(spectrumGain)+.11*foam);
   vec3 ray=reflect(-eye,n);
   vec4 lobe=waveBounce(ray,width);
   vec3 sky=skyColor(lobe.xyz);

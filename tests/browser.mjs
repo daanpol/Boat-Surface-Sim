@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
 const work=await mkdtemp(join(tmpdir(),'keel-'));
 const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -33,7 +34,7 @@ const save=async(name)=>{
 };
 page.setDefaultTimeout(75000);
 try{
-  await page.goto(process.env.KEEL_URL||new URL('../Keel.html',import.meta.url).href);
+  await page.goto(process.env.KEEL_URL||new URL('../Keel.html#islands',import.meta.url).href);
   await tick();
   assert.equal(await text('#name'),'Aster 12');
   await click('[data-id="waves"]');await click('.seg button');
@@ -102,7 +103,7 @@ try{
   await page.waitForFunction(()=>document.querySelector('#name').textContent==='keelcheck',null,{polling:100,timeout:6000});
   await tick();
   await click('#import');
-  await page.setInputFiles('#files',new URL('../node_modules/occt-import-js/test/testfiles/simple-basic-cube/cube.stp',import.meta.url).pathname);
+  await page.setInputFiles('#files',fileURLToPath(new URL('../node_modules/occt-import-js/test/testfiles/simple-basic-cube/cube.stp',import.meta.url)));
   await page.locator('#acceptHull').waitFor();
   assert.match(await text('#modelVolume'),/0.027/);
   console.log('STEP parse passed');await click('#cancelHull');await click('#help');

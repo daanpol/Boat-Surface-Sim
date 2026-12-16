@@ -368,13 +368,14 @@ export class HullWaves {
   // Integrate over transverse breadth, so splitting a face adds no water.
   bow(body,dt){
     const front=body.stats.forwardContactZ;
-    if(front===null||front>=0||!body.bowCount)return;
+    const limit=body.stats.contactLimit??0,plane=body.stats.planing??0;
+    if(front==null||front>=limit||!body.bowCount)return;
     const f=this.forward.set(0,0,-1).applyQuaternion(body.q);
     const horiz=Math.hypot(f.x,f.z);
     if(horiz<.45)return;
     const fx=f.x/horiz,fz=f.z/horiz,lines=body.waterline;
     const draft=Math.min(body.designDraft,.26*body.beam);
-    const reach=Math.min(.29*body.length,1.08*body.beam,-front);
+    const reach=Math.min(.29*body.length,1.08*body.beam,limit-front);
     if(!(draft>0&&reach>0))return;
     const step=this.inv,dx=this.sourceScale,half=this.grid.half;
     const tx=half-this.rect.x*step,tz=half-this.rect.y*step;
@@ -393,22 +394,25 @@ export class HullWaves {
       const incidence=Math.min(1,e.impact/Math.sqrt(g*draft)*1.95);
       const lift=.86*draft*head/(head+.43*draft)*incidence;
       const flow=lift*speed*span*step*step*dt/slices;
-      const lead=dx*1.35+.55*speed*dt;
+      // Displacing, the crest leads the bow. On plane, redirect the
+      // sheet outboard and aft from the receding wet entry instead.
+      const lead=(body.stats.bowLead??0)+dx*(1.35-1.85*plane)+.55*speed*dt;
       const back=dx*2.35;
       for(let k=0;k<slices;k++){
         const a=(k+.5)/slices,range=(e.az+a*(e.bz-e.az)-front)/reach;
         if(range>=1)continue;
         const q=flow*(1-range*range)**2;
         const side=Math.sign(e.ax+a*(e.bx-e.ax));
-        const out=side*dx*.56;
+        const out=side*dx*(.56+.9*plane);
         const u=tx+(ax+a*x-fz*out)*step,v=tz+(az+a*z+fx*out)*step;
-        this._splat(u+fx*lead*step,v+fz*lead*step,q,0);
-        this._splat(u-fx*back*step,v-fz*back*step,-q,0);
+        const ahead=q*(1-.78*plane);
+        this._splat(u+fx*lead*step,v+fz*lead*step,ahead,0);
+        this._splat(u-fx*back*step,v-fz*back*step,-ahead,0);
         // A fraction of the displaced sheet continues outboard. Give it
         // a wider path as the bow opens, and return its flux inside the
         // shoulder. Leave these waves in the same Earth-fixed solver.
         const spread=side*body.beam*(.172+.54*range)*step;
-        const sheet=q*.93*normal/(normal+Math.sqrt(g*draft)*.58);
+        const sheet=q*(.93+.78*plane)*normal/(normal+Math.sqrt(g*draft)*.58);
         this._splat(u-fz*spread+fx*lead*step*.57,v+fx*spread+fz*lead*step*.57,sheet,0);
         this._splat(u-fz*spread*.48-fx*back*step*1.42,v+fx*spread*.48-fz*back*step*1.42,-sheet,0);
       }
@@ -419,9 +423,11 @@ export class HullWaves {
   // A larger crest in the old wake must not be reported as a bow wave.
   bowRise(body){
     const front=body.stats.forwardContactZ;
-    if(!this.active||front==null||front>=0)return 0;
+    if(!this.active||front==null||front>=(body.stats.contactLimit??0))return 0;
     const f=this.forward.set(0,0,-1).applyQuaternion(body.q);
-    const factor=.25*this.sourceScale/Math.max(.45,Math.hypot(f.x,f.z));
+    const horiz=Math.max(.45,Math.hypot(f.x,f.z));
+    const factor=.25*this.sourceScale/horiz,lead=body.stats.bowLead??0;
+    const samples=Math.ceil(lead/this.sourceScale);
     const edge=front+.12*body.length,line=body.waterline,s=this.gauge;
     let high=0;
     for(let i=0;i<body.bowCount;i++){
@@ -433,8 +439,11 @@ export class HullWaves {
         const t=k/count;
         if(e.az+t*(e.bz-e.az)>edge)continue;
         const out=Math.sign(e.ax+t*(e.bx-e.ax))*factor;
-        s.h=s.vx=s.vy=s.vz=0;
-        high=Math.max(high,this.add(x+t*dx-f.z*out,z+t*dz+f.x*out,s).h);
+        for(let l=0;l<=samples;l++){
+          const d=Math.min(lead,l*this.sourceScale)/horiz;
+          s.h=s.vx=s.vy=s.vz=0;
+          high=Math.max(high,this.add(x+t*dx-f.z*out+f.x*d,z+t*dz+f.x*out+f.z*d,s).h);
+        }
       }
     }
     return high;
@@ -581,17 +590,17 @@ export class HullWaves {
     r.z=this.dx;
     this.map.needsUpdate=true;
   }
-  add(x,z,out){
+  add(x,z,out,weight=1){
     if(!this.active)return out;
     const {N,half}=this.grid;
     const u=(x-this.rect.x)*this.inv+half,v=(z-this.rect.y)*this.inv+half;
     if(u<0||v<0||u>=N-1||v>=N-1)return out;
     const ix=u|0,iz=v|0,i=iz*N+ix;
     const a=u-ix,b=v-iz;
-    out.h+=interp(this.height,i,a,b,N);
-    out.vx+=interp(this.east,i,a,b,N);
-    out.vy+=interp(this.vertical,i,a,b,N);
-    out.vz+=interp(this.south,i,a,b,N);
+    out.h+=weight*interp(this.height,i,a,b,N);
+    out.vx+=weight*interp(this.east,i,a,b,N);
+    out.vy+=weight*interp(this.vertical,i,a,b,N);
+    out.vz+=weight*interp(this.south,i,a,b,N);
     return out;
   }
 }

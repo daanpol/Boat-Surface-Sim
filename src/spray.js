@@ -37,9 +37,9 @@ function advanceDrop(d,dt,windX,windZ){
 }
 
 export class SprayPool{
-  constructor(scene,name,capacity,lanes=0){
+  constructor(scene,name,capacity,lanes=0,rows){
     Object.assign(this,makeSprayMesh(name,capacity,lanes>0));
-    if(lanes)this.film=new SprayFilm(this.mesh,lanes);
+    if(lanes)this.film=new SprayFilm(this.mesh,lanes,rows);
     scene.add(this.mesh);
     this.particles=Array.from({length:capacity},()=>({}));
     this.retired=[];
@@ -129,8 +129,11 @@ export class SprayPool{
     for(let j=0,i=0;j<this.count;j++,i+=10){
       const d=this.particles[j],age=d.age/d.life;
       out[i]=d.x;out[i+1]=d.y;out[i+2]=d.z;
-      out[i+3]=d.diameter*(d.mist ? .72+age*1.48 : d.sheet ? .75+age : 1-.34*age)*size;
-      out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?2:d.mist;
+      // Blade packets leave a narrow disc and expand into a mist wall
+      // downstream. Keep the newly released cloud clear of the transom.
+      const spread=d.blade&&d.mist?.32+.4*smoothstep(d.age,0,.42):.72;
+      out[i+3]=d.diameter*(d.mist ? spread+age*1.48 : d.sheet ? .75+age : 1-.34*age)*size;
+      out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?(d.blade?3:2):d.mist;
       out[i+8]=gain*d.alpha*(1-smoothstep(age,d.mist ? .10 : d.sheet ? .18 : .52,1));out[i+9]=d.seed;
       if(extra){
         const k=8*j;
@@ -202,7 +205,7 @@ export class BowSpray extends SprayPool{
   // Keep the full set of wet edges in the distribution even for a very
   // detailed hull. The finite particle budget is shared among both sides.
   _sources(body,boat,fx,fz,root,front,dt){
-    const end=Math.min(0,front+.245*boat.length),line=body.waterline;
+    const end=Math.min(body.stats.contactLimit??0,front+.245*boat.length),line=body.waterline;
     let count=0,running=0,wet=0,impulse=0,newArea=0;
     for(let k=0;k<body.bowCount;k++){
       const c=body.bowContacts[k],i=c.offset;
@@ -333,7 +336,7 @@ export class BowSpray extends SprayPool{
     const f=this.forward.set(0,0,-1).applyQuaternion(body.q);
     const flat=Math.hypot(f.x,f.z);
     if(body.foils&&flat>=.25)this._fin(dt,body,f.x/flat,f.z/flat);
-    const wet=front!=null&&front<0&&body.bowCount&&flat>=.25;
+    const wet=front!=null&&front<(stats.contactLimit??0)&&body.bowCount&&flat>=.25;
     if(wet)this._sources(body,boat,f.x/flat,f.z/flat,root,front,dt);
     // Compare the integrated bow impulse with a step of vessel weight.
     // Power distinguishes a quick re-entry from a similar, slower load.
@@ -375,7 +378,7 @@ export class BowSpray extends SprayPool{
       const strength=severity*Math.min(1.20,.62+.38*Math.sqrt(share/base));
       this._launch(e,n,body.waterline,f.x/flat,f.z/flat,scale,root,strength);
     }
-    this._sheet(body,front,Math.min(-front,.192*boat.length),f.x/flat,f.z/flat,scale,root);
+    this._sheet(body,front,Math.min((stats.contactLimit??0)-front,.192*boat.length),f.x/flat,f.z/flat,scale,root);
   }
 
 }

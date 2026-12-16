@@ -90,7 +90,7 @@ test('Tunnel and canard forces and pitch moments add to existing loads exactly o
   const s=run({groundEffect:true},flat,out);
   assert.ok(s.flapLift>base.flapLift,'Near-surface canard lift should increase');
   assert.ok(Math.abs(s.tunnelPitch)>0);
-  near(s.force.y,s.tunnelLift+s.flapLift);
+  near(s.force.y,s.tunnelLift+s.flapLift+s.deckLift+s.tailLift);
   near(s.force.z-base.force.z,s.tunnelDrag+s.flapDrag-base.flapDrag);
   near(s.torque.x-base.torque.x,s.tunnelPitch+s.flapPitch-base.flapPitch);
   near(out.force.sub(s.force).distanceTo(new Vector3(3,5,7)),0);

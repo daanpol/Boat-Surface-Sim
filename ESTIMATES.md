@@ -1,5 +1,44 @@
 # KEEL · Methods behind the estimates
 
+## Steering and heel
+
+The simulator applies each drive force at its hardware location relative to the centre of gravity. Deflecting the stern to port below the CG rolls the starboard rail down as the bow turns right. The opposite command reverses both moments. The fixed-shaft rudder samples incoming flow in five blade bands. The propeller wash acts at the area-weighted centre of the immersed bands, so the lever changes with stern immersion.
+
+The earlier lateral model treated chine resistance as a horizontal force below the CG. That reaction could overwhelm the steering moment and tip the hull out of the turn. Keel 26 also accounts for the shift of bottom pressure between the outside and inside of a turn. The added force couple changes roll without adding net vertical lift.
+
+* Each wet panel uses a lever `a` estimated from its transverse station times the ratio of vertical to lateral normal components. The model limits the lever to one quarter of overall beam. Vertical walls and inward-facing slopes contribute no additional lever.
+* With lateral flow `v` and roll rate `r` about the local aft axis, the chine force `F` opposes `v − a r`. The accompanying roll moment is `−a F`. Their combined power in the local water frame is `F (v − a r) ≤ 0`. The ordinary lever from the CG to the wet patch is included in `v` and the panel torque. The separate roll damping coefficient falls from 1.1 to 0.55 because the coupled force also resists roll rate.
+* The added response grows with forward water speed. The empirical grip factors are 0.3 for Aster, 1 for the planing monohulls and Unlimited, and 2.6 for the F1 and offshore tunnel cat. The Unlimited also has a port fin. Its 22° cant brings the reaction closer to the roll axis. Geometry, grounding and water pressure use the same blade profile. Imported hulls keep their general panel model.
+
+The simulator never prescribes a bank angle from steering input. Speed, CG, load, immersion and waves determine how the boat responds. The coefficients and fin geometry are simulation estimates, without measured turning trials for these specific boats.
+
+## Planing monohulls
+
+The Sport 19, Aquarama, Vortex 38, Apache 41 and water scooter use the length Froude number `Fn = U / √(g Lwl)`. U is forward speed relative to incident water at the centre of gravity. The simulator measures Lwl once from the level hull at its loaded displacement. Changing the load rebuilds this reference. Using a fixed length during the run avoids feeding a shorter wetted patch straight back into the speed calculation.
+
+[Tavakoli et al., A review on the hydrodynamics of planing hulls (2024)](https://doi.org/10.1016/j.oceaneng.2024.117046) discuss several criteria for planing, including length Froude numbers around 0.89–1.0. Keel blends the panel coefficients smoothly over Fn 0.4–1.0. The gauge requires Fn ≥ 1, water contact and at least 50% dynamic support relative to the sum of planing lift and positive buoyancy. Only the displayed support fraction uses a 0.35 s filter.
+
+* Each wet triangle keeps its hydrostatic load. A running pressure profile replaces part of the closing normal pressure on bottom faces. It rises from the transom towards the wet entry and falls away as panels leave the water. Separating faces shed some suction. The pressure force acts at each patch, allowing trim and lift to follow the changing contact geometry.
+* The added hump resistance is 0.0105 times local dynamic pressure times horizontal wet area, multiplied by a smooth weight that fades to zero by Fn 1.4. The trial CSV reports this contribution separately from ordinary pressure drag. The field labelled planing lift is the vertical component of the running pressure already included in the panel forces.
+* The forward run-up source starts ahead of the wet entry and transfers water outboard as the hull climbs onto plane. Each source and return pair has zero net flux. Foam, spray and the bow camera can follow the entry aft of midships. At high speed the pressure panels sample as little as 8% of the hull-generated field, while the rendered wake and the incoming waves retain their full amplitudes. This approximation also reduces the response when crossing a previous wake from the same boat.
+* Chine side force tapers toward the stern. Additional roll damping scales with forward speed and the transverse second moment of the wetted bottom. It resists roll rate, disappears out of water and leaves steady heel unconstrained. All these forces share the existing dissipative impulse limit.
+
+The coefficients are empirical game-model estimates. The named boats use approximate hull shapes. No measured sea trials were available to validate their planing thresholds or capsize behaviour.
+
+## Unlimited free flight
+
+The Unlimited carries a lifting hull, fixed tail and movable front canard. The original wind silhouettes supply the baseline horizontal resistance. The tunnel model supplies the extra pressure trapped close to the water. Disabling ground effect vents that pressure and removes the canard's low-height correction. Disabling wind loads removes all four aerodynamic contributions.
+
+The lifting hull has six strips spanning the bridge and four spanning the longer outer sponsons. The forward opening is excluded. The tail has six tapered strips and shares the visible wing's dimensions, position and trailing-edge rise. At each strip KEEL estimates a pressure centre from the direction of local flow, then evaluates the air velocity there as wind minus the sum of CG velocity and angular velocity crossed with the lever arm. A strip fades out as its pressure centre enters the water.
+
+The section pressure is ½ρV² with air density 1.225 kg/m³. The speed V includes normal and chordwise flow. At small incidence the effective slope is 0.86 per radian for the low-aspect-ratio hull and 4.05 for the tail. The hull has an estimated 0.026 camber contribution in forward flow. Its slope grows with incidence, and the pressure centre shifts from 41.5% toward 25% of the chord. Lift acts perpendicular to the local flow. An induced drag term proportional to lift coefficient squared acts along the flow.
+
+From 19° on the deck and 14° on the tail, the model blends toward separated pressure, reaching full separation at 42°. The limiting normal coefficient is 1.22 times the signed normal speed fraction. Pressure moves to mid-chord by 65°. Reverse flow swaps the leading and trailing edges. Each resultant contributes its own force and moment about the editable CG. There is no prescribed rotation, launch impulse or speed trigger.
+
+The separated-flow approximation draws on the inclined-plate force and moment curves in [Holmes, English and Letchford, figures 2–3](https://www.jdhconsult.com/index_htm_files/BBAA5%20Aerodynamic%20forces%20and%20moments%20on%20cubes%20and%20flat%20plates%2C%20with%20applications%20to%20windborne%20debris.pdf). Hull coefficients, pressure-centre travel and transition angles are simulation estimates. No full-scale pressure measurements or wind-tunnel validation are available for this design. The solver omits structural damage, flooding, detailed aerodynamic interference and unsteady separation.
+
+The repeatable comparison uses identical water, speed, power and headwind. At +15° the bow rises, the forward pads unload and the hull rotates through inversion. The final part of the rotation includes water re-entry. At 0° the hull stays on the water. The trial CSV reports signed vertical forces, moments around the local starboard axis, and angular rate around that axis. Integrating pitch rate measures rotation about the moving axis, which differs from the Euler pitch readout during inversion.
+
 ## Pilot loads and helm motion
 
 The pilot is a one-way observer of the hull. The rigid-body solver supplies world linear and angular velocities immediately before and after each 1/60 s step, including bottom contact. KEEL differences these velocities and resolves the results in the mid-step boat axes. It never differentiates camera positions. Datum axes are starboard X, up Y and aft Z. The pilot mount is 208 mm below and 85 mm aft of the nominal eye. Its position relative to the vessel CG determines the rotation-induced loads.
@@ -55,7 +94,7 @@ The moving 2.56 m × 0.644 m wing pivots at quarter chord. Seven strips use rela
 
 ### Port skid fin
 
-A flat blade angles inward by 16° and ends 0.592 m below the pad datum. Narrow strips integrate the submerged chord and relative velocity, including the water motion. The model resolves normal and axial pressure loads, reduces back-face loading to approximate ventilation on right turns and limits drag work with the hull's energy check. The blade contributes no displacement volume. Its lower edges participate in bottom contact. The visible spray fan follows fin loading but adds no separate force.
+A flat blade angles inward by 22° and ends 0.592 m below the pad datum. At 0.32 m above the datum the mounting line is 2.30 m to port. Narrow strips integrate the submerged chord and relative velocity, including the water motion. The model resolves normal and axial pressure loads, reduces back-face loading by up to 80% to approximate ventilation on right turns and limits drag work with the hull's energy check. The blade contributes no displacement volume. Its lower edges participate in bottom contact. The visible spray fan follows fin loading but adds no separate force.
 
 The stock Unlimited surface drive uses a 12° steering limit. A maximum 0.92° starboard bias counters yaw from the offset axial drag. It increases with speed and immersion, then fades as the helm approaches its limit. **Drives → Fin compensation** adjusts this maximum from 0 to 3°. Saved drive configurations without this field use zero. Test the assumption at fixed conditions with `node --test tests/hydroplane.test.js tests/ground-effect.test.js`.
 
@@ -226,4 +265,6 @@ The renderer samples water elevation and velocity at each moving outlet. The inl
 - For the jet, a uniform axial outlet velocity V gives a mass flow of ρ A V. Solving T = ρ A V (V − U) for the positive root gives V = U/2 + √(U²/4 + T/(ρ A)). The estimate uses the pump thrust before bucket deflection. The bucket redirects a fraction of this stream.
 - For the sterndrive, the ideal actuator disk velocity is (V + U)/2. Substitution gives a far wake velocity V = √(U² + 2T/(ρ A)). Here T is the magnitude of the propeller thrust.
 
-These speeds set the scale for particle launch. Plume angle, break-up, entrainment, immersion attenuation, drag, visual density and the split into reverse fans are empirical. The emission rate is bounded across all drives. World-space droplets inherit the outlet motion, then follow gravity and linear drag toward the wind. A sample of re-entry events seeds short-lived foam. The renderer does not resolve real jet geometry, cavitation or a two-phase free surface. The discharge adds no second thrust or pressure load to the hull. No plume dimensions have been validated against a physical boat.
+These speeds set the scale for two emitters. The aft stream follows the outlet, with nozzle shear proportional to the square root of thrust per unit area divided by density. Each exposed forward-running propeller also emits from the rising tip at the local waterline. The renderer estimates this crossing with a horizontal plane through the sampled surface. It resolves multiple blade passages within one tick using the displayed propeller's blade count, shaft phase and tip sweep. The displayed rotation is a throttle-based animation, so blade frequency is approximate.
+
+The connected centre of the spray breaks into liquid streaks, droplets and fine mist. The 3,072 particle budget is shared among all drives. World-space droplets inherit the outlet motion, then follow gravity and linear drag toward the wind. A sample of re-entry events seeds short-lived foam. The spray adds no second thrust or pressure load to the hull. Plume dimensions and density are visual estimates. The scale of the Unlimited plume draws on [H1 Unlimited's description of its rooster tail](https://h1unlimited.com/about-h1/). No individual drive has been calibrated against measured spray.

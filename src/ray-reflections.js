@@ -1,6 +1,11 @@
 import * as T from 'three';
 import {leafSize,row} from './ray-shadows.js';
 
+// Keep the edge fade outside the screen, with five percent of the
+// original image on each side for normal-map distortion to sample.
+export const mirrorScale=1.10;
+export const mirrorProjection=new T.Matrix4().makeScale(1/mirrorScale,1/mirrorScale,1);
+
 // Omit only the groups traced in the BVH. A ray that misses the boat must
 // see the island or sky behind it, not a second, flat image of the boat.
 // Layers exclude a mesh without hiding its children. The refraction pass

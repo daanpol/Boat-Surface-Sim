@@ -49,6 +49,8 @@ try {
   const click=selector=>page.evaluate(sel=>document.querySelector(sel).click(),selector);
   const panel=name=>click('[data-id="'+name+'"]');
   const slider=page.locator('#set-microWaves');
+  const normal=page.locator('#set-normalIntensity');
+  const changed=(a,b)=>a.green.filter((v,i)=>Math.abs(v-b.green[i])>3).length;
   const gain=value=>slider.fill(String(value));
   const check=async value=>assert.equal(Number(await slider.inputValue()),value);
   const download=async action=>{
@@ -90,11 +92,31 @@ try {
   assert.equal(original.toString().trim().split(/\r?\n/).length,1+256**2);
   await gain(2);
   assert.ok(original.equals(await grid()),'Ripple gain must not change the wake grid');
+  await normal.fill('0');
+  assert.ok(original.equals(await grid()),'Normal intensity must not change the wake grid');
+  await normal.fill('1');
 
   // Isolate normal detail. Remove swell, spectral displacement, clouds,
   // froth and aerodynamic motion. The wind drives only visual ripples.
   await page.getByRole('button',{name:'Flat',exact:true}).click();
   await click('#windage');
+  await click('#restart');
+  if(!await normal.count())await panel('waves');
+  assert.equal(Number(await normal.inputValue()),1);
+  const calm=await frame();
+  assert.deepEqual((await frame()).green,calm.green);
+  await normal.fill('0');
+  const mirror=await frame();
+  await normal.fill('2');
+  const strong=await frame();
+  const tiny=changed(mirror,calm),enhanced=changed(mirror,strong);
+  assert.ok(tiny>calm.green.length*.005&&enhanced>tiny,'Flat ripples must respond to the slider');
+  assert.equal(mirror.water,strong.water);
+  await click('#play');const drift=await frame();await click('#play');
+  assert.ok(changed(strong,drift)>calm.green.length*.005);
+  assert.equal(Number(drift.knots),0);
+  console.log({flatPixels:calm.green.length,tiny,enhanced,drifting:changed(strong,drift)});
+  await normal.fill('1');
   await page.fill('#set-detail','0');await page.fill('#set-whitecaps','0');
   await page.fill('#set-wind','7');
   await panel('light');await page.selectOption('#formation','clear');
@@ -111,7 +133,6 @@ try {
   assert.equal(marked.triangles,base.triangles);
   assert.equal(marked.water,base.water);
   assert.deepEqual(marked.green,frozen.green,'Paused surface must stay still');
-  const changed=(a,b)=>a.green.filter((v,i)=>Math.abs(v-b.green[i])>3).length;
   const visible=changed(base,marked);
   assert.ok(visible>base.green.length*.01,'Detail should visibly change nearby water');
   await click('#play');

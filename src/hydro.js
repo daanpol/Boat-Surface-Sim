@@ -9,7 +9,7 @@
  */
 import {HydroplaneFoils} from './foils.js';
 import {prepareBottom, depthLoads} from './grounding.js';
-import { Vector3, Quaternion } from 'three';
+import { Vector3, Quaternion, MathUtils } from 'three';
 
 const G = 9.80665;
 // Eight-point Gauss-Legendre on [0,1].
@@ -63,7 +63,7 @@ function rotate(q, omega, dt, out) {
 }
 
 export class Hydro {
-  constructor(triangles, {mass, cg, rho=1025, length, beam, height, inertia,grip=1,hydroplane}) {
+  constructor(triangles, {mass, cg, rho=1025, length, beam, height, inertia,grip=1,hydroplane,planingHull=false,chineGrip}) {
     if (!triangles.length || triangles.length%9) throw new Error('Expected complete hull triangles.');
     if (![mass,rho,length,beam,height].every(x=>Number.isFinite(x) && x>0)
       || cg?.length !== 3 || !cg.every(Number.isFinite)) throw new Error('Invalid vessel mass, geometry or CG.');
@@ -73,9 +73,12 @@ export class Hydro {
     this.length = length;
     this.beam = beam;
     this.grip=grip;
+    this._chineFactor=chineGrip??(planingHull?1:0);
+    this._chineSpeed=Math.sqrt(G*length);
     if(hydroplane)this.foils=new HydroplaneFoils();
     this._heading=new Vector3();
     this._starboard=new Vector3();
+    this._rollAxis=new Vector3();
     this._peakHistory=[];
     this._hits=[];
     this.pos = new Vector3();
@@ -136,7 +139,10 @@ export class Hydro {
       if (area<1e-14) continue;
       normal.multiplyScalar(.5/area);
       this.area += area;
-      this.faces.push({a,b,c,normal,area,prevFlux:0,prevWet:0,
+      // Ratio of vertical to transverse reaction on the inclined bottom.
+      // Only outward-sloping panels can transfer load across the keel.
+      const slope=normal.y<0&&Math.abs(normal.x)>1e-6 ? -normal.y/normal.x : 0;
+      this.faces.push({a,b,c,normal,area,slope,prevFlux:0,prevWet:0,
         bow:(a.lz+b.lz+c.lz)<0,impulse:0,impactStep:-1,entryArea:0});
       top=Math.max(top,a.ly,b.ly,c.ly);
       bottom=Math.min(bottom,a.ly,b.ly,c.ly);
@@ -157,6 +163,12 @@ export class Hydro {
     // Keep the heave mode resolved for light hulls with large waterplanes.
     this._maxDt = Math.max(1/480, Math.min(1/60, .30*Math.sqrt(mass/(rho*G*length*beam))));
     this.reset();
+    // Freeze the level waterline before running trim shortens it. Using
+    // instantaneous wetted length here would cause positive feedback.
+    if(planingHull){
+      this.designWaterline=this.stats.waterlineLength||length;
+      this.referenceSpeed=Math.sqrt(G*this.designWaterline);
+    }
   }
 
   volumeAt(level) {
@@ -169,6 +181,8 @@ export class Hydro {
 
   reset() {
     this._radiation?.reset();
+    this._runningShare=0;
+    this.stats.onPlane=false;
     if(this.foils){
       this.foils.angle=0;
       Object.assign(this.stats,{flapDeg:0,flapAlpha:0,flapLift:0,flapDrag:0,flapPitch:0});
@@ -191,6 +205,36 @@ export class Hydro {
     T.z+=x*fy-y*fx;
   }
 
+  // Use incident water at the CG for the longitudinal Froude number.
+  // A crest just made by the boat must not change its reference speed.
+  // The blend controls wet-panel coefficients, never attitude or height.
+  _runningConditions(sea){
+    const s=this.stats,fwd=this._heading,p=this.pos,water=this._wave;
+    s.planing=s.planingLift=s.froude=s.hump=s.ventilation=s.waveDrag=0;
+    s.bowLead=s.contactLimit=this._rollIntegral=0;
+    this._rollRate=this.omega.dot(this._rollAxis.set(0,0,1).applyQuaternion(this.q));
+    this._chineGrip=this._runningSpeed=0;
+    if(!this.referenceSpeed&&!this._chineFactor)return 1;
+    sea.sample(p.x,p.z,water,0);
+    const speed=(this.v.x-water.vx)*fwd.x+(this.v.z-water.vz)*fwd.z;
+    const fn=Math.max(0,speed)/(this.referenceSpeed||this._chineSpeed);
+    const upright=1-2*(this.q.x*this.q.x+this.q.z*this.q.z);
+    const running=MathUtils.smoothstep(fn,.4,1)*MathUtils.smoothstep(upright,.25,.75);
+    this._chineGrip=this._chineFactor*running;
+    this._runningSpeed=Math.max(0,speed)*running;
+    if(!this.referenceSpeed)return 1;
+    s.froude=fn;
+    s.planing=running;
+    s.hump=s.planing*(1-MathUtils.smoothstep(s.froude,.7,1.4));
+    s.ventilation=s.planing*(.3+.23*MathUtils.smoothstep(s.froude,.8,1.6));
+    s.bowLead=.16*this.designWaterline*MathUtils.smoothstep(s.froude,0,.3)*(1-s.planing);
+    // Keep tracking the spray root when the entry crosses midships.
+    s.contactLimit=.36*this.length*s.planing;
+    // The thin sheet expelled by a running bottom carries much less load
+    // than solid water. Keep incident waves and their full orbital motion.
+    return 1-.92*s.planing*MathUtils.smoothstep(s.froude,.62,1.3);
+  }
+
   _lateral(x,y,z,projection,sideArea,vx,vz){
     const s=this.stats,side=this._starboard,fore=this._heading;
     const u=vx*fore.x+vz*fore.z,v=vx*side.x+vz*side.z;
@@ -203,11 +247,33 @@ export class Hydro {
     // Fade the added terms with beam Froude number. Normal panel
     // pressure already supplies most of the high-speed side load.
     const support=1/(1+.70*u*u/(G*this.beam));
-    const d=-.5*this.rho*sideArea*this.grip*support*(cross+lift)*v;
-    this._apply(this._dragF,this._dragT,x,y,z,d*side.x,0,d*side.z);
+    // Chines keep shedding water sideways on plane. Let that additional
+    // side force taper off at the transom so the stern can still turn.
+    const k=.5*this.rho*sideArea*this.grip;
+    let d=-k*support*(cross+lift)*v;
     this._lossRate-=d*v;
+    if(this._chineGrip){
+      const station=.5+(x*fore.x+z*fore.z-this.cg.z)/this.length;
+      const chine=this._chineGrip*(1.45+.7*MathUtils.smoothstep(station,0,.42));
+      // Oblique entry loads the outside of the V and unloads the inside.
+      // Represent the vertical pressure difference as a pure roll couple,
+      // keeping the net heave from the normal-pressure integral. Pair the
+      // moment with its own roll velocity so power = reaction * slip <= 0.
+      const arm=this._chineArm;
+      const slip=v-arm*this._rollRate;
+      const reaction=-k*chine*lift*slip;
+      const moment=-arm*reaction;
+      d+=reaction;
+      this._dragT.addScaledVector(this._rollAxis,moment);
+      this._lossRate-=reaction*slip;
+      s.gripYaw-=moment*this._rollAxis.y;
+      s.gripHeel-=moment;
+    }
+    this._apply(this._dragF,this._dragT,x,y,z,d*side.x,0,d*side.z);
     s.gripN+=d;
     s.gripYaw-=d*(z*side.x-x*side.z);
+    const aft=this._rollAxis;
+    s.gripHeel-=d*(y*side.z*aft.x+(z*side.x-x*side.z)*aft.y-y*side.x*aft.z);
   }
 
   // A single imported face may span the whole boat. Resolve changes in
@@ -273,6 +339,9 @@ export class Hydro {
       s.sideArea+=sideArea;
       this._flowX+=sideArea*(a.vx+b.vx+c.vx)/3;
       this._flowZ+=sideArea*(a.vz+b.vz+c.vz)/3;
+      // x * cot(deadrise) is the couple arm for the paired bottom loads.
+      // Limit the estimate to a half-bottom centroid on very shallow Vs.
+      if(this._chineGrip)this._chineArm=MathUtils.clamp((a.lx+b.lx+c.lx)/3*this._slope,0,.25*this.beam);
       if(Math.max(a.lz,b.lz,c.lz)-Math.min(a.lz,b.lz,c.lz)>.15*this.length)
         this._longPanel(a,b,c,projection,sideArea);
       else this._lateral(x,y,z,projection,sideArea,vx,vz);
@@ -293,9 +362,34 @@ export class Hydro {
     // Coefficients multiply speed (m/s) and speed squared respectively.
     // Scaled incidence gives dynamic lift on a running, trimmed hull.
     const cosine=Math.min(1,Math.abs(vn)/speed);
-    const drag=.5*this.rho*A*speed*(vn>0
+    let drag=.5*this.rho*A*speed*(vn>0
       ? (1.6+1.12*speed)*cosine**1.35
       : -(1.0+.055*speed)*cosine**1.8);
+    if(this._runningSpeed){
+      const arm=(a.lx+b.lx+c.lx)/3-this.cg.x;
+      this._rollIntegral+=A*Math.max(0,-n.y)*arm*arm;
+    }
+    if(s.planing){
+      if(vn>0&&n.y<0){
+        // A running bottom unloads towards the ventilated transom.
+        // Distribute ram pressure towards the leading wet sections.
+        const xL=.5-(a.lz+b.lz+c.lz)/(3*this.length);
+        const profile=.04+Math.min(5,80*xL**5)*(1+.74*s.hump);
+        const wet=s.planing*MathUtils.smoothstep(-n.y,.35,.85);
+        const ram=drag*wet*profile;
+        drag=drag*(1-wet)+ram;
+        s.planingLift-=ram*n.y;
+      }else if(vn<0)drag*=1-s.ventilation;
+      // Wave-making resistance peaks during the transition. Use local
+      // closing speed and horizontal wetted area so a dry boat feels none.
+      if(s.hump&&n.y<0){
+        const f=this._heading,u=Math.max(0,vx*f.x+vz*f.z);
+        const wave=.5*this.rho*A*(-n.y)*u*u*.0105*s.hump;
+        this._apply(this._dragF,this._dragT,x,y,z,-wave*f.x,0,-wave*f.z);
+        this._lossRate+=wave*u;
+        s.waveDrag+=wave;
+      }
+    }
     this._apply(this._dragF,this._dragT,x,y,z,-skin*tx-drag*n.x,-skin*ty-drag*n.y,-skin*tz-drag*n.z);
     this._lossRate+=skin*slip*slip+drag*vn;
     s.friction+=skin*slip;
@@ -310,6 +404,7 @@ export class Hydro {
       return;
     }
     const n=this._n.copy(face.normal).applyQuaternion(this.q);
+    this._slope=face.slope;
     const before=this.stats.wetted;
     this._flux=this._ax=this._ay=this._az=0;
     if (count===3) {
@@ -329,7 +424,7 @@ export class Hydro {
       }
       const p=this.pos;
       if (u.x!==w.x || u.y!==w.y || u.z!==w.z) {
-        if (Math.min(u.lz,w.lz)<0) {
+        if (Math.min(u.lz,w.lz)<this.stats.contactLimit) {
           const c=this.bowContacts[this.bowCount++] ??= {};
           c._sourceFace=face;
           c.slamN=c.slamImpulse=c.entryArea=0;
@@ -387,7 +482,7 @@ export class Hydro {
   _evaluate(sea,dt,external) {
     const p=this.pos, sample=this._wave, r=this._r, s=this.stats;
     s.draft=s.wetted=s.buoyancy=s.friction=s.pressure=s.slamming=0;
-    s.sideArea=s.gripN=s.gripYaw=this._flowX=this._flowZ=0;
+    s.sideArea=s.gripN=s.gripYaw=s.gripHeel=this._flowX=this._flowZ=0;
     this._waterplane=this._wpX=this._wpZ=0;
     this._bowLoad=this._bowWork=0;
     this._hits.length=0;
@@ -411,15 +506,27 @@ export class Hydro {
     this._lossRate=0;
     if (external?.force) this.force.add(external.force);
     if (external?.torque) this.torque.add(external.torque);
+    const feedback=this._runningConditions(sea);
     for (const v of this.vertices) {
       r.set(v.lx,v.ly,v.lz).sub(this.cg).applyQuaternion(this.q);
       v.x=r.x; v.y=r.y; v.z=r.z;
-      sea.sample(p.x+r.x,p.z+r.z,sample);
+      sea.sample(p.x+r.x,p.z+r.z,sample,feedback);
       v.d=sample.h-(p.y+r.y);
       v.vx=sample.vx; v.vy=sample.vy; v.vz=sample.vz;
       if (v.d>s.draft) s.draft=v.d;
     }
     for (const f of this.faces) this._panel(f,dt);
+    if(this._rollIntegral){
+      // Roll damping scales with the transverse second moment of wet
+      // area. Implicit rate decay keeps even a wide chine dissipative.
+      // A steady bank costs nothing and no angle is prescribed.
+      const axis=this._rollAxis,rate=this._rollRate;
+      // The chine term already damps rolling through its local slip.
+      const coefficient=.55*this.rho*this._runningSpeed*this._rollIntegral;
+      const damping=coefficient/(1+dt*coefficient/this.inertia.z);
+      this._dragT.addScaledVector(axis,-damping*rate);
+      this._lossRate+=damping*rate*rate;
+    }
     // The thin turning plate displaces no pressure-shell volume. Its
     // impulse shares the hull's dissipative energy limit on each substep.
     this.foils?.water(this,sea);
@@ -433,7 +540,14 @@ export class Hydro {
     this.force.addScaledVector(F,scale);
     this.torque.addScaledVector(T,scale);
     s.friction*=scale; s.pressure*=scale; s.slamming*=scale;
-    s.gripN*=scale;s.gripYaw*=scale;
+    s.planingLift*=scale;s.waveDrag*=scale;
+    if(this.referenceSpeed){
+      // Smooth the gauge only, leaving all forces and CSV loads instantaneous.
+      const share=s.planingLift/Math.max(1,s.planingLift+Math.max(0,s.buoyancy));
+      if(dt)this._runningShare+=(share-this._runningShare)*(1-Math.exp(-dt/.35));
+      s.onPlane=s.froude>=1&&s.wetted>0&&this._runningShare>=.5;
+    }
+    s.gripN*=scale;s.gripYaw*=scale;s.gripHeel*=scale;
     if(this.foils){
       s.finSide*=scale;s.finVertical*=scale;s.finYaw*=scale;s.finDrag*=scale;
     }

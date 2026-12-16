@@ -32,7 +32,7 @@ try {
       };
       window.hasHalf=!!document.createElement('canvas').getContext('webgl2').getExtension('EXT_color_buffer_float');
     },bits);
-    await page.goto(new URL('../Keel.html',import.meta.url).href);
+    await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
     const r=await page.evaluate(()=>{
       window.frame(1000);
       document.querySelector('#options').click();

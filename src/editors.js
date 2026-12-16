@@ -81,6 +81,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
       ${option('waterTriangles','Water triangles',triangleOptions,env.waterTriangles)}
       ${option('spectralResolution','Spectral resolution',spectralResolutions,env.spectralResolution)}
       <output id="waterMeshInfo" for="waterResolution waterTriangles spectralResolution"></output>
+      <output id="waterBackend"></output>
       <p id="spectralStatus" role="status" hidden>Preparing the first wave spectrum…</p>
       ${option('wakeResolution','Hull wave grid',wakeResolutions,env.wakeResolution)}
       ${option('wakeSpacing','Grid spacing',wakeSpacings,env.wakeSpacing)}
@@ -230,6 +231,8 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   const spectralStatus=$('spectralStatus');
   function updateSpectrum(){
     const s=sea.spectral;
+    const backend=sea.device.name+' · '+(s.gpu?'GPU':'CPU')+' wave maps';
+    if($('waterBackend').textContent!==backend)$('waterBackend').textContent=backend;
     const hide=!s.pending||s.ready;
     if(spectralStatus.hidden!==hide)spectralStatus.hidden=hide;
   }
@@ -356,6 +359,8 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
       ${slider('ior','Index of refraction (IOR)',1.30,1.40,.001,env.ior)}
     </div>
     <h3>Surface detail</h3>
+    ${slider('normalIntensity','Normal map intensity',0,2,.05,env.normalIntensity)}
+    <p>Adjusts the fine ripples in reflections without changing wave height or boat motion. On Flat, set this to 0% for a mirror finish.</p>
     ${slider('reach','Distant waves',0,2,.05,env.reach)}
     ${slider('microWaves','Animated wave detail',0,2,.05,env.microWaves)}
     ${slider('detail','Wind ripples',0,1.5,.01,env.detail)}
@@ -455,7 +460,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     input();
     showBanks?.();
   };
-  for(const key of ['breaking','reach','microWaves','detail','crossRipples','causticGain'])bind(key,env,appearance,percent);
+  for(const key of ['breaking','reach','normalIntensity','microWaves','detail','crossRipples','causticGain'])bind(key,env,appearance,percent);
   const foamControls=['foamOpacity','wakeFoam','hullFoam','foamLife','whitecaps','shoreFoam'].map(k=>
     bind(k,env,appearance,k==='foamLife'?v=>v.toFixed(1)+' s':percent));
   for(const [id,preset] of [['lightFoam',lightFoam],['oldFoam',originalFoam]]){
@@ -608,6 +613,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     ['grip_N','Lateral grip','kN',.001,true],['grip_yaw_Nm','Grip yaw moment','kN·m',.001,true],
     ['yaw_rate_dps','Yaw rate','°/s',1,true],['turn_rate_radius_m','Est. turn radius','m',1],
     ['leg_side_N','Drive leg side force','kN',.001,true],['drive_yaw_Nm','Drive yaw moment','kN·m',.001,true],
+    ['drive_heel_Nm','Drive heel moment','kN·m',.001,true],['grip_heel_Nm','Grip heel moment','kN·m',.001,true],
     ['lateral_area_m2','Immersed side area','m²',1]
   ];
   const winds=[
@@ -616,6 +622,11 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     ['air_heel_Nm','Heel moment','N·m',1,true],['air_front_m2','Exposed front','m²',1],
     ['air_side_m2','Exposed side','m²',1]
   ];
+  const running=body.referenceSpeed?[
+    ['reference_lwl_m','Rest waterline','m',1],['planing_reference_kn','Planing reference','kn',1],
+    ['length_froude','Length Froude number','',1],['entry_from_bow_m','Wet entry aft of bow','m',1],
+    ['planing_lift_N','Planing lift','kN',.001],['hump_drag_N','Hump resistance','kN',.001]
+  ]:[];
   const rows=[
     ['draft_m','Max. immersion','m',1],['waterline_length_m','Waterline length','m',1],['waterline_beam_m','Waterline beam','m',1],
     ['bow_wave_m','Bow wave','m',1,true],
@@ -630,6 +641,9 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     ['tunnel_roll_Nm','Tunnel roll','N·m',1,true]
   ]:[];
   const foil=body.foils?[
+    ['deck_incidence_deg','Deck incidence','°',1,true],['deck_lift_N','Deck lift','N',1,true],
+    ['deck_pitch_Nm','Deck pitch','N·m',1,true],['tail_lift_N','Rear wing lift','N',1,true],
+    ['tail_pitch_Nm','Rear wing pitch','N·m',1,true],['pitch_rate_dps','Pitch rate','°/s',1,true],
     ['flap_deg','Front flap','°',1,true],['flap_incidence_deg','Air incidence','°',1,true],
     ['flap_lift_N','Canard lift','N',1,true],['flap_drag_N','Canard drag','N',1],
     ['flap_pitch_Nm','Canard pitch','N·m',1,true],
@@ -651,22 +665,25 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   <p>Pitch moment acts about the starboard axis (+X) and roll moment about the aft axis (+Z). Adjust stiffness under Options → Pilot &amp; neck.</p>
   ${flight.length?`<h3>Ground effect</h3><dl>${lineItems(flight)}</dl>
   <p>Positive lift acts upward. Positive pitch raises the bow. Positive roll raises starboard. Toggle ground effect in Waves.</p>`:''}
-  ${foil.length?`<h3>Front flap &amp; port fin</h3><dl>${lineItems(foil)}</dl>
+  ${foil.length?`<h3>Flight surfaces &amp; port fin</h3><dl>${lineItems(foil)}</dl>
   <p>Positive flap lowers the trailing edge. Fin side force is positive to starboard. These loads use estimated coefficients.</p>`:''}
   <h3>Propulsion</h3>
   <dl>${propulsion.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>Static thrust assumes full power in still water. Live thrust sums the signed loads along each drive axis. Steering, advance speed and immersion affect the result.</p>
   <p id="directNote" class="warn" hidden>Direct-force drives use equivalent horsepower estimated from the selected thrust.</p>
+  ${running.length?`<h3>Planing</h3>
+  <dl>${running.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
+  <p>The reference speed uses the level waterline at the current load. The gauge shows planing when forward speed through water reaches that reference and lift carries more of the load than buoyancy.</p>`:''}
   <h3>Hull loads</h3>
   <dl>${rows.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
-  <p>${env.interaction?'Bow wave measures the rise just outside the leading 12% of hull length from first contact. Generated crest and trough show the largest rise and drop caused by the hull across the local water surface, relative to the incoming waves.':'Hull interaction is off. Bow wave, crest and trough are zero.'}</p>
+  <p>${env.interaction?'Bow wave measures the local rise around the first wet section and its leading crest. Generated crest and trough show the largest rise and drop caused by the hull across the local water surface, relative to the incoming waves.':'Hull interaction is off. Bow wave, crest and trough are zero.'}</p>
   <h3>Shallow water</h3>
   <dl><div><dt>Hull status</dt><dd id="stat-grounded"></dd></div>
     ${bottom.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>Ground load measures support from the bed. The extra drag slows the hull. Squat pulls it down as water flows underneath.</p>
   <h3>Bow impact &amp; drift</h3>
   <dl>${impacts.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
-  <p>Bow slam sums forward panel impact loads. Leeway uses water-relative speed. Positive sideways values point to starboard. Grip is the added hull force. Drive yaw includes all installed units. Speed divided by yaw rate estimates radius in a steady turn.</p>
+  <p>Bow slam sums forward panel impact loads. Leeway uses water-relative speed. Positive sideways values point to starboard. Positive heel lowers the starboard side. Drive moments include all installed units. Grip moments show the hull’s added lateral resistance. Speed divided by yaw rate estimates radius in a steady turn.</p>
   <h3>Air loads</h3>
   <dl>${winds.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>Positive moments turn the bow to starboard or heel the hull to starboard. Exposed areas are estimated from the model.</p>
@@ -699,7 +716,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     }
     download(data.join('\r\n'),'Keel-waterline.csv','text/csv');
   };
-  const parameters=[...rows,...bottom,...impacts,...winds,...propulsion,...flight,...foil,...pilot];
+  const parameters=[...running,...rows,...bottom,...impacts,...winds,...propulsion,...flight,...foil,...pilot];
   return r=>{
     $('directNote').hidden=!r.direct_force_drives;
     if(map)map.textContent=isMap()?'Side view':'Wake map';

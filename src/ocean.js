@@ -8,11 +8,12 @@ import {opticsDefaults,usesSandbanks} from './water-settings.js';
 import {Weather,weatherSky} from './weather.js';
 import {SkyRadiance,skyGLSL,solarTransmission} from './atmosphere.js';
 import {SunMask,sunVisibility} from './sun-mask.js';
-import {renderPlanar} from './ray-reflections.js';
+import {renderPlanar,mirrorScale,mirrorProjection} from './ray-reflections.js';
 import {cloudLight} from './cloud-light.js';
 import {colourTarget} from './cinema.js';
 import * as THREE from 'three';
 import {SpectralDetail} from './spectral.js';
+import {GPUWaterMaps,graphicsDevice} from './gpu-water.js';
 import {foamTexture,CrestHistory} from './foam.js';
 import {HullWaves} from './interaction.js';
 import {WaterCutout} from './cutout.js';
@@ -442,11 +443,13 @@ function bilinear(g,x,z,data) {
 }
 
 export class Ocean {
-  constructor(scene,format={type:THREE.UnsignedByteType,filter:THREE.LinearFilter}) {
+  constructor(scene,format={type:THREE.UnsignedByteType,filter:THREE.LinearFilter},renderer=null) {
+    this.device=graphicsDevice(renderer);
+    this.mapRenderer=this.device.hardware&&renderer.extensions.has('EXT_color_buffer_float')?renderer:null;
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={...resolutionDefaults,swell:0,crestShape:0,breaking:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
+    this.conditions={...resolutionDefaults,swell:0,crestShape:0,breaking:1,normalIntensity:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
       ...opticsDefaults,foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
@@ -475,8 +478,8 @@ export class Ocean {
     this.profile=waterProfile(waterResolution,waterTriangles,spectralResolution);
     this.interaction=new HullWaves(this.conditions.wakeResolution);
     this.cutout=new WaterCutout(this.profile.cutout);
-    this.spectral=new SpectralDetail(this.profile.spectrum);
-    this.crests=new CrestHistory(this.profile.spectrum);
+    this.spectral=this._makeSpectrum(this.profile.spectrum);
+    this.crests=this.spectral.crests??new CrestHistory(this.profile.spectrum);
     this.level={};
     const U=value=>({value});
     this.uniforms={
@@ -484,7 +487,7 @@ export class Ocean {
       sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),
-      causticGain:U(1),crossRipples:U(1),shoreFoam:U(1),peakPeriod:U(4.7),crestBias:U(0),nearCrest:U(new THREE.Vector4()),swellDir:U(new THREE.Vector2()),
+      causticGain:U(1),crossRipples:U(1),normalIntensity:U(1),shoreFoam:U(1),peakPeriod:U(4.7),crestBias:U(0),nearCrest:U(new THREE.Vector4()),swellDir:U(new THREE.Vector2()),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
       orbital:U(this.orbital),waveCount:U(0),localHs:U(0),islandsOn:U(false),
@@ -551,8 +554,8 @@ export class Ocean {
       if(old.triangles!==profile.triangles)geometry=oceanPatch(profile);
       if(old.cutout!==profile.cutout)cutout=new WaterCutout(profile.cutout);
       if(old.spectrum!==profile.spectrum){
-        spectral=new SpectralDetail(profile.spectrum);
-        crests=new CrestHistory(profile.spectrum);
+        spectral=this._makeSpectrum(profile.spectrum);
+        crests=spectral.crests??new CrestHistory(profile.spectrum);
       }
       if(wakeResolution!==f.size||wakeSpacing!==(f.spacing??0)){
         f.setSize(wakeResolution,wakeSpacing);
@@ -582,17 +585,24 @@ export class Ocean {
       this.crests=crests;
       u.swellMap.value=spectral.large;
       u.windMap.value=spectral.medium;
-      u.capillaryMap.value=spectral.fine;
+      if(u.capillaryMap.value!==u.detailMap.value)u.capillaryMap.value=spectral.fine;
       u.crestMap.value=crests.mask;
     }
     this.profile=profile;
     if(this.target&&old.reflection!==profile.reflection)this._sizeViews();
   }
 
+  _makeSpectrum(size){
+    if(this.mapRenderer&&size<=this.mapRenderer.capabilities.maxTextureSize){
+      return new GPUWaterMaps(this.mapRenderer,size);
+    }
+    return new SpectralDetail(size);
+  }
+
   _sizeViews(){
     const i=this.hardware?0:1;
     const w=this.profile.reflection[i],r=this.profile.refraction[i];
-    this.target.setSize(w,Math.round(w*.625));
+    this.target.setSize(Math.ceil(w*mirrorScale),Math.ceil(w*.625*mirrorScale));
     this.underwater.setSize(r,Math.round(r*.6));
   }
 
@@ -651,6 +661,10 @@ export class Ocean {
     u.crestBias.value=base*Math.min(1,sharp)+(.46-base)*Math.max(0,sharp-1);
     u.causticGain.value=clamp(s.causticGain,0,2);
     u.crossRipples.value=clamp(s.crossRipples,0,2);
+    u.normalIntensity.value=clamp(s.normalIntensity,0,2);
+    // The FFT stops in a dead calm. Reuse its fine sampler for the
+    // periodic slope tile, staying within the WebGL 2 texture budget.
+    u.capillaryMap.value=s.wave===0&&s.wind===0?u.detailMap.value:this.spectral.fine;
     u.shoreFoam.value=clamp(s.shoreFoam,0,2);
     // RMS slope grows with local wind and chop. A swell on a windless
     // surface has very little capillary activity.
@@ -933,7 +947,7 @@ export class Ocean {
     return true;
   }
 
-  sample(x,z,out) {
+  sample(x,z,out,wakeWeight=1) {
     if(this.lastTime!==this.time) this._phase();
     const g=this.grid;
     const blend=g?smoothstep(.5-Math.max(Math.abs(x-g.x),Math.abs(z-g.z))/g.span,0,.08):0;
@@ -1003,7 +1017,7 @@ export class Ocean {
       vy=lerp(vy,dy,blend);
     }
     out.h=h; out.vx=vx; out.vy=vy; out.vz=vz;
-    this.interaction.add(x,z,out);
+    if(wakeWeight)this.interaction.add(x,z,out,wakeWeight);
     if(depth<Infinity)out.h=lerp(clamp(out.h,-.95*depth,depth),out.h,blend);
     return out;
   }
@@ -1051,12 +1065,7 @@ export class Ocean {
     u.mirrorOn.value=false;
     u.underOn.value=false;
     if(!renderer||this.conditions.xray||!camera.isPerspectiveCamera) return;
-    if(this.hardware===undefined) {
-      const gl=renderer.getContext();
-      const info=gl.getExtension('WEBGL_debug_renderer_info');
-      const gpu=info?gl.getParameter(info.UNMASKED_RENDERER_WEBGL):'';
-      this.hardware=!/swiftshader|llvmpipe|software renderer/i.test(gpu);
-    }
+    if(this.hardware===undefined)this.hardware=this.mapRenderer?this.device.hardware:graphicsDevice(renderer).hardware;
     // Match the mirror plane to the local mean at the hull. Screen-space
     // refraction uses a separate colour and depth sample of the actual boat.
     const level=u.mirrorLevel.value;
@@ -1076,11 +1085,12 @@ export class Ocean {
     camera.getWorldDirection(this.look); this.look.y*=-1;
     cam.lookAt(this.look.add(cam.position));
     cam.updateMatrixWorld();
-    cam.projectionMatrix.copy(camera.projectionMatrix);
+    cam.projectionMatrix.multiplyMatrices(mirrorProjection,camera.projectionMatrix);
+    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     u.mirrorVP.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
     const plane=this.plane.setComponents(0,side,0,.032-side*level).applyMatrix4(cam.matrixWorldInverse);
     const clip=this.clip.set(...plane.normal,plane.constant);
-    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(camera.projectionMatrixInverse);
+    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(cam.projectionMatrixInverse);
     clip.multiplyScalar(2/clip.dot(far));
     const projection=cam.projectionMatrix.elements;
     for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)-projection[4*i+3];
@@ -1133,10 +1143,11 @@ export class Ocean {
       u.eyeDepth.value=Math.max(0,this.sample(eye.x,eye.z,this.level).h-eye.y);
       u.mirrorLevel.value=this.sample(p.x,p.z,this.level).h;
       if(u.spectrumGain.value.x>0){
-        this.spectral.update(this.time);
+        this.spectral.update(this.time,u.waterAnisotropy.value);
         // An asynchronous spectrum can span several displayed frames.
         // Advance the foam only when a complete field is available.
-        if(this.spectral.ready!==false)this.crests.update(this.spectral,this.spectral.time);
+        if(this.spectral.gpu)u.crestMap.value=this.crests.mask;
+        else if(this.spectral.ready!==false)this.crests.update(this.spectral,this.spectral.time);
       }
     }
     // Diffuse return from the column keeps underwater geometry readable.

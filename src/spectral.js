@@ -122,7 +122,7 @@ function fill(data,bins,time,N,bytes){
   }
 }
 
-function makeBands(size){
+export function makeBands(size){
   return [
     spectrum(size,41,0xbeea2ac1,1.2,10,3.8),
     spectrum(size,8.3,0x632112bc,.20,1.9,2.4),

@@ -65,7 +65,7 @@ try {
     await page.waitForFunction(n=>document.getElementById('name').textContent===n,name,{polling:100});
     await drives();await tick();
   };
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   await tick();
   await click('[data-id="waves"]');
   await page.getByRole('button',{name:'Flat',exact:true}).click();

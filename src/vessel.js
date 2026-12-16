@@ -370,5 +370,5 @@ export function makeVessel() {
     light.emissiveIntensity=1+2*amount;
     for(const lamp of navLights)lamp.emissiveIntensity=1+4*amount;
   };
-  return {group,lightsAtDusk,updateInstruments,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9};
+  return {group,lightsAtDusk,updateInstruments,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9,chineGrip:.3};
 }

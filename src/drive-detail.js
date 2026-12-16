@@ -141,6 +141,10 @@ function boltRing(f,p,m,z,r,n){
 // cupped pressure face and a continuous rim around its leading edge.
 function propeller(f,p,m,metal,y,z,R,count){
   const rotor=section(p,'Propeller',0,y,z),surface=count===6;
+  rotor.userData.blades=count;
+  rotor.userData.radius=R;
+  const sweepFactor=surface?.92:.64;
+  rotor.userData.tipSweep=sweepFactor-.19;
   const {tube,ring}=f;
   tube(rotor,metal,0,0,-.045*R,.316*R,.26*R,.74*R);
   tube(rotor,m.graphite,0,0,.319*R,.235*R,.232*R,.022*R);
@@ -156,7 +160,7 @@ function propeller(f,p,m,metal,y,z,R,count){
       const radial=.238+.762*t;
       const chord=surface?.305*(1+.15*Math.sin(t*Math.PI))*Math.sqrt(1-.79*t**8):
         .57*(.91+.3*Math.sin(t*Math.PI))*Math.sqrt(1-.991*t**3);
-      const sweep=circle*blade/count+(surface?.92:.64)*t*t-.19*t;
+      const sweep=circle*blade/count+sweepFactor*t*t-.19*t;
       for(let j=0;j<n;j++){
         const u=Math.cos(circle*j/n),v=Math.sin(circle*j/n);
         const a=sweep+chord*u;

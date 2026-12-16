@@ -166,6 +166,7 @@ export class Drives {
     this.items = [];
     this.units = [];
     this.telemetry = [];
+    this.heelMoment=0;
     this.selected = -1;
     this.output = {force:v(),torque:v()};
     this.groundPoints=[];
@@ -193,6 +194,7 @@ export class Drives {
     unique.forEach(g=>g.dispose());
     this.group.clear();
     this.telemetry = [];
+    this.heelMoment=0;
     this.items = [];
     this.units = [];
   }
@@ -209,7 +211,7 @@ export class Drives {
     this.boat=boat;
     const cache=new Map();
     this.units=items.map(d=>buildUnit(this.group,d,scaleOf(boat),this.materials,cache));
-    this.telemetry = items.map(() => ({thrust:0,streamThrust:0,shaftWatts:0,ratedHp:0,bollardN:0,appendageDrag:0,immersion:0,bucket:0,trim:0,steer:0,legSide:0,legWet:0,yawMoment:0}));
+    this.telemetry = items.map(() => ({thrust:0,streamThrust:0,shaftWatts:0,ratedHp:0,bollardN:0,appendageDrag:0,immersion:0,bucket:0,trim:0,steer:0,legSide:0,legWet:0,wetMoment:0,yawMoment:0}));
     this.select(this.selected);
   }
 
@@ -261,6 +263,7 @@ export class Drives {
       const wet=clamp(.5+depth/(height*span),0,1);
       if(!wet)continue;
       t.legWet+=wet*share;
+      if(g.rudder)t.wetMoment+=wet*share*fraction*span;
       const vn=deltaV.dot(n),along=deltaV.dot(a),speed=Math.hypot(vn,along);
       // The legacy hull resistance already absorbed drive profile drag.
       // For hp-driven hardware add a separate axial profile estimate on
@@ -398,7 +401,7 @@ export class Drives {
       t.bollardN=bollardThrust(d,this.boat,body.rho);
       t.ratedHp=ratedHorsepower(d);
       g.badge?.(t.ratedHp);
-      t.appendageDrag=t.shaftWatts=t.thrust=t.streamThrust=t.immersion=t.legSide=t.legWet=t.yawMoment=0;
+      t.appendageDrag=t.shaftWatts=t.thrust=t.streamThrust=t.immersion=t.legSide=t.legWet=t.wetMoment=t.yawMoment=0;
       // The port plate adds drag off the centreline. A small positive
       // running trim on the Unlimited surface drive balances that yaw.
       // Apply it through the real drive angle, leaving full helm limits.
@@ -431,7 +434,10 @@ export class Drives {
       const side = motor && Math.abs(Math.sin(yaw)) >= Math.SQRT1_2 - 1e-12;
       const command = !d.enabled ? 0 : side ? clamp(input.lateral || 0,-1,1) : throttle;
       t.shaftWatts=t.ratedHp*HP_WATTS*Math.abs(command);
-      if (g.rotor) g.rotor.rotation.z = (g.rotor.rotation.z + dt * command * 106) % (2*Math.PI);
+      if(g.rotor){
+        g.spin=command*106;
+        g.rotor.rotation.z=(g.rotor.rotation.z+dt*g.spin)%(2*Math.PI);
+      }
 
       // Positive demand is forward. Reversing the jet captures its stream
       // rather than reversing the impeller. A fully deployed bucket has 58%
@@ -511,8 +517,10 @@ export class Drives {
         const wetArea=(d.legArea??.091*g.scale*g.scale)*t.legWet;
         const wash=Math.min(.33,.56*wetArea/g.area)*t.thrust;
         axis.copy(this.legNormal);
-        arm.set(0,-.19,.059).applyQuaternion(g.rudder.quaternion)
-          .add(g.rudder.position).multiplyScalar(g.scale)
+        // Apply wash at the centre of the immersed blade. As the stern
+        // rises, the remaining lower bands carry the steering force.
+        arm.set(0,-t.wetMoment/t.legWet,.059*g.scale).applyQuaternion(g.rudder.quaternion)
+          .addScaledVector(g.rudder.position,g.scale)
           .add(g.root.position).sub(body.cg).applyQuaternion(body.q);
         const load=-wash*Math.sin(2*yaw);
         this._apply(load);
@@ -521,6 +529,9 @@ export class Drives {
     }
     this.groundPoints.length=this.pointCount;
     body.appendages=this.groundPoints;
+    // Measure about the hull axis before wind loads join the shared wrench.
+    // Positive heel lowers the starboard side, matching roll_deg.
+    this.heelMoment=-output.torque.dot(this.longitudinal);
     return output;
   }
 }

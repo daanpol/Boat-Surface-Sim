@@ -54,7 +54,7 @@ try{
       };
     }
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   await page.evaluate(()=>document.fonts.ready);
 
   for(const jets of [false,true]){

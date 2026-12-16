@@ -1,12 +1,60 @@
-# Keel 23 · Boat simulator
+# Keel 26 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
+Open **Keel.html** to use your browser's default graphics backend. On Windows, extract **Keel-Vulkan.cmd** alongside **Keel.html** and run it to request [ANGLE's Vulkan backend](https://github.com/google/angle/blob/main/doc/DebuggingTips.md) in Chrome or Edge. It uses a separate browser profile under `%LOCALAPPDATA%\Keel\Vulkan`. Check **Options → Water & wake** for the active graphics backend and wave map processor. Browser and driver support determine which backend starts.
+
+## Adventures
+
+Open **Keel.html** in a WebGL 2 browser. Choose a destination or use **Open simulator** for the Aster island demo. The **Adventures** button in the header and the vessel menu reopen the selection screen. Closing the menu returns to the current run. Starting another event replaces the vessel and unsaved edits.
+
+![Keel 24 adventure selection with the Unlimited hydroplane and five destinations](examples/Adventures.jpg)
+
+| Adventure | Boat and course | Direct start |
+|---|---|---|
+| Hydroplane race | Unlimited, three laps of a two-mile left oval on Lake Washington | `#hydro` |
+| Offshore race | Vortex 38, Apache 41 or offshore tunnel cat, two laps through the Florida Keys in 2.35 m swell | `#keys` |
+| F1 tunnel race | Three laps around the cypress stands in the Florida backwaters | `#f1` |
+| Waterscooter jam | Three laps on a short swamp slalom | `#jam` |
+| Pleasure cruise | Riva Aquarama on Lake Como in evening light, no timer | `#como` |
+
+Append a fragment to the file URL before opening it. The lake oval uses the [two-mile Seafair lap length](https://missmadisonhydro.com/2021-schedule/seattle-seafair/). The courses and scenery are original approximations. The shore and tree boundaries end the run on contact. The race courses use deep water with visible shoreline geometry.
+
+Hold **W** to start the clock, steer with **A/D**, and pass between the green buoys in order. A missed gate must be crossed again in the direction of travel. The map shows your heading, the next gate, tree hazards and the optional purple ghost. The ghost runs a fixed reference line, slows for corners and has no collision or wake. Your split appears after each gate. Untick **Race a ghost boat** for a solo time trial. Press **R** to restart. Project saves keep the vessel and settings. Race progress is session-only.
+
+## Getting onto plane
+
+Open **Pleasure cruise** on Lake Como and hold **W**. Watch the label under the speedometer change from **Displacement** through **Pre-planing** to **Planing**. The first crest moves aft as the bow lifts clear. Ease off the throttle to watch the waterline lengthen again.
+
+The transition uses speed through the water and the hull's level waterline under its current load. **Data → Planing** and the trial CSV show the reference speed, length Froude number, wet entry measured aft from the bow, lift and hump resistance. The gauge waits for dynamic lift to carry more load than buoyancy. The speedometer itself shows speed over ground.
+
+| Hull | Level waterline | Reference speed |
+|---|---:|---:|
+| Water scooter | 3.06 m | 10.7 kn |
+| Sport 19 | 5.34 m | 14.1 kn |
+| Riva Aquarama | 7.57 m | 16.7 kn |
+| Vortex 38 | 10.85 m | 20.1 kn |
+| Apache 41 Warpath | 11.73 m | 20.9 kn |
+
+These are simulator estimates at the default load. See the [planing model and limits](ESTIMATES.md#planing-monohulls). Aster 12, imported hulls, tunnel boats and the Unlimited keep their previous longitudinal pressure models.
+
+## Banking into turns
+
+On Lake Como, accelerate the Aquarama onto plane with **W**. Hold **D** to lower the starboard rail in a right turn. Centre the helm, let the boat settle, then try **A** to port. The tunnel boats bank less than the single-hull boats. The Unlimited has a single canted port fin and handles differently on left and right turns.
+
+**Data → Bow impact & drift** shows the drive and grip heel moments in kN·m. The trial CSV records them in N·m as `drive_heel_Nm` and `grip_heel_Nm`. Positive roll and heel moments lower the starboard side. Drive moments include all installed hardware. Grip shows the added lateral hull response. The remaining forces, including buoyancy, bottom pressure and air loads, also affect roll.
+
+## Hydroplane blowover trial
+
+Select **Hydroplane race → Blowover trial** or append `#blowover`. Press **Space** to launch the paused, half-speed pass. The Unlimited starts at 62 m/s with a 5 m/s headwind, full throttle and +15° flap. To compare, pause, press **R**, centre the flap with **P** and resume. **Y/U** lower and raise the flap during the run. The trial uses a 256² wake grid.
+
+**Data → Flight surfaces & port fin** and the trial CSV report deck incidence, deck and rear-wing lift, pitching moments and pitch rate. The model calculates rotation from the applied loads. The [flight model notes](ESTIMATES.md#unlimited-free-flight) explain the assumptions.
+
 ## Pilot motion and G-forces
 
-Press **1** or select **Helm view** on any vessel. The pilot demo opens at the wheel of the Unlimited in 0.12 m waves with throttle held at 54%. The standard build starts in the island channel. Append `#pilot` to its URL to load the pilot demo.
+Press **1** or select **Helm view** on any vessel. The pilot demo opens at the wheel of the Unlimited in 0.12 m waves with throttle held at 54%. Append `#pilot` to the file URL to load the pilot demo.
 
 The eyes shift back under acceleration, lean outward as the boat turns and drop when it lands. Gaze follows the direction of travel and turns gently into a corner. Drag or use the right stick to look around independently. The motion follows physics time, including pause, slow motion and single-step. It stays out of external cameras.
 
@@ -29,7 +77,7 @@ The [pilot model](ESTIMATES.md#pilot-loads-and-helm-motion) is a simulator appro
 
 ## Unlimited hydroplane
 
-Open **Keel-23-Hydroplane.html** for a rolling start at 54% throttle in 0.08 m waves. The standard file opens at the islands. Append `#hydroplane` to its URL for the same rolling start or select **Vessel → Choose boat → Unlimited hydroplane** to start at rest. Press **R** to return to rest.
+Open **Keel-26-Hydroplane.html** for a rolling start at 54% throttle in 0.08 m waves. Append `#hydroplane` to the standard file URL for the same rolling start or select **Vessel → Choose boat → Unlimited hydroplane** to start at rest. Press **R** to return to rest in this demo.
 
 | Control | Keyboard | Xbox | Touch and mouse |
 | --- | --- | --- | --- |
@@ -276,7 +324,7 @@ Select **Bow wave** in the live readout or **Bow view** in the camera menu. Drag
 
 Select **Stern view** in the camera menu on any vessel. Drag to orbit around the transom and the wake. Use the wheel or D-pad to zoom. The camera tracks the hull heading and stays above the local water.
 
-Rooster tails respond to shaft power, stream thrust, outlet area, trim and submergence. Increasing power on an otherwise identical wet installation increases the discharge speed, droplet height and spray rate. Arneson drives throw an exposed plume and submerged shafts leave a lower wash. These visual estimates do not certify a particular propeller or nozzle.
+Hold **W** in the Waterjet demo to see the narrow stream follow the nozzle. Vary thrust to change its speed and volume. A lowering bucket splits that stream into forward fans. In the Unlimited and Vortex, a second emitter throws spray upward as each propeller blade leaves the water. A continuous core breaks into streaks and wind-blown mist. Submerged shafts leave a low wash. Use **Waves → Stern spray & rooster tail** to adjust visibility.
 
 Each enabled sterndrive emits a low fan that responds to propeller immersion, trim and steering. A running waterjet throws an arcing stream with a thinner mist layer. The reverse bucket splits the intercepted fraction out to the sides. A working pump can still produce spray at the bucket position for zero net thrust. A dry intake, a disabled drive or zero power stops new emissions. Wind carries the lighter droplets farther off course. Falling water adds patches of foam to the wake.
 
@@ -457,6 +505,7 @@ Switching off hull interaction clears the local wave field. The boat still respo
 | Water clarity | 25–200%. Higher clarity lowers attenuation, revealing more of the bottom and the submerged hull. |
 | Index of refraction (IOR) | 1.300–1.400. Changes reflection strength, refraction through wave faces and the underwater viewing cone. |
 | Distant waves | From 0% to 200%. Amplifies the moving silhouette and wind waves at a distance. Zero shows the underlying sea alone. Flat water stays flat. Atmospheric haze is controlled separately in Lighting. |
+| Normal map intensity | From 0% to 200%, with 100% as the default. Flat has fine moving ripples. Choose 0% for mirror-flat reflections on undisturbed water. This control also scales fine surface normals on other presets. Measured elevations, wake, rain and hull loads stay independent. |
 | Animated wave detail | From 0% to 200%. Wind and swell excite small moving facets. Zoom in to see reflections move in real time. At zero wind and zero wave height this layer is still. |
 | Wind ripples | From 0% to 150%. Controls the separate spectral detail layers. Zero leaves the Gerstner waves and the independently adjustable animated detail. |
 | Cross ripples | From 0% to 200%. Blends additional directions and drift rates into the spectral normals. At zero the original wind ripples remain. |
@@ -521,7 +570,11 @@ Changing the mesh or spectrum alone preserves the physical wake. Changing the hu
 
 ![Aster 12 with the maximum water and hull grid settings in the Options panel](examples/Water-settings.png)
 
-**Performance.** A 4096² grid contains 16,777,216 samples. The largest settings together can require several gigabytes of memory. From 1024², the standalone simulator runs the spectrum and hull calculations in background workers. The image can use the last completed spectrum while a new one is in progress. The amber indicator marks a pending hull calculation. Physics waits for each 1/60 s step and can run far below real time. At 1024² or above the two-second demo lead-in uses 256² before resampling the wake to the selected grid. Reset the trial to start from rest on the selected grid.
+**GPU wave maps.** Hardware WebGL 2 with floating-point render targets runs wave evolution, inverse transforms, slope generation and crest foam history on the GPU. The CPU seeds the frequency bins once per resolution. The generated maps stay on the GPU. Flat skips the transforms and animates a fine slope texture in the water shader. Software WebGL and unsupported devices use CPU wave maps, with a background worker from 1024².
+
+**Performance.** A 4096² grid contains 16,777,216 samples. The largest settings together can require several gigabytes of memory. The physical hull grid stays on the CPU and uses a worker from 1024². The amber indicator marks a pending hull calculation. Physics waits for each 1/60 s step and can run far below real time. At 1024² or above the two-second demo lead-in uses 256² before resampling the wake to the selected grid. Reset the trial to start from rest on the selected grid.
+
+**Reflection edges.** The mirror camera renders 110% of the viewport width and height at the original pixel density. The extra 5% along each edge gives ripples room to bend reflections before the image fades out. This also applies below water. The regular camera, refraction view and hull ray tracing keep their original coverage.
 
 The rendering uses an original browser implementation of the spectral approach used in [aaOcean](https://github.com/oyaGG/aaOcean). No aaOcean executable or source code is bundled. Three independent inverse fast Fourier transforms evolve wind-aligned waves over patches 41 m, 8.3 m and 1.57 m wide. Each band has a seeded directional spectrum and gravity–capillary dispersion. Fine waves change the normals used for reflection and lighting. The two longer bands also displace the visible surface away from the hull. A compression estimate combined with the Gerstner horizontal Jacobian drives whitecaps. Residual foam decays in simulation time. This is a visual approximation of breaking crests.
 
@@ -625,7 +678,7 @@ npm run build
 npm test
 ```
 
-Build the cockpit demo with `npm run build -- --pilot` (Keel-23-Pilot.html). Build the hydroplane start with `npm run build -- --hydroplane`. Both **Keel.html** and the named **Keel-23-Islands.html** build (`npm run build -- --sandbanks`) open in the lagoon. Build **Keel-23-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the new open-water trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
+Build the cockpit demo with `npm run build -- --pilot` (Keel-26-Pilot.html). Build the hydroplane start with `npm run build -- --hydroplane`. Use `#islands` or the named **Keel-26-Islands.html** build (`npm run build -- --sandbanks`) to open in the lagoon. Build **Keel-26-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the wind sea trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
 
 Run `KEEL_LARGE_GRID=1 npm test` to include the full 4096² numerical checks. After building, `KEEL_TEST_4096=1 node tests/resolution-large.mjs` also exercises both 4096² grids together at the maximum mesh setting in Chromium. Set CHROME as described below.
 

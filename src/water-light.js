@@ -1,5 +1,5 @@
 import {waveReflection} from './wave-reflection.js';
-import {hullReflectionGLSL} from './ray-reflections.js';
+import {hullReflectionGLSL,mirrorScale} from './ray-reflections.js';
 import {waterFilterGLSL} from './water-filter.js';
 import {surfaceDetail} from './surface-detail.js';
 import {bankGLSL} from './sandbanks.js';
@@ -44,7 +44,7 @@ varying float compression;
 varying vec3 hullWave;
 varying vec2 breakerFilm;
 varying vec4 reprojection,cameraClip;
-uniform float waveHeight,choppiness,capStrength,eyeDepth;
+uniform float waveHeight,choppiness,capStrength,eyeDepth,normalIntensity;
 uniform vec3 foamScale; // overall opacity, wake density, waterline density
 varying vec2 offshoreData;
 uniform bool contourWake;
@@ -185,8 +185,6 @@ void main(){
     vec4 waves=sampleSeaBand(swellMap,p/41.+origin,l0,reach/41.,split,dx/41.,dy/41.);
     vec2 middle=p/8.3+waves.rg*.063;
     vec4 crossSea=sampleSeaBand(windMap,middle+origin,l1,reach/8.3,split,dx/8.3,dy/8.3);
-    vec2 high=p/1.57+waves.rg*.239+crossSea.rg*.059;
-    vec4 fine=sampleSeaBand(capillaryMap,high+origin,l2,reach/1.57,split,dx/1.57,dy/1.57);
     vec2 eddies=texture2D(foamMap,p*vec2(.005,.011)-time*vec2(.012,.002)).rb-.5;
     // The lee of a steep wave shelters the capillary field. Windward
     // faces and the lip carry shorter creases and brighter glints.
@@ -195,8 +193,19 @@ void main(){
     vec3 gain=min(spectrumGain,vec3(1.43,1.73,1.36))*vec3(1.02,1.09*shelter,1.01*shelter);
     // Retain the short crosswind reflections on the near faces.
     mat2 twist=mat2(.785,.62,-.62,.785);
-    vec2 fineCross=sampleSeaBand(capillaryMap,twist*high+.41+origin,l2,twist*reach/1.57,split,twist*dx/1.57,twist*dy/1.57).rg;
-    vec2 capillaries=fine.rg+.63*mat2(.785,-.62,.62,.785)*fineCross;
+    vec2 fine,fineCross;
+    if(wind==0. && waveHeight==0.){
+      // Two gently drifting scales break up the mirror on Flat. Both
+      // slopes follow the water, independent of the last FFT frame.
+      fine=waterMip(capillaryMap,p/2.65-time*vec2(.085,.013),level,dx/2.65,dy/2.65).rg-128./255.;
+      fineCross=waterMip(capillaryMap,twist*p/1.41-time*vec2(.11,-.043),level+.86,twist*dx/1.41,twist*dy/1.41).rg-128./255.;
+      gain.z=.054;
+    }else{
+      vec2 high=p/1.57+waves.rg*.239+crossSea.rg*.059;
+      fine=sampleSeaBand(capillaryMap,high+origin,l2,reach/1.57,split,dx/1.57,dy/1.57).rg;
+      fineCross=sampleSeaBand(capillaryMap,twist*high+.41+origin,l2,twist*reach/1.57,split,twist*dx/1.57,twist*dy/1.57).rg;
+    }
+    vec2 capillaries=fine+.63*mat2(.785,-.62,.62,.785)*fineCross;
     capillaries=windGradient(capillaries,domain.zw);
     // A broad overlap keeps both ripple fields phase-continuous through
     // the transition. Filter individual taps over their own pixel footprint.
@@ -229,14 +238,14 @@ void main(){
       baseSlope+=(1.44+.58*distant)*(windDir*groups.x+axis*groups.y);
     }
     float squeeze=resolvedCompression+waves.a*gain.x+.54*crossSea.a*gain.y+.83*groups.z;
-    float steep=clamp(1.+squeeze*(.84+.51*choppiness),.57,1.61);
+    float steep=normalIntensity*clamp(1.+squeeze*(.84+.51*choppiness),.57,1.61);
     vec2 slope=baseSlope+steep*(windDir*ripples.x+axis*ripples.y);
     // A fourth, independent layer of sub-metre creases moves continuously
     // between mesh vertices. Use the same normal above and below water.
     vec2 waveletSlope=vec2(0.);
     float microCrest=0.,microVariance=0.;
-    if(microGain>.0001 && dist<190.+180.*waveReach){
-      float blend=microGain*(1.-smoothstep(80.+44.*waveReach,190.+180.*waveReach,dist));
+    if(normalIntensity*microGain>.0001 && dist<190.+180.*waveReach){
+      float blend=normalIntensity*microGain*(1.-smoothstep(80.+44.*waveReach,190.+180.*waveReach,dist));
       vec2 warped=p+.44*waves.rg+.065*crossSea.rg+.095*eddies;
       vec4 facets=surfaceWavelets(warped,dx,dy,min(length(dx),length(dy)));
       facets.xy=windGradient(facets.xy,domain.zw);
@@ -246,8 +255,7 @@ void main(){
       slope+=waveletSlope;
       microVariance=facets.w*amplitude*amplitude;
     }
-    // Local shear roughens the sloping walls of the depression even when
-    // the incident sea is glassy. Leave undisturbed water mirror smooth.
+    // Hull shear and raindrops roughen the surface independently.
     float agitation=smoothstep(.011,.19,hullWave.y+.038*abs(hullWave.x));
     if(agitation>.002){
       vec2 d0=textureLod(foamMap,world.xz*.147+time*vec2(-.017,.009),max(0.,level-2.1)).rb-.5;
@@ -296,7 +304,7 @@ void main(){
       }
       vec2 bend=(mat3(viewMatrix)*vec3(-slope.x,0.,-slope.y)).xz;
       if(mirrorOn&&reprojection.w>0.){
-        vec2 uv=.5+.5*reprojection.xy/reprojection.w-bend*vec2(.121,.39);
+        vec2 uv=.5+.5*reprojection.xy/reprojection.w-bend*vec2(.121,.39)/${mirrorScale};
         vec4 hull=textureLod(mirrorMap,uv,0.);
         float weight=insideFrame(uv);
         below=below*(1.-weight*hull.a)+weight*hull.rgb*vec3(.39,.75,.81);
@@ -395,7 +403,7 @@ void main(){
 
     // The same physical footprint loses the same bands at either texture size.
     float unresolved=.34*smoothstep(.2,3.8,level-.73)+.37*smoothstep(.3,4.,level-3.13)+.29*smoothstep(.1,4.,level-5.58);
-    float rough=clamp(length(gain)*.61+.28*agitation,.0,1.65);
+    float rough=clamp(normalIntensity*length(gain)*.61+.28*agitation,.0,1.65);
     // A grazing lobe can reflect off a neighbouring wave before
     // reaching the sky. Use the unresolved slope and the local wave
     // face to estimate the angular width of the obstructing surface.
@@ -416,7 +424,7 @@ void main(){
     if(mirrorOn && reprojection.w>0.){
       vec2 lowSlope=slope-.42*waveletSlope-steep*gain.z*.47*(windDir*capillaries.x+axis*capillaries.y);
       vec2 bend=(mat3(viewMatrix)*vec3(-lowSlope.x,0.,-lowSlope.y)).xz;
-      vec2 uv=.5+.5*reprojection.xy/reprojection.w + bend*vec2(.111,.42);
+      vec2 uv=.5+.5*reprojection.xy/reprojection.w + bend*vec2(.111,.42)/${mirrorScale};
       vec4 image=textureLod(mirrorMap,uv,0.);
       float visible=insideFrame(uv);
       occlusion=visible*image.a;

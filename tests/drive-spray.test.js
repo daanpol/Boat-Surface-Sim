@@ -156,3 +156,65 @@ test('Surface blades lift a concentrated rooster tail while a submerged shaft st
   const inboard=highWater('shaft'),stern=highWater('stern'),surface=highWater('arneson');
   assert.ok(inboard<.20 && stern>.50 && surface>stern*1.5);
 });
+
+test('Pump core accelerates and fills out with thrust, without blade packets',t=>{
+  const {drives,spray,run}=rig('jet');
+  t.after(()=>{drives.dispose();spray.dispose()});
+  const mean=drops=>drops.reduce((total,d)=>total+d.vz,0)/drops.length;
+  const low=run(4,.25),slow=mean(low);
+  spray.reset();
+  const full=run(4,1);
+  assert.ok(full.length>1.5*low.length&&mean(full)>1.65*slow);
+  assert.ok(full.every(d=>!d.blade&&d.vz>0));
+  assert.ok(full.filter(d=>d.vz>4*d.vy).length>.65*full.length);
+});
+
+test('Exposed blades release packets on the rising side while the wash flows aft',t=>{
+  const {drives,spray,run,body}=rig('arneson');
+  t.after(()=>{drives.dispose();spray.dispose()});
+  body.pos.y+=.107;
+  const live=run(4,1),s=spray.sources[0];
+  const blades=live.filter(d=>d.blade),wash=live.filter(d=>!d.blade);
+  assert.ok(blades.length>20&&wash.length>10);
+  assert.ok(wash.every(d=>d.vz>0));
+  assert.ok(blades.every(d=>d.x-d.vx*d.age>s.point.x+.12));
+  assert.ok(Math.max(...blades.map(d=>d.vy))>1.25*Math.max(...wash.map(d=>d.vy)));
+  // More than one blade can cross per tick. Resolve the individual
+  // crossings to within a fifth of the interval between tips.
+  const rotor=drives.units[0].rotor;
+  const spacing=2*Math.PI/rotor.userData.blades;
+  const packets=new Set();
+  for(const d of blades){
+    const phase=(rotor.rotation.z+rotor.userData.tipSweep-drives.units[0].spin*d.age)/spacing;
+    packets.add(Math.round(phase));
+    assert.ok(Math.abs(phase-Math.round(phase))<.2);
+  }
+  assert.ok(packets.size>=6);
+  spray.reset();
+  body.pos.y-=.32;
+  const buried=run(12,1);
+  assert.ok(buried.length>0&&buried.every(d=>!d.blade));
+  body.pos.y+=.32;
+  spray.reset();
+  assert.ok(run(8,-1).every(d=>!d.blade&&d.vz<0));
+});
+
+test('Running surface drive throws a high plume with a lower wash at its base',t=>{
+  const {body,drives,items,spray,run}=rig('arneson');
+  t.after(()=>{drives.dispose();spray.dispose()});
+  body.v.z=-53;
+  body.pos.y+=.157;
+  items[0].hp=2700;
+  let live;
+  for(let i=0;i<180;i++){
+    body.pos.z+=body.v.z*dt;
+    live=run(1,1);
+  }
+  const tall=live.filter(d=>d.y>10);
+  assert.ok(tall.length>80&&tall.every(d=>d.blade));
+  assert.ok(tall.filter(d=>d.mist&&d.diameter>.6&&d.z-body.pos.z>50).length>30);
+  assert.ok(live.filter(d=>!d.blade&&d.y<1).length>50);
+  const height=Math.max(...live.map(d=>d.y));
+  assert.ok(height>14&&height<23);
+  assert.ok(live.length<=3072);
+});

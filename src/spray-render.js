@@ -14,7 +14,7 @@ float dropWeight(){
 }`;
 
 // originSize      centre of a liquid parcel, diameter (m)
-// velocityMist    ground velocity (m/s), 0 drop / 1 mist / 2 sheet
+// velocityMist    ground velocity (m/s), 0 drop / 1 mist / 2 sheet / 3 blade streak
 // opacitySeed     optical weight, stable random seed
 // release         velocity of the emitting part of the hull (m/s), age (s)
 // breakup         displacement of finer spray relative to the parcel (m),
@@ -101,6 +101,7 @@ void main(){
       // retain separate depth values against the sea and the hull.
       float span=min(5.*width/max(.01,length(v)),.047+.027*seed);
       span*=1.-.84*smoothstep(.04,.44,release.w);
+      if(mode>2.5)span=min(8.*width/max(.01,length(v)),.066+.093*seed)*(1.-.62*age);
       float head=span*.38,tail=min(release.w,span*.62);
       p.xyz+=v*mix(-tail,head,.5+.5*coord.y);
       streak=0.;
@@ -166,6 +167,7 @@ void main(){
     float wet=.60*rib+.40*holes+.15*(1.-t)-.29*age;
     float mask=(1.-smoothstep(.46,1.,abs(x)))*(1.-smoothstep(.42,1.,r2));
     opacity=mask*smoothstep(.30,.61,wet);
+    if(style.z>2.5)opacity=mask*smoothstep(.13,.51,wet+.15*age);
     light*=mix(vec3(.48,.75,.86),vec3(1.36),smoothstep(.32,.68,rib));
   }else if(style.z>.5){
     vec2 p=coord*3.1+style.y*177.;
@@ -245,10 +247,11 @@ export function makeSprayMesh(name,capacity,vessel){
 // points emitted by one wetted edge or one outlet. Only neighbours emitted
 // on consecutive simulation steps form a surface. Each row moves freely in
 // the world, so steering can bend the sheet without moving its old end.
-const columns=9,rows=32;
+const columns=9;
 const adjacent=(a,b,limit2)=>(a.x-b.x)**2+(a.y-b.y)**2+(a.z-b.z)**2<limit2;
 export class SprayFilm{
-  constructor(parent,limit){
+  constructor(parent,limit,rows=32){
+    this.rows=rows;
     this.limit=limit;
     this.lanes=[];
     const total=limit*rows*columns;
@@ -285,7 +288,11 @@ export class SprayFilm{
           // The texture follows the launch coordinates, independent of
           // view or vessel motion. Thin liquid tears first between ribs.
           vec2 uv=vFilm.xy;
-          float age=vFilm.z;
+          // A loaded propeller throws a dense core. Its upper lip
+          // breaks apart into long strands before the free mist takes over.
+          bool dense=vFilm.z>=2.;
+          float age=dense?vFilm.z-2.:vFilm.z;
+          if(dense)uv.y*=.76;
           float fine=1.-smoothstep(.15,.55,length(fwidth(uv)));
           float warp=noise2(uv*vec2(4.,.75));
           vec2 q=vec2(uv.x*21.+1.7*warp,uv.y);
@@ -298,6 +305,14 @@ export class SprayFilm{
           float mask=smoothstep(-width,width,remain);
           float border=smoothstep(0.,.11,min(uv.x,1.-uv.x));
           float alpha=vFilm.w*border*mask*(1.-smoothstep(.46,1.,age));
+          if(dense){
+            float breakup=smoothstep(.08,.92,age);
+            float ribs=noise2(vec2(uv.x*72.+warp*3.,uv.y*1.35));
+            float coverage=smoothstep(.025,.19,min(uv.x,1.-uv.x)+.24*(ribs-.5));
+            float tear=smoothstep(.12,.42,.52*ribs+.48*web-.44*breakup);
+            alpha=vFilm.w*coverage*tear*(1.-smoothstep(.20,1.,age));
+            grain=.55*grain+.45*ribs;
+          }
           vec3 n=cross(dFdx(eye),dFdy(eye));
           n*=inversesqrt(max(dot(n,n),1.e-16));
           vec3 view=normalize(eye);
@@ -308,8 +323,9 @@ export class SprayFilm{
           vec3 water=tint*vec3(.39,.66,.76);
           vec3 froth=tint*(.70+.39*grain)+beam*(.17+.54*edge+.7*back);
           vec3 color=mix(water,froth,clamp(.06+strands*.8+rim*.58+age*.47,0.,1.));
+          if(dense)color=mix(color,froth,.78);
           color+=beam*(5.2*glint+.72*rim*grain);
-          alpha*=smoothstep(.18,.86,length(eye))*(.48+.38*strands+.30*rim+.25*edge);
+          alpha*=smoothstep(.18,.86,length(eye))*(dense?1.12:.48+.38*strands+.30*rim+.25*edge);
           if(alpha<.004)discard;
           testDropDepth();
           gl_FragColor=vec4(color,min(.93,alpha)*dropWeight());
@@ -332,7 +348,8 @@ export class SprayFilm{
 
   // A bounded number of connected fans shares one draw. Additional drive
   // units retain the independent particle and volumetric transport passes.
-  emit(id,life,scale){
+  emit(id,life,scale,dense=false){
+    const rows=this.rows;
     if(id>=this.limit)return;
     const lane=this.lanes[id]??={head:0,count:0,history:[]};
     const row=lane.history[lane.head]??={points:Array.from({length:columns},()=>({}))};
@@ -340,13 +357,15 @@ export class SprayFilm{
     lane.count=Math.min(rows,lane.count+1);
     row.birth=this.clock;
     row.tick=this.tick;
-    row.life=Math.min(.46,life);
+    row.dense=dense;
+    row.life=Math.min(rows/60,life);
     row.scale=scale;
     for(const p of row.points)p.alpha=0;
     return row.points;
   }
 
   advance(dt,sea,env,windX,windZ,advanceDrop){
+    const rows=this.rows;
     this.clock+=dt;this.tick++;
     for(const lane of this.lanes){
       if(!lane)continue;
@@ -354,7 +373,7 @@ export class SprayFilm{
         const row=lane.history[(lane.head-1-j+rows)%rows];
         if(this.clock-row.birth>=row.life){
           // An older, more energetic row can have a longer lifetime.
-          if(this.clock-row.birth>=.46){lane.count=j;break}
+          if(this.clock-row.birth>=rows/60){lane.count=j;break}
           continue;
         }
         for(const p of row.points){
@@ -370,6 +389,7 @@ export class SprayFilm{
   }
 
   draw(gain){
+    const rows=this.rows;
     const geometry=this.mesh.geometry,data=this.vertices.array,indices=geometry.index.array;
     if(!gain){geometry.setDrawRange(0,0);return}
     let n=0,k=0;
@@ -382,7 +402,7 @@ export class SprayFilm{
         const age=(this.clock-row.birth)/row.life;
         if(age>=1){previous=null;continue}
         const join=previous&&row.tick===previous.tick-1;
-        const maxGap2=(1.03*row.scale)**2;
+        const maxGap2=((row.dense?1.58+.95*(this.clock-row.birth):1.03)*row.scale)**2;
         let left=false;
         for(let i=0;i<columns;i++,n++){
           const p=row.points[i];
@@ -390,7 +410,7 @@ export class SprayFilm{
           const offset=n*7;
           data[offset]=p.x;data[offset+1]=p.y;data[offset+2]=p.z;
           data[offset+3]=i/(columns-1);data[offset+4]=row.birth*13+id*57;
-          data[offset+5]=age;data[offset+6]=p.alpha*gain;
+          data[offset+5]=age+(row.dense?2:0);data[offset+6]=p.alpha*gain;
           if(!join)continue;
           const q=previous.points[i];
           const connected=q.alpha&&adjacent(p,q,maxGap2);

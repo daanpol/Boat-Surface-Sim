@@ -7,7 +7,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bi
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const {page,errors,capture,download,click}=await waterProbe(browser);
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   const max=await page.evaluate(()=>{
     const gl=document.querySelector('#scene').getContext('webgl2');
     const ext=gl.getExtension('EXT_texture_filter_anisotropic');

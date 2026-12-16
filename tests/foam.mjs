@@ -7,7 +7,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bi
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const {page,errors,capture,download,click}=await waterProbe(browser);
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   await capture();await click('#play');await click('[data-id="waves"]');
   const compare=async (key,value)=>page.evaluate(([k,val])=>{
     if(k){

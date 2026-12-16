@@ -33,7 +33,7 @@ try {
   };
   const upload=(name,hz)=>page.setInputFiles('#clipFile',{name,mimeType:'audio/wav',buffer:wav(hz)});
   const status=word=>page.waitForFunction(t=>document.querySelector('#clipStatus').textContent.includes(t),word,{polling:100});
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   await frame();
   await open();
   assert.match(await page.textContent('#engineVoice'),/recordings with synthesized/);

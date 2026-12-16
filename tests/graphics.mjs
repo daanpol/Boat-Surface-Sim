@@ -7,7 +7,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bi
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const {page,errors,click}=await waterProbe(browser);
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   await page.evaluate(()=>{
     // Measure the actual scene attachment. The default framebuffer can be
     // single sampled at full resolution while the scene uses MSAA or FSR.

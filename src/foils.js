@@ -11,8 +11,10 @@ export const blade=[
   [.475,-.352,.610],[.350,-.384,.657],[.100,-.316,.690],
   [-.283,-.111,.701],[-.512,.062,.676],[-.580,.162,.626],[-.592,.254,.566]
 ].map(([y,a,b])=>[y,a+finStation,b+finStation]);
-const cant=degToRad(16);
-export const bladeX=y=>-2.252-(y-.32)*Math.tan(cant);
+// Aim the immersed blade reaction nearer the roll axis. The low drive
+// still supplies the initial inward moment while the port fin bites.
+export const cant=degToRad(22);
+export const bladeX=y=>-2.30-(y-.32)*Math.tan(cant);
 export const canard={span:2.56,chord:.644,y:.715,z:-3.804,limit:15};
 const aspect=canard.span/canard.chord;
 const efficiency=.83;
@@ -69,7 +71,7 @@ export class HydroplaneFoils {
       const cn=1.86*u*u/Math.sqrt(u*u+12*w*w+1e-10)+1.15*Math.abs(w);
       // The back of the canted plate vents more readily in a starboard
       // turn. Keep a smooth residual force as air enters the loaded face.
-      const vent=w<0?1-.69*smoothstep(Math.abs(u*w),9,90):1;
+      const vent=w<0?1-.80*smoothstep(Math.abs(u*w),9,90):1;
       const side=-k*vent*cn*w;
       const drag=-k*.004*speed*u;
       force.copy(normal).multiplyScalar(side).addScaledVector(aft,drag);

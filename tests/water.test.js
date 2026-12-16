@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Scene,Vector3} from 'three';
+import {Scene,Vector3,PerspectiveCamera,Matrix4} from 'three';
 import {Ocean} from '../src/ocean.js';
 import {Wake} from '../src/wake.js';
 import {CrestHistory} from '../src/foam.js';
@@ -59,6 +59,51 @@ test('All colour and texture controls preserve Gerstner elevations, particle vel
   assert.equal(ocean.uniforms.spectrumGain.value.length(),0);
   assert.equal(ocean.uniforms.microGain.value,0);
   assert.deepEqual(ocean.sample(4,5,{}),{h:0,vx:0,vy:0,vz:0});
+});
+
+test('Flat uses animated normal detail with zero displacement across resolution changes',t=>{
+  const sea=new Ocean(new Scene()),u=sea.uniforms;
+  t.after(()=>sea.dispose());
+  sea.set({wave:0,wind:0,period:4,choppiness:0});
+  assert.equal(u.normalIntensity.value,1);
+  for(const normalIntensity of [0,.45,1,2]){
+    sea.set({normalIntensity});
+    sea.setResolution({spectralResolution:normalIntensity===1?256:128});
+    assert.equal(u.normalIntensity.value,normalIntensity);
+    assert.equal(u.capillaryMap.value,u.detailMap.value);
+    assert.equal(u.spectrumGain.value.length(),0);
+    assert.deepEqual(sea.sample(3,5,{}),{h:0,vx:0,vy:0,vz:0});
+  }
+  sea.set({wave:1,wind:6});
+  assert.equal(u.capillaryMap.value,sea.spectral.fine);
+  const before=sea.sample(5,-7,{});
+  sea.set({normalIntensity:0});
+  assert.deepEqual(sea.sample(5,-7,{}),before);
+});
+
+test('Mirror keeps detail beyond all four screen edges without changing the main camera',t=>{
+  const sea=new Ocean(new Scene()),camera=new PerspectiveCamera(55,16/9,.05,8000);
+  t.after(()=>sea.dispose());
+  sea.hardware=true;
+  const renderer={shadowMap:{},getRenderTarget(){},setRenderTarget(){},getClearAlpha(){return 1},
+    getClearColor(){},setClearColor(){},autoClear:true,render(){}};
+  for(const height of [-2,3])for(const pan of [-.6,0,.8]){
+    camera.position.set(0,height,2);
+    camera.lookAt(Math.sin(pan)*15,0,-Math.cos(pan)*15);
+    camera.updateMatrixWorld();
+    const main=camera.projectionMatrix.clone();
+    sea.uniforms.eyeDepth.value=Math.max(0,-height);
+    sea._reflect(camera,renderer);
+    const w=sea.profile.reflection[0],mirror=sea.reflectionCam;
+    assert.equal(sea.target.width,Math.ceil(w*1.1));
+    assert.equal(sea.target.height,Math.ceil(w*.625*1.1));
+    assert.deepEqual(camera.projectionMatrix,main);
+    const original=new Matrix4().multiplyMatrices(main,mirror.matrixWorldInverse).invert();
+    for(const x of [-1.04,1.04])for(const y of [-1.04,1.04]){
+      const sample=new Vector3(x,y,0).applyMatrix4(original).applyMatrix4(sea.uniforms.mirrorVP.value);
+      assert.ok(Math.abs(sample.x-x/1.1)<1e-10&&Math.abs(sample.y-y/1.1)<1e-10);
+    }
+  }
 });
 
 test('The actual ocean receives wake displacement, normals and foam and releases the wake on disposal',t=>{

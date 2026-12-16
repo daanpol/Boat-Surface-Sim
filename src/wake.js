@@ -207,7 +207,7 @@ export class Wake {
   // the wave subsides. Use a weighted centre to avoid grid-cell jumps.
   _breakers(field,body,b,l,power,speed){
     const front=body.stats?.forwardContactZ;
-    if(!field?.active||front==null||front>=0||!body.bowCount||power<.02)return;
+    if(!field?.active||front==null||front>=(body.stats.contactLimit??0)||!body.bowCount||power<.02)return;
     const f=this.forward,o=this.origin,probe=this.probe??={};
     const angle=.326-.115*smoothstep(speed/Math.sqrt(9.80665*l),.46,1.3);
     const n=clamp(Math.ceil(l*14/b),20,108);

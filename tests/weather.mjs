@@ -23,7 +23,7 @@ try {
       return request(fn);
     };
   });
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   const defaults={rain:0,lightning:0};
   const saved={rain:37,lightning:.55};
   const settings=()=>page.evaluate(keys=>{

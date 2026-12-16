@@ -1,4 +1,5 @@
 import {GroundEffect} from './ground-effect.js';
+import {FlightSurfaces} from './flight.js';
 import {Box3, Matrix4, Vector3} from 'three';
 
 // Approximate air resistance from two body-fixed silhouettes. Rasterise once
@@ -122,6 +123,7 @@ function silhouettes(boat){
 export class WindLoad {
   constructor(boat){
     if(boat.tunnel)this.tunnel=new GroundEffect(boat.tunnel);
+    if(boat.hydroplane)this.flight=new FlightSurfaces();
     const p=silhouettes(boat);
     this.front=p.front;this.side=p.side;
     this.width=boat.beam;this.length=boat.length;
@@ -233,6 +235,7 @@ export class WindLoad {
       this._load(body,this.side,true,head,tail,beam,h,t);
     }
     this.tunnel?.apply(body,env,sea,this.rel,F,T);
+    this.flight?.apply(body,env,sea,this.rel,F,T);
     body.foils?.air(body,env,sea,F,T);
     s.airForward=-F.dot(a);s.airSide=F.dot(r);
     s.airYaw=-T.y;s.airHeel=-T.dot(a);

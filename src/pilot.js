@@ -216,7 +216,7 @@ export class Pilot{
     // At speed the first wetted station can move several metres aft of
     // the stem. Track that station, damping jumps when spray leaves a wave.
     const z=body.stats?.forwardContactZ;
-    const contact=Number.isFinite(z)?clamp(z,-.5*L,0):-.41*L;
+    const contact=Number.isFinite(z)?clamp(z,-.5*L,body.stats.contactLimit??0):-.41*L;
     const elapsed=Number.isFinite(sea?.time)?sea.time-bow.time:dt;
     bow.time=sea?.time;
     bow.z=this.snap||!Number.isFinite(elapsed)||elapsed<0?contact:lerp(bow.z,contact,1-Math.exp(-elapsed*6));
@@ -257,7 +257,10 @@ export class Pilot{
       this.yaw*=Math.exp(-dt*2.7);this.pitch=lerp(this.pitch,.238,1-Math.exp(-dt*2));
     }
     this.trail=this.snap?theta:this.trail+wrap(theta-this.trail)*smooth;
-    const bearing=this.yaw+(mode===1?this.trail:theta);
+    // Keep the side camera on the same side of a pitching hydroplane.
+    // The projected bow heading reverses twice during a blowover.
+    const tracking=mode===4&&body.foils&&Math.hypot(body.v.x,body.v.z)>5;
+    const bearing=this.yaw+(tracking?Math.atan2(-body.v.x,-body.v.z):mode===1?this.trail:theta);
     let fov=mode===3?clamp(72*this.distance,32,93):mode===4||mode===5?25:mode===7?44:38;
     const available=Math.max(.4,1-panelWidth/camera.viewportWidth);
     const aspect=camera.aspect*available;

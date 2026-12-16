@@ -9,7 +9,7 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bi
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const {page,errors,capture,download,click}=await waterProbe(browser);
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   await capture();
   const menu=name=>page.evaluate(name=>{
     [...document.querySelectorAll('#pop button')].find(el=>el.textContent===name).click();

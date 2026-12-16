@@ -60,10 +60,17 @@ export function readings(body,input,time,drives,env){
     turn_rate_radius_m:Math.abs(body.omega.y)*deg>.2?Math.hypot(body.v.x,body.v.z)/Math.abs(body.omega.y):0,
     leg_side_N:drives.telemetry.reduce((t,d)=>t+(d.legSide??0),0),
     drive_yaw_Nm:drives.telemetry.reduce((t,d)=>t+(d.yawMoment??0),0),
+    drive_heel_Nm:drives.heelMoment??0,grip_heel_Nm:s.gripHeel??0,
     speed_kn:Math.hypot(body.v.x,body.v.z)*1.94384449,
     heading_deg:(Math.atan2(fwd.x,-fwd.z)*deg+360)%360,
     pitch_deg:Math.asin(T.MathUtils.clamp(fwd.y,-1,1))*deg,roll_deg:Math.atan2(-side.y,up.y)*deg,
     draft_m:s.draft,waterline_length_m:s.waterlineLength,waterline_beam_m:s.waterlineBeam,
+    ...(body.referenceSpeed?{
+      reference_lwl_m:body.designWaterline,planing_reference_kn:body.referenceSpeed*1.94384449,
+      length_froude:s.froude,planing_lift_N:s.planingLift,hump_drag_N:s.waveDrag,
+      entry_from_bow_m:s.forwardContactZ==null?null:body.length*.5+s.forwardContactZ,
+      on_plane:Number(!!s.onPlane)
+    }:{}),
     wetted_m2:s.wetted,displacement_m3:s.volume,buoyancy_N:s.buoyancy,weight_N:s.weight,
     friction_N:s.friction,pressure_N:s.pressure,slamming_N:s.slamming,
     bow_slam_N:s.bowImpactN??0,bow_peak_N:s.bowPeakN??0,bow_impulse_Ns:s.bowImpulse??0,bow_power_W:s.bowImpactPower??0,
@@ -84,6 +91,8 @@ export function readings(body,input,time,drives,env){
       tunnel_lift_N:s.tunnelLift,tunnel_drag_N:s.tunnelDrag,tunnel_pitch_Nm:s.tunnelPitch,tunnel_roll_Nm:s.tunnelRoll
     }),
     ...(body.foils?{
+      deck_incidence_deg:s.deckAlpha??0,deck_lift_N:s.deckLift??0,deck_pitch_Nm:s.deckPitch??0,
+      tail_lift_N:s.tailLift??0,tail_pitch_Nm:s.tailPitch??0,pitch_rate_dps:body.omega.dot(side)*deg,
       flap_deg:s.flapDeg,flap_incidence_deg:s.flapAlpha,flap_lift_N:s.flapLift,
       flap_drag_N:s.flapDrag,flap_pitch_Nm:s.flapPitch,
       fin_area_m2:s.finArea,fin_side_N:s.finSide,fin_vertical_N:s.finVertical,
@@ -95,6 +104,8 @@ export function instruments(r,pilot,env){
   $('knots').textContent=n.toFixed(1);
   $('arc').style.strokeDasharray=Math.min(100,Math.max(1.25,100*n/fullScale))+' 100';
   $('gear').textContent=pilot.held!==null?'HOLD':pilot.input.bucket?'BUCKET DOWN':r.throttle_pct>1?'FORWARD':r.throttle_pct< -1?'REVERSE':'NEUTRAL';
+  $('regime').textContent=r.length_froude==null||!r.wetted_m2?'':r.on_plane?'PLANING':
+    r.length_froude>.4?'PRE-PLANING':'DISPLACEMENT';
   $('power').textContent=Math.round(r.throttle_pct);
   $('shaftPower').textContent=(r.direct_force_drives?'≈ ':'')+Math.round(r.shaft_hp).toLocaleString('en-GB')+' hp';
   $('driveForce').textContent=Math.round(r.thrust_N).toLocaleString('en-GB')+' N';

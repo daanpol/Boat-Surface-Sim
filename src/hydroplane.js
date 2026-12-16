@@ -1,6 +1,6 @@
 import {Group,MathUtils,CylinderGeometry} from 'three';
 import {yard} from './vessel.js';
-import {blade,bladeX,canard,finStation} from './foils.js';
+import {blade,bladeX,canard,cant,finStation} from './foils.js';
 
 const halfPi=Math.PI/2;
 function skidFin(root){
@@ -37,7 +37,7 @@ function skidFin(root){
   f.box(tool,[-2.226,.538,.14],[.098,.213,1.152],.022);
   for(const y of [.435,.273]){
     const x=bladeX(y);
-    f.box(y>.4?dark:tool,[x-.029,y,.117],[.037,.091,1.02],.011,[0,0,.28]);
+    f.box(y>.4?dark:tool,[x-.029,y,.117],[.037,.091,1.02],.011,[0,0,cant]);
     for(const z of [-.32,-.151,.031,.216,.397,.561]){
       f.cylinder(bearing,[x-.048,y,z],.033,.013,xRot);
       f.geometry(bright,new CylinderGeometry(.024,.024,.021,6),[x-.061,y,z],xRot);

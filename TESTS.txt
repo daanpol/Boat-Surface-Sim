@@ -1,3 +1,110 @@
+Keel 26 verification
+
+Windows, Node.js 24.18.0, Three.js r180 and Chrome WebGL 2
+
+  * npm run build
+    Created Keel.html. Keel-Vulkan.cmd requests the Vulkan ANGLE backend
+    in a separate Windows browser profile. Double-clicking Keel.html uses
+    the browser's usual backend.
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    388 passed, zero failures or skips. Signed helm trials covered both
+    directions on nine craft, with seven seconds at full power, five seconds
+    of helm and three seconds to recover. The Aquarama ran on Lake Como.
+
+                          Peak heel   Last second mean   After release
+    Full port                -13.68°            -9.74°          -0.27°
+    Full starboard           +13.47°            +9.94°          -0.10°
+
+    The fin caught the shelf. With the flap raised the Unlimited completed
+    a blowover. With the flap neutral it stayed upright.
+
+  * Spray trials at 60 Hz
+    Peak particle height after nine seconds at full power in flat water
+    was 18.70 m on the Unlimited, 5.07 m on the offshore surface drives,
+    1.67 m on the water scooter and 0.08 m on the Aquarama. The simulation
+    distinguishes aft wash from the individual rising blade passages.
+    Heights are simulated particle positions, independent of display gain.
+
+  * node tests/gpu-water.mjs with CHROME set
+    Passed on Direct3D 11 and with KEEL_ANGLE=vulkan on an RTX 5090.
+    Compared GPU output against CPU at 128 and 256 per side, including
+    repeated time, rewind, three spectral bands and foam history. Maximum
+    absolute error in wave texture channels was 1 out of 255. The foam
+    mask differed by up to 9 out of 255. A separate Vulkan comparison at
+    512 and 1024 per side gave a maximum wave channel difference of 1.
+
+  * Browser rendering
+    Normal intensity and Flat animation changed the rendered pixels
+    without changing the wake CSV. Pausing froze the ripple pattern.
+    Project reload restored the slider and older projects opened at 100%.
+    The software WebGL mirror sizes at Standard, High and Ultra were
+    493 × 308, 775 × 485 and 1056 × 660. Projection tests covered all
+    four screen corners, both sides of the waterline and three headings.
+
+Keel 25 verification
+
+Windows, Node.js 24.18.0, Three.js r180, Chrome with software WebGL 2
+
+  * npm run build
+    Created the standalone Keel.html with the planing model and gauge.
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    367 passed, zero failures or skips. Eight planing tests cover length
+    scaling, relative motion, dry and reverse conditions, the actual
+    generated water surface, incoming waves, throttle release and turns.
+
+    Aquarama at 62% throttle in calm water, hull interaction enabled
+    At 1 s the highest crest in the forward survey was 0.130 m high at
+    station -4.1 m. At 6 s it was 0.082 m high at -0.6 m. Survey spacing
+    was 0.1 m. Wetted area fell from 14.90 to 7.39 square metres.
+
+    Full throttle for seven seconds, then full starboard helm for five
+    seconds. The Aquarama ran in Lake Como waves. The other four ran
+    on a flat surface. Angles below are peak absolute heel in degrees.
+
+    Boat                 Approach (m/s)   Peak heel
+    Riva Aquarama               21.50         15.48
+    Sport 19                    15.37          9.31
+    Vortex 38                   27.97         14.44
+    Apache 41 Warpath           30.65         10.66
+    Water scooter               25.39         18.95
+
+  * npm run browser and node tests/adventures.mjs with CHROME set
+    Controls, project round trips, model imports, all five adventures
+    and the Unlimited blowover comparison passed. The Lake Como trial
+    reached all three gauge states and exported the new CSV columns.
+
+Keel 24 verification
+
+Windows, Node.js 24.18.0, Three.js r180, Chrome with software WebGL 2
+
+  * npm run build
+    Created the standalone Keel.html with all five preview images embedded.
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    359 passed, zero failures or skips.
+
+  * tests/courses.test.js
+    Checked the two-mile oval, ordered gate crossings, misses, reverse
+    travel, swept tree hits, shoreline contact, restarts and lap timing.
+    All four reference paths passed through the gates without striking
+    hazards. Checked course logic with synthetic tracks, not human lap times.
+
+  * tests/flight.test.js and tests/adventures.mjs
+    Compared 4.5-second passes from a 62 m/s running start, with 5 m/s
+    headwind and 0.065 m significant wave height. With +15 degrees of
+    flap the full-rate test integrated 366.95 degrees about the local
+    pitch axis, including re-entry. Peak CG height was 9.79 m. With
+    neutral flap the same test gave 3.02 degrees and 0.95 m peak height.
+    In Chrome, opened all five adventures, selected an alternate offshore
+    boat, ran through gate 1 under power, reset, tested solo mode, launched
+    the blowover and compared both CSVs. No browser errors were reported.
+
+  * npm run browser, tests/hydroplane.mjs and tests/pilot.mjs
+    Passed keyboard, gamepad, project, OBJ and STEP import, flap, tunnel
+    pressure, pilot loads, camera and logging checks.
+
 Keel 23 verification
 
 Linux, Node.js 24, Three.js r180, Chromium with software WebGL 2

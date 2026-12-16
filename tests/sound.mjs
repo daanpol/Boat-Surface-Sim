@@ -54,7 +54,7 @@ try {
       return Math.sqrt(x.reduce((sum,value)=>sum+value*value,0)/x.length);
     });
   };
-  await page.goto(new URL('../Keel.html',import.meta.url).href);
+  await page.goto(new URL('../Keel.html#islands',import.meta.url).href);
   await frame();
   assert.ok(!await page.evaluate(()=>!!window.meter),'No playback before a gesture');
   await page.locator('#soundPrompt').click();

@@ -1,4 +1,7 @@
 import {makeDesign} from './fleet.js';
+import {adventures,TimeTrial} from './courses.js';
+import {CourseScene} from './course-scene.js';
+import {adventureMenu,raceDisplay,markGate} from './adventure-ui.js';
 import {fleetDialog} from './fleet-ui.js';
 import * as T from 'three';
 import {createElement,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Volume2,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2,TreePalm} from 'lucide';
@@ -46,6 +49,7 @@ let timer;
 function notify(msg){$('notice').textContent=msg;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,3300)}
 const modal=$('modal'),pop=$('pop');
 function showDialog(title,html){
+  modal.classList.remove('selection');
   pop.hidden=true;pilot.idle();$('modalTitle').textContent=title;$('content').innerHTML=html;
   $('content').querySelectorAll('[data-i]').forEach(i=>i.innerHTML=icon(i.dataset.i));
   if(!modal.open)modal.showModal();modal.scrollTop=0;updatePlay();
@@ -75,7 +79,7 @@ const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);
 const land=new Archipelago(scene);
-const sea=new Ocean(scene,cine.format),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
+const sea=new Ocean(scene,cine.format,renderer),clouds=new CloudLayer(sea,renderer.getContext(),notify),wake=new Wake(scene);
 const spray=new BowSpray(scene),driveSpray=new DriveSpray(scene),hullLight=new HullLighting(sea);
 const spindrift=new Spindrift(scene),rain=new Rain(scene);
 cine.spray=new SprayVolume(cine.format,sea.uniforms,spray,driveSpray,spindrift);
@@ -90,6 +94,7 @@ for(const type of ['pointerdown','keydown','touchend']){
 const pilot=new Pilot($('scene'),action,modal),rec=new Recorder(),survey=new Survey(scene,group);
 const drives=new Drives(group);
 let env={...defaults},boat,body,aero,items,paused=false,rate=1,elapsed=0,acc=0,queued=0,active='',tickUI,night=false;
+let trial,courseScene,blowover=false;
 const dt=1/60;
 let contours=false,flybyReturn=null,wakeMap=false;
 let troughReturn=null,bowReturn=0,lastFrame=0,lastPanel=0,initialHour=env.hour;
@@ -132,6 +137,7 @@ function install(next,config,settings){
   if(settings)checkGridSize(settings);
   next.rho??=1025;
   const sim=makeBody(next),air=new WindLoad(next);
+  leaveCourse();
   hullLight.install(next.group);
   if(boat)releaseModel(boat.group);
   boat=next;body=sim;aero=air;boat.designDraft=body.designDraft;
@@ -180,8 +186,48 @@ function reset(){
   pilot.clear();body.reset();
   body.neck=new PilotNeck(boat);body.neck.reset(body);
   acc=elapsed=queued=0;sea.time=0;env.hour=initialHour;
+  trial?.reset();
   sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.breakers.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
+  if(blowover){
+    body.pos.y=body.cg.y-.096;
+    body.v.z=-62;
+    pilot.launch=true;pilot.held=pilot.input.throttle=1;
+    pilot.setFlap(15);body.foils.angle=15;
+    drives.update(0,body,sea,pilot.input);
+    body.prime(sea);aero.apply(null,body,env,sea);
+    body.neck.reset(body);
+  }
   firstSample();syncHull();
+}
+function leaveCourse(){
+  courseScene?.dispose();courseScene=trial=null;
+  blowover=false;
+  $('race').hidden=$('gateMarker').hidden=true;
+}
+function startAdventure(course,id,pace=true){
+  const {boat:next,items:hardware}=makeDesign(id);
+  const settings={...defaults,...resolutionValues(env),...Object.fromEntries(
+    Object.keys({...graphicsDefaults,...pilotDefaults,volume:0,engineVolume:0,waterVolume:0}).map(k=>[k,env[k]])),
+    islands:false,seabed:'deep',...course?.env};
+  if(!course)Object.assign(settings,{wave:.065,wind:5,direction:180,steepness:.6,wakeResolution:256,wakeSpacing:0});
+  install(next,hardware,settings);
+  if(course){
+    trial=new TimeTrial(course,next.beam,pace);
+    courseScene=new CourseScene(course,trial.pace?next:null);scene.add(courseScene.root);
+    if(course.laps){view(1);pilot.distance=1.36}
+    else {view(0);pilot.yaw=.98;pilot.pitch=.05;pilot.distance=1.22}
+    notify(course.laps?'Apply throttle to start · Pass through the green gates':'Free cruise · C to change camera');
+  }else{
+    blowover=true;reset();view(4);pilot.distance=1.42;pilot.pitch=.16;
+    notify('Running start · Space to launch · P to compare at neutral flap');
+  }
+  rate=course?1:.5;$('speed').innerHTML=rate+'×'+icon('ChevronDown');
+  paused=!course;updatePlay();
+}
+function selectAdventure(first=false){
+  pop.hidden=true;sound.reset();pilot.keys.clear();
+  adventureMenu({modal,first,current:trial?.course,closeDialog,startAdventure});
+  updatePlay();
 }
 function firstSample(){
   rec.add(readings(body,pilot.input,0,drives,env));
@@ -220,6 +266,9 @@ const external={
 if(location.hostname==='127.0.0.1')fetch('/status').then(r=>r.json()).then(v=>{external.available=v.available===true;if(active==='waves')panel('waves')}).catch(()=>{});
 function environment(){
   if(env.windLinked)env.windDirection=env.direction;
+  if((trial||blowover)&&env.islands&&env.seabed==='sand'){
+    leaveCourse();notify('Switched to the island trial');
+  }
   body.grip=env.grip;
   const previous=sea.profile;
   sea.set({...env,clear:env.cloud==='clear'});
@@ -325,6 +374,7 @@ function view(mode){
 }
 // The sandbank height field and island geometry repeat at the same 512 m period.
 function lookAtIsland(){
+  leaveCourse();
   if(env.xray)toggleXray();
   panel('');
   if(!sea.uniforms.islandsOn.value){
@@ -346,6 +396,7 @@ function lookAtIsland(){
   notify('Island centre · '+Math.round(nearest.range)+' m away');
 }
 function openOcean(){
+  leaveCourse();
   if(env.xray)toggleXray();
   panel('');
   Object.assign(env,{seabed:'deep',islands:false,waterColor:'atlantic'});
@@ -357,6 +408,7 @@ $('scenery').onclick=()=>menu($('scenery'),[
   ['Start in island channel','Ship',()=>{
     showDialog('Start in the island channel?',`<p>Move the current vessel back to clear lagoon water and face the islands. This resets the trial and its data. Vessel edits stay in place.</p><button class="primary" id="startIslands">Start island trial</button>`);
     $('startIslands').onclick=()=>{
+      leaveCourse();
       closeDialog();panel('');external.reset();external.enabled=false;
       Object.assign(env,tropicalPreset,{xray:false});
       reset();body.q.setFromAxisAngle(new T.Vector3(0,1,0),-Math.PI/6);
@@ -430,9 +482,10 @@ function about(){
   $('licence').onclick=()=>{showDialog('Third-party notices','<pre id="credits"></pre>');$('credits').textContent=$('licences').content.textContent};
 }
 function action(name){
+  if(trial?.result&&(name==='pause'||name==='step')){action('reset');return}
   switch(name){
     case 'pause':paused=!paused;if(paused)acc=0;updatePlay();break;
-    case 'reset':reset();notify('Trial reset');break;
+    case 'reset':if(trial?.result)paused=false;reset();updatePlay();notify('Trial reset');break;
     case 'step':paused=true;queued++;lastPanel=-1000;updatePlay();break;
     case 'flyby':toggleFlyby();break;
     case 'helm':view(3);break;
@@ -450,6 +503,7 @@ function action(name){
 $('flapRange').oninput=e=>pilot.setFlap(e.target.valueAsNumber);
 $('flapAngle').onclick=()=>pilot.setFlap(0);
 $('play').onclick=()=>action('pause');$('restart').onclick=()=>action('reset');
+$('adventures').onclick=()=>selectAdventure();
 $('step').onclick=()=>action('step');$('help').onclick=help;
 $('options').onclick=()=>panel(active==='options'?'':'options');
 $('soundPrompt').onclick=()=>sound.unlock();
@@ -500,6 +554,11 @@ function chooseBoat(){
   });
 }
 $('project').onclick=()=>menu($('project'),[
+  ['Adventures','Waves',()=>selectAdventure()],
+  ['Blowover trial','Wind',()=>{
+    showDialog('Hydroplane blowover trial','<p>Start paused at 62 m/s with a 5 m/s headwind, full power and +15° flap. Press Space to run at half speed. Reset with R and centre the flap with P to compare. This replaces your vessel and unsaved changes.</p><button class="primary" id="startFlight">Set up trial</button>');
+    $('startFlight').onclick=()=>{closeDialog();startAdventure(null,'unlimited')};
+  }],
   ['Choose boat','Ship',chooseBoat],null,
   ['Save project','Save',async()=>{try{await exportProject(boat,items,env)}catch(e){notify('Save failed. '+e.message)}}],
   ['Open project','FolderOpen',()=>$('load').click()],
@@ -546,6 +605,10 @@ function simulate(){
     paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
   }
   body.neck.step(dt,body,env);
+  if(trial){
+    trial.step(dt,body,pilot.input.throttle);
+    if(trial.result){paused=true;pilot.idle();acc=queued=0;updatePlay()}
+  }
   rec.pilot.add(body.neck,env);
   sound.capture(body);
   spray.step(dt,body,sea,boat,env);
@@ -554,6 +617,9 @@ function simulate(){
 }
 function frame(now){
   const real=lastFrame?Math.min(.1,(now-lastFrame)/1000):1/60;lastFrame=now;
+  if(modal.open&&modal.classList.contains('selection')){
+    $('startup').hidden=true;requestAnimationFrame(frame);return;
+  }
   pilot.poll(real);
   const flapChanged=body.foils&&body.foils.angle!==pilot.input.flap;
   if(flapChanged)body.foils.angle=pilot.input.flap;
@@ -589,6 +655,7 @@ function frame(now){
   const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
   if(pilot.snap)cine.reset();
   pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea,env);
+  if(trial)markGate(trial,camera,env.xray||pilot.mode===7);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.mode===6?pilot.shot:null,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,
     antiAliasing:env.antiAliasing,upscaler:env.upscaler,fsrSharpness:env.fsrSharpness,
@@ -597,6 +664,7 @@ function frame(now){
   cine.begin(renderer,camera,displayState,sea);
   try{
     land.update(camera.position,sea.uniforms.islandsOn.value&&!env.xray,sea.uniforms);
+    courseScene?.update(trial,sea,!env.xray);
     land.temporal=false;
     clouds.update(env,elapsed,now);
     spray.draw(sea,cine.size.y,env.xray,env.sprayGain);
@@ -632,6 +700,7 @@ function frame(now){
   if(now-lastPanel>63||queued>0){
     const r=readings(body,pilot.input,elapsed,drives,env);
     instruments(r,pilot,env);
+    if(trial)raceDisplay(trial,r);
     updateGMeter(r,pilot.mode===3&&env.headMeter&&!env.xray&&!active);
     if(body.foils){
       $('flapAngle').textContent=(r.flap_deg>0?'+':'')+r.flap_deg.toFixed(1)+'°';
@@ -705,5 +774,9 @@ if(location.hash==='#classic')Object.assign(env,legacyGraphics,originalFoam,{swe
 const showWindSea=location.hash==='#windsea'||(!location.hash&&document.body.dataset.scene==='windsea');
 launchTrial(false,!hydroDemo&&!showWindSea&&!['#atlantic','#classic'].includes(location.hash),showWindSea);
 if(pilotDemo)view(3);
+const direct=adventures.find(c=>location.hash==='#'+c.id);
+if(direct)startAdventure(direct,direct.fleet[0]);
+else if(location.hash==='#blowover')startAdventure(null,'unlimited');
+else if(!location.hash&&!document.body.dataset.scene)selectAdventure(true);
 document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();lastFrame=0});
 requestAnimationFrame(frame);

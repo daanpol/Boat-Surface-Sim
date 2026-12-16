@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><title>Keel 23 · Boat simulator</title><style>/*STYLES*/</style></head>
+<meta name="color-scheme" content="dark"><title>Keel 26 · Boat simulator</title><style>/*STYLES*/</style></head>
 <body>
 <div id="stage"><canvas id="scene" aria-label="Boat simulation. Drag to orbit, scroll to zoom."></canvas>
 <div id="fade"></div></div>
 <header>
- <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">23</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
+ <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">26</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
  <div id="transport" class="row">
  <button id="restart" class="icon" title="Reset run (R)" aria-label="Reset"><i data-i="RotateCcw"></i></button>
  <button class="icon" id="play" title="Pause (Space)" aria-label="Pause"><i data-i="Pause"></i></button>
@@ -14,6 +14,7 @@
  <button id="speed" title="Simulation speed">1×<i data-i="ChevronDown"></i></button>
  </div>
  <div class="right">
+   <button id="adventures" title="Adventures" aria-label="Adventures"><i data-i="Waves"></i><span>Adventures</span></button>
    <button id="options" data-id="options" aria-controls="panel" aria-expanded="false" aria-label="Options" title="Options"><i data-i="Settings"></i><span>Options</span></button>
    <button id="help" aria-label="Controls" title="Controls"><i data-i="Keyboard"></i><span>Controls</span></button>
    <button class="primary" id="import" aria-label="Import model"><i data-i="Upload"></i><span>Import model</span></button>
@@ -31,6 +32,8 @@
  <button id="camera" class="float" aria-label="Camera views" aria-expanded="false"><span id="compactCam">Views</span><i data-i="Video"></i><span id="cameraName">Orbit camera</span><span id="cameraDepth" hidden></span><i data-i="ChevronDown"></i></button>
  <button id="xray" class="float"><i data-i="ScanLine"></i><span>X-ray</span></button><button id="full" class="float icon" title="Fullscreen" aria-label="Fullscreen"><i data-i="Maximize"></i></button></div>
 </section>
+<section id="race" class="float" hidden aria-label="Course progress"></section>
+<div id="gateMarker" aria-hidden="true" hidden><span></span><svg viewBox="0 0 32 14"><path d="M2 2l14 9L30 2" fill="none" stroke="currentColor" stroke-width="4"/></svg></div>
 <div id="waterReadouts">
  <section id="groundReadout" class="float" hidden aria-label="Water depth and grounding">
   <div id="bedStatus"><b id="groundState" role="status">Afloat</b><span id="groundLoad" aria-label="Ground load" hidden></span></div>
@@ -50,7 +53,7 @@
  <div id="gauge" title="Speed over ground in knots">
  <svg viewBox="0 0 220 171"><g id="ticks"></g><path id="arcBack"/><path id="arc" pathLength="100"/></svg>
  <div><strong id="knots">0.0</strong><small>KN</small></div>
- <div id="gear">NEUTRAL</div></div>
+ <div id="gear">NEUTRAL</div><div id="regime"></div></div>
  <div id="metrics">
  <output id="propulsionBar" aria-label="Shaft power and drive thrust" aria-live="off"><span id="shaftPower">0 hp</span><i></i><span id="driveForce">0 N</span></output>
  <section id="flapControl" hidden aria-label="Hydroplane front flap">

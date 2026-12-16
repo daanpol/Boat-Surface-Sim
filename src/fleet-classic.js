@@ -505,7 +505,7 @@ export function makeClassic(id){
     for(const lamp of lights)lamp.emissiveIntensity=.75+amount*3;
     screen.emissiveIntensity=1+1.6*amount;
   };
-  const boat={name,length,beam,height,mass,cg:cg.slice(),helm:helm.slice(),triangles,group,lightsAtDusk};
+  const boat={name,length,beam,height,mass,cg:cg.slice(),helm:helm.slice(),triangles,group,lightsAtDusk,planingHull:true};
   const items=(spec.spacing?sides:[0]).map(s=>{
     const d={...makeDrive(spec.drive,boat),x:s*spec.spacing,hp:spec.hp};
     if(wood)d.y=.135;
