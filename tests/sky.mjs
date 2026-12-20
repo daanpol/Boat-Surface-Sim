@@ -78,7 +78,7 @@ try {
     set('cloudDetail',1);
     set('cloudCover',0);const empty=frame();
     set('formation','clear');set('cloudCover',1);const clear=frame();
-    set('formation','cumulus');
+    set('formation','eagle');
     set('exposure',-1);const dark=frame();
     set('exposure',1);const bright=frame();
     document.querySelector('#resetExposure').click();

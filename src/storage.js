@@ -1,3 +1,4 @@
+import {waveDefaults,checkWaveSettings} from './wave-settings.js';
 import {graphicsDefaults,legacyGraphics,checkGraphics} from './graphics.js';
 import {zipSync,unzipSync,strToU8,strFromU8} from 'three/addons/libs/fflate.module.js';
 import {readModel,prepareModel} from './import.js';
@@ -9,7 +10,7 @@ import {download} from './instruments.js';
 import {cloudList} from './clouds.js';
 import {weigh,eyeLimit} from './mass-ui.js';
 import {opticsDefaults,seabeds} from './water-settings.js';
-import {resolutionDefaults,waterTriangleCounts} from './water-resolution.js';
+import {resolutionDefaults,waterTriangleCounts,checkMapSizes} from './water-resolution.js';
 export {resolutionDefaults};
 
 export const waterColors=[
@@ -28,7 +29,7 @@ const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
   haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0};
 export const lightFoam={foamOpacity:.80,wakeFoam:.75,hullFoam:.70,foamLife:5};
 export const originalFoam={foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9};
-const surfaceDefaults={breaking:1,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,normalIntensity:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
+const surfaceDefaults={...waveDefaults,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,normalIntensity:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={groundEffect:true,grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
 export const pilotDefaults={
@@ -37,7 +38,7 @@ export const pilotDefaults={
 export const pilotRanges={
   headStrength:[0,2],headRoll:[0,1],headPitch:[0,1],lookAhead:[0,1],neckStiffness:[.5,2]
 };
-export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'cumulus',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...lightFoam,...audioDefaults,...lightingDefaults,...resolutionDefaults,...pilotDefaults};
+export const defaults={...graphicsDefaults,swell:1,crestShape:1,...loadDefaults,wave:.3,period:4.7,steepness:.72,choppiness:.5,wind:4,direction:32,hour:15.5,cloud:'eagle',seed:18,xray:false,cycle:0,windage:true,interaction:true,...surfaceDefaults,...lightFoam,...audioDefaults,...lightingDefaults,...resolutionDefaults,...pilotDefaults};
 export async function exportProject(boat,items,env){
   const {name,mass,cg,inertia,loads,rho,source,helmOverride}=boat;
   const files={},meta={version:1,name,mass,cg,inertia,loads,rho,items,env,helmOverride};
@@ -66,6 +67,7 @@ export async function importProject(file){
   const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,
     ...resolutionDefaults,...originalFoam,wakeResolution:128,spectralResolution:0,...legacyGraphics,swell:0,crestShape:0,...pilotDefaults,...spec.env};
   checkGraphics(env);
+  checkMapSizes(env);
   for(const [key,[min,max]] of Object.entries(pilotRanges)){
     if(!Number.isFinite(env[key])||env[key]<min||env[key]>max)throw Error('Invalid pilot motion setting.');
   }
@@ -108,7 +110,8 @@ export async function importProject(file){
     !Array.isArray(items)||!items.every(valid)||!Object.keys(defaults).every(k=>typeof env[k]===typeof defaults[k]&&(typeof env[k]!=='number'||Number.isFinite(env[k])))||
     ![...cloudList.map(v=>v[0]),'clear'].includes(env.cloud))throw Error('Incomplete or incompatible project.');
   if(env.wave<0||env.wave>8||env.period<1||env.period>20||env.wind<0||env.wind>40||env.steepness<0||env.steepness>1||env.choppiness<0||env.choppiness>1||env.hour<0||env.hour>=24)throw Error('Invalid sea settings.');
-  if(['breaking','normalIntensity','crossRipples','shoreFoam','causticGain','spread'].some(key=>env[key]<0||env[key]>2))
+  checkWaveSettings(env,true);
+  if(['normalIntensity','crossRipples','shoreFoam','causticGain','spread'].some(key=>env[key]<0||env[key]>2))
     throw Error('Invalid ocean surface setting.');
   if(env.foamOpacity<0||env.foamOpacity>1||env.wakeFoam<0||env.wakeFoam>2||
      env.hullFoam<0||env.hullFoam>2||env.foamLife<.5||env.foamLife>9)

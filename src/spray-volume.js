@@ -72,7 +72,7 @@ export class SprayVolume{
   restore(){
     for(const layer of this.layers)layer.pool.mesh.visible=layer.visible;
   }
-  renderDrops(renderer,camera,depth,size,air){
+  renderDrops(renderer,camera,depth,size,air,priorVP,shutter,delta,jitter){
     const fog=this.uniforms.sprayAir.value.set(air.mistExt.value,air.aerosolExt.value,air.heightScale.value);
     this.drops.setSize(size.x,size.y);
     const previous=renderer.getRenderTarget(),automatic=renderer.autoClear,alpha=renderer.getClearAlpha();
@@ -87,6 +87,8 @@ export class SprayVolume{
         if(!mesh.visible)continue;
         const u=mesh.material.uniforms;
         u.sprayDepth.value=depth;
+        u.dropPrior.value.copy(priorVP);
+        u.dropExposure.value.set(shutter,shutter>0?Math.min(3,shutter/delta):0,jitter?.x??0,jitter?.y??0);
         u.sprayAir.value.copy(fog);
         // Accumulate premultiplied light and coverage. Switch back to
         // the scene's custom alpha-preserving blend for mirror views.
@@ -94,6 +96,7 @@ export class SprayVolume{
         try{renderer.render(mesh,camera)}
         finally{
           mesh.traverse(obj=>{obj.material.blending=T.CustomBlending});
+          u.dropExposure.value.setScalar(0);
           u.sprayDepth.value=null;
           u.sprayAir.value.x=-1;
         }

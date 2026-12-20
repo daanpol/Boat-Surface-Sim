@@ -36,11 +36,11 @@ try {
     assert.equal(await control.getAttribute('aria-valuetext'),pct);
   };
   const expectChop=value=>expectPercent('choppiness',value);
-  const expectSurface=async (color,detail,whitecaps,breaking)=>{
+  const expectSurface=async (color,detail,whitecaps,crestBreakup)=>{
     assert.equal(await page.locator('#waterColor').inputValue(),color);
     await expectPercent('detail',detail);
     await expectPercent('whitecaps',whitecaps);
-    await expectPercent('breaking',breaking);
+    await expectPercent('crestBreakup',crestBreakup);
   };
   const upload=async(data,name)=>{
     await page.setInputFiles('#load',{name:'vessel.keel',mimeType:'application/octet-stream',buffer:Buffer.from(data)});
@@ -48,6 +48,8 @@ try {
     await openWaves();
   };
   await openWaves();
+  assert.equal(await page.inputValue('#waveFPS'),'30');
+  await page.selectOption('#waveFPS','144');
   await expectChop(.5);
   await expectSurface('atlantic',1,1,1);
   const otherValues=()=>page.locator('#set-wave,#set-period,#set-steepness,#set-wind,#set-direction')
@@ -57,13 +59,13 @@ try {
   await slider.press('End');await expectChop(1);
   await slider.fill('0.78');await expectChop(.78);
   for(const color of ['coastal','nordic','tropical'])await page.selectOption('#waterColor',color);
-  for(const [key,max] of [['detail',1.5],['whitecaps',2],['breaking',2]]){
+  for(const [key,max] of [['detail',1.5],['whitecaps',2],['crestBreakup',2]]){
     const f=page.locator('#set-'+key);
     await f.press('Home');await expectPercent(key,0);
     await f.press('End');await expectPercent(key,max);
   }
   await page.fill('#set-whitecaps','1.35');
-  await page.fill('#set-breaking','1.45');
+  await page.fill('#set-crestBreakup','1.45');
   await page.fill('#set-detail','0.86');
   await expectSurface('tropical',.86,1.35,1.45);
   await expectChop(.78);
@@ -76,20 +78,23 @@ try {
   const files=unzipSync(bytes);
   const saved=JSON.parse(strFromU8(files['keel.json']));
   assert.equal(saved.env.choppiness,.78);
+  assert.equal(saved.env.waveFPS,144);
   assert.equal(saved.env.waterColor,'tropical');
   assert.equal(saved.env.detail,.86);
   assert.equal(saved.env.whitecaps,1.35);
-  assert.equal(saved.env.breaking,1.45);
+  assert.equal(saved.env.crestBreakup,1.45);
 
   // Loading an older project restores defaults even after editing the active trial.
-  for(const key of ['choppiness','waterColor','detail','whitecaps','breaking'])delete saved.env[key];
+  for(const key of ['choppiness','waterColor','detail','whitecaps','crestBreakup','waveFPS'])delete saved.env[key];
   saved.name='Legacy trial';
   files['keel.json']=strToU8(JSON.stringify(saved));
   await upload(zipSync(files),saved.name);
+  assert.equal(await page.inputValue('#waveFPS'),'30');
   await expectChop(.5);
   await expectSurface('atlantic',1,1,1);
   assert.deepEqual(await otherValues(),baseline);
   await upload(bytes,'Aster 12');
+  assert.equal(await page.inputValue('#waveFPS'),'144');
   await expectChop(.78);
   await expectSurface('tropical',.86,1.35,1.45);
   assert.deepEqual(await otherValues(),baseline);

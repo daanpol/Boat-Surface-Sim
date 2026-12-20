@@ -76,7 +76,7 @@ try{
   for(const k in changes)delete legacy[k];
   await check('Legacy boat',legacy,{antiAliasing:'edge',rayShadows:'off',waterReflections:'off',waterShadows:true,upscaler:'native',fsrSharpness:.6,swell:0});
   const invalid={antiAliasing:'msaa64',rayShadows:'invalid',waterReflections:'invalid',waterShadows:'false',
-    upscaler:'unavailable',fsrSharpness:2,swell:-1,breaking:2.1};
+    upscaler:'unavailable',fsrSharpness:2,swell:-1,crestBreakup:2.1,waveResolution3:25};
   for(const [k,v] of Object.entries(invalid)){
     await load('Invalid '+k,{...config.env,[k]:v});
     await page.waitForFunction(()=>!document.querySelector('#modal').open,null,{polling:60,timeout:6000});

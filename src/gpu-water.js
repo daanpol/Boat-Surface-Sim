@@ -1,3 +1,4 @@
+import {foamRetention} from './foam.js';
 import * as T from 'three';
 import {makeBands} from './spectral.js';
 
@@ -58,10 +59,11 @@ const fftFragment=`
     gl_FragColor=vec4(value,0.,1.);
   }`;
 const packFragment=`
+  uniform int side;
   uniform sampler2D src;
   void main(){
     ivec2 p=ivec2(gl_FragCoord.xy);
-    ivec2 mask=textureSize(src,0)-1;
+    ivec2 mask=ivec2(side-1);
     ivec2 x=ivec2(1,0),y=ivec2(0,1);
     float dx=texelFetch(src,(p+x)&mask,0).r-texelFetch(src,(p-x)&mask,0).r;
     float dy=texelFetch(src,(p+y)&mask,0).r-texelFetch(src,(p-y)&mask,0).r;
@@ -73,12 +75,14 @@ const packFragment=`
 // frozen tail from rounding weak foam back to the same value each tick.
 const crestFragment=`
   uniform sampler2D largeWave,midWave,history;
-  uniform float retain;
+  uniform float retain,bias;
+  uniform int side;
   void main(){
     ivec2 p=ivec2(gl_FragCoord.xy);
-    vec2 compression=vec2(texelFetch(largeWave,p,0).a,texelFetch(midWave,p,0).a)*255.;
-    vec2 fresh=(compression-vec2(167.,172.))/vec2(27.,28.);
-    vec4 old=texelFetch(history,p,0);
+    ivec2 a=p*textureSize(largeWave,0)/side,b=p*textureSize(midWave,0)/side;
+    vec2 compression=vec2(texelFetch(largeWave,a,0).a,texelFetch(midWave,b,0).a)*255.;
+    vec2 fresh=(compression-bias-vec2(167.,172.))/vec2(27.,28.);
+    vec4 old=retain>0.?texelFetch(history,p,0):vec4(0.);
     vec2 carry=(old.rg*256.+old.ba)/257.*vec2(retain,retain*retain);
     vec2 v=floor(clamp(max(carry,fresh),0.,1.)*65535.);
     gl_FragColor=vec4(floor(v/256.),mod(v,256.))/255.;
@@ -96,15 +100,18 @@ function tile(size){
 }
 
 export class GPUWaterMaps {
-  constructor(renderer,size){
+  constructor(renderer,size,crestSize){
+    const sizes=this.sizes=Array.isArray(size)?size:[size,size,size];
+    size=Math.max(...sizes);
+    crestSize??=Math.max(sizes[0],sizes[1]);
     this.renderer=renderer;this.size=size;this.gpu=true;this.ready=false;
     this.camera=new T.Camera();
     this.clear=new T.Color();
     this.work=[0,1].map(()=>new T.WebGLRenderTarget(size,size,{
       type:T.FloatType,format:T.RGFormat,depthBuffer:false,
       minFilter:T.NearestFilter,magFilter:T.NearestFilter}));
-    this.output=[tile(size),tile(size),tile(size)];
-    this.history=[tile(size),tile(size)];
+    this.output=sizes.map(tile);
+    this.history=[tile(crestSize),tile(crestSize)];
     this.maps=this.output.map(t=>t.texture);
     [this.large,this.medium,this.fine]=this.maps;
     this.crests={mask:this.history[0].texture,reset:()=>{this.lastFoam=undefined},
@@ -112,12 +119,12 @@ export class GPUWaterMaps {
     const U=value=>({value});
     this.initial=material('varying vec2 field;void main(){gl_FragColor=vec4(field,0.,1.);}',
       {seconds:U(0),side:U(size)},initVertex);
-    this.bands=makeBands(size).map(bins=>new T.Points(coefficients(bins,size),this.initial));
+    this.bands=makeBands(sizes).map((bins,i)=>new T.Points(coefficients(bins,sizes[i]),this.initial));
     for(const points of this.bands)points.frustumCulled=false;
     const src=U(null);
     this.fft=material(fftFragment,{src,axis:U(new T.Vector2()),stride:U(1)});
-    this.pack=material(packFragment,{src});
-    this.foam=material(crestFragment,{largeWave:U(this.large),midWave:U(this.medium),history:U(null),retain:U(0)});
+    this.pack=material(packFragment,{src,side:U(size)});
+    this.foam=material(crestFragment,{side:U(crestSize),largeWave:U(this.large),midWave:U(this.medium),history:U(null),bias:U(0),retain:U(0)});
     const plane=new T.BufferGeometry();
     plane.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     this.quad=new T.Mesh(plane,this.fft);
@@ -130,9 +137,10 @@ export class GPUWaterMaps {
     this.renderer.render(this.quad,this.camera);
   }
 
-  update(time,anisotropy=1){
+  update(time,anisotropy=1,{normalSpeed=1,crestLife,crestThreshold=1}={}){
     const r=this.renderer,filterChanged=anisotropy!==this.filter;
-    if(time===this.time&&!filterChanged&&time===this.lastFoam)return;
+    if(time===this.time&&!filterChanged&&time===this.lastFoam&&this.speed===normalSpeed)return;
+    this.speed=normalSpeed;
     const target=r.getRenderTarget(),auto=r.autoClear,alpha=r.getClearAlpha();
     r.getClearColor(this.clear);
     try{
@@ -148,15 +156,20 @@ export class GPUWaterMaps {
         this.lastFoam=undefined;
       }
       const fft=this.fft.uniforms;
-      this.initial.uniforms.seconds.value=time;
       for(let i=0;i<3;i++){
+        // Reuse the largest FFT workspace. Packing and butterflies read
+        // only the active lower-left square, even with mixed resolutions.
+        const n=this.sizes[i];
+        for(const target of this.work)target.viewport.set(0,0,n,n);
+        this.initial.uniforms.side.value=this.pack.uniforms.side.value=n;
+        this.initial.uniforms.seconds.value=i===2?time*normalSpeed:time;
         r.setRenderTarget(this.work[0]);
         r.clear(true,false,false);
         r.render(this.bands[i],this.camera);
         let source=0;
         for(let axis=0;axis<2;axis++){
           fft.axis.value.set(1-axis,axis);
-          for(let stride=1;stride<this.size;stride*=2){
+          for(let stride=1;stride<n;stride*=2){
             fft.stride.value=stride;
             fft.src.value=this.work[source].texture;
             source=1-source;
@@ -167,7 +180,8 @@ export class GPUWaterMaps {
         this._pass(this.pack,this.output[i]);
       }
       const dt=time-this.lastFoam;
-      this.foam.uniforms.retain.value=dt>0&&dt<3?Math.exp(-1.35*dt):0;
+      this.foam.uniforms.retain.value=dt===0?1:foamRetention(dt,crestLife);
+      this.foam.uniforms.bias.value=(crestThreshold-1)*35;
       this.foam.uniforms.history.value=this.lastFoam===undefined?this.large:this.history[0].texture;
       this._pass(this.foam,this.history[1]);
       this.history.reverse();

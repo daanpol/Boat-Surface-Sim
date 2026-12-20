@@ -3,7 +3,7 @@ import {createCloudRenderer,clouds} from '../vendor/cloud-lab/index.mjs';
 import {cloudState} from './cloud-state.js';
 import cached from './clouds.png';
 
-export const cloudList=Object.entries(clouds).map(([id,f])=>[id,f.name]);
+export const cloudList=[['eagle','CDMX Eagle'],...Object.entries(clouds).map(([id,f])=>[id,f.name])];
 const deck=type=>type==='stratocumulus'||type==='sea';
 const init=t=>{
   // The channels are linear scattering coefficients. Premultiply before
@@ -14,7 +14,8 @@ const init=t=>{
 };
 
 export class CloudLayer{
-  constructor(sea,gl,notify){
+  constructor(sea,gl,notify,createEagle){
+    this.createEagle=createEagle;
     this.sea=sea;this.notify=notify;this.next=0;
     const info=gl.getExtension('WEBGL_debug_renderer_info');
     this.software=!!(info&&/swiftshader|llvmpipe|software renderer/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)));
@@ -25,11 +26,22 @@ export class CloudLayer{
     this.canvas=document.createElement('canvas');
   }
 
-  async update(env,time,now){
+  async update(env,time,now,eye){
     if(env.xray||env.cloud==='clear'||env.cloudCover===0){this.request=null;return}
     const quality=env.cloudDetail??1, type=env.cloud;
     const tag=[type,env.seed,quality].join('/');
     this.request=tag;
+    if(type==='eagle'&&this.createEagle&&!this.eagleFailed){
+      try{
+        this.eagle??=this.createEagle();
+        const map=this.eagle.render(env,time,eye,this.software);
+        this.sea.setClouds(map,false,true);
+        this.last=tag;this.active=true;return;
+      }catch(error){
+        this.eagleFailed=true;console.warn(error);this.notify("CDMX sky unavailable. Using cumulus.");
+      }
+    }
+    if(type==='eagle'){this.sea.setClouds(this.cached);this.active=false;this.last=null;return}
     // The full-resolution reference formation is pre-integrated. Its
     // lighting and wind advection are evaluated live, including at night.
     if(type==='cumulus'&&env.seed===18&&!this.cacheFailed){
@@ -54,6 +66,7 @@ export class CloudLayer{
       const state=cloudState(type,env.seed);
       this.lab.draw(state,null,time*env.wind*.18,{quality,history:.45,accumulate:!changed&&time>this.at});
       this.texture??=init(new T.CanvasTexture(this.canvas));this.texture.needsUpdate=true;
+      if(this.request!==tag)return;
       this.sea.setClouds(this.texture,deck(type));this.active=true;this.last=tag;
       this.next=now+500;this.at=time;
     }catch(error){

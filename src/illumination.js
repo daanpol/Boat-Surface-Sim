@@ -1,3 +1,4 @@
+import {seaState} from './wave-settings.js';
 import {Matrix4,Vector2} from 'three';
 import {voxelHull} from './voxel.js';
 
@@ -154,7 +155,7 @@ export class HullLighting {
     const u=this.uniforms;
     u.worldToHull.value.copy(this.root.matrixWorld).invert();
     u.hullGains.value.set(env.ao,env.gi);
-    u.marineEnergy.value=Math.min(1,env.wind*.12+env.wave*.47);
+    u.marineEnergy.value=Math.min(1,env.wind*.12+seaState(env).wave*.47);
   }
   dispose(){
     this.uniforms.hullVolume.value?.dispose();

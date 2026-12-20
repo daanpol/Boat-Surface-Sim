@@ -7,6 +7,8 @@ uniform float cloudCover;
 uniform int cloudDetail;
 
 uniform vec3 cloudEye;
+uniform bool eagleDome;
+uniform vec4 eagleOrigin;
 
 // All three views share a cloud base. The centre view looks up farther
 // and includes more of the underside in the atlas.
@@ -95,6 +97,27 @@ vec3 traceClouds(vec3 sky,vec3 ray,float lod,out float transmission){
   float t=time*wind;
   float y=ray.y;
   vec2 origin=cloudEye.xz-windDir*t;
+  if(eagleDome){
+    vec2 shift=origin-eagleOrigin.xz;
+    float base=max(30.,407.-cloudEye.y);
+    vec2 axis=ray.xz*(1.+(eagleOrigin.y-cloudEye.y)/max(30.,407.-eagleOrigin.y))+
+              shift*y/base;
+    float azimuth=atan(axis.x,axis.y+1.e-8)/6.28318530718+.5;
+    float h=atan(y,max(1.e-7,length(axis)))*.63661977;
+    float border=min(.24,exp2(lod)/float(textureSize(cloudLayer,0).y));
+    vec4 field=textureLod(cloudLayer,vec2(azimuth,min(.5-border,.5*h/(.468+.532*h))),lod);
+    transmission=1.-field.a;
+    if(length(sky)==0.)return sky;
+    float highAngle=atan(ray.x,ray.z+1.e-8)/6.28318530718+.5;
+    float pitch=asin(min(1.,y))*.63661977;
+    vec2 highUV=vec2(highAngle,.5+max(border,.5*pitch/(.468+.532*pitch)));
+    vec3 upper=textureLod(cloudLayer,highUV,lod).rgb;
+    vec3 surface=field.rgb/max(vec3(.016),1.-field.rgb)+transmission*upper/max(vec3(.016),1.-upper);
+    float horizon=smoothstep(.0,.13,y);
+    float lit=day*(1.-.7*dusk);
+    vec3 twilight=sky*transmission+vec3(.014,.023,.049)*field.a;
+    return mix(twilight,surface,horizon*lit);
+  }
   // Advect with the wind, giving the nearest clouds more parallax. Slow
   // eddies change the outlines without moving the observer's horizon.
   vec2 plane=ray.xz/(.12+y);

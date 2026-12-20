@@ -102,6 +102,8 @@ export class Hydro {
     // the pressure field a second time. Indices point into this.waterline.
     this.bowContacts = [];
     this.bowCount = 0;
+    this.aftContacts = [];
+    this.aftCount = 0;
     this.vertices = [];
     this.faces = [];
     this.area = 0;
@@ -424,8 +426,14 @@ export class Hydro {
       }
       const p=this.pos;
       if (u.x!==w.x || u.y!==w.y || u.z!==w.z) {
-        if (Math.min(u.lz,w.lz)<this.stats.contactLimit) {
-          const c=this.bowContacts[this.bowCount++] ??= {};
+        const bow=Math.min(u.lz,w.lz)<this.stats.contactLimit;
+        // A tunnel hull can run entirely on its aft pads. Retain the
+        // outside intersections for spray without adding them to the
+        // bow impulse, planing loads or pressure-wake source.
+        const aft=!bow&&this.v.lengthSq()>25&&Math.min(u.lz,w.lz)<.46*this.length&&
+          (u.lx+w.lx)*face.normal.x>0;
+        if (bow||aft) {
+          const c=bow?(this.bowContacts[this.bowCount++]??={}):(this.aftContacts[this.aftCount++]??={});
           c._sourceFace=face;
           c.slamN=c.slamImpulse=c.entryArea=0;
           c.offset=this.waterline.length;
@@ -497,6 +505,7 @@ export class Hydro {
     s.weight=this.mass*G;
     this.waterline.length=0;
     this.bowCount=0;
+    this.aftCount=0;
     this._minX=this._minZ=Infinity;
     this._maxX=this._maxZ=-Infinity;
     this.force.set(0,-s.weight,0);

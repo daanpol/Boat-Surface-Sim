@@ -52,9 +52,7 @@ export function prepareReflections(sea,root,shadows){
   shadows.reflectionActive=enabled;
   const tree=enabled?shadows.ensureHull(root):null;
   const mat=sea.water.material,u=mat.uniforms;
-  const lip=sea.breakers?.mesh.material;
   rayMode(mat,!!tree);
-  rayMode(lip,!!tree);
   if(!tree){
     if(u.hullNodes)u.hullNodes.value=null;
     sea.planarParts=null;
@@ -65,7 +63,6 @@ export function prepareReflections(sea,root,shadows){
     const uniforms={hullNodes:U(null),hullNodeEnd:U(0),hullToLocal:U(new T.Matrix4()),
       hullMin:U(new T.Vector3()),hullMax:U(new T.Vector3()),hullRayCount:U(1),hullNodeBudget:U(0)};
     Object.assign(u,uniforms);
-    if(lip)Object.assign(lip.uniforms,uniforms);
   }
   if(u.hullNodes.value!==tree.map){
     u.hullNodes.value=tree.map;

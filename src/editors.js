@@ -1,3 +1,7 @@
+import {minHz,maxHz} from './frame-limiter.js';
+import {waveRates} from './wave-clock.js';
+import {singleLayer,seaState} from './wave-settings.js';
+import {wavePanels,bindLayers,showLayers,bindLibrary,surfaceControls,trailControls} from './wave-editor.js';
 import {engineSampleControls} from './engine-samples.js';
 import {filterSteps} from './water-filter.js';
 import {aaOptions,shadowOptions,reflectionOptions,upscaleOptions,graphicsDefaults} from './graphics.js';
@@ -7,7 +11,7 @@ import {Vector3} from 'three';
 import {levelProperties} from './mass-ui.js';
 import {lightFoam,originalFoam,defaults,pilotDefaults,pilotRanges,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
   resolutionDefaults,triangleOptions,spectralResolutions,wakeSpacings} from './storage.js';
-import {waterProfile} from './water-resolution.js';
+import {waterProfile,internalMaps,mapSizes} from './water-resolution.js';
 import {tropicalPreset,windSeaPreset,seabeds,usesSandbanks} from './water-settings.js';
 const $=id=>document.getElementById(id);
 const slider=(key,label,min,max,step,value)=>`<label class="slider"><span>${label}<output id="out-${key}"></output></span><input id="set-${key}" aria-label="${label}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"></label>`;
@@ -26,13 +30,26 @@ function bind(key,env,update,format){
   refresh();return refresh;
 }
 const unmutedLevels=new WeakMap();
-export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
+export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,frameLimit){
   const headSliders=[
     ['headStrength','Head motion strength'],['headRoll','Roll levelling'],
     ['headPitch','Pitch levelling'],['lookAhead','Look into turns']
   ];
   const pilotSlider=(key,label)=>slider(key,label,...pilotRanges[key],.01,env[key]);
   $('editor').innerHTML=`
+    <div id="frameControls">
+      <div class="split">
+        <h3><label for="frameLimit">Frame limit</label></h3>
+        <output id="frameRate" for="frameLimit set-frameLimit"></output>
+      </div>
+      <div id="frameInputs">
+        <div class="slider"><input id="set-frameLimit" type="range" min="${minHz}" max="${maxHz}" step="1" aria-label="Frame limit slider"></div>
+        <input id="frameLimit" type="number" inputmode="decimal" min="${minHz}" max="${maxHz}" step="any" aria-describedby="frameHelp">
+        <span>Hz</span>
+      </div>
+      <p id="frameHelp">Enter ${minHz}–${maxHz} Hz for the whole view. Wave FPS is separate. Your display and hardware determine the actual rate.</p>
+    </div>
+    <hr>
     <div class="split">
       <h3 id="pilotTitle">Pilot &amp; neck</h3>
       <button class="soft" id="pilotReset" aria-label="Reset pilot and neck settings">Reset</button>
@@ -91,6 +108,12 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
       <p id="resolutionWarning" class="warn" role="status" hidden>High resolutions can slow the simulation below real time or exhaust device memory.</p>
     </div>
     <hr>
+    <details id="internalMaps">
+      <summary>Internal wave resolutions</summary>
+      <p>Auto shows the current size. The three FFT maps follow Spectral resolution unless you override them. The spray map shares the wake width.</p>
+      <div class="grid2">${Object.entries(internalMaps).map(([key,[label,sizes]])=>
+        option(key,label,[[0,'Auto'],...sizes.map(n=>[n,mapLabel(key,n)])],env[key])).join('')}</div>
+    </details>
     <div class="split" id="soundHeader">
       <h3>Sound</h3><output id="soundStatus"></output>
       <button class="soft" id="soundToggle">Enable sound</button>
@@ -111,6 +134,34 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     <hr><h3>Colour precision</h3>
     <output id="colourPrecision"></output>
     <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
+  const number=$('frameLimit'),range=$('set-frameLimit'),meter=$('frameRate');
+  function showRate(){
+    const fps=frameLimit.measured;
+    const label=fps==null?'Measuring…':fps.toFixed(1)+' FPS';
+    if(meter.textContent!==label)meter.textContent=label;
+  }
+  function showLimit(editing=false){
+    const hz=frameLimit.hz;
+    if(!editing)number.value=hz;
+    range.value=Math.round(hz);
+    range.style.setProperty('--val',100*(hz-minHz)/(maxHz-minHz)+'%');
+    range.setAttribute('aria-valuetext',hz+' Hz');
+    showRate();
+  }
+  range.oninput=()=>{frameLimit.set(range.valueAsNumber);showLimit()};
+  range.onchange=()=>frameLimit.save();
+  number.oninput=()=>{
+    if(!number.validity.valid||!number.value)return;
+    frameLimit.set(number.valueAsNumber);
+    showLimit(true);
+  };
+  number.onblur=number.onchange=()=>{
+    frameLimit.set(number.valueAsNumber);
+    frameLimit.save();
+    showLimit();
+  };
+  number.onkeydown=e=>{if(e.key==='Enter')number.blur()};
+  showLimit();
   const syncHeadControls=()=>{
     $('headMotion').checked=env.headMotion;
     $('headMeter').checked=env.headMeter;
@@ -176,6 +227,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   }
   $('graphicsReset').onclick=()=>{
     Object.assign(env,graphicsDefaults);
+    frameLimit.set(maxHz);frameLimit.save();showLimit();
     for(const key of ['antiAliasing','rayShadows','waterReflections','upscaler'])$(key).value=env[key];
     $('waterShadows').checked=env.waterShadows;
     refreshSharpness();showGraphics();applyWaterGraphics();
@@ -231,16 +283,26 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   const spectralStatus=$('spectralStatus');
   function updateSpectrum(){
     const s=sea.spectral;
-    const backend=sea.device.name+' · '+(s.gpu?'GPU':'CPU')+' wave maps';
+    const backend=sea.device.name+' · '+(s.gpu?'GPU':'CPU')+(sea.waveworks?' detail maps · WaveWorks CPU (WASM)':' wave maps');
     if($('waterBackend').textContent!==backend)$('waterBackend').textContent=backend;
     const hide=!s.pending||s.ready;
     if(spectralStatus.hidden!==hide)spectralStatus.hidden=hide;
   }
+  function mapLabel(key,n){
+    return key.endsWith('Width')||key==='falloutResolution'?n+' px':n+' × '+n;
+  }
   function syncResolution(){
     // The device may reject a requested size. Only show applied settings.
     for(const key of resolutionKeys)$(key).value=env[key];
-    const {triangles,spectrum}=waterProfile(env.waterResolution,env.waterTriangles,env.spectralResolution);
-    $('waterMeshInfo').textContent=triangles.toLocaleString('en-GB')+' triangles · '+spectrum+'² spectra';
+    const profile=waterProfile(env.waterResolution,env.waterTriangles,env.spectralResolution);
+    const {triangles}=profile;
+    for(const key in internalMaps){
+      const inherited=env[key]?mapSizes({...env,[key]:0},profile,sea.device.hardware)[key]:sea.sizes[key];
+      $(key).options[0].textContent='Auto · '+inherited;
+    }
+    const bands=['swellResolution','windResolution','capillaryResolution'].map(key=>sea.sizes[key]);
+    const sizes=(bands.every(n=>n===bands[0])?bands.slice(0,1):bands).map(n=>n+'²').join(' / ');
+    $('waterMeshInfo').textContent=triangles.toLocaleString('en-GB')+' triangles · '+sizes+' spectra';
     const field=sea.interaction;
     const dx=field.cellSize(body);
     const side=Number((field.size*dx).toFixed(2));
@@ -251,7 +313,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
     const limit=$('wakeLimit');
     limit.hidden=!env.interaction||!env.wakeSpacing||dx<=env.wakeSpacing+1e-8;
     limit.textContent=limit.hidden?'':'Spacing increased to fit the hull. A larger grid allows smaller cells.';
-    $('resolutionWarning').hidden=spectrum<1024&&field.size<1024;
+    $('resolutionWarning').hidden=Math.max(...bands,sea.sizes.crestResolution,field.size)<1024;
     updateSpectrum();
   }
   for(const key of resolutionKeys){
@@ -272,6 +334,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   syncResolution();
   const precision=$('colourPrecision');
   const update=()=>{
+    showRate();
     updateSound();
     updateSpectrum();
     const info=$('renderInfo'),warning=$('graphicsWarning');
@@ -300,38 +363,34 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat){
   return update;
 }
 export function waves(env,sea,change,external,body,showBanks,groundingTrial){
+  const ww=sea.waveworks;
   const presets=[['Flat',0,4,0,0],['Breeze',.3,4.7,4,.5],['Swell',1.5,8,7,.2],
     ['Wind sea',windSeaPreset.wave,windSeaPreset.period,windSeaPreset.wind,windSeaPreset.choppiness],['Storm',4.5,9,23,.9]];
   const tropical=tropicalPreset;
+  const sliders=controls=>controls.map(([k,label,min,max,step])=>slider(k,label,min,max,step,env[k])).join('');
   $('editor').innerHTML=`
-    <div class="split"><h3>Sea state</h3><span style="color:var(--a);font-size:12px">${external.enabled?'External grid':'Gerstner waves'}</span></div>
+    <div class="split"><h3>Sea state</h3><span style="color:var(--a);font-size:12px">${external.enabled?'External grid':ww?'WaveWorks 2.2':'Gerstner waves'}</span></div>
+    <div class="grid2">${option('waveFPS','Wave FPS',waveRates.map(n=>[n,n+' FPS']),env.waveFPS)}
+      <output id="waveRate" style="align-self:end;padding-bottom:9px"></output></div>
     <div class="seg" id="seaStates">${presets.map(([n])=>'<button>'+n+'</button>').join('')}</div>
     <div class="grid2" id="seaTrials">
       <button class="soft" id="headSeas">Head seas · Spray test</button>
       <button class="soft" id="sandbanks" title="Clear lagoon · 0.16 m waves · 2 m/s wind">Tropical sandbanks</button>
     </div>
+    ${wavePanels(env,slider,option,check,ww)}
+    <p id="waveinfo"></p>
+    ${slider('crestShape','Crest sharpness',0,2,.05,env.crestShape)}
+    <p>${ww?'Sharpness adjusts lateral displacement on WaveWorks and the profile of the two Gerstner layers.':'Sharpness shapes the combined surface and hull loads. Zero keeps each layer’s Gerstner profile.'}</p>
+    <hr><h3>Spray &amp; hull</h3>
     ${slider('sprayGain','Bow spray',0,2,.05,env.sprayGain)}
     ${slider('driveSprayGain','Stern spray &amp; rooster tail',0,2,.05,env.driveSprayGain)}
     ${slider('crestSprayGain','Wind-blown crest spray',0,2,.05,env.crestSprayGain)}
-    ${slider('wave','Significant height',0,8,.01,env.wave)}
-    ${slider('period','Peak period',1.5,18,.1,env.period)}
-    ${slider('swell','Long swell',0,2,.05,env.swell)}
-    ${slider('spread','Directional spread',0,2,.05,env.spread)}
-    ${slider('choppiness','Choppiness',0,1,.01,env.choppiness)}
-    ${slider('steepness','Steepness',0,1,.01,env.steepness)}
-    ${slider('crestShape','Crest sharpness',0,2,.05,env.crestShape)}
-    <p>Wind sea gives short, steep waves. Crest sharpness narrows the tops where waves meet and changes the forces on the hull. At 0% each component keeps its original Gerstner profile.</p>
-    ${slider('breaking','Breaking waves',0,2,.05,env.breaking)}
-    <p>Controls how far steep crests curl over and break. This visual effect leaves hull loads unchanged. Use Whitecaps for foam and Wind-blown crest spray for airborne droplets and mist.</p>
-    <p id="waveinfo"></p>
     ${check('interaction','Hull interaction',env.interaction)}
     ${slider('grip','Lateral grip',0,2,.05,env.grip)}
     <p id="slipAlert" class="warn" hidden>Low grip can let the stern slide out in hard turns. Aster 12 uses 100% as its baseline.</p>
     <p>Long swell shifts wave energy into longer waves and changes hull motion. Directional spread steers the waves apart. At 0% all Gerstner waves travel on the same bearing. Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>
     <hr><h3>Wind &amp; direction</h3>
-    ${slider('wind','Wind speed',0,40,.1,env.wind)}
-    ${slider('direction','Wave travel bearing',0,359,1,env.direction)}
-    ${check('windLinked','Wind follows wave direction',env.windLinked)}
+    ${check('windLinked',ww?'Wind follows WaveWorks':'Wind follows Gerstner 1',env.windLinked)}
     ${slider('windDirection','Wind travel bearing',0,359,1,env.windDirection)}
     <p>Both bearings point toward the direction of travel, clockwise from north. A wind bearing of 180° blows south.</p>
     ${check('windage','Air resistance & wind loads',env.windage)}
@@ -358,8 +417,16 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
       ${slider('clarity','Water clarity',.25,2,.01,env.clarity)}
       ${slider('ior','Index of refraction (IOR)',1.30,1.40,.001,env.ior)}
     </div>
-    <h3>Surface detail</h3>
-    ${slider('normalIntensity','Normal map intensity',0,2,.05,env.normalIntensity)}
+    <div class="split"><h3>Wave tops</h3><button class="soft" id="resetWaveTop">Match water</button></div>
+    <label class="field waveTopPicker">Crest colour
+      <input type="color" id="waveTopColor" aria-label="Crest colour">
+      <output id="waveTopValue" for="waveTopColor"></output>
+    </label>
+    ${slider('waveTopThreshold','Colour threshold',0,1,.01,env.waveTopThreshold)}
+    ${slider('waveTopGain','Crest brightness',0,3,.01,env.waveTopGain)}
+    <p>Raise the threshold to keep the colour on the highest parts of a wave. Match water restores the palette colour. Foam has its own threshold below.</p>
+    <h3>Surface normal map</h3>
+    ${sliders(surfaceControls)}
     <p>Adjusts the fine ripples in reflections without changing wave height or boat motion. On Flat, set this to 0% for a mirror finish.</p>
     ${slider('reach','Distant waves',0,2,.05,env.reach)}
     ${slider('microWaves','Animated wave detail',0,2,.05,env.microWaves)}
@@ -369,20 +436,34 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     <p>Cross ripples break up reflections near the boat and on distant water. Caustics are sunlight patterns on the seabed. The Distant waves slider exaggerates swell beyond 42 m from the camera and hull. It leaves measured heights and hull loads unchanged.</p>
     <hr><h3>Foam</h3>
     <div class="grid2"><button class="soft" id="lightFoam">Light</button><button class="soft" id="oldFoam">Original</button></div>
+    ${slider('foamBlur','Foam motion blur',0,2,.05,env.foamBlur)}
+    <p>Scales the shutter effect on moving foam and spray. Motion blur in Options controls the camera exposure.</p>
     ${slider('foamOpacity','Overall opacity',0,1,.05,env.foamOpacity)}
     ${slider('wakeFoam','Wake &amp; prop wash',0,2,.05,env.wakeFoam)}
     ${slider('hullFoam','Hull waterline',0,2,.05,env.hullFoam)}
-    ${slider('foamLife','Foam lifetime',.5,9,.5,env.foamLife)}
+    ${slider('foamLife','Wake lifetime',.5,9,.5,env.foamLife)}
     ${slider('whitecaps','Whitecaps',0,2,.01,env.whitecaps)}
     ${slider('shoreFoam','Shore foam',0,2,.05,env.shoreFoam)}
-    <p>Foam lifetime controls how long froth from breakers and the wake lingers. At zero opacity, spray and the physical water surface stay active.</p>`;
+    <h3>Crest foam trails</h3>
+    ${sliders(trailControls)}
+    <p>Lower the threshold to leave foam behind more waves. Decay time controls how long the film persists. Whitecaps sets the overall strength.</p>`;
+  $('waveFPS').onchange=e=>{
+    env.waveFPS=Number(e.target.value);
+    $('waveRate').textContent=sea.waveClock.paused?'Paused':'Measuring…';
+  };
+  $('waveFPS').title='Visible wave updates per simulation second. Hull physics runs at 60 Hz. The live rate depends on rendering speed.';
   function localConditions(){
+    if(ww)$('wwStatus').textContent=ww.active?
+      'JONSWAP · '+Number(ww.profile.fetch.toPrecision(3))+' km fetch · '+ww.profile.swellPeriod.toFixed(1)+' s swell':
+      env.waveEnabled?'Flat water':'WaveWorks disabled';
+    const clock=sea.waveClock;
+    $('waveRate').textContent=clock?.paused?'Paused':clock?.measured==null?'Measuring…':clock.measured+' updates/s';
     const finite=usesSandbanks(env)&&Number.isFinite(sea.waveDepth);
     const wavelength=sea.peakWavelength??9.80665*env.period**2/(2*Math.PI);
     $('waveinfo').textContent=external.enabled?'Local height provider active.':
-      'Peak wavelength '+wavelength.toFixed(1)+' m'+
+      'Combined height '+(sea.state??seaState(env)).wave.toFixed(2)+' m · Peak wavelength '+wavelength.toFixed(1)+' m'+
       (finite?' · Local significant height '+sea.localHs.toFixed(2)+' m':'')+
-      (sea.chop+1e-4<env.steepness?' · Steepness limited to '+sea.chop.toFixed(2)+' to prevent folding.':'');
+      (sea.chop+1e-4<(sea.state?.steepness??env.steepness)?' · Steepness limited to '+sea.chop.toFixed(2)+' to prevent folding.':'');
     const s=body.stats,info=$('bankInfo');
     info.hidden=!usesSandbanks(env)||s.depth==null||s.clearance==null;
     if(!info.hidden){
@@ -391,12 +472,15 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     }
   }
   function reflect(){
+    showLayers(env);
+    $('waveTopColor').value=sea.topSwatch;
+    $('waveTopValue').textContent=env.waveTopColor==='auto'?'Auto':sea.topSwatch.toUpperCase();
     $('slipAlert').hidden=env.grip>=1;
     $('islands').checked=env.islands&&usesSandbanks(env);
     $('set-bankDepth').disabled=!usesSandbanks(env);
     $('sandbanks').setAttribute('aria-pressed',String(Object.keys(tropical).every(k=>env[k]===tropical[k])));
-    $('editor').querySelectorAll('.seg button').forEach((el,i)=>{
-      const [,h,t,w,c]=presets[i];el.classList.toggle('on',env.wave===h&&env.period===t&&env.wind===w&&env.choppiness===c);
+    $('seaStates').querySelectorAll('button').forEach((el,i)=>{
+      const [,h,t,w,c]=presets[i];el.classList.toggle('on',env.waveEnabled&&!env.waveEnabled2&&!env.waveEnabled3&&env.wave===h&&env.period===t&&env.wind===w&&env.choppiness===c);
     });
     localConditions();
   }
@@ -412,28 +496,21 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   $('set-windDirection').disabled=env.windLinked;
   bind('sprayGain',env,()=>{},percent);
   bind('driveSprayGain',env,()=>{},percent);
-  bind('crestSprayGain',env,()=>{},percent);
+  const refreshSpray=bind('crestSprayGain',env,()=>{},percent);
   bind('grip',env,input,percent);
-  bind('swell',env,input,percent);
-  bind('crestShape',env,input,percent);
-  bind('spread',env,input,percent);
+  const refreshShape=bind('crestShape',env,input,percent);
   bind('airCdFront',env,input,v=>v.toFixed(2));
   bind('airCdAft',env,input,v=>v.toFixed(2));
   bind('airCdSide',env,input,v=>v.toFixed(2));
-  const refresh=[
-    ['wave',v=>v.toFixed(2)+' m'],['period',v=>v.toFixed(1)+' s'],
-    ['choppiness',v=>Math.round(v*100)+'%'],['steepness',v=>v.toFixed(2)],
-    ['wind',v=>v.toFixed(1)+' m/s'],
-    ['direction',bearing]
-  ].map(([key,f])=>bind(key,env,input,f));
-  $('editor').querySelectorAll('.seg button').forEach((el,i)=>el.onclick=()=>{
-    const [,wave,period,wind,choppiness]=presets[i];Object.assign(env,{wave,period,wind,choppiness});refresh.forEach(fn=>fn());input();
+  const refresh=bindLayers(env,bind,input,ww);
+  $('seaStates').querySelectorAll('button').forEach((el,i)=>el.onclick=()=>{
+    const [,wave,period,wind,choppiness]=presets[i];Object.assign(env,singleLayer,{wave,period,wind,choppiness});refresh.forEach(fn=>fn());input();
   });
   $('interaction').onchange=e=>{env.interaction=e.target.checked;change()};
   $('headSeas').onclick=()=>{
     const f=new Vector3(0,0,-1).applyQuaternion(body.q);
     const direction=Math.round(Math.atan2(f.x,-f.z)*180/Math.PI+540)%360;
-    Object.assign(env,{direction,wave:1.25,period:4.7,wind:8,choppiness:.9});
+    Object.assign(env,singleLayer,{direction,wave:1.25,period:4.7,wind:8,choppiness:.9});
     refresh.forEach(fn=>fn());input();
   };
   $('groundEffect').onchange=e=>{env.groundEffect=e.target.checked;change()};
@@ -453,16 +530,26 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     bind('ior',env,appearance,v=>v.toFixed(3))
   ];
   $('sandbanks').onclick=()=>{
-    Object.assign(env,tropical);
+    Object.assign(env,singleLayer,tropical);
     $('waterColor').value=env.waterColor;
     $('seabed').value=env.seabed;
     [...refresh,...optics].forEach(fn=>fn());
     input();
     showBanks?.();
   };
-  for(const key of ['breaking','reach','normalIntensity','microWaves','detail','crossRipples','causticGain'])bind(key,env,appearance,percent);
-  const foamControls=['foamOpacity','wakeFoam','hullFoam','foamLife','whitecaps','shoreFoam'].map(k=>
+  $('waveTopColor').oninput=e=>{env.waveTopColor=e.target.value;appearance('waveTopColor')};
+  $('resetWaveTop').onclick=()=>{env.waveTopColor='auto';appearance('waveTopColor')};
+  const surface=[...surfaceControls,...trailControls].map(([key,,,,,f])=>bind(key,env,appearance,f));
+  for(const key of ['waveTopThreshold','waveTopGain','reach','microWaves','detail','crossRipples','causticGain'])surface.push(bind(key,env,appearance,percent));
+  const foamControls=['foamBlur','foamOpacity','wakeFoam','hullFoam','foamLife','whitecaps','shoreFoam'].map(k=>
     bind(k,env,appearance,k==='foamLife'?v=>v.toFixed(1)+' s':percent));
+  bindLibrary(env,settings=>{
+    Object.assign(env,settings);
+    $('windLinked').checked=env.windLinked;
+    $('waveFPS').value=env.waveFPS;
+    [...surface,...refresh,...foamControls,refreshShape,refreshSpray].forEach(fn=>fn());
+    input();
+  },defaults,ww);
   for(const [id,preset] of [['lightFoam',lightFoam],['oldFoam',originalFoam]]){
     $(id).onclick=()=>{
       const values={...preset,whitecaps:1,shoreFoam:1};

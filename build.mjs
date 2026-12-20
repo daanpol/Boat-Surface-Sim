@@ -70,6 +70,8 @@ const cloudPlugin={name:'cloud-transport',setup(b){
   });
 }};
 const cache=process.argv.includes('--cloud-cache');
+const ww=process.argv.includes('--waveworks');
+if(ww&&cache)throw Error('Choose a simulator or the cloud cache.');
 async function workerSource(path,entry){
   const source="import {"+entry+"} from './src/"+path+".js';"+entry+"()";
   // Numerical workers need only core math and textures. Omit the renderer and GLSL.
@@ -82,23 +84,32 @@ const define={
   __KEEL_SPECTRAL_WORKER__:await workerSource('spectral','startSpectralWorker'),
   __KEEL_WAKE_WORKER__:await workerSource('wake-worker','startWakeWorker')
 };
-const out=await build({define,entryPoints:[cache?'src/bake.js':'src/app.js'],bundle:true,format:'iife',target:'es2022',minify:true,write:false,plugins:[cloudPlugin],external:['path','crypto','fs'],loader:{'.wasm':'binary','.dat':'binary','.glsl':'text','.png':'dataurl','.jpg':'dataurl'},legalComments:'inline'});
+if(!ww)define.__KEEL_WAVEWORKS__='undefined';
+const inject=ww?['./waveworks/browser.js']:[];
+const out=await build({define,inject,entryPoints:[cache?'src/bake.js':'src/app.js'],bundle:true,format:'iife',target:'es2022',minify:true,write:false,plugins:[cloudPlugin],external:['path','crypto','fs'],loader:{'.wasm':'binary','.dat':'binary','.gz':'binary','.glsl':'text','.png':'dataurl','.jpg':'dataurl'},legalComments:'inline'});
 const js=out.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 if(cache){
   await fs.writeFile('bake.html','<!doctype html><meta charset="utf-8"><script>'+js+'</script>');
 }else{
   // Keep the embedded simulator stable across Windows and Unix checkouts.
   const source=async path=>(await fs.readFile(path,'utf8')).replaceAll('\r\n','\n');
-  const license=await source('src/engine-credits.txt')+'\n\nCloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab\n'+(await Promise.all(licenses.map(async path=>path+'\n'+await fs.readFile('node_modules/'+path,'utf8')))).join('\n\n');
-  await fs.writeFile('NOTICES.txt',license);
+  const notices=ww?await Promise.all([
+    'LICENSE.txt','LLVM-LICENSE.txt','WASI-LICENSE.txt','WASI-LICENSE-MIT.txt',
+    'WASI-LICENSE-APACHE-LLVM.txt','WASI-COPYRIGHT.txt','WASI-cloudlibc.txt'
+  ].map(name=>source('vendor/waveworks/'+name))):[];
+  const extra=ww?'\n\nNVIDIA WaveWorks 2.2 · CPU wind waves, compiled for WebAssembly\nhttps://github.com/NVIDIA-RTX/WaveWorks-Library/tree/1b2ea624758041c86ff15d2d0da172288aee9a56\n'+notices.join('\n\n'):'';
+  const license=await source('src/engine-credits.txt')+'\n\n'+await source('vendor/cdmx-eagle/CREDITS.txt')+'\n'+await source('vendor/cdmx-eagle/LICENSE')+'\n\nCloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab\n'+(await Promise.all(licenses.map(async path=>path+'\n'+await fs.readFile('node_modules/'+path,'utf8')))).join('\n\n');
+  if(!ww)await fs.writeFile('NOTICES.txt',license);
   let css=await source('src/ui.css');
   for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
-  const html=(await source('src/shell.html')).replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>license.replaceAll('&','&amp;').replaceAll('<','&lt;'));
+  let shell=await source('src/shell.html');
+  if(ww)shell=shell.replace('Keel 31 · Boat simulator','KEEL · WaveWorks 2.2 test').replace('id="buildNo">31','id="buildNo" title="WaveWorks 2.2 test">WW 2.2');
+  const html=shell.replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>(license+extra).replaceAll('&','&amp;').replaceAll('<','&lt;'));
   const pilot=process.argv.includes('--pilot'),hydro=process.argv.includes('--hydroplane');
   const wind=process.argv.includes('--windsea'),banks=process.argv.includes('--sandbanks');
-  const scene=pilot?'pilot':hydro?'hydroplane':wind?'windsea':banks?'sandbanks':'';
-  const file=pilot?'Keel-26-Pilot.html':hydro?'Keel-26-Hydroplane.html':wind?'Keel-26-Wind-Sea.html':banks?'Keel-26-Islands.html':'Keel.html';
+  const scene=ww?'windsea':pilot?'pilot':hydro?'hydroplane':wind?'windsea':banks?'sandbanks':'';
+  const file=ww?'Keel-WaveWorks-2.2.html':pilot?'Keel-29-Pilot.html':hydro?'Keel-29-Hydroplane.html':wind?'Keel-29-Wind-Sea.html':banks?'Keel-29-Islands.html':'Keel.html';
   await fs.writeFile(file,scene?html.replace('<body>',`<body data-scene="${scene}">`):html);
   console.log(file,Math.round(html.length/1024),'KiB');
 }

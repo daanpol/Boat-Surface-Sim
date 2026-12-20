@@ -63,13 +63,17 @@ export async function waterProbe(browser,inspectFields=false){
         if(rect){
           const unit=this.getParameter(this.ACTIVE_TEXTURE);
           const water={triangles:count/3,rect:Array.from(this.getUniform(program,rect))};
-          for(const sampler of ['responseMap','swellMap','windMap','capillaryMap','mirrorMap','underMap']){
+          for(const sampler of ['responseMap','swellMap','windMap','capillaryMap','mirrorMap','underMap','crestMap','trailMap','foamMap','hullMask','trailMask']){
             const loc=this.getUniformLocation(program,sampler);
             if(!loc)continue;
             this.activeTexture(this.TEXTURE0+this.getUniform(program,loc));
             const bound=this.getParameter(this.TEXTURE_BINDING_2D);
             water[sampler]=sizes.get(bound);
             if(inspect&&sampler!=='mirrorMap'&&sampler!=='underMap')(water.filled??={})[sampler]=filled.has(bound);
+          }
+          for(const name of ['foamShutter','waveTopTint','waveTopThreshold']){
+            const loc=this.getUniformLocation(program,name);
+            if(loc)water[name]=this.getUniform(program,loc);
           }
           this.activeTexture(unit);
           window.water=water;

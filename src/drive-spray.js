@@ -310,6 +310,7 @@ export class DriveSpray extends SprayPool{
       if(!count)continue;
       this.reserve(count);
       this._film(s,i);
+      this.fans.stern(s,i,dt,this.sources.length);
       if(aft)this._emit(s,aft,dt);
       if(up)this._emit(s,up,dt,passes);
       this.emissions+=count;

@@ -1,11 +1,207 @@
-Keel 26 verification
+Keel 31 · Long-lived mist, foam motion blur and wave controls
+
+  * npm run build
+    Standard WebGL 2 simulator, 405 tests passed with the native
+    reference adapter, relay and large-grid tests enabled.
+
+  * node tests/race-cameras.mjs and tests/drive-spray.test.js
+    During the catamaran run Chrome drew windborne mist with a parcel
+    age of 26.67 s and opacity above 0.8%. An independent surface-drive
+    test removed thrust and checked airborne mist after 20 s, followed
+    by a complete fade. Pausing closed the spray shutter.
+
+  * node tests/wave-tuning.mjs and node tests/gpu-water.mjs
+    Verified crest colour, threshold, foam shutter, twelve map overrides,
+    defaults and saved settings. The ocean draw used 256, 128 and 512 px
+    tiles in the same frame. Compared both mixed and uniform GPU bands
+    and independent foam history sizes with the CPU reference.
+
+  * node tests/foam-motion.mjs
+    Compared the same frame with the foam shutter at zero and 100%.
+    The global camera exposure stayed fixed. Both surface-only and
+    combined spray frames changed. Returning to zero restored the frame.
+
+  * Additional browser coverage included sea-controls, frame-limiter,
+    resolution, wave-layers, motion, volumetric-spray and foam.
+
+Keel 30.2 · Helicopter lens and framing
+
+  * npm run build
+    The KEEL-30.2-Simulator.zip archive contains a byte-for-byte copy
+    of the standalone WebGL 2 simulator. The standard and native suites
+    passed all 402 checks with the Keel 30 settings below.
+
+  * tests/race-cameras.test.js and node tests/race-cameras.mjs
+    Chrome measured a 30.04 degree vertical field of view at two
+    seconds. Roll changed from +15.03 degrees to -10.97 degrees
+    between 2.0 and 3.6 seconds. The lens returned to 66 degrees.
+    Pausing held the lens, attitude and position. The test hull stayed
+    inside the frame for two minutes at three aspect ratios. Position,
+    orientation and zoom matched at 24 and 120 fps on a straight run.
+
+Keel 30.1 · Helicopter camera
+
+  * npm run build
+    The KEEL-30.1-Simulator.zip archive contains the verified WebGL 2
+    Keel.html. All 401 standard and native checks passed using the
+    same suite and settings as Keel 30 below.
+
+  * tests/race-cameras.test.js and node tests/race-cameras.mjs
+    The camera kept the test hull in frame for two minutes at three
+    aspect ratios. Replaying a straight run at 24 and 120 fps gave
+    matching positions. Chrome confirmed the pullback, bow crossing,
+    opposite-side framing, wide lens, pause and restart.
+
+Keel 30 · WebGL 2 with Gerstner waves
+
+  * npm run build
+    The standalone Keel.html and the copy in KEEL-30-Simulator.zip
+    matched by SHA-256. The archive contains only Keel.html.
+
+  * The standard tests/*.test.js suite, excluding waveworks.test.js,
+    plus native/relay.test.mjs passed all 398 checks. KEEL_LARGE_GRID
+    was set to 1 and KEEL_REFERENCE pointed to native/reference.cpp
+    compiled with MSVC. Tests cover arrival at a moving wave surface,
+    foam decay, pause, independent spray controls and water resolution.
+
+  * node tests/race-cameras.mjs
+    Chrome rendered the tunnel cat in the offshore spray demo.
+    The fixed pass was 1.72 m above the datum. The helicopter went
+    from 29.88 m to 5.50 m and held its position on pause. Pressing 3
+    again replayed the approach. Gerstner controls were present.
+
+  * node tests/cameras.mjs and node tests/visibility.mjs
+    Camera cycling, keyboard, controller, X-ray and pause passed.
+    All twelve views were accessible at twelve viewport sizes.
+
+  * node tests/foam.mjs and node tests/volumetric-spray.mjs
+    Verified foam controls against rendered pixels, project round trips,
+    spray quality, pause and visibility for bow spray and waterjets.
+
+Keel 29.1 and WaveWorks 2.2 comparison build
+
+  * npm run build and npm run build:waveworks
+    The two offline files run on WebGL 2. The test build embeds the
+    WebAssembly CPU wind-wave solver from NVIDIA WaveWorks Library 2.2.
+
+  * node --test --test-concurrency=6 tests/*.test.js
+    393 passed with KEEL_LARGE_GRID=1. The WaveWorks tests check the
+    four GPU upload maps against CPU queries, travel bearing, orbital
+    velocity, layer mixing and frozen time. The frame pacing tests
+    cover 24 to 240 Hz targets, including 59.94 and 119.88 Hz.
+
+  * node tests/spray-demo.mjs and node tests/volumetric-spray.mjs
+    Both builds ran the tunnel cat and Vortex 38 from the boat menu.
+    Verified drawing the side and drive fans, zero spray gain, X-ray,
+    pausing, volume quality settings and the twin waterjets.
+    The fan tests include a dry bow with a wet aft pad on only one
+    side, drive cutoff and bounded plume size.
+
+  * node tests/waveworks.mjs and node tests/wave-layers.mjs
+    Chrome loaded both files. Animated texture uploads, wave controls,
+    saved presets and flat water passed without WebGL errors.
+
+  * node tests/frame-limiter.mjs
+    Both builds drew 24 frames in 60 timed callbacks at a 24 Hz cap.
+    Verified clamping, fractional input, reload, reset and independent
+    Wave FPS. The test measures browser renders. It cannot verify
+    hardware variable refresh or physical monitor presentation.
+
+Keel 29 verification
 
 Windows, Node.js 24.18.0, Three.js r180 and Chrome WebGL 2
 
   * npm run build
-    Created Keel.html. Keel-Vulkan.cmd requests the Vulkan ANGLE backend
-    in a separate Windows browser profile. Double-clicking Keel.html uses
-    the browser's usual backend.
+    The standalone file opened directly with WebGL 2 in Chrome.
+    The Islands scene reported Direct3D 11 and GPU wave maps.
+    A live run at 24, 60 and 240 Wave FPS targets returned no GL
+    errors and made no WebGPU adapter requests.
+
+  * CHROME set, KEEL_LARGE_GRID=1 node --test --test-concurrency=6 tests/*.test.js
+    384 passed, zero failures or skips.
+
+  * npm run browser, tests/gpu-water.mjs, tests/wave-layers.mjs,
+    tests/graphics.mjs and tests/sea-controls.mjs
+    Confirmed the real WebGL 2 context, GPU spectral maps, CDMX sky,
+    three wave layers, project and preset round trips, legacy defaults,
+    FSR, anti-aliasing, shadows, keyboard, gamepad and model import.
+
+Keel 28 verification
+
+Windows, Node.js 24.18.0, Three.js r180, Chrome WebGPU on NVIDIA
+and Chrome WebGL 2
+
+  * npm run build
+    The offline HTML includes the WGSL programs and the WebGL 2 fallback.
+
+  * CHROME set, KEEL_LARGE_GRID=1 node --test --test-concurrency=6 tests/*.test.js
+    384 passed, zero failures or skips. Wave-clock tests cover every
+    selectable rate at 60 and 240 display frames per simulated second,
+    pausing, reset and the separation of display and physics phases.
+
+  * node tests/webgpu-fft.mjs
+    Read back the three GPU wave maps and crest history at 128 and 256
+    texels per side. The largest error against the CPU reference was
+    one 8-bit level. Checks included a time reversal, stationary normals
+    and accelerated normals.
+
+  * node tests/webgpu.mjs
+    Opened the built file with the default WebGPU path. Counted 1, 1,
+    2, 3 and 12 FFT submissions during 12 simulated 240 Hz callbacks
+    at 24, 30, 50, 60 and 240 FPS respectively. Pausing stopped the FFT.
+    This checks timing independently of real-time GPU throughput.
+    Also exercised three layers, cloud changes, scaled rendering,
+    reflections, water shadows, X-ray, fleet preview, launching a boat
+    and automatic fallback with the adapter unavailable.
+
+  * npm run browser, tests/sea-controls.mjs, tests/wave-layers.mjs
+    Project round trips, legacy defaults, wave preset import and export,
+    model imports, CSV data, gamepad and keyboard controls passed.
+
+  * tests/visibility.mjs, tests/adventures.mjs, tests/fleet.mjs,
+    tests/graphics.mjs, tests/sky.mjs and tests/gpu-water.mjs
+    Checked 12 viewport sizes and exercised the WebGL 2 path for all
+    five adventures, eight boat previews, lighting, reflections, FSR,
+    anti-aliasing and wave maps.
+
+Keel 27 verification
+
+Windows, Node.js 24.18.0, Three.js r180 and Chrome WebGL 2
+
+  * npm run build
+    Created the standalone Keel.html with embedded CDMX Eagle cloud
+    fields, measured sky and licence notices.
+
+  * CHROME set, KEEL_LARGE_GRID=1 npm test
+    381 passed, zero failures or skips. This suite replaces the retired
+    curling sheets and impact tests with checks of three independent
+    spectra, phase looping, finite depth, the shared steepness bound,
+    agreement between the shader parameters and the hull samples,
+    fine-map animation, crest decay and wave preset validation.
+
+  * node tests/wave-layers.mjs and node tests/sea-controls.mjs
+    Checked the three-layer editor at 84 components, the built-in crossing
+    swell, switching to Flat, saved settings, legacy projects, preset file
+    round trips and rejection of an invalid wave height.
+
+  * node tests/gpu-water.mjs
+    Chrome reported WebGL 2 on Direct3D 11 and hardware GPU wave maps.
+    At 128 and 256 samples per side, the maximum difference from the CPU
+    was 1 out of 255 for wave channels and 8 out of 255 for the foam mask.
+    Tests included zero and accelerated normal animation, custom foam decay
+    and threshold, a repeated frame and rewind.
+
+  * node tests/sky.mjs and node tests/atmosphere.mjs
+    Coverage and quality changed the visible sky. Restoring settings on
+    a paused frame reproduced all pixels. Haze, fog, shafts, inspection
+    and saved projects passed.
+
+Keel 26 verification (historical)
+
+Windows, Node.js 24.18.0, Three.js r180 and Chrome WebGL 2
+
+  * npm run build
+    Created Keel.html.
 
   * CHROME set, KEEL_LARGE_GRID=1 npm test
     388 passed, zero failures or skips. Signed helm trials covered both
@@ -27,12 +223,11 @@ Windows, Node.js 24.18.0, Three.js r180 and Chrome WebGL 2
     Heights are simulated particle positions, independent of display gain.
 
   * node tests/gpu-water.mjs with CHROME set
-    Passed on Direct3D 11 and with KEEL_ANGLE=vulkan on an RTX 5090.
+    Passed on Direct3D 11 on an RTX 5090.
     Compared GPU output against CPU at 128 and 256 per side, including
     repeated time, rewind, three spectral bands and foam history. Maximum
     absolute error in wave texture channels was 1 out of 255. The foam
-    mask differed by up to 9 out of 255. A separate Vulkan comparison at
-    512 and 1024 per side gave a maximum wave channel difference of 1.
+    mask differed by up to 9 out of 255.
 
   * Browser rendering
     Normal intensity and Flat animation changed the rendered pixels

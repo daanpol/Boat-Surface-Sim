@@ -123,10 +123,11 @@ function fill(data,bins,time,N,bytes){
 }
 
 export function makeBands(size){
+  const [big,mid,fine]=Array.isArray(size)?size:[size,size,size];
   return [
-    spectrum(size,41,0xbeea2ac1,1.2,10,3.8),
-    spectrum(size,8.3,0x632112bc,.20,1.9,2.4),
-    spectrum(size,1.57,0xff75bb42,.04,.36,1.4)
+    spectrum(big,41,0xbeea2ac1,1.2,10,3.8),
+    spectrum(mid,8.3,0x632112bc,.20,1.9,2.4),
+    spectrum(fine,1.57,0xff75bb42,.04,.36,1.4)
   ];
 }
 
@@ -135,13 +136,19 @@ export function makeBands(size){
 // Their buffers are transferred, never copied or queued per display frame.
 export function startSpectralWorker(){
   let bands,scratch;
-  self.onmessage=({data:{size,time,arrays}})=>{
-    bands??=makeBands(size);
-    scratch??=new Float32Array(size*size*2);
-    arrays??=bands.map(()=>new Uint8Array(size*size*4));
-    for(let i=0;i<3;i++)fill(scratch,bands[i],time,size,arrays[i]);
-    self.postMessage({time,arrays},arrays.map(a=>a.buffer));
+  self.onmessage=({data:{size,sizes=[size,size,size],time,arrays,speed=1}})=>{
+    bands??=makeBands(sizes);
+    scratch??=scratchViews(sizes);
+    arrays??=sizes.map(n=>new Uint8Array(n*n*4));
+    for(let i=0;i<3;i++)fill(scratch[i],bands[i],i===2?time*speed:time,sizes[i],arrays[i]);
+    self.postMessage({time,arrays,speed},arrays.map(a=>a.buffer));
   };
+}
+
+// Transforms run sequentially, so the three views can share one allocation.
+function scratchViews(sizes){
+  const n=Math.max(...sizes),data=new Float32Array(n*n*2);
+  return sizes.map(side=>data.subarray(0,side*side*2));
 }
 
 function createWorker(){
@@ -156,15 +163,16 @@ function createWorker(){
 
 export class SpectralDetail{
   constructor(size=resolutionDefaults.spectralResolution){
-    getFFT(size);
-    this.size=size;
+    const sizes=this.sizes=Array.isArray(size)?size:[size,size,size];
+    for(const n of sizes)getFFT(n);
+    this.size=size=Math.max(...sizes);
     this.ready=false;this.pending=false;
     this.worker=size>=1024?createWorker():null;
     this.background=!!this.worker;
     // One neutral tile is shared until the first three worker outputs arrive.
     const neutral=this.worker?new Uint8Array(4*size*size).fill(128):undefined;
-    this.large=texture(size,neutral);this.medium=texture(size,neutral);this.fine=texture(size,neutral);
-    this.maps=[this.large,this.medium,this.fine];
+    this.maps=sizes.map(n=>texture(n,neutral?.subarray(0,n*n*4)));
+    [this.large,this.medium,this.fine]=this.maps;
     if(this.worker){
       for(const map of this.maps)map.needsUpdate=true;
       this.worker.onmessage=({data})=>this._complete(data);
@@ -173,7 +181,7 @@ export class SpectralDetail{
         if(this.disposed)return;
         this.worker.terminate();this.worker=null;
         this.background=this.pending=false;
-        if(!this.ready)for(const map of [this.medium,this.fine])map.image.data=new Uint8Array(4*size*size);
+        if(!this.ready)for(const map of this.maps)map.image.data=new Uint8Array(4*map.image.width**2);
         this.update(this.targetTime);
       };
       // The first draw may already have the actual simulation time.
@@ -181,28 +189,29 @@ export class SpectralDetail{
     }else this.update(0);
   }
 
-  update(time){
+  update(time,anisotropy,{normalSpeed=this.targetSpeed??1}={}){
+    this.targetSpeed=normalSpeed;
     if(this.disposed)return;
     if(this.pending&&time<this.targetTime)this.rewound=true;
     this.targetTime=time;
-    if(this.pending||time===this.time)return;
+    if(this.pending||(time===this.time&&this.speed===normalSpeed))return;
     if(this.worker){
       const arrays=this.spare;
       this.spare=null;
       this.pending=true;
-      this.worker.postMessage({size:this.size,time,arrays},arrays?.map(a=>a.buffer)??[]);
+      this.worker.postMessage({size:this.size,sizes:this.sizes,time,arrays,speed:normalSpeed},arrays?.map(a=>a.buffer)??[]);
     }else{
-      this.bands??=makeBands(this.size);
-      this.scratch??=new Float32Array(this.size*this.size*2);
+      this.bands??=makeBands(this.sizes);
+      this.scratch??=scratchViews(this.sizes);
       for(const [i,map] of this.maps.entries()){
-        fill(this.scratch,this.bands[i],time,this.size,map.image.data);
+        fill(this.scratch[i],this.bands[i],i===2?time*normalSpeed:time,this.sizes[i],map.image.data);
         map.needsUpdate=true;
       }
-      this.time=time;this.ready=true;
+      this.speed=normalSpeed;this.time=time;this.ready=true;
     }
   }
 
-  _complete({time,arrays}){
+  _complete({time,arrays,speed=1}){
     if(this.disposed)return;
     this.pending=false;
     if(this.rewound){
@@ -214,11 +223,11 @@ export class SpectralDetail{
         map.image.data=arrays[i];
         map.needsUpdate=true;
       }
-      this.time=time;this.ready=true;
+      this.speed=speed;this.time=time;this.ready=true;
     }
     // Coalesce all frames received during the transform. A paused trial
     // converges to the exact requested time, then consumes no worker CPU.
-    if(this.time!==this.targetTime)this.update(this.targetTime);
+    if(this.time!==this.targetTime||this.speed!==this.targetSpeed)this.update(this.targetTime);
   }
 
   dispose(){

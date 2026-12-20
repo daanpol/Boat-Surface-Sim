@@ -10,27 +10,51 @@ const normalGLSL=/* glsl */`
     vec4 wakeCell=vec4(0.);
     vec2 wakeP=world.xz*trailRect.w;
     vec2 wakeWarp=vec2(0.);
+    // One sampler shared by the sharp near wake and the larger, longer
+    // lived spray footprint. The two regions have independent world scales.
+    vec2 atlasSize=vec2(textureSize(trailMask,0));
+    float trailSplit=atlasSize.x/atlasSize.y;
     if(trailRect.z>0.){
       vec2 uv=(world.xz-trailRect.xy)*trailRect.z+.5;
       if(max(abs(uv.x-.5),abs(uv.y-.5))<.493){
+        uv.y*=trailSplit;
         vec4 mask=texture2D(trailMask,uv);
         if(max(mask.a,mask.r)>.001 || max(mask.b,mask.g)>.001){
           vec2 eddy=texture2D(foamMap,wakeP*.162+time*vec2(.009,-.018)).rb-.5;
           vec2 fine=texture2D(foamMap,wakeP*.59+time*vec2(-.025,.014)+eddy*.13).rb-.5;
           wakeWarp=(.28*eddy+.086*fine)*smoothstep(.0,.32,mask.a+mask.r+mask.g+mask.b);
-          vec2 adv=uv+wakeWarp*(trailRect.z/trailRect.w);
+          vec2 adv=uv+wakeWarp*(trailRect.z/trailRect.w)*vec2(1.,trailSplit);
+          adv.y=clamp(adv.y,0.,trailSplit-.5/atlasSize.y);
           wakeCell=mix(mask,texture2D(trailMask,adv),.84);
           entrained=clamp(foamScale.y*(.86*wakeCell.r+.46*wakeCell.g),.0,1.);
           // A dense cosmetic mask used to obscure the entire hollow. Keep
           // some prop wash in its centre but let the sloping walls show.
           float clearHollow=smoothstep(.04,.77,-hullWave.x);
           wakeCell.rga*=vec3(1.)-clearHollow*vec3(.76,.80,.77);
-          float size=float(textureSize(trailMask,0).x);
+          float size=atlasSize.x;
           vec2 dx=vec2(1./size,0.);
           vec2 gradient=vec2(texture2D(trailMask,adv+dx).b-texture2D(trailMask,adv-dx).b,
-                             texture2D(trailMask,adv+dx.yx).b-texture2D(trailMask,adv-dx.yx).b);
+                             texture2D(trailMask,min(adv+dx.yx*trailSplit,vec2(1.,trailSplit-.5/atlasSize.y))).b-texture2D(trailMask,adv-dx.yx*trailSplit).b);
           slope+=gradient*((1.-.86*clearHollow)*.010*size*trailRect.z/trailRect.w);
           slope+=wakeCell.a*(.40*fine+.23*eddy);
+        }
+      }
+    }
+    if(sprayRect.z>0.){
+      // Evaluate at the displaced water position. There is no horizontal
+      // billboard to cut through a crest or float above a trough.
+      vec2 uv=(world.xz-sprayRect.xy)*sprayRect.zw;
+      float edge=max(abs(uv.x),abs(uv.y));
+      if(edge<.49){
+        vec2 st=(uv+.5)*vec2(1.,1.-trailSplit)+vec2(0.,trailSplit);
+        vec2 layer=texture2D(trailMask,st).rg;
+        if(layer.r+layer.g>.003){
+          vec2 swirl=texture2D(foamMap,wakeP*.29+time*vec2(.014,-.021)).rb-.5;
+          vec2 churn=st+swirl*sprayRect.zw*vec2(1.,1.-trailSplit)*(.58/trailRect.w);
+          churn.y=max(churn.y,trailSplit+.5/atlasSize.y);
+          layer=mix(layer,texture2D(trailMask,churn).rg,.78)*(1.-smoothstep(.44,.49,edge));
+          wakeCell.rg=max(wakeCell.rg,layer);
+          entrained=max(entrained,clamp(foamScale.y*dot(layer,vec2(.86,.46)),0.,1.));
         }
       }
     }
@@ -38,10 +62,14 @@ const normalGLSL=/* glsl */`
 const wakeGLSL=/* glsl */`
     if(foamScale.x*foamScale.y>0. && wakeCell.r+wakeCell.g>.004){
       vec2 pLocal=wakeP+wakeWarp*.57+ripples*.036;
-      float lod=log2(max(.0001,pixel*trailRect.w*512.));
-      vec4 rafts=textureLod(foamMap,pLocal*.22+time*vec2(-.011,.016),max(.0,lod-2.6));
-      vec4 films=textureLod(foamMap,pLocal*.93+time*vec2(.019,-.032)+rafts.rb*.071,max(.0,lod-.65));
-      vec4 beads=textureLod(foamMap,pLocal*2.85-wakeWarp*.15,max(.0,lod+1.));
+      float lod=log2(max(.0001,pixel*trailRect.w*float(textureSize(foamMap,0).x)));
+      // Only fresh prop wash shares the boat's heading. Old turns keep
+      // their position and pick up the local orbital motion of the water.
+      float jet=wakeCell.a*(1.-smoothstep(1.,6.,length(wakeP-trailRect.xy*trailRect.w)));
+      vec2 flow=(foamVelocity-.38*jet*wakeVelocity)*trailRect.w;
+      vec4 rafts=foamFilm(pLocal*.22+time*vec2(-.011,.016),max(.0,lod-2.6),flow*.22+vec2(.011,-.016));
+      vec4 films=foamFilm(pLocal*.93+time*vec2(.019,-.032)+rafts.rb*.071,max(.0,lod-.65),flow*.93+vec2(-.019,.032));
+      vec4 beads=foamFilm(pLocal*2.85-wakeWarp*.15,max(.0,lod+1.),flow*2.85);
       float gaps=.38*rafts.r+.29*films.b+.19*films.r+.14*beads.b;
       float rims=.61*films.g+.39*beads.g;
       float density=foamScale.y*wakeCell.r*(.68+.54*rafts.b);
@@ -59,16 +87,27 @@ const wakeGLSL=/* glsl */`
 
 export class Wake {
   constructor(N=352){
-    this.visible=true;this.size=N;
-    this.field=new Uint8Array(N*N*4);
-    this.mask=new THREE.DataTexture(this.field,N,N,THREE.RGBAFormat);
+    this.visible=true;
+    this.sprayRect=new THREE.Vector4();
+    this.mask=new THREE.DataTexture();
+    this._allocate(N);
     this.mask.magFilter=this.mask.minFilter=THREE.LinearFilter;
-    this.mask.needsUpdate=true;
     this.rect=new THREE.Vector4();
     this.origin=new THREE.Vector3();
     this.forward=new THREE.Vector3();
+    this.velocity=new THREE.Vector2();
     this.history=Array.from({length:count},()=>({}));
     this.reset();
+  }
+
+  _allocate(N,rows=Math.min(N,352)){
+    this.size=N;
+    this.rows=rows;
+    const data=new Uint8Array(4*N*(N+this.rows));
+    this.field=data.subarray(0,N*N*4);
+    this.fallout=data.subarray(N*N*4);
+    this.mask.image={data,width:N,height:N+this.rows};
+    this.mask.needsUpdate=true;
   }
 
   _install(material){
@@ -79,10 +118,12 @@ export class Wake {
     this.material=material;
     // Geometry now comes from the same interaction grid as the hull forces.
     this.original=material.fragmentShader;
+    material.uniforms.wakeVelocity={value:this.velocity};
     material.uniforms.trailMask={value:this.mask};
     material.uniforms.trailRect={value:this.rect};
+    material.uniforms.sprayRect={value:this.sprayRect};
     material.fragmentShader=
-      'uniform sampler2D trailMask;\nuniform vec4 trailRect;\n'+
+      'uniform sampler2D trailMask;\nuniform vec4 trailRect,sprayRect;\nuniform vec2 wakeVelocity;\n'+
       this.original.replace(normal,normalGLSL+normal).replace(color,wakeGLSL+color);
     material.needsUpdate=true;
   }
@@ -90,8 +131,10 @@ export class Wake {
   _uninstall(){
     if(!this.material)return;
     this.material.fragmentShader=this.original;
+    delete this.material.uniforms.wakeVelocity;
     delete this.material.uniforms.trailMask;
     delete this.material.uniforms.trailRect;
+    delete this.material.uniforms.sprayRect;
     this.material.needsUpdate=true;
     this.material=null;
   }
@@ -99,7 +142,11 @@ export class Wake {
   reset(){
     this.clock=this.next=this.used=this.span=0;
     this.life=lifetime;
+    this.velocity.set(0,0);
     this.rect.set(0,0,0,0);
+    this.sprayRect.set(0,0,0,0);
+    this.cellX=this.cellZ=0;
+    this.bowGain=this.driveGain=1;
     this.previous=null;
     this.dirty=false;
   }
@@ -238,18 +285,72 @@ export class Wake {
     }
   }
 
-  update(dt,body,sea,boat,driveSpray){
-    const material=sea.water?.material,N=sea.profile?.trail??this.size;
-    if(N!==this.size){
-      this.size=N;
-      this.field=new Uint8Array(N*N*4);
+  // Integrate an elliptical strip, using independent texel spacing along
+  // each axis. A long straight run preserves detail across the wake.
+  deposit(x,z,radius,foam,air,{fx,fz,stretch}){
+    const N=this.size,M=this.rows,dx=this.cellX,dz=this.cellZ;
+    const cx=(x-this.sprayRect.x)/dx+.5*N-.5,cz=(z-this.sprayRect.y)/dz+.5*M-.5;
+    const cross=Math.max(radius,1.35*(Math.abs(fz)*dx+Math.abs(fx)*dz));
+    const along=Math.max(cross,radius*stretch,1.35*(Math.abs(fx)*dx+Math.abs(fz)*dz));
+    const rx=(Math.abs(fx)*along+Math.abs(fz)*cross)/dx;
+    const rz=(Math.abs(fz)*along+Math.abs(fx)*cross)/dz;
+    const x0=Math.max(1,Math.ceil(cx-rx)),x1=Math.min(N-2,Math.floor(cx+rx));
+    const z0=Math.max(1,Math.ceil(cz-rz)),z1=Math.min(M-2,Math.floor(cz+rz));
+    const data=this.fallout;
+    for(let j=z0;j<=z1;j++){
+      const v=(j-cz)*dz;
+      for(let i=x0;i<=x1;i++){
+        const u=(i-cx)*dx;
+        const a=(u*fx+v*fz)/along,c=(u*fz-v*fx)/cross;
+        const d=1-a*a-c*c;
+        if(d<=0)continue;
+        const w=d*d*(3-2*d),k=(j*N+i)*4;
+        // Overlapping spray leaves denser froth, bounded by full coverage.
+        data[k]+=w*foam*(1-data[k]/255);
+        data[k+1]+=w*air*(1-data[k+1]/255);
+      }
+    }
+  }
+
+  _settle(bow,drive,x,z,b){
+    // Fit old turns as well as straight runs. Quantise the origin to texels
+    // so the deposits remain planted when the camera or the boat moves.
+    let x0=x,x1=x,z0=z,z1=z;
+    for(const pool of [bow,drive]){
+      if(!pool)continue;
+      for(let i=0;i<pool.used;i++){
+        const p=pool.recent(i);
+        if(pool.time-p.time>=this.life)break;
+        x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);
+        z0=Math.min(z0,p.z);z1=Math.max(z1,p.z);
+      }
+    }
+    const N=this.size,M=this.rows;
+    const width=Math.max(12*b,x1-x0+12),depth=Math.max(12*b,z1-z0+12);
+    const dx=this.cellX=Math.ceil(16*width/(N*.86))/16;
+    const dz=this.cellZ=Math.ceil(16*depth/(M*.86))/16;
+    this.sprayRect.set(Math.round((x0+x1)*.5/dx)*dx,Math.round((z0+z1)*.5/dz)*dz,
+      1/(N*dx),1/(M*dz));
+    this.fallout.fill(0);
+    bow?.stamp(this,this.bowGain);
+    drive?.stamp(this,this.driveGain);
+  }
+
+  update(dt,body,sea,boat,driveSpray,bowSpray,env=sea.conditions){
+    const material=sea.water?.material,N=sea.sizes?.trailResolution??sea.profile?.trail??this.size;
+    const rows=sea.sizes?.falloutResolution??Math.min(N,352);
+    if(N!==this.size||rows!==this.rows){
       this.mask.dispose();
-      this.mask.image={data:this.field,width:N,height:N};
-      this.mask.needsUpdate=true;
-      this.dirty=!!this.span;
+      this._allocate(N,rows);
+      this.dirty=!!(this.span||this.cellX);
     }
     if(material!==this.material)this._install(material);
     this.rect.z=this.visible&&this.span?1/this.span:0;
+    this.sprayRect.z=this.visible&&this.cellX?1/(N*this.cellX):0;
+    const bg=env?.sprayGain??1,dg=env?.driveSprayGain??1;
+    if(bg!==this.bowGain||dg!==this.driveGain){
+      this.bowGain=bg;this.driveGain=dg;this.dirty=true;
+    }
     const life=clamp(sea.conditions?.foamLife??lifetime,.5,lifetime);
     if(this.life!==life){this.life=life;this.dirty=true}
     if(!(dt>0)&&!this.dirty)return;
@@ -258,6 +359,7 @@ export class Wake {
     const f=this.forward.set(0,0,-1).applyQuaternion(body.q);
     const center=this.origin.copy(body.cg).negate().applyQuaternion(body.q).add(body.pos);
     f.y=0;f.normalize();
+    this.velocity.set(body.v.x,body.v.z);
     let speed=body.v.x*f.x+body.v.z*f.z;
     const reverse=speed<0;
     if(reverse)f.negate();
@@ -291,13 +393,24 @@ export class Wake {
     for(let i=0;!this.used&&i<body.bowCount;i++){
       if(body.bowContacts[i].vy<-.32*Math.sqrt(clamp(b/3.5,.13,4))){strike=true;break}
     }
-    if(!this.used&&!strike&&!driveSpray?.active){
+    const bow=bowSpray?.settling,drive=driveSpray?.settling;
+    const settling=(bg>0&&bow?.active(life))||(dg>0&&drive?.active(life));
+    if(!settling)this.sprayRect.z=this.cellX=this.cellZ=0;
+    const near=this.used||strike||driveSpray?.active;
+    if(!near&&!settling){
       this.rect.z=this.span=0;
       this.dirty=false;
       return;
     }
     this.dirty=!this.visible;
     if(this.dirty)return;
+    if(settling)this._settle(bg>0?bow:null,dg>0?drive:null,sternX,sternZ,b);
+    this.rect.w=1/b;
+    if(!near){
+      this.rect.z=this.span=0;
+      this.mask.needsUpdate=true;
+      return;
+    }
     this.span=Math.max(22*b,l*5);
     const texel=this.span/N;
     this.rect.set(Math.round(sternX/texel)*texel,Math.round(sternZ/texel)*texel,1/this.span,1/b);

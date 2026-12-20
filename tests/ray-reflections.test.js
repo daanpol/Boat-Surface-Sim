@@ -20,8 +20,6 @@ test('Hull triangle texels carry linear material, instance and averaged vertex c
 
 test('Planar capture excludes only traced groups and restores refraction, even after errors',()=>{
   const sea={conditions:{waterReflections:'medium'},water:{material:new T.ShaderMaterial()}};
-  const lip=new T.ShaderMaterial();
-  sea.breakers={mesh:{material:lip}};
   const shadows=new RayShadows(),root=new T.Group();
   const paint=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial({transparent:true});
   const parts=[paint,glass];
@@ -34,9 +32,6 @@ test('Planar capture excludes only traced groups and restores refraction, even a
   const u=sea.water.material.uniforms,tree=shadows.tree;
   assert.equal(u.hullNodes.value,tree.map);
   assert.equal(u.hullRayCount.value,1);
-  assert.equal(lip.defines.KEEL_WATER_RAYS,1);
-  assert.equal(lip.uniforms.hullNodes,u.hullNodes);
-  assert.equal(lip.uniforms.hullRayCount,u.hullRayCount);
   assert.throws(()=>renderPlanar(root,{render(){
     assert.equal(body.layers.mask,0);
     assert.deepEqual(cabin.material,[null,glass]);
@@ -50,7 +45,6 @@ test('Planar capture excludes only traced groups and restores refraction, even a
   assert.equal(u.hullRayCount.value,3);assert.equal(shadows.tree,tree);
   sea.conditions.waterReflections='off';
   prepareReflections(sea,root,shadows);
-  assert.equal(lip.defines.KEEL_WATER_RAYS,undefined);
   assert.equal(u.hullNodes.value,null);assert.equal(sea.planarParts,null);
   assert.equal(sea.water.material.defines.KEEL_WATER_RAYS,undefined);
   shadows.render(null,sea,null,root,null,null,null,'off');

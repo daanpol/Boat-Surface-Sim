@@ -4,8 +4,7 @@ import {DataTexture,RGFormat,RGBAFormat,RepeatWrapping,LinearMipmapLinearFilter,
 // Periodic turbulence and irregular bubble boundaries. Bake once per process
 // so white water on the crests and on the propeller wash shares a texture.
 let tile;
-const N=512;
-function generate() {
+function generate(N) {
   let seed=970388;
   const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
   const bytes=new Uint8ClampedArray(N*N*4);
@@ -47,12 +46,12 @@ function generate() {
     bytes[i]=137+258*a;
     bytes[i+1]=255*Math.max(bubbles(s,t,32),.62*bubbles(s+.1,t,64));
     bytes[i+2]=137+258*b;
-    bytes[i+3]=lenses[(x&255)+256*(y&255)];
+    bytes[i+3]=lenses[(Math.floor(u*512)&255)+256*(Math.floor(v*512)&255)];
   }
   return new Uint8Array(bytes.buffer);
 }
-export function foamTexture(){
-  const tex=new DataTexture(tile??=generate(),N,N);
+export function foamTexture(N=512){
+  const tex=new DataTexture(N===512?(tile??=generate(N)):generate(N),N,N);
   tex.wrapS=tex.wrapT=RepeatWrapping;
   tex.minFilter=LinearMipmapLinearFilter;
   tex.magFilter=LinearFilter;
@@ -63,6 +62,9 @@ export function foamTexture(){
 
 // Hold remnants in material space after a crest has passed. Both layers
 // decay with elapsed simulation time, independent of the display rate.
+export function foamRetention(dt,life=.75){
+  return dt>0&&dt<Math.max(3,life*8)?Math.exp(-dt/life):0;
+}
 export class CrestHistory {
   constructor(size=128) {
     // Only the two large cascades contribute to foam. At 4096² the
@@ -76,22 +78,27 @@ export class CrestHistory {
     this.mask.magFilter=LinearFilter;this.mask.minFilter=LinearMipmapLinearFilter;
     this.mask.generateMipmaps=true;
   }
-  update(spectral,time) {
+  update(spectral,time,{crestLife,crestThreshold=1}={}) {
     if(spectral.ready===false)return;
     if(spectral.background)time=spectral.time;
     if(this.last===time)return;
     const dt=time-this.last;
     this.last=time;
-    const retain=dt>0&&dt<3 ? Math.exp(-dt*1.35):0;
+    const retain=foamRetention(dt,crestLife),bias=(crestThreshold-1)*35;
     const a=spectral.large.image.data,b=spectral.medium.image.data;
     const out=this.mask.image.data,history=this.values;
     const range=this.range,step=this.channels;
-    for(let i=3,k=0,j=0;i<a.length;i+=4,k+=2,j+=step) {
-      // Compression lives in the alpha channel, centred on 128.
-      const large=Math.max(history[k]/range*retain,Math.min(1,(a[i]-167)/27));
-      const small=Math.max(history[k+1]/range*retain*retain,Math.min(1,(b[i]-172)/28));
-      history[k]=large*range;history[k+1]=small*range;
-      out[j]=255*large;out[j+1]=255*small;
+    const n=this.mask.image.width,na=spectral.large.image.width??n,nb=spectral.medium.image.width??n;
+    for(let y=0,k=0,j=0;y<n;y++){
+      const ra=Math.floor(y*na/n)*na,rb=Math.floor(y*nb/n)*nb;
+      for(let x=0;x<n;x++,k+=2,j+=step){
+        const ia=(ra+Math.floor(x*na/n))*4+3,ib=(rb+Math.floor(x*nb/n))*4+3;
+        // Compression lives in the alpha channel, centred on 128.
+        const large=Math.max(history[k]/range*retain,Math.min(1,(a[ia]-167-bias)/27));
+        const small=Math.max(history[k+1]/range*retain*retain,Math.min(1,(b[ib]-172-bias)/28));
+        history[k]=large*range;history[k+1]=small*range;
+        out[j]=255*large;out[j+1]=255*small;
+      }
     }
     this.mask.needsUpdate=true;
   }

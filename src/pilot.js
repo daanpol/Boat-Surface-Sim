@@ -1,3 +1,4 @@
+import {raceCamera} from './race-cameras.js';
 import {canard} from './foils.js';
 import {helmEye} from './neck.js';
 import {Vector3, Quaternion, MathUtils} from 'three';
@@ -5,8 +6,8 @@ const {clamp,lerp,degToRad}=MathUtils;
 
 const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const dead=a=>Math.abs(a)<.14 ? 0 : (Math.abs(a)-.14)*Math.sign(a)/.86;
-export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view','Stern view'];
-const bindings={Digit1:'helm',Space:'pause',KeyC:'camera',KeyG:'flyby',KeyV:'xray',KeyR:'reset',Period:'step',KeyB:'bucket',KeyH:'hud',KeyF:'full',KeyT:'hold',Slash:'help',Escape:'escape',KeyN:'neutral'};
+export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view','Stern view','Eye-level flyby','Helicopter'];
+const bindings={Digit1:'helm',Digit2:'eyePass',Digit3:'helicopter',Space:'pause',KeyC:'camera',KeyG:'flyby',KeyV:'xray',KeyR:'reset',Period:'step',KeyB:'bucket',KeyH:'hud',KeyF:'full',KeyT:'hold',Slash:'help',Escape:'escape',KeyN:'neutral'};
 const controlKeys=new Set('KeyY KeyU KeyP KeyW KeyS KeyA KeyD KeyQ KeyE KeyZ KeyX ArrowLeft ArrowRight ArrowDown ArrowUp Equal Minus ShiftLeft PageUp PageDown'.split(' '));
 const panKeys=new Set(['KeyI','KeyJ','KeyK','KeyL']);
 export class Pilot{
@@ -63,12 +64,13 @@ export class Pilot{
   clear(){this.idle();this.setFlap(0);this.input.trim=this.input.bucket=0;this.snap=true;this.shot=null}
   view(mode){
     this.mode=mode; this.yaw=mode===0?1.06:mode===4?Math.PI/2:mode===7?.98:mode===8?Math.PI-.52:mode===9?1.36:0;
-    this.pitch=[.134,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.009][mode];
+    this.pitch=[.134,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.009,0,0][mode];
     this.distance=1; this.returnAt=0; this.snap=true;this.offset=0;this.shot=null;
     this.panX=this.panY=this.panZ=0;
   }
   orbit(dx,dy){
     if(this.mode===3){this.yaw=clamp(this.yaw+dx,-2.6,2.6);this.pitch=clamp(this.pitch-dy,-.7,.8);return}
+    if(this.mode===11){this.yaw=wrap(this.yaw+dx);this.pitch=clamp(this.pitch+dy,-.26,.89);return}
     if(this.mode===8||this.mode===9){this.yaw=wrap(this.yaw+dx);this.pitch=clamp(this.pitch+dy,-.12,1.49);return}
     if(this.mode!==0&&this.mode!==1&&this.mode!==7)return;
     this.yaw=wrap(this.yaw+dx);
@@ -181,7 +183,7 @@ export class Pilot{
       const side=tripod?Math.max(width,1.17*speed):width;
       const lead=Math.max(1.34*side,2.95*L,5.75*(tripod?speed:Math.min(L,.74*speed)));
       const height=Math.max(.35,[.245,.36,.78,.14][slot]*L,
-        plant?Math.max(1.2*(sea?.conditions?.wave??0),side*(slot===2?.46:.18)):0);
+        plant?Math.max(1.2*(sea?.state?.wave??sea?.conditions?.wave??0),side*(slot===2?.46:.18)):0);
       const position=new Vector3(focus.x-sign*side*course.z,height,focus.z+sign*side*course.x);
       position.addScaledVector(course,lead);
       const reach=Math.hypot(1.26*lead,side)+.35*L;
@@ -262,7 +264,8 @@ export class Pilot{
     const tracking=mode===4&&body.foils&&Math.hypot(body.v.x,body.v.z)>5;
     const bearing=this.yaw+(tracking?Math.atan2(-body.v.x,-body.v.z):mode===1?this.trail:theta);
     let fov=mode===3?clamp(72*this.distance,32,93):mode===4||mode===5?25:mode===7?44:38;
-    const available=Math.max(.4,1-panelWidth/camera.viewportWidth);
+    this.offset=panelWidth*.50+(camera.viewportWidth<630&&!panelWidth?20:0);
+    const available=Math.max(.4,1-(mode===11?2*this.offset:panelWidth)/camera.viewportWidth);
     const aspect=camera.aspect*available;
     // At the original running trim the first trough sat below the bottom
     // of the Chase and Fixed follow frames. Pull back and aim aft as the
@@ -291,6 +294,8 @@ export class Pilot{
     if(mode===5&&wakeMap)focus.addScaledVector(forward,-.76*L*clamp((this.distance-1)/1.6,0,1));
     if(mode===6){
       fov=this.flyby(camera,body,boat,aspect,sea,dt);
+    }else if(mode===10||mode===11){
+      fov=raceCamera(this,camera,group,body,boat,aspect,sea,dt);
     }else if(mode===9){
       // Frame the transom and the first hull length of the jet trajectory.
       // Keep the eye low enough to silhouette the jet against the sky,
@@ -334,7 +339,6 @@ export class Pilot{
       }
       camera.position.copy(here);camera.up.set(0,1,0);camera.lookAt(focus);
     }
-    this.offset=panelWidth*.50+(camera.viewportWidth<630&&!panelWidth?20:0);
     camera.fov=fov;camera.near=Math.max(.006,Math.min(.10,L*.003));
     const w=camera.viewportWidth,h=camera.viewportHeight;
     camera.setViewOffset(w,h,-this.offset,-(mode===0?.024:0)*h,w,h);

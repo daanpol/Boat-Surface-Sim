@@ -109,8 +109,11 @@ void main(){
     if(quality==2)tau+=1.02*density(p+1.57*keyDir);
     #include <cloudlab_multiple>
     float openSky=exp(-.42*tau);
-    vec3 light=direct*(.74*min(phase,4.2)*exp(-tau)+.70*multiple)
-      +ambient*(.09+.84*openSky);
+    // A dense curtain admits less direct sun than its fraying edge.
+    // In the shadow of the jet, blue skylight fills the lower wash.
+    vec3 fill=mix(vec3(.29,.49,.79),vec3(1.),openSky);
+    vec3 light=direct*(.74*min(phase,4.2)*exp(-tau)+.70*multiple*(.39+.61*openSky))
+      +ambient*fill*(.09+.84*openSky);
     float w=T*(1.-exp(-local*ds));
     // A ray may end in distant cloud or on a nearby hull. Only the
     // short camera-to-plume path attenuates this sample. Keep internal

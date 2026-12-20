@@ -11,9 +11,51 @@ const meshes={
 };
 export const waterTriangleCounts=Object.keys(meshes).map(Number);
 
+// Zero inherits the active profile, parent spectrum, or device default.
+const fft=[128,256,512,1024,2048,4096];
+const mask=[128,256,384,512,640,768,896,1024,1536,2048];
+const view=[384,512,640,768,896,1024,1280,1536,1920,2048,2560,3072,3840];
+export const internalMaps={
+  swellResolution:['Swell FFT · 41 m',fft],
+  windResolution:['Wind FFT · 8.3 m',fft],
+  capillaryResolution:['Ripple FFT · 1.57 m',fft],
+  detailResolution:['Flat water normals',[128,256,512,1024]],
+  crestResolution:['FFT foam history',fft],
+  crestTrailResolution:['Gerstner foam history',[128,160,256,384,512,768,1024]],
+  foamResolution:['Foam texture',[128,256,512,1024]],
+  cutoutResolution:['Hull cutout',mask],
+  trailResolution:['Wake foam',mask],
+  falloutResolution:['Settled spray rows',[128,192,256,352,512,704,1024]],
+  reflectionWidth:['Reflection width',view],
+  refractionWidth:['Refraction width',view]
+};
+export const mapDefaults=Object.fromEntries(Object.keys(internalMaps).map(key=>[key,0]));
+export function checkMapSizes(s){
+  for(const [key,[,choices]] of Object.entries(internalMaps)){
+    if(s[key]!==0&&!choices.includes(s[key]))throw new RangeError('Invalid water map size · '+key);
+  }
+}
+
+export function mapSizes(s,p,hardware){
+  checkMapSizes(s);
+  const trail=s.trailResolution||p.trail;
+  const bands=[s.swellResolution||p.spectrum,s.windResolution||p.spectrum,s.capillaryResolution||p.spectrum];
+  return {
+    swellResolution:bands[0],windResolution:bands[1],capillaryResolution:bands[2],
+    crestResolution:s.crestResolution||Math.max(bands[0],bands[1]),
+    detailResolution:s.detailResolution||256,foamResolution:s.foamResolution||512,
+    crestTrailResolution:s.crestTrailResolution||(hardware?384:160),
+    trailResolution:trail,falloutResolution:s.falloutResolution||Math.min(trail,352),
+    cutoutResolution:s.cutoutResolution||p.cutout,
+    reflectionWidth:s.reflectionWidth||p.reflection[hardware?0:1],
+    refractionWidth:s.refractionWidth||p.refraction[hardware?0:1]
+  };
+}
+
 // New trials pin the three wind bands at 128² independently of optical
 // quality. A saved or selected zero still means the preset's Auto size.
 export const resolutionDefaults={
+  ...mapDefaults,
   waterResolution:'high',waterTriangles:0,spectralResolution:128,wakeResolution:256,wakeSpacing:0
 };
 

@@ -66,11 +66,13 @@ try{
     await press(flyby);
     assert.equal(await selected.textContent(),'Flyby',size);
     await press(camera);
-    assert.equal(await menu.locator('button').count(),10,size);
+    assert.equal(await menu.locator('button').count(),12,size);
     await check(menu.getByRole('button',{name:'Flyby',exact:true}),/^Flyby$/,'Flyby menu item',size);
     const bow=menu.getByRole('button',{name:'Bow view',exact:true});
     await check(bow,/^Bow view$/,'Bow view menu item',size);
     await check(menu.getByRole('button',{name:'Stern view',exact:true}),/^Stern view$/,'Stern view menu item',size);
+    await check(menu.getByRole('button',{name:'Eye-level flyby',exact:true}),/^Eye-level flyby$/,'Eye-level flyby',size);
+    await check(menu.getByRole('button',{name:'Helicopter',exact:true}),/^Helicopter$/,'Helicopter',size);
     await press(bow);
     assert.equal(await selected.textContent(),'Bow view',size);
     await press(camera);

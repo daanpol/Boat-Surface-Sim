@@ -1,4 +1,5 @@
-import {Breakers} from './breakers.js';
+import {WaveClock} from './wave-clock.js';
+import {waveDefaults,waveLayers,layerKeys,seaState,resolutions} from './wave-settings.js';
 import {offshoreGLSL} from './offshore.js';
 import {oceanPatch} from './water-mesh.js';
 import {crestGLSL,localCrestGLSL,fitCrests} from './crest-shape.js';
@@ -15,11 +16,12 @@ import * as THREE from 'three';
 import {SpectralDetail} from './spectral.js';
 import {GPUWaterMaps,graphicsDevice} from './gpu-water.js';
 import {foamTexture,CrestHistory} from './foam.js';
+import {CrestTrails} from './crest-trails.js';
 import {HullWaves} from './interaction.js';
 import {WaterCutout} from './cutout.js';
 import {waterFragment} from './water-light.js';
 import {spectralDomain,gridShader} from './sea-distance.js';
-import {resolutionDefaults,waterProfile} from './water-resolution.js';
+import {resolutionDefaults,waterProfile,mapDefaults,mapSizes} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 
 const TAU = Math.PI * 2;
@@ -69,7 +71,52 @@ const LONG_BINS=[
   [1.046,32,.747,.83], [1.138,21,.362,.49]
 ];
 const LONG_VARIANCE=LONG_BINS.reduce((v,b)=>v+.5*b[3]**2,0);
-const MAX_WAVES=BINS.length+LONG_BINS.length;
+const MAX_WAVES=3*(Math.max(...resolutions)+LONG_BINS.length);
+
+// Sample the same envelope at every resolution. At 16 lines the original
+// frequencies, bearings and phases are reproduced exactly.
+function makeSpectrum(profile,prior){
+  const n=profile.waveResolution,fan=clamp(profile.spread,0,2);
+  const spread=fan*(.58+.69*clamp(profile.wind/15,0,1));
+  const tilt=(profile.choppiness-.5)*3.4,period=Math.max(.4,profile.period);
+  const stretch=Math.sqrt(profile.waveScale),lines=[];
+  let variance=0;
+  function line(ratio,offset,phase,weight,long=false){
+    const index=lines.length,id=profile.i*32+index;
+    const natural=TAU/(stretch*(long?1.52*period+2.6:period))*ratio;
+    const k=natural*natural/G;
+    // Keep the wavelength independent of the playback time scale.
+    let omega=natural*profile.waveSpeed;
+    if(profile.waveLoop>0 && omega>0){
+      const step=TAU/profile.waveLoop;
+      omega=step*Math.max(1,Math.round(omega/step));
+    }
+    const turn=(index*.61803398875+.5)%1<profile.opposition?180:0;
+    const bearing=(profile.direction+turn+offset*(long?fan:spread))*Math.PI/180;
+    const dx=Math.sin(bearing),dz=-Math.cos(bearing);
+    const seed=profile.waveSeed?Math.sin((profile.waveSeed+index*17)*12.9898)*43758.5453%1:0;
+    const initial=(phase+seed)*TAU-omega*profile.waveOffset;
+    const a=weight*Math.exp(-.5*(profile.shortest*k/TAU)**2);
+    variance+=.5*a*a;
+    lines.push({id,layer:profile.i,depth:profile.waveDepth||Infinity,steepness:profile.steepness,
+      a,natural,omega,initial,k,dx,dz,kx:k*dx,kz:k*dz,shift:prior.get(id)?.shift??0});
+  }
+  for(let i=0;i<n;i++){
+    const t=clamp((i+.5)*BINS.length/n-.5,0,BINS.length-1);
+    const j=Math.floor(t),b=BINS[j],next=BINS[Math.min(j+1,BINS.length-1)];
+    const [ratio,offset,phase,weight]=b.map((v,k)=>lerp(v,next[k],t-j));
+    const tail=ratio<1.3?1:clamp(.6+profile.wind*.08,.6,1.8);
+    line(ratio,offset,phase,weight*tail*Math.exp(tilt*smoothstep(ratio,1.02,2.95)));
+  }
+  if(profile.swell>0){
+    const gain=.65*profile.swell*Math.sqrt(variance/LONG_VARIANCE);
+    for(const [r,b,p,w] of LONG_BINS)line(r,b,p,w*gain,true);
+  }
+  const scale=profile.wave/(4*Math.sqrt(Math.max(variance,1e-30)));
+  for(const c of lines)c.deepA=c.a*scale;
+  return lines;
+}
+
 
 // Keep the dense centre on the boat. For an offset, low camera place a
 // second focus just inside the visible water in front of the lens. Fade
@@ -92,8 +139,8 @@ function focusGrid(u,origin,eye) {
 
 // Periodic, band-limited normal detail. These are short capillary ripples
 // for shading only. Store both slope channels and a noise channel in one tile.
-function surfaceTexture() {
-  const n=256, count=n*n, data=new Uint8Array(count*4);
+function surfaceTexture(n=256) {
+  const count=n*n, data=new Uint8Array(count*4);
   const c=new Float32Array(n), sx=new Float32Array(count), sz=new Float32Array(count);
   for(let i=0; i<n; i++) c[i]=Math.cos(TAU*i/n);
   let seed=710139;
@@ -107,7 +154,7 @@ function surfaceTexture() {
     for(let z=0,j=0; z<n; z++) {
       let phase=offset+dz*z;
       for(let x=0; x<n; x++,j++,phase+=dx) {
-        const h=c[phase&255];
+        const h=c[phase&(n-1)];
         sx[j]+=ax*h; sz[j]+=az*h;
       }
     }
@@ -198,9 +245,13 @@ void main() {
     }
     // Half-angle of the solar disc is about 0.27 degrees.
     float edge=max(.000001, .6*fwidth(sunDot));
-    c+=solarBeam*(46.*smoothstep(.999989-edge,.999989+edge,sunDot)+.34*pow(sunDot,2200.));
+    vec3 disc=solarBeam*(46.*smoothstep(.999989-edge,.999989+edge,sunDot)+.34*pow(sunDot,2200.));
+    bool eagle=eagleDome&&hasClouds&&!clearSky;
+    if(!eagle)c+=disc;
     if(hasClouds && !clearSky) {
-      c=withClouds(c,ray,.0);
+      float visible;
+      c=traceClouds(c,ray,.0,visible);
+      if(eagle)c+=disc*visible;
     } else if (!clearSky && ray.y>.001) {
       vec2 uv=ray.xz*(2.5/(.065+ray.y))-time*windDir*wind*.0017;
       float f=cloudBank(uv);
@@ -217,7 +268,7 @@ void main() {
 }
 `;
 
-const oceanVertex = /* glsl */`
+const oceanVertex = waveworks=> /* glsl */`
 #include <common>
 #ifdef KEEL_WATER_SHADOWS
 #include <shadowmap_pars_vertex>
@@ -248,11 +299,12 @@ varying vec2 materialXZ;
 varying vec4 resolvedSwell;
 varying float swellGain;
 varying float waterSpeed;
+varying vec2 foamVelocity;
 varying float compression;
+uniform sampler2D trailMap;
+uniform vec3 trailWindow;
+varying float swellTrail;
 varying vec3 hullWave;
-uniform sampler2D breakerFoamMap;
-uniform vec4 breakerFoamRect;
-varying vec2 breakerFilm;
 uniform sampler2D hostMap;
 uniform vec4 hostRect;
 uniform vec4 responseRect;
@@ -261,6 +313,7 @@ uniform sampler2D responseMap;
 varying vec3 world, waveN;
 varying vec4 reprojection, cameraClip;
 uniform mat4 mirrorVP;
+${waveworks?.shader??''}
 ${gridShader}
 ${crestGLSL}
 ${localCrestGLSL}
@@ -268,25 +321,28 @@ ${offshoreGLSL}
 void main() {
   vec2 p=waterGrid(position,meshPitch)+modelMatrix[3].xz;
   materialXZ=p;
+  swellTrail=0.;
+  if(trailWindow.z>0.){
+    vec2 uv=(p-trailWindow.xy)*trailWindow.z;
+    float r=max(abs(uv.x),abs(uv.y));
+    if(r<.5)swellTrail=textureLod(trailMap,uv+.5,0.).r*(1.-smoothstep(.38,.5,r));
+  }
   float range=min(length(p-hullZone.xy),length(p-cloudEye.xz));
   vec4 shape=crestAt(range);
   vec4 selfTerms=vec4(0.);
   float eta=0.;
   waterSpeed=0.;
+  foamVelocity=vec2(0.);
   vec2 slope=vec2(0.), offset=vec2(0.);
   vec3 jac=vec3(1.,0.,1.);
-  // Evaluate the lowest frequencies first. The four optional long waves
-  // follow the local sea in storage. Both groups are sorted by frequency,
-  // so we can stop once a whole band lies beyond the mesh cutoff.
+  // Each layer has its own frequency range, including optional long swell.
   float filterPitch=max(0.,meshPitch-.16);
-  for(int j=0; j<${MAX_WAVES}; j++) {
-    if(j>=waveCount)break;
-    int i=j+${BINS.length};
-    if(i>=waveCount)i-=waveCount;
+  for(int i=0; i<${MAX_WAVES}; i++) {
+    if(i>=waveCount)break;
     vec4 k=harmonics[i];
     float freq=length(k.xy);
     float span=freq*filterPitch;
-    if(span>=2.7)break;
+    if(span>=2.7)continue;
     if(k.z==0.)continue;
     float theta=dot(p,k.xy)+k.w;
     float amplitude=k.z*(1.-smoothstep(.72,2.7,span));
@@ -300,6 +356,7 @@ void main() {
     waterSpeed+=line.w;
     float q=chop*orbital[i].x;
     offset-=d*(q*profile.z);
+    foamVelocity+=d*(q*profile.w*orbital[i].y);
     jac-=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(q*profile.w);
   }
   vec4 localSea=concentrate(vec4(eta,slope,waterSpeed),selfTerms,shape.zw);
@@ -310,6 +367,9 @@ void main() {
   p+=offset;
   // Transform dη/dq through the inverse horizontal Gerstner Jacobian.
   slope=mat2(jac.z,-jac.y,-jac.y,jac.x)*slope/(jac.x*jac.z-jac.y*jac.y);
+  #ifdef KEEL_WAVEWORKS
+    wwSurface(p,max(0.,meshPitch-.16),eta,slope,compression,waterSpeed);
+  #endif
   // The representative spectrum can reach a shallower shoal or dry beach.
   // Sample the bed at the displaced position, as in the inverse query.
   float depth=shallows>0.?max(0.,-bedY(p)):1.e6;
@@ -357,7 +417,9 @@ void main() {
     float texels=float(textureSize(swellMap,0).x);
     vec2 origin=vec2(.5*(1./texels-1./128.));
     float a=textureLod(swellMap,w/41.+origin,max(0.,log2(meshPitch*texels/41.))).b-128./255.;
-    float b=meshPitch<.42?textureLod(windMap,w/8.3+origin,max(0.,log2(meshPitch*texels/8.3))).b-128./255.:0.;
+    float windSize=float(textureSize(windMap,0).x);
+    vec2 windOrigin=vec2(.5*(1./windSize-1./128.));
+    float b=meshPitch<.42?textureLod(windMap,w/8.3+windOrigin,max(0.,log2(meshPitch*windSize/8.3))).b-128./255.:0.;
     float power=windFocus(range,eta,waveHeight);
     a=windCrest(a,power*(1.-smoothstep(.35,1.5,meshPitch))).x;
     b=windCrest(b,power*(1.-smoothstep(.08,.38,meshPitch))).x;
@@ -404,12 +466,6 @@ void main() {
   #endif
   // The fragment sampler budget is full. Sample the metre-scale impact
   // envelope at displaced positions and resolve bubbles in the fragment.
-  breakerFilm=vec2(0.);
-  if(breakerFoamRect.z>0. && !inspectMode && hostRect.z==0.){
-    vec2 uv=(p-breakerFoamRect.xy)*breakerFoamRect.z;
-    float r=max(abs(uv.x),abs(uv.y));
-    if(r<.5)breakerFilm=textureLod(breakerFoamMap,uv+.5,0.).rg*(1.-smoothstep(.42,.5,r));
-  }
   waveN=normalize(vec3(-slope.x,1.,-slope.y));
   vec4 worldPosition=vec4(world,1.);
   #ifdef KEEL_WATER_SHADOWS
@@ -443,13 +499,15 @@ function bilinear(g,x,z,data) {
 }
 
 export class Ocean {
-  constructor(scene,format={type:THREE.UnsignedByteType,filter:THREE.LinearFilter},renderer=null) {
+  constructor(scene,format={type:THREE.UnsignedByteType,filter:THREE.LinearFilter},renderer=null,waveworks=null) {
+    this.waveworks=waveworks;
+    this.waveClock=new WaveClock();
     this.device=graphicsDevice(renderer);
     this.mapRenderer=this.device.hardware&&renderer.extensions.has('EXT_color_buffer_float')?renderer:null;
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={...resolutionDefaults,swell:0,crestShape:0,breaking:1,normalIntensity:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
+    this.conditions={...resolutionDefaults,swell:0,crestShape:0,...waveDefaults,normalIntensity:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
       ...opticsDefaults,foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
@@ -476,10 +534,11 @@ export class Ocean {
     }
     const {waterResolution,waterTriangles,spectralResolution}=this.conditions;
     this.profile=waterProfile(waterResolution,waterTriangles,spectralResolution);
+    this.sizes=mapSizes(this.conditions,this.profile,this.device.hardware);
     this.interaction=new HullWaves(this.conditions.wakeResolution);
-    this.cutout=new WaterCutout(this.profile.cutout);
-    this.spectral=this._makeSpectrum(this.profile.spectrum);
-    this.crests=this.spectral.crests??new CrestHistory(this.profile.spectrum);
+    this.cutout=new WaterCutout(this.sizes.cutoutResolution);
+    this.spectral=this._makeSpectrum(this.sizes);
+    this.crests=this.spectral.crests??new CrestHistory(this.sizes.crestResolution);
     this.level={};
     const U=value=>({value});
     this.uniforms={
@@ -487,16 +546,19 @@ export class Ocean {
       sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),
+      foamShutter:U(0),normalFlow:U(new THREE.Vector4()),trailFoam:U(new THREE.Vector3()),
+      trailMap:U(null),trailWindow:U(new THREE.Vector3()),
       causticGain:U(1),crossRipples:U(1),normalIntensity:U(1),shoreFoam:U(1),peakPeriod:U(4.7),crestBias:U(0),nearCrest:U(new THREE.Vector4()),swellDir:U(new THREE.Vector2()),
-      inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture()),
+      inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture(this.sizes.detailResolution)),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
       orbital:U(this.orbital),waveCount:U(0),localHs:U(0),islandsOn:U(false),
-      hasClouds:U(false), cloudLayer:U(null), clearSky:U(false),
+      eagleDome:U(false),eagleOrigin:U(new THREE.Vector4()),hasClouds:U(false), cloudLayer:U(null), clearSky:U(false),
       cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),cloudEye:U(new THREE.Vector3()),
       swellMap:U(this.spectral.large),windMap:U(this.spectral.medium),capillaryMap:U(this.spectral.fine),
-      foamMap:U(foamTexture()),crestMap:U(this.crests.mask),spectrumGain:U(new THREE.Vector3()),microGain:U(0),waterAnisotropy:U(1),waveReach:U(1),shallows:U(0),
+      foamMap:U(foamTexture(this.sizes.foamResolution)),crestMap:U(this.crests.mask),spectrumGain:U(new THREE.Vector3()),microGain:U(0),waterAnisotropy:U(1),waveReach:U(1),shallows:U(0),
       bankMap:U(null),lensActivity:U(0),bankDepth:U(0),extinction:U(new THREE.Vector3()),waterIOR:U(0),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),attenuation:U(new THREE.Vector3()),
+      waveTopTint:U(new THREE.Color()),waveTopThreshold:U(.27),
       foamScale:U(new THREE.Vector3(1,1,1)),capStrength:U(1),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
       pitchLaw:U(null),gridFocus:U(new THREE.Vector4()),gridWeight:U(new THREE.Vector2()),maxWaveK:U(0),
       underMap:U(null),underDepth:U(null),cameraRange:U(new THREE.Vector2()),underOn:U(false),
@@ -504,10 +566,6 @@ export class Ocean {
       hullRect:U(this.cutout.rect),hullMask:U(this.cutout.texture),
       mirrorVP:U(new THREE.Matrix4()), mirrorMap:U(null), mirrorOn:U(false)
     };
-    this.breakers=new Breakers(this.uniforms);
-    this.uniforms.breakerFoamMap=U(this.breakers.foam.map);
-    this.uniforms.breakerFoamRect=U(this.breakers.foam.rect);
-    scene.add(this.breakers.mesh);
     this.sky=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.ShaderMaterial({
       name:'Marine sky', uniforms:this.uniforms,
       vertexShader:skyVertex,fragmentShader:skyFragment,
@@ -515,8 +573,9 @@ export class Ocean {
     }));
     this.sky.frustumCulled=false; this.sky.renderOrder=10;
     this.water=new THREE.Mesh(oceanPatch(this.profile),new THREE.ShaderMaterial({
-      name:'Gerstner ocean', uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),...this.uniforms},
-      vertexShader:oceanVertex,fragmentShader:oceanFragment,
+      name:waveworks?'WaveWorks 2.2 ocean':'Gerstner ocean',
+      uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),...this.uniforms,...waveworks?.uniforms},
+      vertexShader:oceanVertex(waveworks),fragmentShader:oceanFragment,
       side:THREE.DoubleSide, lights:true, toneMapped:false, forceSinglePass:true
     }));
     this.uniforms.pitchLaw.value=this.water.geometry.userData.pitchLaw;
@@ -538,35 +597,54 @@ export class Ocean {
 
   // Only rebuild resources that change size. Keep the existing water
   // material so wake history, camera state and shader hooks survive.
-  setResolution({
-    waterResolution=this.conditions.waterResolution,
-    waterTriangles=this.conditions.waterTriangles,
-    spectralResolution=this.conditions.spectralResolution,
-    wakeResolution=this.interaction.size,
-    wakeSpacing=this.interaction.spacing??0
-  }){
+  setResolution(settings){
+    const {
+      waterResolution=this.conditions.waterResolution,
+      waterTriangles=this.conditions.waterTriangles,
+      spectralResolution=this.conditions.spectralResolution,
+      wakeResolution=this.interaction.size,
+      wakeSpacing=this.interaction.spacing??0
+    }=settings;
     const profile=waterProfile(waterResolution,waterTriangles,spectralResolution);
+    const overrides={};
+    for(const key in mapDefaults)overrides[key]=settings[key]??this.conditions[key];
+    const prev=this.sizes,sizes=mapSizes(overrides,profile,this.device.hardware);
+    const changed=k=>prev[k]!==sizes[k];
     const f=this.interaction,old=this.profile,u=this.uniforms;
     // Stage new resources first. If a large allocation fails we can
     // retain the previous shader bindings and stop any new FFT worker.
-    let geometry,cutout,spectral,crests;
+    let geometry,cutout,spectral,crests,detail,foam;
     try{
       if(old.triangles!==profile.triangles)geometry=oceanPatch(profile);
-      if(old.cutout!==profile.cutout)cutout=new WaterCutout(profile.cutout);
-      if(old.spectrum!==profile.spectrum){
-        spectral=this._makeSpectrum(profile.spectrum);
-        crests=spectral.crests??new CrestHistory(profile.spectrum);
+      if(changed('cutoutResolution'))cutout=new WaterCutout(sizes.cutoutResolution);
+      if(changed('detailResolution'))detail=surfaceTexture(sizes.detailResolution);
+      if(changed('foamResolution'))foam=foamTexture(sizes.foamResolution);
+      if(['swellResolution','windResolution','capillaryResolution','crestResolution'].some(changed)){
+        spectral=this._makeSpectrum(sizes);
+        crests=spectral.crests??new CrestHistory(sizes.crestResolution);
       }
       if(wakeResolution!==f.size||wakeSpacing!==(f.spacing??0)){
         f.setSize(wakeResolution,wakeSpacing);
       }
     }catch(error){
       geometry?.dispose();cutout?.dispose();spectral?.dispose();crests?.dispose();
+      detail?.dispose();foam?.dispose();
       throw error;
     }
     // Record explicit overrides even when equal to the current preset:
     // a later change of preset must not reset an independently chosen size.
-    Object.assign(this.conditions,{waterResolution,waterTriangles,spectralResolution,wakeResolution,wakeSpacing});
+    Object.assign(this.conditions,{waterResolution,waterTriangles,spectralResolution,wakeResolution,wakeSpacing},overrides);
+    this.sizes=sizes;
+    if(detail){
+      if(u.capillaryMap.value===u.detailMap.value)u.capillaryMap.value=detail;
+      u.detailMap.value.dispose();
+      u.detailMap.value=detail;
+    }
+    if(foam){u.foamMap.value.dispose();u.foamMap.value=foam}
+    if(changed('crestTrailResolution')&&this.trails){
+      this.trails.reset();this.trails.dispose();this.trails=null;
+      u.trailMap.value=null;
+    }
     if(geometry){
       this.water.geometry.dispose();
       this.water.geometry=geometry;
@@ -589,30 +667,36 @@ export class Ocean {
       u.crestMap.value=crests.mask;
     }
     this.profile=profile;
-    if(this.target&&old.reflection!==profile.reflection)this._sizeViews();
+    if(this.target&&(old.reflection!==profile.reflection||changed('reflectionWidth')||changed('refractionWidth')))this._sizeViews();
   }
 
-  _makeSpectrum(size){
-    if(this.mapRenderer&&size<=this.mapRenderer.capabilities.maxTextureSize){
-      return new GPUWaterMaps(this.mapRenderer,size);
+  _makeSpectrum(sizes){
+    const bands=[sizes.swellResolution,sizes.windResolution,sizes.capillaryResolution];
+    if(this.mapRenderer&&Math.max(...bands,sizes.crestResolution)<=this.mapRenderer.capabilities.maxTextureSize){
+      return new GPUWaterMaps(this.mapRenderer,bands,sizes.crestResolution);
     }
-    return new SpectralDetail(size);
+    return new SpectralDetail(bands);
   }
 
   _sizeViews(){
     const i=this.hardware?0:1;
-    const w=this.profile.reflection[i],r=this.profile.refraction[i];
+    const w=this.conditions.reflectionWidth||this.profile.reflection[i],r=this.conditions.refractionWidth||this.profile.refraction[i];
     this.target.setSize(Math.ceil(w*mirrorScale),Math.ceil(w*.625*mirrorScale));
     this.underwater.setSize(r,Math.round(r*.6));
   }
 
   set(settings) {
     const s=this.conditions, u=this.uniforms;
-    const seaChanged=!this.components.length || ['wind','direction','wave','period','steepness','choppiness','spread']
+    const seaChanged=!this.state || layerKeys.filter(k=>!k.startsWith('swell'))
        .some(k=>k in settings && settings[k]!==s[k]);
-    const spectrumChanged=seaChanged||('swell' in settings&&settings.swell!==s.swell);
+    const spectrumChanged=seaChanged||['swell','swell2','swell3'].some(k=>k in settings&&settings[k]!==s[k]);
+    if(spectrumChanged||['crestLife','crestThreshold','crestShape'].some(k=>k in settings&&settings[k]!==s[k])){
+      this.crests.reset();this.trails?.reset();
+    }
     this.setResolution(settings);
     Object.assign(s,settings);
+    const state=this.state=seaState(s);
+    this.waveworks?.configure(s);
     this.weather.set(s,this.time);
     this.interaction.setEnabled(s.interaction!==false);
     u.wind.value=Math.max(s.wind,0);
@@ -629,11 +713,17 @@ export class Ocean {
     u.cloudCover.value=clamp(s.cloudCover??1,0,1.5);
     u.cloudDetail.value=s.cloudDetail??1;
     u.clearSky.value=!!s.clear||u.cloudCover.value===0;
-    u.waveHeight.value=Math.max(0,s.wave);
-    u.choppiness.value=clamp(s.choppiness,0,1);
+    u.waveHeight.value=state.wave;
+    u.choppiness.value=clamp(state.choppiness,0,1);
     const palette=waters[s.waterColor]??waters.atlantic;
     u.seaTint.value.fromArray(palette[0]);
     u.crestTint.value.fromArray(palette[1]);
+    const top=u.waveTopTint.value;
+    if(s.waveTopColor==='auto')top.fromArray(palette[1]);
+    else top.set(s.waveTopColor);
+    this.topSwatch='#'+top.getHexString();
+    top.multiplyScalar(s.waveTopGain);
+    u.waveTopThreshold.value=s.waveTopThreshold;
     u.attenuation.value.fromArray(palette[2]);
     u.waveReach.value=clamp(s.reach,0,2);
     const shallow=usesSandbanks(s), islands=shallow&&s.islands!==false;
@@ -643,7 +733,7 @@ export class Ocean {
     if(bedChanged)this.interaction.cancelWork?.();
     u.shallows.value=shallow?1:0;
     u.islandsOn.value=islands;
-    u.lensActivity.value=smoothstep(s.wave+.06*s.wind,.01,.23);
+    u.lensActivity.value=smoothstep(state.wave+.06*s.wind,.01,.23);
     u.bankDepth.value=depth;
     u.waterIOR.value=clamp(s.ior,1.30,1.40);
     u.extinction.value.fromArray(palette[3]).multiplyScalar(1/clamp(s.clarity,.25,2));
@@ -654,24 +744,26 @@ export class Ocean {
     if(u.shallows.value)u.bankMap.value??=bankTexture();
     u.capStrength.value=clamp(s.whitecaps,0,2);
     u.foamScale.value.set(clamp(s.foamOpacity,0,1),clamp(s.wakeFoam,0,2),clamp(s.hullFoam,0,2));
-    u.peakPeriod.value=s.period;
+    u.peakPeriod.value=state.period;
     // The local height, velocity and spray solvers use exactly the same
     // profile as the mesh. Preserve the original linear setting at zero.
-    const sharp=clamp(s.crestShape,0,2),base=.232+.069*clamp(s.choppiness,0,1);
+    const sharp=clamp(s.crestShape,0,2),base=.232+.069*clamp(state.choppiness,0,1);
     u.crestBias.value=base*Math.min(1,sharp)+(.46-base)*Math.max(0,sharp-1);
     u.causticGain.value=clamp(s.causticGain,0,2);
     u.crossRipples.value=clamp(s.crossRipples,0,2);
     u.normalIntensity.value=clamp(s.normalIntensity,0,2);
+    u.normalFlow.value.set(s.normalSpeed,s.normalScale,s.normalDirection*Math.PI/180,s.normalCross);
+    u.trailFoam.value.set(s.crestAmount,s.crestDrift,s.crestBreakup);
     // The FFT stops in a dead calm. Reuse its fine sampler for the
     // periodic slope tile, staying within the WebGL 2 texture budget.
-    u.capillaryMap.value=s.wave===0&&s.wind===0?u.detailMap.value:this.spectral.fine;
+    u.capillaryMap.value=state.wave===0&&s.wind===0?u.detailMap.value:this.spectral.fine;
     u.shoreFoam.value=clamp(s.shoreFoam,0,2);
     // RMS slope grows with local wind and chop. A swell on a windless
     // surface has very little capillary activity.
     const breeze=1-Math.exp(-.205*s.wind);
-    const sea=Math.sqrt(Math.min(1,s.wave/1.5));
+    const sea=Math.sqrt(Math.min(1,state.wave/1.5));
     u.microGain.value=clamp(s.microWaves,0,2)*clamp(1.37*breeze+.31*sea,0,1.18);
-    const gain=clamp(s.detail,0,1.5)*(.62+.76*s.choppiness);
+    const gain=clamp(s.detail,0,1.5)*(.62+.76*state.choppiness);
     u.spectrumGain.value.set(1.28*breeze+.43*sea,1.53*breeze+.195*sea,
       (1-Math.exp(-.30*s.wind))*.99+.09*sea).multiplyScalar(gain);
     if(u.spectrumGain.value.x===0)this.crests.reset();
@@ -685,55 +777,15 @@ export class Ocean {
       this._sunlight();
       return;
     }
-    const angle=s.direction*Math.PI/180;
+    const angle=state.direction*Math.PI/180;
     u.swellDir.value.set(Math.sin(angle),-Math.cos(angle));
-    const fan=clamp(s.spread,0,2);
-    const spread=fan*(.58+.69*clamp(s.wind/15,0,1));
-    const peak=TAU/Math.max(.4,s.period);
-    // Tilt the spectrum toward short crossing waves without rephasing the
-    // swell. The 50% setting gives the original weights. Normalization below
-    // preserves Hs, and the same amplitudes feed the CPU and vertex shader.
-    const tilt=(u.choppiness.value-.5)*3.4;
-    let variance=0;
-    const prior=this.components;
-    this.components=BINS.map(([ratio,offset,phase,weight],i)=>{
-      const omega=peak*ratio;
-      const k=omega*omega/G;
-      const bearing=angle+offset*spread*Math.PI/180;
-      const dx=Math.sin(bearing), dz=-Math.cos(bearing);
-      const shortBand=smoothstep(ratio,1.02,2.95);
-      const a=weight*(ratio<1.3?1:clamp(.6+s.wind*.08,.6,1.8))*Math.exp(tilt*shortBand);
-      variance+=a*a*.5;
-      const shift=prior[i]?.shift??0;
-      return {a,dx,dz,k,kx:k*dx,kz:k*dz,omega,initial:phase*TAU,shift};
-    });
-    // At 100% the ratio of swell RMS to local wave RMS is 0.65.
-    // Repartition the requested significant height instead of raising it.
-    const relative=.65*clamp(s.swell??0,0,2);
-    if(relative>0){
-      const longPeak=TAU/(1.52*Math.max(.4,s.period)+2.6);
-      const gain=relative*Math.sqrt(variance/LONG_VARIANCE);
-      for(const [ratio,offset,phase,weight] of LONG_BINS){
-        const omega=longPeak*ratio,k=omega*omega/G;
-        const bearing=angle+offset*fan*Math.PI/180;
-        const dx=Math.sin(bearing),dz=-Math.cos(bearing);
-        const a=gain*weight,shift=prior[this.components.length]?.shift??0;
-        this.components.push({a,dx,dz,k,kx:k*dx,kz:k*dz,omega,initial:phase*TAU,shift});
-        variance+=.5*a*a;
-      }
-    }else{
-      // Neutral entries also keep the full uniform arrays safe to inspect
-      // with the forward map, which divides by the wave number.
-      for(let i=BINS.length;i<MAX_WAVES;i++){
-        this.harmonics.set([1,0,0,0],4*i);
-        this.orbital.set([1,0],2*i);
-      }
-    }
+    const prior=new Map(this.components.map(c=>[c.id,c]));
+    this.components=waveLayers(s).filter(layer=>!this.waveworks||layer.i!==0).flatMap(layer=>makeSpectrum(layer,prior));
     u.waveCount.value=this.components.length;
-    // For independent phases Hs ~= 4 sigma. The sum of |Q k a| is bounded
-    // below one so x(q) is invertible, including when a user enters steep seas.
-    const scale=u.waveHeight.value/(4*Math.sqrt(variance));
-    for(const c of this.components)c.deepA=c.a*scale;
+    for(let i=this.components.length;i<MAX_WAVES;i++){
+      this.harmonics.set([1,0,0,0],4*i);
+      this.orbital.set([1,0],2*i);
+    }
     // Varying the swell mix changes amplitudes only. Keep the integrated
     // phase and smoothed depth while crossing a shoal, even far offshore.
     this._fitSpectrum(seaChanged||bedChanged?this._referenceDepth():this.waveDepth);
@@ -774,29 +826,32 @@ export class Ocean {
     const s=this.conditions,u=this.uniforms;
     this.waveDepth=depth;
     this.waveRevision=(this.waveRevision??0)+1;
-    this.peakWavelength=TAU/waveNumber(TAU/Math.max(.4,s.period),depth);
-    let variance=0;
+    this.peakWavelength=TAU/waveNumber(TAU/Math.max(.4,this.state.period),Math.min(depth,this.state.depth));
+    let variance=this.waveworks?(this.waveworks.height/4)**2:0;
     for(const c of this.components){
-      c.k=waveNumber(c.omega,depth);
+      const h=Math.min(depth,c.depth);
+      c.k=waveNumber(c.natural,h);
       const kx=c.k*c.dx,kz=c.k*c.dz;
       // Integrate k·dx along the boat track. Changing k without correcting
       // the origin would jump the wave phase by Δk times the world position.
       c.shift=(c.shift+(c.kx-kx)*anchorX+(c.kz-kz)*anchorZ)%TAU;
       c.kx=kx; c.kz=kz;
-      const kh=c.k*depth;
+      const kh=c.k*h;
       c.orbit=1; c.a=c.deepA;
       if(kh<20){
         // Conserve energy flux a² Cg in each incident frequency band.
         // Linear theory gives horizontal / vertical orbit ratio coth(kh).
-        const cg=.5*c.omega/c.k*(1+2*kh/Math.sinh(2*kh));
-        c.a*=Math.sqrt((.5*G/c.omega)/cg);
+        const cg=.5*c.natural/c.k*(1+2*kh/Math.sinh(2*kh));
+        c.a*=Math.sqrt((.5*G/c.natural)/cg);
         c.orbit=1/Math.tanh(kh);
       }
+      if(this.state.steepness>0)c.orbit*=c.steepness/this.state.steepness;
       variance+=.5*c.a*c.a;
     }
     const hs=4*Math.sqrt(variance);
     const limit=hs>0?Math.min(1,BREAKER*depth/hs):1;
     this.localHs=u.localHs.value=hs*limit;
+    if(this.waveworks)this.waveworks.limit=limit;
     let steepSum=0;
     this.components.forEach((c,i)=>{
       c.a*=limit; steepSum+=c.a*c.k*c.orbit;
@@ -806,10 +861,11 @@ export class Ocean {
       this.orbital[2*i]=c.orbit;
       this.orbital[2*i+1]=c.omega;
     });
-    this.chop=Math.min(clamp(s.steepness,0,1),.85/Math.max(1.e-9,steepSum));
+    this.chop=Math.min(this.state.steepness,.85/Math.max(1.e-9,steepSum));
     u.chop.value=this.chop;
     this._fitCrests();
-    u.maxWaveK.value=this.components[BINS.length-1].k;
+    // The distant fragment reconstruction only knows analytic components.
+    u.maxWaveK.value=this.waveworks?.active?0:Math.max(0,...this.components.map(c=>c.k));
     this.lastTime=NaN;
   }
 
@@ -823,7 +879,8 @@ export class Ocean {
     this.crestNorm=fit.w;
   }
 
-  setClouds(tex,deck=false) {
+  setClouds(tex,deck=false,eagle=false) {
+    this.uniforms.eagleDome.value=eagle;
     this.uniforms.cloudDeck.value=deck;
     if(tex && tex.wrapS!==THREE.RepeatWrapping) {
       tex.wrapS=THREE.RepeatWrapping;
@@ -929,13 +986,18 @@ export class Ocean {
     curvature=norm*(curvature+2*coupling*(h*curvature-gx*gx-gz*gz-hc));
     vy=norm*(vy+2*coupling*(h*vy-hv));
     h=norm*(h+coupling*(h*h-h2));
+    const wind=this.waveworks?.active?this.waveworks.crest(this.time,x,z,age):null;
+    if(wind){
+      h+=wind.h;curvature+=wind.curvature;vy+=wind.vy;
+      x+=wind.x;z+=wind.z;
+    }
     if(!flank&&(h<=0||curvature<=0))return false;
     const depth=-this.bedHeight(x,z);
     if(depth<=0)return false;
     const gain=Math.min(1,BREAKER*depth/Math.max(.000001,this.localHs));
     out.x=x;out.z=z;out.h=Math.min(h*gain,depth);
-    out.vx=vx*Q*gain;out.vz=vz*Q*gain;out.vy=vy*gain;
-    out.squeeze=(1-(jxx*jzz-jxz*jxz))*gain;
+    out.vx=(vx*Q+(wind?.vx??0))*gain;out.vz=(vz*Q+(wind?.vz??0))*gain;out.vy=vy*gain;
+    out.squeeze=(1-(jxx*jzz-jxz*jxz)*(1-(wind?.compression??0)))*gain;
     out.curvature=curvature*gain;
     if(track){
       const size=Math.hypot(wx,wz);
@@ -957,18 +1019,23 @@ export class Ocean {
       return out;
     }
     let h=0, vx=0, vy=0, vz=0;
-    if(blend<1 && this.conditions.wave>0) {
-      let qx=x,qz=z;
+    if(blend<1 && this.localHs>0) {
+      // The SDK applies the final lateral displacement. Undo it before
+      // solving the optional Gerstner overlays at the same material point.
+      const ww=this.waveworks?.active?this.waveworks:null;
+      const d=ww?.read(this.time,x,z);
+      const px=d?x-d[0]:x,pz=d?z-d[1]:z;
+      let qx=px,qz=pz;
       const Q=this.chop,C=this.components,bias=this.crestBias,scale=this.crestScale;
       const pack=this.crestPack,coupling=this.crestCoupling,norm=this.crestNorm;
       let h2=0,hv=0;
       // Keep errors in *phase* small on short, steep waves where the
       // orbital velocity changes appreciably over a millimetre.
-      const epsilon=1.e-10/Math.max(1,this.components[BINS.length-1].k**2);
+      const epsilon=1.e-10/Math.max(1,this.uniforms.maxWaveK.value**2);
       // Recover material coordinates q for the requested world point by
       // Newton iteration, using the same Jacobian as the surface shader.
       for(let it=0;it<8;it++) {
-        let rx=qx-x, rz=qz-z, jxx=1, jxz=0, jzz=1;
+        let rx=qx-px, rz=qz-pz, jxx=1, jxz=0, jzz=1;
         h=vx=vy=vz=h2=hv=0;
         for(let i=0;i<C.length;i++) {
           const c=C[i], t=(c.kx*qx+c.kz*qz+c.phase)*(8192/TAU);
@@ -999,6 +1066,10 @@ export class Ocean {
       vy=norm*(vy+2*coupling*(h*vy-hv));
       h=norm*(h+coupling*(h*h-h2));
       vx*=Q; vz*=Q;
+      if(d){
+        h+=ww.limit*d[2];
+        vx+=60*ww.limit*d[3];vz+=60*ww.limit*d[4];vy+=60*ww.limit*d[5];
+      }
       if(depth<Infinity){
         const gain=Math.min(1,BREAKER*depth/Math.max(.000001,this.localHs));
         h*=gain;vx*=gain;vy*=gain;vz*=gain;
@@ -1121,9 +1192,10 @@ export class Ocean {
     }
   }
 
-  draw(camera,boatPosition,renderer,boat) {
+  draw(camera,boatPosition,renderer,boat,visualTime=this.time) {
     if(renderer)applyWaterFilter(this,renderer);
     if(this.lastTime!==this.time) this._phase();
+    this.visualTime=visualTime;
     const p=boatPosition || camera.position;
     this.light.target.position.copy(p);
     this.light.position.copy(p).addScaledVector(this.uniforms.keyDir.value,57);
@@ -1138,16 +1210,31 @@ export class Ocean {
     u.hullZone.value.set(p.x,p.z,extent,extent+Math.max(4,extent*.72));
     focusGrid(u,this.water.position,camera?.position);
     u.eyeDepth.value=0;
+    // Keep CPU query phases at physics time. Only the displayed surface
+    // and its maps use the configurable animation clock.
+    u.time.value=visualTime;
+    this.waveworks?.draw(visualTime);
+    if(visualTime!==this.time){
+      const display=this.displayLines??=new Float32Array(this.harmonics.length);
+      display.set(this.harmonics);
+      this.components.forEach((c,i)=>{display[4*i+3]=(c.initial+c.shift-c.omega*visualTime)%TAU});
+      u.harmonics.value=display;
+    }else u.harmonics.value=this.harmonics;
+    if(renderer&&!this.conditions.xray&&!this.grid&&this.localHs>.06&&
+       this.conditions.crestAmount>0&&this.conditions.foamOpacity>0&&this.conditions.whitecaps>0){
+      this.trails??=new CrestTrails(u,this.device?.hardware,this.waveworks,this.sizes.crestTrailResolution);
+      this.trails.update(renderer,this,p);
+    }else this.trails?.reset();
     if(renderer&&!this.conditions.xray){
       const eye=camera.position;
       u.eyeDepth.value=Math.max(0,this.sample(eye.x,eye.z,this.level).h-eye.y);
       u.mirrorLevel.value=this.sample(p.x,p.z,this.level).h;
       if(u.spectrumGain.value.x>0){
-        this.spectral.update(this.time,u.waterAnisotropy.value);
+        this.spectral.update(visualTime,u.waterAnisotropy.value,this.conditions);
         // An asynchronous spectrum can span several displayed frames.
         // Advance the foam only when a complete field is available.
         if(this.spectral.gpu)u.crestMap.value=this.crests.mask;
-        else if(this.spectral.ready!==false)this.crests.update(this.spectral,this.spectral.time);
+        else if(this.spectral.ready!==false)this.crests.update(this.spectral,this.spectral.time,this.conditions);
       }
     }
     // Diffuse return from the column keeps underwater geometry readable.
@@ -1158,11 +1245,7 @@ export class Ocean {
     this.skyLight.intensity=this.skyBase+3.1*u.flash.value;
     this.light.intensity=this.directBase+1.1*u.flash.value;
     if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
-    // The overturning film belongs to the free surface. Leave it out of
-    // both secondary views just like the underlying Gerstner mesh.
-    this.breakers.mesh.visible=false;
     this._reflect(camera,renderer);
-    if(renderer&&camera?.isPerspectiveCamera)this.breakers.update(this,camera);
     u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);
     if(u.cloudShadow.value){
       this.occlusion??=new SunMask(u,this.hardware);
@@ -1179,6 +1262,7 @@ export class Ocean {
   }
 
   dispose() {
+    this.waveworks?.dispose();
     this.scene.remove(this.light,this.light.target,this.skyLight,this.sky,this.water);
     if(this.scene.environment===this.probe) this.scene.environment=null;
     this.underwater?.dispose();
@@ -1186,7 +1270,8 @@ export class Ocean {
     this.occlusion?.dispose();this.air.dispose();this.weather.dispose();
     this.interaction.dispose();this.cutout.dispose();
     this.spectral.dispose();
-    this.crests.dispose();this.breakers.dispose();
+    this.crests.dispose();
+    this.trails?.dispose();
     this.uniforms.foamMap.value.dispose();
     this.uniforms.bankMap.value?.dispose();
     this.target?.dispose(); this.light.shadow.dispose();

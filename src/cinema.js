@@ -204,11 +204,15 @@ export class Exposure {
     this.reset();
   }
   reset(){this.valid=false;this.ready=false;this.shot=null;this.scale=0}
-  measure(camera,hull,{time,delta,mode,shot,cover,submerged,paused,inspect,blur}){
+  continuous(camera,{time,delta,mode,shot,cover,submerged,paused,inspect}){
     const step=time-this.time;
-    const valid=this.ready && !paused && !inspect && this.mode===mode && this.cover===cover &&
+    return this.ready && !paused && !inspect && this.mode===mode && this.cover===cover &&
       this.submerged===submerged && this.shot===shot && step>=0 && step<.26 && delta>0 && delta<.25 &&
       Math.abs(camera.quaternion.dot(this.lastRotation))>.95;
+  }
+  measure(camera,hull,state){
+    const {time,delta,mode,shot,cover,submerged,paused,inspect,blur}=state;
+    const valid=this.continuous(camera,state),step=time-this.time;
     this.scale=0;
     this.valid=valid;
     if(valid){
@@ -296,6 +300,11 @@ export class Cinema {
   }
   end(camera){this.taa.end(camera)}
   render(renderer,sea,camera,group,state){
+    const submerged=sea.uniforms.eyeDepth.value>0;
+    const motionState={...state,submerged};
+    const shutter=this.motion.continuous(camera,motionState)?
+      .01*T.MathUtils.clamp(state.blur,0,2)*(sea.conditions.foamBlur??1):0;
+    sea.uniforms.foamShutter.value=shutter;
     const previous=renderer.getRenderTarget();
     try{
       renderer.setRenderTarget(this.target);
@@ -305,7 +314,6 @@ export class Cinema {
       this.spray?.restore();
       renderer.setRenderTarget(previous);
     }
-    const submerged=sea.uniforms.eyeDepth.value>0;
     const u=this.uniforms;
     u.sceneDepth.value=submerged?sea.column.target.depthTexture:this.target.depthTexture;
     u.airEnabled.value=!state.inspect&&!submerged;
@@ -318,7 +326,8 @@ export class Cinema {
     }
     u.dropsEnabled.value=u.airEnabled.value&&!!this.spray?.hasDrops;
     if(u.dropsEnabled.value){
-      this.spray.renderDrops(renderer,camera,u.sceneDepth.value,this.size,this.air.uniforms);
+      this.spray.renderDrops(renderer,camera,u.sceneDepth.value,this.size,this.air.uniforms,
+        this.motion.priorVP,shutter,state.delta,this.temporal?this.taa.jitterDelta:null);
       u.sprayDrops.value=this.spray.drops.texture;
     }
     u.sprayEnabled.value=u.airEnabled.value&&!!this.spray?.active;
@@ -327,7 +336,6 @@ export class Cinema {
       u.sprayVolume.value=this.spray.target.texture;
       u.spraySize.value.set(this.spray.target.width,this.spray.target.height);
     }
-    const motionState={...state,submerged};
     u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,motionState);
     const mode=this.mode;
     if(this.temporal)u.jitterDelta.value.copy(this.taa.jitterDelta);

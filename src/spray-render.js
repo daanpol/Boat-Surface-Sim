@@ -1,9 +1,10 @@
+import {seaState} from './wave-settings.js';
 import * as T from 'three';
 import {sprayAirGLSL} from './spray-air.js';
 
 // The particle layer is resolved at the same size as the scene. The
 // geometry is translucent and never changes the ocean/hull depth.
-const sprayDepthGLSL=/* glsl */`
+export const sprayDepthGLSL=/* glsl */`
 uniform sampler2D sprayDepth;
 varying float dropTransmission;
 void testDropDepth(){
@@ -11,6 +12,22 @@ void testDropDepth(){
 }
 float dropWeight(){
   return dropTransmission<0.?1.:dropTransmission;
+}`;
+
+// Apparent travel in camera-plane metres over the shutter interval.
+export const dropMotionGLSL=/* glsl */`
+uniform mat4 dropPrior;
+uniform vec4 dropExposure; // shutter seconds, camera frame fraction, TAA jitter
+vec2 dropTravel(vec3 centre,vec3 velocity,vec4 p){
+  vec4 old=dropPrior*vec4(centre,1.);
+  vec4 now=projectionMatrix*p;
+  vec3 travel=mat3(modelViewMatrix)*velocity*dropExposure.x;
+  vec2 motion=travel.xy-p.xy*(travel.z/min(-.1,p.z));
+  if(old.w>.1 && now.w>.1){
+    vec2 camera=.5*(now.xy/now.w-old.xy/old.w)+dropExposure.zw;
+    motion+=camera*dropExposure.y*(-2.*p.z)/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+  }
+  return motion;
 }`;
 
 // originSize      centre of a liquid parcel, diameter (m)
@@ -26,6 +43,7 @@ attribute vec2 opacitySeed;
   attribute vec4 release,breakup;
 #endif
 uniform float bufferHeight;
+${dropMotionGLSL}
 ${sprayAirGLSL}
 varying float dropTransmission;
 uniform bool volumeMist;
@@ -89,6 +107,17 @@ void main(){
   #ifdef FINES
     streak=min(4.5*width,speed*.006);
   #endif
+  #ifndef SPINDRIFT
+    // At race speed the resolved fans carry the white core. Shorten the
+    // individual glints and let loose droplets lose contrast in flight.
+    float racing=smoothstep(8.,23.,length(release.xyz));
+    if(mode<.5){
+      alpha*=1.-racing*(.49+.42*smoothstep(.04,.44,release.w));
+      streak*=1.-.75*racing;
+    }else if(mode>1.5){
+      alpha*=1.-.51*racing;
+    }
+  #endif
   #ifdef SPINDRIFT
     if(mode>.5){
       streak=min(6.7*width,speed*.245);
@@ -110,6 +139,19 @@ void main(){
     }
     alpha*=smoothstep(.2,1.3,-p.z);
   #endif
+  // Integrate small airborne droplets in the plane of the sensor. Camera
+  // tracking can cancel a fast droplet's ground speed or amplify it.
+  if(mode<.5 && dropExposure.x>0.){
+    vec2 motion=dropTravel(centre,velocity,p);
+    float span=length(motion);
+    if(span>.001){
+      along=motion/span;
+      across=vec2(-along.y,along.x);
+      float extent=min(20.*unitPerPx,span);
+      alpha*=min(1.,(width+streak)/(width+extent));
+      streak=extent;
+    }
+  }
   p.xy+=.5*(across*width*coord.x+along*(width+streak)*coord.y);
   float coverage=clamp(diameter/width,0.,1.);
   style=vec4(alpha*coverage,seed,mode,age);
@@ -205,7 +247,8 @@ export function makeSprayMesh(name,capacity,vessel){
   const dynamic=n=>new T.InstancedInterleavedBuffer(new Float32Array(capacity*n),n)
     .setUsage(T.DynamicDrawUsage);
   const buffer=dynamic(10),flight=vessel?dynamic(8):null;
-  const uniforms={sprayDepth:{value:null},sprayAir:{value:new T.Vector3(-1,0,1)},
+  const uniforms={dropPrior:{value:new T.Matrix4()},dropExposure:{value:new T.Vector4(0,0,0,0)},
+    sprayDepth:{value:null},sprayAir:{value:new T.Vector3(-1,0,1)},
     volumeMist:{value:false},tint:{value:new T.Vector3()},lightDir:{value:new T.Vector3(0,1,0)},
     beam:{value:new T.Vector3()},bufferHeight:{value:720}};
   function layer(copies){
@@ -365,6 +408,7 @@ export class SprayFilm{
   }
 
   advance(dt,sea,env,windX,windZ,advanceDrop){
+    const height=sea.state?.wave??seaState(env).wave;
     const rows=this.rows;
     this.clock+=dt;this.tick++;
     for(const lane of this.lanes){
@@ -379,7 +423,7 @@ export class SprayFilm{
         for(const p of row.points){
           if(!p.alpha)continue;
           advanceDrop(p,dt,windX,windZ);
-          if(p.vy<0&&p.y<p.waterY+.5*(env.wave??0)+.04){
+          if(p.vy<0&&p.y<p.waterY+.5*(height)+.04){
             sea.sample(p.x,p.z,this.water??={});
             if(p.y<=this.water.h)p.alpha=0;
           }

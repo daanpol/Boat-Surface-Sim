@@ -1,0 +1,10 @@
+CDMX Eagle by nim442
+https://github.com/nim442/cdmx-eagle/tree/94d5096d864e3847968b1efdf0bc9f74d928d27a
+
+KEEL adapts parts of src/native/shaders/convection.wgsl, insolation.wgsl
+and frame.wgsl for WebGL 2. The condensate field (convection.bin.gz),
+fine turbulence (entrainment.bin.gz) and sky probe (kloof.bin.gz) are
+from public/art in that revision.
+
+Kloofendal 38d Partly Cloudy Pure Sky by Greg Zaal and Jarod Guest.
+Poly Haven, CC0. https://polyhaven.com/a/kloofendal_38d_partly_cloudy_puresky

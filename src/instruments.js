@@ -1,3 +1,4 @@
+import {seaState} from './wave-settings.js';
 import {PilotLog} from './pilot-log.js';
 import {ratedHorsepower,bollardThrust,HP_WATTS} from './drives.js';
 import * as T from 'three';
@@ -51,7 +52,7 @@ export function propulsionTotals(drives,rho=1025){
     static_thrust_N:staticN,thrust_N:thrust,direct_force_drives:legacy};
 }
 export function readings(body,input,time,drives,env){
-  const s=body.stats;
+  const s=body.stats,state=seaState(env);
   const coupled=env.interaction!==false;
   fwd.set(0,0,-1).applyQuaternion(body.q);side.set(1,0,0).applyQuaternion(body.q);up.set(0,1,0).applyQuaternion(body.q);
   return {time_s:time,east_m:body.pos.x,north_m:-body.pos.z,cg_height_m:body.pos.y,
@@ -82,7 +83,7 @@ export function readings(body,input,time,drives,env){
     air_loads:Number(env.windage!==false),air_cd_front:env.airCdFront??.55,air_cd_aft:env.airCdAft??.6,air_cd_side:env.airCdSide??.9,
     throttle_pct:input.throttle*100,steer_pct:input.steer*100,trim_offset_deg:input.trim,bucket_override:input.bucket,
     ...propulsionTotals(drives,body.rho),
-    Hs_m:env.wave,Tp_s:env.period,choppiness_pct:100*(env.choppiness??.5),wind_mps:env.wind,bearing_deg:env.direction,local_hour:env.hour,
+    Hs_m:state.wave,Tp_s:state.period,choppiness_pct:100*state.choppiness,wind_mps:env.wind,bearing_deg:state.direction,local_hour:env.hour,
     hull_interaction:Number(coupled),bow_wave_m:coupled?(s.bowWave??0):0,wake_crest_m:coupled?(s.wakeCrest??0):0,wake_trough_m:coupled?(s.wakeTrough??0):0,
     water_depth_m:s.depth??null,under_keel_m:s.clearance??null,grounded:Number(!!s.grounded),
     ground_load_N:s.groundN??0,shallow_drag_N:s.shallowDragN??0,squat_N:s.squatN??0,
@@ -117,7 +118,7 @@ export function instruments(r,pilot,env){
   $('rose').setAttribute('transform','rotate('+(-r.heading_deg)+' 91 91)');
   $('hdg').textContent=String(Math.round(r.heading_deg)%360).padStart(3,'0')+'°';
   $('wind').textContent=env.wind.toFixed(1)+' m/s';
-  $('wave').textContent=env.wave.toFixed(2)+' m';
+  $('wave').textContent=r.Hs_m.toFixed(2)+' m';
   $('tod').textContent=hours(env.hour);
   $('clock').textContent=clock(r.time_s);
   const bed=$('groundReadout');

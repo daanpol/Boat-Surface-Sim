@@ -103,7 +103,11 @@ export class MistField {
       // Infer optical cross section from the current draw diameter and
       // fading opacity. The factors assign a fraction of each parcel to
       // unresolved mist while leaving the visible drops to the mesh.
-      const area=alpha*d*d;
+      // The dense water is now resolved in the fan pass. At race speed
+      // leave a thinner aerosol veil so it doesn't hide the blade sheets.
+      const speed2=f[k]*f[k]+f[k+1]*f[k+1]+f[k+2]*f[k+2];
+      const resolved=pool.fans?.count?MathUtils.smoothstep(speed2,9*9,24*24):0;
+      const area=alpha*d*d*(1-.63*resolved);
       const fine=.13+.35*age;
       const drift=Math.sqrt(dx*dx+dy*dy+dz*dz);
       if(mode<.5){

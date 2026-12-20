@@ -35,6 +35,7 @@ const save=async(name)=>{
 page.setDefaultTimeout(75000);
 try{
   await page.goto(process.env.KEEL_URL||new URL('../Keel.html#islands',import.meta.url).href);
+  assert.ok(await page.evaluate(()=>document.querySelector('#scene').getContext('webgl2') instanceof WebGL2RenderingContext));
   await tick();
   assert.equal(await text('#name'),'Aster 12');
   await click('[data-id="waves"]');await click('.seg button');

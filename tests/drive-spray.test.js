@@ -218,3 +218,22 @@ test('Running surface drive throws a high plume with a lower wash at its base',t
   assert.ok(height>14&&height<23);
   assert.ok(live.length<=3072);
 });
+
+test('Surface drive mist stays airborne for twenty seconds after cut-off, then clears',()=>{
+  const {items,body,run,sea,spray}=rig('arneson');
+  body.v.z=-26;
+  run(150,1);
+  const trail=spray.mist;
+  assert.ok(trail.count>10);
+  items[0].enabled=false;
+  run(1200,0,{},{wind:5,windDirection:90});
+  spray.draw(sea,720,false,1);
+  assert.equal(spray.count,0);
+  assert.ok(spray.mesh.visible&&trail.mesh.geometry.instanceCount>10);
+  assert.ok(trail.particles.slice(0,trail.count).some((p,i)=>
+    p.age>=20&&trail.buffer.array[12*i+1]>.2&&trail.buffer.array[12*i+4]>.008));
+  run(780,0);
+  spray.draw(sea,720,false,1);
+  assert.equal(trail.count,0);
+  assert.equal(spray.mesh.visible,false);
+});

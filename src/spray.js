@@ -1,5 +1,9 @@
+import {seaState} from './wave-settings.js';
 import * as T from 'three';
 import {makeSprayMesh,SprayFilm} from './spray-render.js';
+import {SprayMist} from './spray-mist.js';
+import {SpraySettling} from './spray-settling.js';
+import {SprayFans} from './spray-fans.js';
 
 const { clamp, smoothstep }=T.MathUtils;
 const g=9.80665;
@@ -39,7 +43,12 @@ function advanceDrop(d,dt,windX,windZ){
 export class SprayPool{
   constructor(scene,name,capacity,lanes=0,rows){
     Object.assign(this,makeSprayMesh(name,capacity,lanes>0));
-    if(lanes)this.film=new SprayFilm(this.mesh,lanes,rows);
+    if(lanes){
+      this.film=new SprayFilm(this.mesh,lanes,rows);
+      this.settling=new SpraySettling();
+      this.fans=new SprayFans(this.mesh,this.settling);
+      this.mist=new SprayMist(this.fans.mesh);
+    }
     scene.add(this.mesh);
     this.particles=Array.from({length:capacity},()=>({}));
     this.retired=[];
@@ -49,6 +58,9 @@ export class SprayPool{
 
   clearPool(){
     this.film?.reset();
+    this.fans?.reset();
+    this.settling?.reset();
+    this.mist?.reset();
     this.seed=0x5badbeef;
     this.count=this.credit=this.emissions=0;
     this.pulse=this.intensity=0;
@@ -80,6 +92,7 @@ export class SprayPool{
   // or a sudden change of wind. Only the parent creates re-entry foam.
   _release(d,x,y,z){
     d.sourceX=x;d.sourceY=y;d.sourceZ=z;
+    this.settling?.release(d,false);
     const fine=d.fine??={};
     fine.x=d.x;fine.y=d.y;fine.z=d.z;
     fine.vx=d.vx;fine.vy=d.vy;fine.vz=d.vz;
@@ -87,9 +100,13 @@ export class SprayPool{
   }
 
   _advance(dt,sea,env){
+    const height=sea.state?.wave??seaState(env).wave;
     const angle=(env.windDirection??env.direction??0)*Math.PI/180;
     const windX=Math.sin(angle)*(env.wind??0),windZ=-Math.cos(angle)*(env.wind??0);
+    this.mist?.advance(dt,windX,windZ);
+    this.settling?.advance(dt,sea,height,windX,windZ,advanceDrop,this.mist);
     this.film?.advance(dt,sea,env,windX,windZ,advanceDrop);
+    this.fans?.advance(dt,sea,env,windX,windZ,advanceDrop);
     const drops=this.particles;
     let live=0;
     for(let i=0;i<this.count;i++){
@@ -99,7 +116,7 @@ export class SprayPool{
       advanceDrop(d,dt,windX,windZ);
       // Retire descending drops as they hit the moving water. The sea depth
       // buffer also hides particles overtaken by a crest during ascent.
-      if(d.vy<0 && d.y<d.waterY+.5*(env.wave??0)+.04){
+      if(d.vy<0 && d.y<d.waterY+.5*(height)+.04){
         sea.sample(d.x,d.z,this.water);
         if(d.y<=this.water.h){this.onHit?.(d);continue}
       }
@@ -112,7 +129,9 @@ export class SprayPool{
 
   draw(sea,height,xray,gain=1){
     gain=clamp(gain,0,2);
-    this.mesh.visible=!xray && this.count>0 && gain>0;
+    this.mesh.visible=!xray && (this.count>0||this.fans?.count>0||this.settling?.count>0||this.mist?.count>0) && gain>0;
+    this.fans?.draw(this.mesh.visible?gain:0);
+    this.mist?.draw(this.mesh.visible?gain:0);
     this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
     if(this.fines)this.fines.geometry.instanceCount=this.mesh.geometry.instanceCount;
     this.film?.draw(this.mesh.visible?gain:0);
@@ -154,6 +173,8 @@ export class SprayPool{
   dispose(){
     this.mesh.removeFromParent();
     this.film?.dispose();
+    this.mist?.dispose();
+    this.fans?.dispose();
     this.mesh.geometry.dispose();this.mesh.material.dispose();
     if(this.fines){
       this.fines.geometry.dispose();this.fines.material.dispose();
@@ -348,7 +369,11 @@ export class BowSpray extends SprayPool{
     const load=Math.max(0,(.58*mean+.19*peak+.23*power)/weight);
     this.pulse+=(load-this.pulse)*(1-Math.exp(-dt/(.085*root)));
     this.intensity=1-Math.exp(-6.3*(.43*load+.57*this.pulse));
-    if(!wet||!this.edgeCount){this.credit=0;return}
+    if(!wet||!this.edgeCount){
+      this.credit=0;
+      if(body.aftCount&&flat>=.25)this.fans.chines(body,this.edges,0,f.x/flat,f.z/flat,scale,root,this.intensity,dt);
+      return;
+    }
 
     const severity=this.intensity;
     // Restrict total work but protect new bursts when the pool is full.
@@ -379,6 +404,7 @@ export class BowSpray extends SprayPool{
       this._launch(e,n,body.waterline,f.x/flat,f.z/flat,scale,root,strength);
     }
     this._sheet(body,front,Math.min((stats.contactLimit??0)-front,.192*boat.length),f.x/flat,f.z/flat,scale,root);
+    this.fans.chines(body,this.edges,this.edgeCount,f.x/flat,f.z/flat,scale,root,severity,dt);
   }
 
 }

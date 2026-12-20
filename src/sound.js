@@ -1,3 +1,4 @@
+import {seaState} from './wave-settings.js';
 // Offline camera-relative marine audio. The standalone file embeds field
 // recordings and combines them with generated engine and weather layers.
 import {engineProfile,engineMixer,clipDefaults} from './engine-voices.js';
@@ -350,7 +351,7 @@ export class MarineSound {
     const motion=Math.hypot(s.surge||0,1.6*(s.sway||0));
     const flow=s.wetted>0 ? unit(motion/16)**.7 : 0;
     const wind=unit((flyby?env.wind:s.apparentWind??env.wind)/24);
-    const swell=unit(env.wave/2.5);
+    const swell=unit(seaState(env).wave/2.5);
     const heave=.86+.19*Math.sin(TAU*time/Math.max(1,env.period)+.8)+.09*Math.sin(time*2.7);
     const breeze=.86+.12*Math.sin(time*1.72)+.11*Math.sin(time*.49);
     m.wind(submerged?0:(.015+.25*wind)*breeze,110+480*wind);

@@ -54,6 +54,14 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 #soundToggle{margin-left:auto;min-width:74px;padding:0 10px;height:32px}
 #colourPrecision{font:500 13px/1.5 Plex,monospace;color:var(--a)}
 #resolutionReset{font-size:11px;height:30px;padding:0 10px}
+#internalMaps{margin:12px 0 20px}
+#internalMaps summary{cursor:pointer;color:var(--a);font-weight:600;padding:6px 0}
+#internalMaps .grid2{margin-top:10px}
+#internalMaps .field{min-width:0;gap:4px}
+#internalMaps select{width:100%;min-width:0}
+.waveTopPicker{display:grid;grid-template-columns:1fr 64px 74px;align-items:center;gap:8px}
+.waveTopPicker input{border:1px solid var(--line);border-radius:5px;width:100%;height:30px;padding:2px;background:transparent;cursor:pointer}
+.waveTopPicker output{font:500 12px Plex,monospace;text-align:right;color:var(--a)}
 #resolutionSettings .field{min-width:0;gap:5px}
 #resolutionSettings .field:first-child{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:9px}
 #resolutionSettings output,#resolutionSettings p{grid-column:1/-1}
@@ -133,7 +141,7 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 #seaTrials button{padding:0 4px;white-space:normal;line-height:1.3}
 #waterOptics .grid2{grid-template-columns:1.24fr 1fr}
 #waterOptics .field{min-width:0}
-@media(max-width:385px){#waterOptics .grid2,#seaTrials,#resolutionSettings{grid-template-columns:1fr}}
+@media(max-width:385px){#waterOptics .grid2,#seaTrials,#resolutionSettings,#internalMaps .grid2{grid-template-columns:1fr}}
 .slider input:disabled{opacity:.42}
 @media(max-width:955px){#loadLine{font-size:10px}#loadLine strong{font-size:10px}}
 @media(max-height:650px){#loadLine{display:none}}
@@ -228,6 +236,12 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 #lamp.computing{background:#ffbb74;box-shadow:0 0 7px #ffbb7488}
 #skybar #scenery{color:#c4fff5;border-color:#76dfd195}
 #skybar #scenery.islandActive{color:var(--a);border-color:#64edd86b}
+#frameControls #frameRate{font:500 12px Plex,monospace;color:var(--a)}
+#frameControls #frameInputs{display:grid;grid-template-columns:minmax(0,1fr) 82px auto;align-items:center;gap:8px;margin:6px 0}
+#frameControls #frameInputs input{min-width:0;width:100%}
+#frameLimit{font:500 13px Plex,monospace;text-align:right}
+#frameControls #frameInputs span{font-size:12px}
+#frameControls p{margin:0}
 #graphicsControls{display:grid;gap:8px;margin:10px 0}
 #graphicsControls .field{display:grid;align-items:center;grid-template-columns:42% 58%;gap:0;margin:0}
 #graphicsControls .field select{min-width:0;width:100%;margin:0}
@@ -462,3 +476,16 @@ dialog:has(#fleet){width:min(856px,96vw)}
 #gauge #regime{top:calc(84% + 15px);font:600 10px/1 'Inter Variable',sans-serif;letter-spacing:.11em;color:#e3f2f5}
 @media(max-height:745px),(max-width:1100px){#gauge #regime{top:calc(84% + 13px);font-size:9px}}
 @media(max-width:690px){#gauge #regime{top:calc(84% + 10px);font-size:8px;letter-spacing:.05em}}
+#waveLibrary,.wavePanel:not([hidden]),.wavePanel details[open]{display:grid;gap:10px}
+#waveLibrary input,#waveLibrary select{min-width:0;width:100%}
+#waveName{background:#1b2936;color:inherit;border:1px solid #334455;height:36px;border-radius:6px;padding:0 10px;font:inherit}
+#waveName::placeholder{color:#aab8c5}
+#waveLibrary input[hidden],.wavePanel[hidden]{display:none}
+#waveNotice{font-size:11px;color:var(--a);overflow-wrap:anywhere}
+#waveNotice:empty{display:none}
+#layerTabs{display:grid;grid-template-columns:repeat(3,1fr);margin-top:4px}
+#layerTabs button{min-width:0;display:grid;justify-items:center;gap:4px;padding:8px 0;height:auto;font-size:12px}
+#layerTabs small{font:11px 'IBM Plex Mono',monospace;opacity:.84}
+.wavePanel details{border-block:1px solid #ffffff20;padding:9px 0}
+.wavePanel summary{cursor:pointer;font-size:13px;font-weight:600}
+.wavePanel details[open] summary{margin-bottom:10px}
