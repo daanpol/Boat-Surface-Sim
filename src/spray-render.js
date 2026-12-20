@@ -1,3 +1,4 @@
+import {flight} from './spray-motion.js';
 import {seaState} from './wave-settings.js';
 import * as T from 'three';
 import {sprayAirGLSL} from './spray-air.js';
@@ -395,7 +396,7 @@ export class SprayFilm{
     const rows=this.rows;
     if(id>=this.limit)return;
     const lane=this.lanes[id]??={head:0,count:0,history:[]};
-    const row=lane.history[lane.head]??={points:Array.from({length:columns},()=>({}))};
+    const row=lane.history[lane.head]??={points:Array.from({length:columns},flight)};
     lane.head=(lane.head+1)%rows;
     lane.count=Math.min(rows,lane.count+1);
     row.birth=this.clock;

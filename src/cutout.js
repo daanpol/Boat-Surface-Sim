@@ -21,11 +21,18 @@ export class WaterCutout {
   }
 
   reset(){
+    this.source=null;
     this.rect.set(0,0,0,0);
   }
 
   update(body,boat){
+    // The clipped outline changes when hydro evaluates the hull. The
+    // camera and visual wave clock can both advance between evaluations.
+    if(body.waterlineVersion!==undefined&&this.source===body&&this.version===body.waterlineVersion&&
+       this.length===boat?.length&&this.beam===boat?.beam)return;
     this.reset();
+    this.source=body;this.version=body.waterlineVersion;
+    this.length=boat?.length;this.beam=boat?.beam;
     const N=this.size,line=body.waterline;
     if(!line||line.length<18||line.length%6)return;
     let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;

@@ -64,8 +64,22 @@ export function getFFT(N){
             d[k]+=rx;d[k+1]+=ix;
           }
         }
+      }else{
+        // The entire first radix-4 stage has unit twiddles. Combine
+        // four adjacent rows or columns without loading the sine table.
+        for(let base=offset;base<offset+block;base+=4*stride){
+          for(let k=base;k<base+stride;k+=2){
+            const l=k+stride,m=l+stride,n=m+stride;
+            const x0=d[k]+d[l],x1=d[k]-d[l],y0=d[k+1]+d[l+1],y1=d[k+1]-d[l+1];
+            const x2=d[m]+d[n],y2=d[m+1]+d[n+1],x3=d[n+1]-d[m+1],y3=d[m]-d[n];
+            d[k]=x0+x2;d[k+1]=y0+y2;
+            d[l]=x1+x3;d[l+1]=y1+y3;
+            d[m]=x0-x2;d[m+1]=y0-y2;
+            d[n]=x1-x3;d[n+1]=y1-y3;
+          }
+        }
       }
-      for(let size=start;size<N;size*=4){
+      for(let size=start===2?2:4;size<N;size*=4){
         const step=N/(4*size),p=stride*size;
         for(let base=offset;base<offset+block;base+=4*p){
           for(let tile=base,w=0;tile<base+p;tile+=stride,w+=step){

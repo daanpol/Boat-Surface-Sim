@@ -159,16 +159,23 @@ export class Wake {
     const z0=Math.max(1,Math.ceil(pz-r)), z1=Math.min(N-2,Math.floor(pz+r));
     if(x1<x0||z1<z0)return;
     const scale=1/(r*r), data=this.field;
+    // The mask stores truncated bytes. With v <= 3*d², contributions
+    // below one byte cannot change any channel. Clip the circle by row.
+    const peak=Math.max(foam,air,crest,agitation);
+    if(peak<1)return;
+    const floor=1/Math.sqrt(3*peak);
     for(let j=z0;j<=z1;j++){
-      const row=j*N,h=1-(j-pz)*(j-pz)*scale;
-      for(let i=x0;i<=x1;i++){
+      const h=1-(j-pz)*(j-pz)*scale;
+      if(h<=floor)continue;
+      const half=r*Math.sqrt(h-floor)+1e-7;
+      const left=Math.max(x0,Math.ceil(px-half)),right=Math.min(x1,Math.floor(px+half));
+      for(let i=left,k=(j*N+left)*4;i<=right;i++,k+=4){
         const d=h-(i-px)*(i-px)*scale;
-        if(d<=0)continue;
-        const v=d*d*(3-2*d), k=(row+i)*4;
-        if(data[k]<v*foam)data[k]=v*foam;
-        if(data[k+1]<v*air)data[k+1]=v*air;
-        if(data[k+2]<v*crest)data[k+2]=v*crest;
-        if(data[k+3]<v*agitation)data[k+3]=v*agitation;
+        const v=d*d*(3-2*d);
+        data[k]=Math.max(data[k],v*foam);
+        data[k+1]=Math.max(data[k+1],v*air);
+        data[k+2]=Math.max(data[k+2],v*crest);
+        data[k+3]=Math.max(data[k+3],v*agitation);
       }
     }
   }
@@ -296,15 +303,26 @@ export class Wake {
     const rz=(Math.abs(fz)*along+Math.abs(fx)*cross)/dz;
     const x0=Math.max(1,Math.ceil(cx-rx)),x1=Math.min(N-2,Math.floor(cx+rx));
     const z0=Math.max(1,Math.ceil(cz-rz)),z1=Math.min(M-2,Math.floor(cz+rz));
+    const peak=Math.max(foam,air);
+    if(peak<1||x1<x0||z1<z0)return;
+    // Intersect each scanline with the rotated ellipse. Only the exact
+    // kernel below contributes bytes, in the original deposition order.
+    const l=1/(along*along),r=1/(cross*cross);
+    const xx=fx*fx*l+fz*fz*r;
+    const tilt=fx*fz*(r-l)/xx;
+    const zz=(fx*fx+fz*fz)**2*l*r/xx;
+    const support=1-1/Math.sqrt(3*peak)+1e-9;
     const data=this.fallout;
     for(let j=z0;j<=z1;j++){
-      const v=(j-cz)*dz;
-      for(let i=x0;i<=x1;i++){
+      const v=(j-cz)*dz,room=support-v*v*zz;
+      if(room<0)continue;
+      const mid=cx+v*tilt/dx,half=Math.sqrt(room/xx)/dx;
+      const left=Math.max(x0,Math.ceil(mid-half)),right=Math.min(x1,Math.floor(mid+half));
+      for(let i=left,k=(j*N+left)*4;i<=right;i++,k+=4){
         const u=(i-cx)*dx;
         const a=(u*fx+v*fz)/along,c=(u*fz-v*fx)/cross;
         const d=1-a*a-c*c;
-        if(d<=0)continue;
-        const w=d*d*(3-2*d),k=(j*N+i)*4;
+        const w=d*d*(3-2*d);
         // Overlapping spray leaves denser froth, bounded by full coverage.
         data[k]+=w*foam*(1-data[k]/255);
         data[k+1]+=w*air*(1-data[k+1]/255);

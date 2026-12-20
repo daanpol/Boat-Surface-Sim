@@ -546,13 +546,22 @@ export class HullWaves {
     // Fourier coefficient separates them. Rotate each gravity oscillator
     // exactly, reversing frequency indices for the second positive FFT.
     inverse(a);
-    for(let i=0;i<cells;i++){
-      const x=i&mask,z=i>>bits,u=(-x)&mask,v=(-z)&mask;
-      const k=v*N+u,j=2*(reversal[u]+N*reversal[v]);
-      const ar=a[i*2],ai=a[i*2+1];
-      const j0=mode[Math.min(z,N-z)*(half+1)+Math.min(x,N-x)],co=m[j0],s=m[j0+1],t=m[j0+2];
-      b[j]=co*ar+s*ai+t*a[k*2+1];
-      b[j+1]=co*ai-s*ar+t*a[k*2];
+    // Visit each pair together. The two coefficients have the same
+    // radius, so both rotations can share the three oscillator values.
+    for(let z=0;z<=half;z++){
+      const v=(-z)&mask,src=2*z*N,opp=2*v*N;
+      const dst=2*N*reversal[v],back=2*N*reversal[z];
+      const row=z*(half+1),last=z===v?half:N-1;
+      for(let x=0;x<=last;x++){
+        const u=(-x)&mask,i=src+2*x,k=opp+2*u;
+        const j=dst+2*reversal[u],l=back+2*reversal[x];
+        const ar=a[i],ai=a[i+1],br=a[k],bi=a[k+1];
+        const j0=mode[row+Math.min(x,N-x)],co=m[j0],s=m[j0+1],t=m[j0+2];
+        b[j]=co*ar+s*ai+t*bi;
+        b[j+1]=co*ai-s*ar+t*br;
+        b[l]=co*br+s*bi+t*ai;
+        b[l+1]=co*bi-s*br+t*ar;
+      }
     }
     inverse(b);
     let hi=0,lo=0,energy=0;
@@ -571,11 +580,13 @@ export class HullWaves {
       energy+=phi[i]*phi[i];
       hi=Math.max(hi,eta[i]);lo=Math.min(lo,eta[i]);
     }
-    const factor=.5*this.inv;
+    const factor=.5*this.inv,east=this.east,south=this.south;
+    // Only a disconnected wet mask can contain dry cells. Avoid six
+    // redundant neighbour reads on an entirely submerged patch.
+    const dry=limit&&limit===this.bed.wet;
     for(let i=N;i<cells-N;i++){
-      // Suppress normal flow across a dry neighbour.
-      this.east[i]=limit&&!(limit[i]&&limit[i-1]&&limit[i+1])?0:clamp((phi[i+1]-phi[i-1])*factor,-maxV,maxV);
-      this.south[i]=limit&&!(limit[i]&&limit[i-N]&&limit[i+N])?0:clamp((phi[i+N]-phi[i-N])*factor,-maxV,maxV);
+      east[i]=dry&&!(limit[i]&&limit[i-1]&&limit[i+1])?0:clamp((phi[i+1]-phi[i-1])*factor,-maxV,maxV);
+      south[i]=dry&&!(limit[i]&&limit[i-N]&&limit[i+N])?0:clamp((phi[i+N]-phi[i-N])*factor,-maxV,maxV);
     }
     this.pending=false;
     q.fill(0);p.fill(0);

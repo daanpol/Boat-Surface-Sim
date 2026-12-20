@@ -32,6 +32,27 @@ function dry(cut,x,z){
   return ((1-u)*((1-v)*d[a]+v*d[a+2*n])+u*((1-v)*d[a+2]+v*d[a+2*n+2]))>255*.65;
 }
 
+test('Repeated display frames share the hull cutout until the outline, dimensions or source changes',t=>{
+  const c=setup(t),body={waterline:box(-1,-2,2,4),waterlineVersion:1},boat={length:5,beam:3};
+  c.update(body,boat);
+  const version=c.texture.version;
+  assert.ok(dry(c,0,0));
+  c.update(body,boat);
+  assert.equal(c.texture.version,version);
+  body.waterline=box(9,-2,2,4);
+  body.waterlineVersion++;
+  c.update(body,boat);
+  assert.equal(c.texture.version,version+1);
+  assert.ok(dry(c,10,0));
+  c.update(body,{...boat,beam:4});
+  assert.equal(c.texture.version,version+2);
+  c.update({...body,waterline:box(-1,-2,2,4)},{...boat,beam:4});
+  assert.ok(dry(c,0,0));
+  c.reset();
+  c.update(body,boat);
+  assert.ok(dry(c,10,0));
+});
+
 test('A rotating clipped Aster pressure shell preserves independently integrated waterplane area',t=>{
   const c=setup(t),boat=makeVessel(),body=new Hydro(boat.triangles,boat);
   const wp=levelProperties(boat.triangles,body.designDraft);

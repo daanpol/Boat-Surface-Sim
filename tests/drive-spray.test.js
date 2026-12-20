@@ -23,6 +23,23 @@ function rig(...types){
   return {body,sea,items,drives,spray,run};
 }
 
+test('Spray geometry uploads follow physics and gain while display uniforms stay live',t=>{
+  const {spray,drives,body,run,sea}=rig('arneson');
+  t.after(()=>{drives.dispose();spray.dispose()});
+  body.v.z=-26;
+  assert.ok(run(48,1).length);
+  spray.draw(sea,720,false);
+  const version=spray.buffer.version;
+  spray.draw(sea,1080,false);
+  assert.equal(spray.buffer.version,version);
+  assert.equal(spray.mesh.material.uniforms.bufferHeight.value,1080);
+  spray.draw(sea,1080,false,.5);
+  assert.equal(spray.buffer.version,version+1);
+  run(1,1);
+  spray.draw(sea,1080,false,.5);
+  assert.equal(spray.buffer.version,version+2);
+});
+
 test('Nozzle and ideal disk velocities recover the applied momentum flux',()=>{
   for(const jet of [true,false])for(const u of [0,6,14]){
     const T=14120,rho=1025,A=Math.PI*(jet?.153:.194)**2,V=streamSpeed(jet,T,u,rho,1);

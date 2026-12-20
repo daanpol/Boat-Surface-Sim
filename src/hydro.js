@@ -98,6 +98,7 @@ export class Hydro {
     this._dragW = new Vector3();
     this.stats = {};
     this.waterline = [];
+    this.waterlineVersion=0;
     // Reuse clipped waterline edges for spray without querying or perturbing
     // the pressure field a second time. Indices point into this.waterline.
     this.bowContacts = [];
@@ -503,6 +504,7 @@ export class Hydro {
     s.wakeCrest=field?.stats.crest??0;
     s.wakeTrough=field?.stats.trough??0;
     s.weight=this.mass*G;
+    this.waterlineVersion++;
     this.waterline.length=0;
     this.bowCount=0;
     this.aftCount=0;

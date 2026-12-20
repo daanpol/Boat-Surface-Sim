@@ -47,8 +47,19 @@ export class SprayVolume{
     const u=this.uniforms;
     const quality=u.quality.value=['performance','high','ultra'].indexOf(mode);
     this.active=false;
-    for(const {pool,field,density,min,extent} of this.layers){
-      const active=quality>=0&&pool.mesh.visible&&field.update(pool,quality);
+    for(const layer of this.layers){
+      const {pool,field,density,min,extent}=layer;
+      let active=false;
+      if(quality>=0&&pool.mesh.visible&&pool.count){
+        // Reuse world-space density, never the projected plume. Camera,
+        // light and occlusion are evaluated on every displayed frame.
+        const version=pool.buffer.version;
+        if(!pool.flight||layer.version!==version||layer.quality!==quality){
+          layer.occupied=field.update(pool,quality);
+          layer.version=version;layer.quality=quality;
+        }
+        active=layer.occupied;
+      }
       pool.mesh.material.uniforms.volumeMist.value=active;
       if(!active){extent.value.setScalar(0);continue}
       this.active=true;

@@ -1,3 +1,4 @@
+import {fanDrop} from './spray-motion.js';
 import {MathUtils} from 'three';
 const {clamp,smoothstep}=MathUtils;
 const flights=512,patches=3072,maxLife=9;
@@ -21,7 +22,7 @@ export class SpraySettling {
     // Separate strides prevent the denser source from starving the other.
     if(fan?this.fans++%23:this.drops++%37)return;
     if(this.count>=flights)return;
-    const p=this.air[this.count++]??={};
+    const p=this.air[this.count++]??=fanDrop();
     p.x=d.x;p.y=d.y;p.z=d.z;
     p.vx=d.vx;p.vy=d.vy;p.vz=d.vz;p.drag=d.drag;
     p.life=d.life;p.age=d.age;p.seed=d.seed;

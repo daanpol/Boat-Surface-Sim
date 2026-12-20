@@ -1,3 +1,4 @@
+import {fanDrop} from './spray-motion.js';
 import * as T from 'three';
 import {sprayAirGLSL} from './spray-air.js';
 import {sprayDepthGLSL,dropMotionGLSL} from './spray-render.js';
@@ -151,7 +152,7 @@ export class SprayFans{
 
   allocate(){
     const i=this.count++;
-    return this.drops[i]??={};
+    return this.drops[i]??=fanDrop();
   }
 
   advance(dt,sea,env,windX,windZ,advanceDrop){

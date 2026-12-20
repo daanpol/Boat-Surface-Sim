@@ -1,3 +1,4 @@
+import {sprayDrop,advanceDrop} from './spray-motion.js';
 import {seaState} from './wave-settings.js';
 import * as T from 'three';
 import {makeSprayMesh,SprayFilm} from './spray-render.js';
@@ -29,17 +30,6 @@ export function splashTip(entry,deadrise,out={}){
   return out;
 }
 
-// Exact step for gravity and linear drag toward ground-frame wind.
-// Mist entrains quickly while heavy drops keep their launch speed.
-function advanceDrop(d,dt,windX,windZ){
-  const drag=1-Math.exp(-d.drag*dt),travel=drag/d.drag;
-  d.x+=d.vx*travel+windX*(dt-travel);
-  d.z+=d.vz*travel+windZ*(dt-travel);
-  d.y+=d.vy*travel-g*(dt-travel)/d.drag;
-  d.vx+=(windX-d.vx)*drag;d.vz+=(windZ-d.vz)*drag;
-  d.vy-=d.vy*drag+g*travel;
-}
-
 export class SprayPool{
   constructor(scene,name,capacity,lanes=0,rows){
     Object.assign(this,makeSprayMesh(name,capacity,lanes>0));
@@ -50,13 +40,14 @@ export class SprayPool{
       this.mist=new SprayMist(this.fans.mesh);
     }
     scene.add(this.mesh);
-    this.particles=Array.from({length:capacity},()=>({}));
+    this.particles=Array.from({length:capacity},lanes?sprayDrop:()=>({}));
     this.retired=[];
     this.water={};
     this.clearPool();
   }
 
   clearPool(){
+    this.packedGain=null;
     this.film?.reset();
     this.fans?.reset();
     this.settling?.reset();
@@ -93,13 +84,14 @@ export class SprayPool{
   _release(d,x,y,z){
     d.sourceX=x;d.sourceY=y;d.sourceZ=z;
     this.settling?.release(d,false);
-    const fine=d.fine??={};
+    const fine=d.fine;
     fine.x=d.x;fine.y=d.y;fine.z=d.z;
     fine.vx=d.vx;fine.vy=d.vy;fine.vz=d.vz;
     fine.drag=d.drag*(d.mist?1.31:1.75+.47*d.seed);
   }
 
   _advance(dt,sea,env){
+    this.packedGain=null;
     const height=sea.state?.wave??seaState(env).wave;
     const angle=(env.windDirection??env.direction??0)*Math.PI/180;
     const windX=Math.sin(angle)*(env.wind??0),windZ=-Math.cos(angle)*(env.wind??0);
@@ -130,11 +122,18 @@ export class SprayPool{
   draw(sea,height,xray,gain=1){
     gain=clamp(gain,0,2);
     this.mesh.visible=!xray && (this.count>0||this.fans?.count>0||this.settling?.count>0||this.mist?.count>0) && gain>0;
-    this.fans?.draw(this.mesh.visible?gain:0);
-    this.mist?.draw(this.mesh.visible?gain:0);
-    this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
-    if(this.fines)this.fines.geometry.instanceCount=this.mesh.geometry.instanceCount;
-    this.film?.draw(this.mesh.visible?gain:0);
+    // Several display frames can share one physical step. Only vessel
+    // spray is fixed in world space. Spindrift depends on the camera.
+    const visibleGain=this.mesh.visible?gain:0;
+    const reuse=this.flight&&this.packedGain===visibleGain&&this.packedCount===this.count;
+    if(!reuse){
+      this.fans?.draw(visibleGain);
+      this.mist?.draw(visibleGain);
+      this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
+      if(this.fines)this.fines.geometry.instanceCount=this.mesh.geometry.instanceCount;
+      this.film?.draw(visibleGain);
+      this.packedGain=visibleGain;this.packedCount=this.count;
+    }
     if(!this.mesh.visible)return;
     const uniforms=this.mesh.material.uniforms;
     const {day,dusk,overcast,keyDir,keyRGB,flash}=sea.uniforms;
@@ -144,6 +143,7 @@ export class SprayPool{
     if(keyDir)uniforms.lightDir.value.copy(keyDir.value);
     uniforms.beam.value.copy(keyRGB?.value??white).multiplyScalar(1-.90*clouds);
     uniforms.bufferHeight.value=height;
+    if(reuse)return;
     const out=this.buffer.array,extra=this.flight?.array,size=Math.sqrt(gain);
     for(let j=0,i=0;j<this.count;j++,i+=10){
       const d=this.particles[j],age=d.age/d.life;

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BoxGeometry,Scene,Vector3} from 'three';
 import {BowSpray,splashTip} from '../src/spray.js';
+import {advanceDrop,sprayDrop} from '../src/spray-motion.js';
 import {Hydro} from '../src/hydro.js';
 import {makeVessel} from '../src/vessel.js';
 import {Ocean} from '../src/ocean.js';
@@ -261,4 +262,21 @@ test('A loaded surface-piercing skid fin throws mist and drops from its own wet 
   body.stats.finArea=0;
   step();assert.equal(spray.emissions,emitted);
   spray.dispose();
+});
+
+test('Reused spray parcels follow exact drag when step size, wind and drag change',()=>{
+  const d=Object.assign(sprayDrop(),{x:2,y:3,z:-1,vx:-9,vy:12,vz:32,drag:1.75});
+  let {x,y,z,vx,vy,vz}=d;
+  for(let n=0;n<60;n++){
+    if(n===21)d.drag=4.2;
+    const h=n<34?dt:dt/2,wx=2*Math.sin(n),wz=Math.cos(n);
+    const loss=1-Math.exp(-h*d.drag),travel=loss/d.drag;
+    x+=vx*travel+wx*(h-travel);
+    z+=vz*travel+wz*(h-travel);
+    y+=vy*travel-9.80665*(h-travel)/d.drag;
+    vx+=(wx-vx)*loss;vz+=(wz-vz)*loss;
+    vy-=vy*loss+9.80665*travel;
+    advanceDrop(d,h,wx,wz);
+    assert.deepEqual([d.x,d.y,d.z,d.vx,d.vy,d.vz],[x,y,z,vx,vy,vz]);
+  }
 });

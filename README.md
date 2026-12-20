@@ -1,4 +1,4 @@
-# Keel 31 · Boat simulator
+# Keel 32 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
@@ -733,6 +733,8 @@ npm ci
 npm run build
 npm test
 ```
+
+To compare two standalone builds, set `CHROME` to a local Chromium executable and run `node tests/performance.mjs baseline.html Keel.html`. The benchmark replays identical inputs in the helicopter spray, wind sea and island scenes. It warms up each build for 60 frames, alternates run order, waits for the GPU at each batch boundary and compares the full WebGL frame byte for byte with the HUD hidden. Use `WIDTH`, `HEIGHT`, `HZ`, `ROUNDS` and `FRAMES` to change the viewport, simulated display clock and sample sizes. Timings exclude the image comparison. Real playback also depends on display sync and the frame cap.
 
 Build the cockpit demo with `npm run build -- --pilot` (Keel-29-Pilot.html). Build the hydroplane start with `npm run build -- --hydroplane`. Use `#islands` or the named **Keel-29-Islands.html** build (`npm run build -- --sandbanks`) to open in the lagoon. Build **Keel-29-Wind-Sea.html** with `npm run build -- --windsea` or append `#windsea` to the standard file for the wind sea trial. Use `#atlantic` for the open-water start. The `#classic` URL fragment adds the earlier edge filter, shadow maps, 1× filtering, 0% crest sharpness, 0% long swell, original foam and the direct-force drives for reference trials.
 

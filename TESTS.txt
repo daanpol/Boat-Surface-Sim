@@ -1,3 +1,38 @@
+Keel 32 · Rendering performance and image comparison
+
+  * npm run build
+    The standard WebGL 2 build passed all 409 tests with the native
+    reference adapter, relay and large grids enabled. The ZIP contains
+    a single verified copy of Keel.html. New checks cover spray drag,
+    geometry uploads, hull cutouts and byte-exact wake deposition.
+
+  * node tests/performance.mjs baseline.html Keel.html
+    Baseline ec39f516 (Keel 31). Headless Chrome, GeForce RTX 5090,
+    WebGL 2 via ANGLE / Direct3D 11. WIDTH=1920 HEIGHT=1080 FRAMES=60
+    ROUNDS=4 and HZ=60 or HZ=120. Each build warmed up for 60 frames.
+    The benchmark alternated build order and waited for the GPU at
+    each batch boundary. All 24 pairs of sampled RGBA images matched
+    byte for byte with the HUD hidden. No effect or resolution changes.
+
+    Mean milliseconds per frame, Keel 31 to Keel 32
+    Scene                       60 Hz clock        120 Hz clock
+    Helicopter spray           17.58 to 13.09      12.09 to 9.54
+    Wind sea                   12.92 to 11.85      14.27 to 10.81
+    Islands                    12.66 to 11.74      11.80 to 8.77
+
+    The clock sets the simulation delta between frame callbacks.
+    Timings measure throughput. Live frame rates also depend on
+    display sync, the limiter, hardware and scene content.
+
+    A separate 1280 × 720 helicopter run used HZ=24 FRAMES=180
+    ROUNDS=4 and SCENES=spray. All four sampled frames matched,
+    including the last frame at roughly 32.5 seconds.
+
+  * Browser regression checks
+    foam-motion, wave-tuning, race-cameras, volumetric-spray and
+    gpu-water passed. The helicopter run retained visible mist at
+    26.67 s. Foam blur replay showed zero pixel drift at equal settings.
+
 Keel 31 · Long-lived mist, foam motion blur and wave controls
 
   * npm run build
