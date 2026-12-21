@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KEEL • Reference library</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#10171e;color:#eef6fa;font:15px system-ui}header{position:sticky;top:0;background:#10171ef5;padding:20px 4vw 13px;border-bottom:1px solid #345}strong{font-size:20px;letter-spacing:1.6px}small{color:#92abbc;margin-left:20px}nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}button{border:none;background:#20313e;color:#cee2ed;cursor:pointer;font:inherit;padding:7px 13px;border-radius:4px}button.on{color:#10202a;background:#83e5d6}main{margin:24px 4vw}section{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(345px,100%),1fr));gap:22px 14px}img{background:#090f15;width:100%;height:238px;object-fit:contain}p{display:flex;justify-content:space-between;margin:6px 0;color:#9eb8ce}a{color:#71c5d6;text-decoration:none}h2{font-size:18px}a:hover{text-decoration:underline}</style>
+<header><strong>KEEL</strong><small>KEEL 35 / PHOTO LIBRARY</small> &nbsp; <a href="multi.html" style="color:#9fe0dd">All measurements ↗</a> &nbsp; <a href="compare.html" style="color:#9fe0dd">Inspect photo fit ↗</a><nav id="boats"></nav><nav id="views"></nav></header><main id="grid"></main>
+<script>const photos=/*DATA*/;
+const displayNames=/*NAMES*/;
+let boat=photos.some(p=>p.boat===location.hash.slice(1))?location.hash.slice(1):photos[0].boat,view='All';
+const pick=(xs,v,cb)=>xs.map(t=>{const b=document.createElement('button');b.textContent=(displayNames[t]||t);b.className=t===v?'on':'';b.onclick=()=>{cb(t);draw()};return b});
+function draw(){
+ const chosen=photos.filter(i=>i.boat===boat);
+ boats.replaceChildren(...pick([...new Set(photos.map(p=>p.boat))],boat,t=>{boat=t;location.hash=t;view='All'}));
+ const vs=[...new Set(chosen.map(i=>i.view))];
+ views.replaceChildren(...pick(['All',...vs],view,t=>view=t));
+ grid.replaceChildren();const info=document.createElement("h2");info.textContent=chosen.length+" photographs"+(chosen.length<20?" · incomplete set":"");grid.append(info);
+ for(const v of vs)if(view==='All'||view===v){
+  const cards=chosen.filter(i=>i.view===v);
+  const title=document.createElement('h2'),sec=document.createElement('section');
+  title.textContent=v+'  ·  '+cards.length;grid.append(title,sec);
+  for(const item of cards){
+   const el=document.createElement('article'),a=document.createElement('a'),img=document.createElement('img'),p=document.createElement('p'),s=document.createElement('a');
+   img.loading='lazy';img.src=a.href=item.src;img.alt=v;a.target=s.target='_blank';a.append(img);s.href=item.source;s.textContent=new URL(s.href).hostname.replace(/^www\./,'')+' ↗';p.append(item.dimensions.join(' × '),s);el.append(a,p);sec.append(el)
+  }
+ }
+ window.scrollTo(0,0)
+}draw()</script>

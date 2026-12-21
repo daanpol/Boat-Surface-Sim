@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Group,Quaternion,Vector3} from 'three';
+import {sheetNoise} from '../src/spray-motion.js';
 import {BowSpray} from '../src/spray.js';
 import {Drives,makeDrive} from '../src/drives.js';
 import {DriveSpray} from '../src/drive-spray.js';
@@ -13,17 +14,69 @@ function contact(side,offset){
     vx:0,vy:0,vz:-26,wx:0,wy:0,wz:0};
 }
 
+function planingBody(){
+  return {q:new Quaternion(),bowCount:0,stats:{forwardContactZ:null},length:12,
+    aftCount:2,aftContacts:[contact(-1,0),contact(1,6)],waterline:[-1.35,0,.75,-1.48,0,1.55,1.35,0,.75,1.48,0,1.55]};
+}
+
+test('Spray breakup varies smoothly along the hull and independently across sides',()=>{
+  const port=[],starboard=[];
+  for(let i=0;i<60;i++){
+    const t=i*.13;
+    port.push(sheetNoise(-47,t));
+    starboard.push(sheetNoise(47,t));
+    assert.ok(Math.abs(sheetNoise(-47.001,t)-sheetNoise(-46.999,t))<.001);
+    assert.ok(Math.abs(sheetNoise(47,t+.001)-sheetNoise(47,t))<.002);
+  }
+  assert.ok([...port,...starboard].every(x=>x>=0&&x<1));
+  assert.ok(Math.max(...port)-Math.min(...port)>.3);
+  assert.notDeepEqual(port,starboard);
+});
+
+test('Bow breakup uses shared buffers, stays fixed on pause and repeats on reset',t=>{
+  const scene=new Group(),bow=new BowSpray(scene),drive=new DriveSpray(scene);
+  t.after(()=>{bow.dispose();drive.dispose()});
+  const body=planingBody(),fan=bow.fans;
+  for(const [spray,grains,quads] of [[bow,8,7],[drive,4,1]]){
+    const fines=spray.fines.geometry,fanMesh=spray.fans.mesh.geometry;
+    assert.equal(fines.getAttribute('originSize').data,spray.buffer);
+    assert.equal(fines.getAttribute('breakup').data,spray.flight);
+    assert.equal(fines.index.count,grains*6);
+    assert.equal(fanMesh.getAttribute('parcel').data,spray.fans.buffer);
+    assert.equal(fanMesh.index.count,quads*6);
+  }
+  function burst(){
+    for(let i=0;i<12;i++)bow.step(dt,body,sea,boat,{wind:0});
+    bow.draw(sea,720,false);
+    assert.ok(fan.count>0);
+    assert.equal(fan.mesh.material.uniforms.activeSheets.value,fan.count);
+    return fan.buffer.array.slice(0,fan.count*fan.buffer.stride);
+  }
+  const first=burst(),version=fan.buffer.version;
+  bow.step(0,body,sea,boat,{wind:0});
+  bow.draw(sea,1080,false);
+  assert.equal(fan.buffer.version,version);
+  assert.deepEqual(fan.buffer.array.slice(0,first.length),first);
+  assert.notDeepEqual(burst().slice(0,first.length),first);
+  bow.reset();
+  assert.deepEqual(burst(),first);
+});
+
 test('Planing fans follow the remaining wet pad when the forward waterline leaves the water',t=>{
   const spray=new BowSpray(new Group()),fan=spray.fans;
   t.after(()=>spray.dispose());
-  const body={q:new Quaternion(),bowCount:0,stats:{forwardContactZ:null},length:12,
-    aftCount:2,aftContacts:[contact(-1,0),contact(1,6)],waterline:[-1.35,0,.75,-1.48,0,1.55,1.35,0,.75,1.48,0,1.55]};
+  const body=planingBody();
   const run=()=>spray.step(dt,body,sea,boat,{wind:0});
   run();
   assert.equal(spray.count,0);
   assert.ok(live(fan).some(d=>d.x<0&&d.vx<0));
   assert.ok(live(fan).some(d=>d.x>0&&d.vx>0));
   assert.ok(live(fan).every(d=>d.vy>0));
+  for(const side of [-1,1]){
+    const curtain=live(fan).filter(d=>d.x*side>0&&d.span>.05);
+    assert.ok(curtain.length>0);
+    for(const d of curtain)assert.equal(d.drag,.22+.29*d.seed);
+  }
   body.aftCount=1;
   run();
   assert.ok(live(fan).filter(d=>d.age<dt).every(d=>d.x<0));
@@ -34,14 +87,14 @@ test('Planing fans follow the remaining wet pad when the forward waterline leave
   assert.ok(live(fan).some(d=>Math.abs(d.x)>3));
   spray.draw(sea,720,false);
   assert.equal(fan.mesh.geometry.instanceCount,count);
-  const buffer=fan.buffer.array.slice(0,count*13);
+  const buffer=fan.buffer.array.slice(0,count*fan.buffer.stride);
   assert.ok(buffer.every(Number.isFinite));
   spray.draw(sea,720,true);
   assert.equal(fan.mesh.geometry.instanceCount,0);
   spray.draw(sea,720,false,0);
   assert.equal(fan.mesh.geometry.instanceCount,0);
   spray.draw(sea,720,false);
-  assert.deepEqual(fan.buffer.array.slice(0,count*13),buffer);
+  assert.deepEqual(fan.buffer.array.slice(0,count*fan.buffer.stride),buffer);
   for(let i=0;i<70;i++)run();
   assert.equal(fan.count,0);
   body.aftCount=2;

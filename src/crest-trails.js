@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {foamRetention} from './foam.js';
+import {foamRetention,foamHeightGLSL} from './foam.js';
 import {crestGLSL,localCrestGLSL} from './crest-shape.js';
 
 // A moving window stores white water in metres. Only the concentration
@@ -15,6 +15,7 @@ uniform vec4 harmonics[${count}];
 uniform vec2 orbital[${count}];
 varying vec2 vUV;
 ${crestGLSL}
+${foamHeightGLSL}
 ${localCrestGLSL}
 void main(){
   vec2 p=centre+(vUV-.5)*span;
@@ -24,12 +25,16 @@ void main(){
     old=dot(texture2D(previous,uv).rg,vec2(256.,1.))/257.;
   }
   vec3 jac=vec3(1.,0.,1.);
+  float eta=0.,squares=0.;
   for(int i=0;i<${count};i++){
     if(i>=waveCount)break;
     vec4 k=harmonics[i];
     float theta=dot(p,k.xy)+k.w;
     float freq=length(k.xy);
-    float orbit=pairedProfile(cos(theta),sin(theta),0.,nearCrest.xy).w;
+    vec4 profile=pairedProfile(cos(theta),sin(theta),0.,nearCrest.xy);
+    float orbit=profile.w,line=k.z*profile.x;
+    eta+=line;
+    squares+=line*line;
     vec2 d=k.xy/freq;
     jac-=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(chop*orbital[i].x*k.z*orbit);
   }
@@ -39,7 +44,10 @@ void main(){
     vec2 slope=vec2(0.);
     wwSurface(p,.15,h,slope,compression,speed);
   #endif
-  float fresh=smoothstep(threshold,threshold+.16,compression);
+  // Match the nonlinear height of the Gerstner surface. The trail is
+  // advected independently once born, even after its crest moves on.
+  eta=nearCrest.w*(eta+nearCrest.z*(eta*eta-squares));
+  float fresh=crestGate(eta)*smoothstep(threshold,threshold+.16,compression);
   float v=floor(max(fresh,old*retain)*65535.);
   gl_FragColor=vec4(floor(v/256.),mod(v,256.),0.,255.)/255.;
 }`;
@@ -53,7 +61,7 @@ export class CrestTrails{
     this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
     const uniforms=this.uniforms={...waveworks?.uniforms,centre:{value:new T.Vector2()},shift:{value:new T.Vector2()},
       previous:{value:null},span:{value:this.span},retain:{value:0},threshold:{value:0}};
-    for(const k of ['harmonics','orbital','waveCount','nearCrest','crestBias','chop'])uniforms[k]=shared[k];
+    for(const k of ['harmonics','orbital','waveCount','nearCrest','crestBias','chop','foamHeight'])uniforms[k]=shared[k];
     this.mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
       name:'Swell foam history',uniforms,fragmentShader:shader(shared.harmonics.value.length/4,waveworks),
       vertexShader:'varying vec2 vUV;void main(){vUV=uv;gl_Position=vec4(position.xy,0.,1.);}',

@@ -10,8 +10,8 @@ import {propulsionTotals} from '../src/instruments.js';
 const flat={sample(x,z,out){out.h=out.vx=out.vy=out.vz=0;return out}};
 const options={wave:0,wind:0,direction:0,windDirection:0,windage:true,airCdFront:.55,airCdAft:.6,airCdSide:.9};
 const expected={
-  warpath:['stern',2000],aquarama:['shaft',440],sport:['mercury',150],offshore:['arneson',1400],
-  cat:['mercury',900],unlimited:['arneson',2700],pwc:['jet',170],f1:['mercury',360]
+  warpath:['stern',2000],b24:['stern',350],aquarama:['shaft',440],sport:['mercury',115],offshore:['stern',1720],
+  cat:['mercury',800],unlimited:['arneson',2700],pwc:['jet',325],f1:['mercury',360]
 };
 test('The boat picker only loads known hulls and constructs independent hardware and mass properties',()=>{
   assert.deepEqual(designs.map(([id])=>id).sort(),Object.keys(expected).sort());

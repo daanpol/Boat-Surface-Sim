@@ -1,4 +1,4 @@
-import {fanDrop} from './spray-motion.js';
+import {fanDrop,sheetNoise} from './spray-motion.js';
 import * as T from 'three';
 import {sprayAirGLSL} from './spray-air.js';
 import {sprayDepthGLSL,dropMotionGLSL} from './spray-render.js';
@@ -22,13 +22,64 @@ varying float dropTransmission;
 varying vec2 uvFan,fanTravel;
 varying vec3 shape;
 varying vec3 light;
+#ifdef BOW_FAN
+// Secondary beads peel away from the simulated sheet. position.z is a
+// static copy number, so each seed survives compaction of the particle pool.
+uniform int activeSheets;
+void bead(){
+  vec3 h=random3(pattern.x*177.+position.z*31.);
+  vec3 kick=random3(pattern.x*79.+position.z*117.)-.5;
+  float t=pattern.z;
+  float speed=length(flow.xyz);
+  // A finite separation speed with extra drag on the smallest beads.
+  // At t=0 every bead is still attached to its own wetted launch point.
+  float drag=mix(3.8,1.3,h.x);
+  float decay=exp(-drag*t);
+  vec3 dv=kick*min(6.,.6+.23*speed)+flow.xyz*(h.y-.5)*.24;
+  vec3 centre=parcel.xyz+dv*((1.-decay)/drag);
+  vec3 velocity=ground+dv*decay;
+  vec4 p=modelViewMatrix*vec4(centre,1.);
+  float mpp=max(.00001,-2.*p.z/(bufferHeight*projectionMatrix[1][1]));
+  float size=min(.016,parcel.w*(.011+.043*h.x*h.x));
+  float width=max(1.1*mpp,size);
+  vec3 v=mat3(modelViewMatrix)*velocity;
+  vec2 trail=v.xy-p.xy*(v.z/min(-.1,p.z));
+  float span=min(2.6*width,length(trail)*.0025);
+  if(dropExposure.x>0.){
+    trail=dropTravel(centre,velocity,p);
+    span=min(12.*mpp,length(trail)*(.35+.65*h.y));
+  }
+  vec2 along=length(trail)>.0001?normalize(trail):vec2(0.,1.);
+  vec2 across=vec2(-along.y,along.x);
+  p.xy+=.5*(across*width*position.x+along*(width+span)*position.y);
+  float weight=min(1.,size/width)*min(1.,3.*width/(width+span));
+  float fade=smoothstep(.35,1.3,-p.z)*smoothstep(.005,.085,t);
+  shape=vec3(flow.w*weight*fade*(.85+.9*h.z),h.z,-1.);
+  uvFan=position.xy;fanTravel=vec2(0.);
+  float glint=h.z*h.z;glint*=glint;
+  light=tint*(.48+.65*h.z)+beam*(.27+glint*glint*1.72);
+  dropTransmission=sprayAir.x<0.?-1.:sprayTransmission(cameraPosition,centre,length(p.xyz));
+  gl_Position=projectionMatrix*p;
+}
+#endif
 void main(){
+  #ifdef BOW_FAN
+    if(position.z>0.){
+      // The buffer ends with settling streaks. They shed no new spray.
+      if(gl_InstanceID>=activeSheets){gl_Position=vec4(2.,2.,2.,1.);return;}
+      bead();
+      return;
+    }
+  #endif
   vec4 p=modelViewMatrix*vec4(parcel.xyz,1.);
   vec3 v=mat3(modelViewMatrix)*flow.xyz;
   vec2 dir=v.xy-p.xy*(v.z/min(-.1,p.z));
   dir*=inversesqrt(max(.0001,dot(dir,dir)));
   vec2 across=vec2(-dir.y,dir.x);
   float diameter=parcel.w;
+  #ifdef BOW_FAN
+    diameter*=1.-.33*smoothstep(.07,.69,pattern.y);
+  #endif
   fanTravel=vec2(0.);
   if(dropExposure.x>0.){
     vec2 trail=dropTravel(parcel.xyz,ground,p);
@@ -44,6 +95,9 @@ void main(){
   float t=uvFan.y;
   // Do not extend through the boat when a parcel has just been released.
   float duration=min(pattern.w,diameter*5./max(.1,length(v)));
+  #ifdef BOW_FAN
+    duration*=mix(.94,.38,smoothstep(.02,.36,pattern.z))*(.74+.30*pattern.x);
+  #endif
   p.xyz+=v*mix(-min(.58*duration,pattern.z),.42*duration,.5+.5*t);
   p.xy+=.5*diameter*(across*uvFan.x+dir*t);
   shape=vec3(flow.w*smoothstep(.35,1.3,-p.z),pattern.xy);
@@ -77,11 +131,29 @@ vec2 sampleFan(vec2 q){
   float edge=sqrt(max(0.,1.-r));
   float front=mix(.44,.69,age*age)+.28*(1.-edge);
   float torn=smoothstep(front-.105,front+.11,noise+.08*edge);
+  #ifdef BOW_FAN
+    // Advect finer breaks with the packet, narrowing into spray towards
+    // the outer rim. Filter the grain with the same mipmapped noise map.
+    vec2 drops=texture2D(fibres,uv*vec2(.34,.57)+wisps*.024+seed*23.,-.35).rg;
+    float bits=.42*drops.x+.30*drops.y+.28*grain;
+    float erosion=smoothstep(.015,.57,age+.25*(1.-edge));
+    torn*=mix(1.,smoothstep(.26,.65,bits+.12*noise),erosion);
+    grain=mix(grain,bits,.66);
+  #endif
   float opacity=shape.x*edge*torn*smoothstep(0.,.20,1.-r);
   return vec2(opacity,opacity*(.23+.72*noise+.36*wisps.y+.47*grain));
 }
 void main(){
   testDropDepth();
+  #ifdef BOW_FAN
+    if(shape.z<0.){
+      float a=shape.x*(1.-smoothstep(.04,1.,dot(uvFan,uvFan)));
+      if(a<.003)discard;
+      gl_FragColor=vec4(light,min(a,.95)*dropWeight());
+      #include <colorspace_fragment>
+      return;
+    }
+  #endif
   vec2 sampleSum=sampleFan(uvFan);
   if(dot(fanTravel,fanTravel)>.00001){
     vec2 shift=fanTravel*(2./3.);
@@ -111,13 +183,21 @@ function texture(){
 }
 
 export class SprayFans{
-  constructor(parent,settling){
+  constructor(parent,settling,bow=false){
     this.settling=settling;
     this.drops=[];
     this.reset();
     const geometry=new T.InstancedBufferGeometry();
-    geometry.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,1,-1,0,1,1,0,-1,1,0],3));
-    geometry.setIndex([0,1,2,0,2,3]);
+    // One instance, one sheet and six beads for the chine. The backing
+    // buffer, update range, depth mask and draw count stay shared.
+    const positions=[],indices=[];
+    for(let i=0;i<=(bow?6:0);i++){
+      const n=4*i;
+      positions.push(-1,-1,i,1,-1,i,1,1,i,-1,1,i);
+      indices.push(n,n+1,n+2,n,n+2,n+3);
+    }
+    geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    geometry.setIndex(indices);
     const buffer=this.buffer=new T.InstancedInterleavedBuffer(new Float32Array(maxStreams*16),16).setUsage(T.DynamicDrawUsage);
     geometry.setAttribute('ground',new T.InterleavedBufferAttribute(buffer,3,13));
     geometry.setAttribute('lifted',new T.InterleavedBufferAttribute(buffer,1,12));
@@ -125,8 +205,8 @@ export class SprayFans{
       geometry.setAttribute(name,new T.InterleavedBufferAttribute(buffer,4,i*4));
     }
     const material=new T.ShaderMaterial({
-      name:'Breaking water fans',vertexShader,fragmentShader,
-      uniforms:{...parent.material.uniforms,fibres:{value:texture()}},
+      name:'Breaking water fans',vertexShader,fragmentShader,defines:bow?{BOW_FAN:1}:{},
+      uniforms:{...parent.material.uniforms,fibres:{value:texture()},activeSheets:{value:0}},
       transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
       side:T.DoubleSide,forceSinglePass:true,
       blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
@@ -201,6 +281,18 @@ export class SprayFans{
     return best;
   }
 
+  // Both the exposed drive and the loaded chine feed the same opaque,
+  // stretched core. A thin frayed rim peels off the sides at higher speed.
+  curtain(d,root,scale,strength,shade){
+    const seed=d.seed;
+    d.drag=(.22+.29*seed)/root;
+    d.life=Math.min(1.63,.43*root+.094*Math.max(0,d.vy))*(.79+.31*seed);
+    d.size=scale*(.43+.50*seed);
+    d.alpha=strength*.72*(.76+.41*seed);
+    d.span=(.053+.044*seed)*root;
+    d.shade=shade;
+  }
+
   // At planing speed a thin ribbon leaves the outside of each sponson.
   // Choose the outboard wetted edge, so a tunnel never shoots through
   // the cockpit. The active station shifts with pitch, heel and impact.
@@ -227,15 +319,21 @@ export class SprayFans{
       if(load<=.01)continue;
       const n=Math.min(56,Math.ceil(dt*(360+1860*load)/root));
       const phase=this.clock/root;
-      const lip=.95+.10*Math.sin(29*phase+side)+.085*Math.sin(61*phase+side*2);
+      const bank=side*47;
+      const lip=.78+.26*sheetNoise(bank,phase*6)+.14*sheetNoise(bank+2,phase*17);
       for(let j=0;j<n&&this.count<maxStreams;j++){
         const d=this.allocate(),u=(j+this.random())/n;
         const i=c.offset,t=a+(z-a)*this.random(),seed=this.random();
         const spike=this.random(),rim=spike>.84;
-        const sweep=-.21+1.29*u+.19*(this.random()-.5);
-        const radial=(1.14-.62*u+.26*(seed-.5))*(rim?1.23:1);
+        // Correlate nearby packets in time and across the wetted edge.
+        // Leave gaps between the dense fingers where the sheet drains.
+        const swell=sheetNoise(bank+6*u,phase*8);
+        const grit=sheetNoise(bank+22*u+1.6*swell,phase*21);
+        const pulse=smoothstep(.66*swell+.34*grit,.22,.79);
+        const sweep=-.08+1.15*u+.13*(this.random()-.5)+.095*(grit-.5);
+        const radial=(1.05-.57*u+.22*(seed-.5))*(rim?1.19:1)*(.71+.34*pulse+.10*grit);
         const lateral=side*Math.min(17*root,(.48*push+.22*forward)*radial*lip);
-        const lift=(.20+.46*this.random()+.09*intensity)*Math.min(12*root,up)*lip;
+        const lift=(.15+.40*this.random()+.19*grit+.09*intensity)*Math.min(12*root,up)*lip;
         const slip=.97-sweep;
         d.sx=c.vx+c.wx;d.sy=c.vy+c.wy;d.sz=c.vz+c.wz;
         d.vx=c.wx+fx*slip*forward-fz*lateral;
@@ -246,12 +344,20 @@ export class SprayFans{
         d.x=line[i]+t*dx+(d.vx-d.sx)*d.age-fz*side*.035*scale;
         d.z=line[i+2]+t*dz+(d.vz-d.sz)*d.age+fx*side*.035*scale;
         d.y=d.mean+.025*scale+d.vy*d.age;
-        d.drag=(.64+.52*seed)/root;
-        d.life=(.245+.145*this.random()+.13*u+.08*intensity)*(rim?1.24:1)*root;
-        d.size=scale*(rim?.16+.16*seed:.33+.26*seed)*(.6+.4*load);
-        d.alpha=load*(rim?.57:.70)*(.72+.48*seed);
-        d.seed=seed;d.span=(rim?.032:.019)*root;
-        d.shade=.62*scale;
+        d.seed=seed;
+        const breakup=this.random();
+        if(rim){
+          d.drag=(.64+.52*seed)/root;
+          d.life=(.245+.145*breakup+.13*u+.08*intensity)*1.24*root;
+          d.size=scale*(.16+.16*seed)*(.6+.4*load);
+          d.alpha=load*.57*(.72+.48*seed);
+          d.span=.032*root;
+          d.shade=.62*scale;
+        }else{
+          const bodyWidth=scale*(.45+.30*load)*(.64+.36*u)*(.61+.39*pulse);
+          this.curtain(d,root,bodyWidth,load*(.38+.62*pulse),Math.max(.5*scale,lift*lift*.055));
+          d.life*=.72+.16*pulse;
+        }
         this.settling.release(d,true);
       }
     }
@@ -291,12 +397,17 @@ export class SprayFans{
       d.x=p.x+(blade?s.exitX:s.reach*a.x)+r.x*offset+(d.vx-v.x)*d.age;
       d.z=p.z+(blade?s.exitZ:s.reach*a.z)+r.z*offset+(d.vz-v.z)*d.age;
       d.y=(blade?w.h:Math.max(w.h,p.y+s.reach*a.y))+.038*scale+(d.vy-v.y)*d.age;
-      d.drag=(blade?.22+.29*seed:jet?.41:.63+.47*seed)/root;
-      d.life=blade?Math.min(1.63,.43*root+.094*d.vy)*(.79+.31*seed):(.37+.39*seed)*root;
-      d.size=scale*s.size*(jet?.12+.11*seed:blade?.43+.50*seed:.29+.28*seed);
-      d.alpha=strength*(blade?.72:jet?.56:.54)*(.76+.41*seed);
-      d.seed=seed;d.span=(blade?.053+.044*seed:.036)*root;
-      d.shade=jet?.38*scale:Math.max(.5*scale,s.throwSpeed**2*.061);
+      d.seed=seed;
+      const shade=jet?.38*scale:Math.max(.5*scale,s.throwSpeed**2*.061);
+      if(blade)this.curtain(d,root,scale*s.size,strength,shade);
+      else{
+        d.drag=(jet?.41:.63+.47*seed)/root;
+        d.life=(.37+.39*seed)*root;
+        d.size=scale*s.size*(jet?.12+.11*seed:.29+.28*seed);
+        d.alpha=strength*(jet?.56:.54)*(.76+.41*seed);
+        d.span=.036*root;
+        d.shade=shade;
+      }
       this.settling.release(d,true);
     }
   }
@@ -318,6 +429,7 @@ export class SprayFans{
     // Fade from the dense sheets into thinner, downward streaks. Keep
     // using the same instance buffer and water depth test for both.
     let live=this.count;
+    this.mesh.material.uniforms.activeSheets.value=live;
     for(let i=0;i<this.settling.count&&live<maxStreams;i++){
       const d=this.settling.air[i];
       if(d.vy>=0||d.age<.59*d.life)continue;

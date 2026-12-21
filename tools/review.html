@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KEEL 35 · Photo measurements</title><style>
+*{box-sizing:border-box}body{background:#0d171e;color:#edf4f4;font:15px/1.48 'Segoe UI',sans-serif;margin:auto;max-width:1512px;padding:24px clamp(14px,3vw,64px) 60px}
+header,.row,.tools,nav{display:flex;gap:15px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{border-bottom:1px solid #33424c;padding-bottom:15px}header b{font-style:italic;letter-spacing:3px;font-size:21px}
+small,.meta{font:12px/1.55 Consolas,monospace;text-transform:uppercase;letter-spacing:1px;color:#a6bbc5}
+select,button{background:#172a35;border:1px solid #3e5764;border-radius:6px;color:inherit;padding:9px 13px;font:inherit;cursor:pointer}
+a{color:#8ed8de;text-underline-offset:4px}h1{font-size:clamp(23px,3.8vw,42px);line-height:1.04;letter-spacing:-.03em;margin:10px 0}
+h2{font-size:19px;margin:26px 0 14px}p{color:#bacbd3;margin:10px 0}section{margin:24px 0 18px}
+#panel{position:relative;background:#40505c;overflow:hidden;border-radius:9px}
+#panel>*{position:absolute;width:100%;display:block;left:0}#model,#marks{inset:0;height:100%}#model{opacity:.55}
+nav{gap:7px;justify-content:flex-start}button:hover,select:hover{border-color:#b4d5dd}
+button.on{color:#0d1e23;background:#9dd6d3;border-color:transparent}
+.tools{padding:14px 0}.tools label{display:flex;gap:8px;align-items:center}input{accent-color:#7ecec5}input[type=range]{width:clamp(120px,22vw,380px)}
+.metrics,.stills{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.metrics div{border-top:1px solid #425561;padding:12px 0}.metrics b{display:block;font:normal 24px/1.6 Consolas,monospace}
+.ok{color:#9ce0d4}.bad{color:#ffb184}#stills img{width:100%;border-radius:5px;display:block;margin-bottom:6px}
+.stills{grid-template-columns:repeat(5,1fr)}.stills a{text-decoration:none}table{width:100%;text-align:right;font:14px/1.7 Consolas,monospace;border-collapse:collapse}td,th{border-bottom:1px solid #233540;padding:6px}td:first-child,th:first-child{text-align:left}summary{cursor:pointer;padding:14px 0;color:#9ce0d4}details{border-block:1px solid #233540;margin-top:18px}
+@media(max-width:760px){.metrics,.stills{grid-template-columns:1fr 1fr}.metrics b{font-size:19px}select{max-width:100%}table{font-size:11px}}
+</style></head>
+<body>
+<header><b>KEEL <span class="ok">35</span></b><small>Fleet studies &nbsp; / &nbsp; Photo measurements</small><nav><a href="multi.html">All measurements</a><a href="index.html">Reference library ↗</a></nav></header>
+<section class="row"><div><div class="meta" id="meta"></div><h1 id="title"></h1></div><select id="chooser" aria-label="Reference view"></select></section>
+<div class="row" style="margin-bottom:14px"><nav id="angles"></nav><div><a id="src" target="_blank">Source ↗</a> &nbsp; <a target="_blank" id="library"></a></div></div>
+<div id="panel"><img id="photo" alt="Reference"><img id="model" alt="Camera-matched Blender render"><svg id="marks" xmlns="http://www.w3.org/2000/svg"></svg></div>
+<div class="tools"><nav><button data-a="0">Photo</button><button data-a="55">Overlay</button><button data-a="100">Model</button></nav>
+<label>Render opacity <input id="opacity" type="range" min="0" max="100" value="55"><output id="alpha"></output></label>
+<label><input id="points" type="checkbox" checked> Measurements</label></div>
+<div class="metrics" id="scores"></div>
+<p>Each ring marks a reference point and its 1% radius. The dot shows the projected Blender feature or the nearest point on the visible outline. Orange indicates a miss. Drag the slider or press Space to switch between the photo and the render.</p>
+<details><summary>Inspect point coordinates and errors</summary><table><thead><tr><th>Feature</th><th>Photo x, y</th><th>Model x, y</th><th>Distance</th><th>Error</th></tr></thead><tbody id="rows"></tbody></table></details>
+<h2>Blender views</h2><div id="stills" class="stills"></div>
+<h2>What this measures</h2>
+<p>These are fitting errors in selected reference views. Camera orientation, focal length and position were estimated from the same photographs used for modelling. Each feature is a hand-identified 3D location. Each outline check measures the distance from a photo point to the nearest projected outer boundary of the exported mesh. The largest error counts. Pixel values refer to the displayed crop at its working resolution.</p>
+<p>The denominator is the visible hull span in that photo, excluding propulsion hardware. The stern view uses width. The Cigarette photo cuts off the tip. Interchangeable drives, foils, people, water, shadows and the appearance of materials are outside the measurements. The neutral drives are shown in the renders. These samples cannot establish 1% accuracy at every pixel, in unmeasured photos or in real three-dimensional dimensions.</p>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id);
+function blend(value){
+ el('opacity').value=value; el('alpha').textContent=value+'%';el('model').style.opacity=value/100;
+ el('photo').style.visibility=+value===100?'hidden':'visible';
+ for(const b of document.querySelectorAll('[data-a]'))b.classList.toggle('on',+b.dataset.a===+value);
+}
+for(const b of document.querySelectorAll('[data-a]'))b.onclick=()=>blend(b.dataset.a);
+el('opacity').oninput=e=>blend(e.target.value);
+el('points').onchange=e=>el('marks').style.display=e.target.checked?'block':'none';
+document.addEventListener('keydown',e=>{if(e.code==='Space'&&e.target===document.body){e.preventDefault();blend(+el('opacity').value===100?0:100)}});
+const percent=n=>n.toFixed(3)+'%', xy=p=>p.map(x=>x.toFixed(1)).join(', ');
+for(const [i,d] of data.entries())el('chooser').add(new Option(d.title+' · '+d.angle,i));
+el('chooser').onchange=e=>show(+e.target.value);
+function show(index){
+ const d=data[index], [w,y,h]=d.rect, max=Math.max(d.fittings.maximum,d.outline.maximum);
+ el('chooser').value=index;location.hash=d.photo;el('title').textContent=d.title;
+ el('meta').textContent=(index+1).toString().padStart(2,'0')+' / '+data.length+'   ·   '+d.photo;
+ el('angles').replaceChildren();
+ data.forEach((v,i)=>{if(v.boat!==d.boat)return;let b=document.createElement('button');b.textContent=v.angle;b.onclick=()=>show(i);if(i===index)b.className='on';el('angles').append(b)});
+ el('library').textContent=d.count+' photos ↗';el('library').href='index.html#'+d.boat;
+ el('src').href=d.source;el('panel').style.aspectRatio=w+'/'+h;
+ el('photo').src=d.photoSrc; el('photo').style.top=-100*y/h+'%';el('model').src=d.model;
+ const marks=el('marks');marks.setAttribute('viewBox','0 0 '+w+' '+h);
+ let lines='',rows='';
+ for(const group of [d.fittings,d.outline])for(const [i,[name,p,q]] of group.samples.entries()){
+   const delta=Math.hypot(p[0]-q[0],p[1]-q[1]),err=delta/d.span*100,ok=err<=1;
+   const shade=ok?'#92ffe0':'#ff611e',id=(group===d.fittings?'':(i+1)+' · ')+name;
+   lines+='<g><title>'+id+' · '+percent(err)+'</title><circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+d.span*.01+'" fill="#0b233754" stroke="#051e2a" stroke-width="2"/><circle cx="'+p[0]+'" cy="'+p[1]+'" r="'+d.span*.01+'" fill="none" stroke="'+shade+'"/><path d="M'+p+' L'+q+'" stroke="white"/><circle cx="'+q[0]+'" cy="'+q[1]+'" r="2.35" fill="'+shade+'" stroke="#051e2a"/></g>';
+   rows+='<tr><td>'+id+'</td><td>'+xy(p)+'</td><td>'+xy(q)+'</td><td>'+delta.toFixed(2)+' px</td><td class="'+(ok?'ok':'bad')+'">'+percent(err)+'</td></tr>';
+ }
+ marks.innerHTML=lines;el('rows').innerHTML=rows;
+ const stat=(key,v)=>'<div><small>'+key+'</small><b>'+v+'</b></div>';
+ const count=g=>g.passed+' / '+g.samples.length;
+ el('scores').innerHTML=stat('Fittings in range',count(d.fittings))+stat('Outline in range',count(d.outline))+stat('Largest error','<span class="'+(max<=1?'ok':'bad')+'">'+percent(max)+'</span>')+stat('1% of '+d.span+' px',(d.span/100).toFixed(2)+' px');
+ el('stills').innerHTML=['bow','aft','side','above','helm'].map((a,i)=>{const src='KEEL-35-'+a+'-'+d.boat+'.png';return '<a target="_blank" href="'+src+'"><img src="'+src+'" alt="'+a+'">'+['Bow','Stern','Profile','Plan','Helm'][i]+' ↗</a>'}).join('');
+}
+show(Math.max(0,data.findIndex(d=>d.photo===location.hash.slice(1))));blend(55);
+</script></body></html>

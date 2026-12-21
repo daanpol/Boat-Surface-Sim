@@ -60,7 +60,7 @@ const indirect=/* glsl */`
     vec3 wn=normalize(inverseTransformDirection(normal,viewMatrix));
     vec3 bn=normalize(mat3(worldToHull)*wn);
     vec4 response=deckLight(marinePoint,bn);
-    float dark=clamp(1.23*hullGains.x*response.a,0.,.88);
+    float dark=clamp(1.05*hullGains.x*response.a,0.,.79);
     reflectedLight.indirectDiffuse*=1.-dark;
     reflectedLight.indirectSpecular*=1.-.83*dark;
     // Diffuse colour transfer and a broad blue-green return from the
@@ -75,7 +75,10 @@ const indirect=/* glsl */`
     float focus=1.+marineEnergy*(.24*r+.42*pow(max(0.,1.-abs(r)),5.));
     vec3 waterBounce=vec3(.017,.041,.048)+sqrt(marineTint)*vec3(.18,.61,.58);
     waterBounce*=facing*focus*(1.-response.a)*(.56+.44*max(.0,marineSun.y));
-    vec3 returnLight=(response.rgb*.72+waterBounce)*(.035+.965*marineDay);
+    // Split the sky fill from the warm sunlit colour bleed. A shaded
+    // cockpit still picks up the sea tint and the nearby upholstery.
+    vec3 bounced=response.rgb*(.43+.46*marineKey);
+    vec3 returnLight=(bounced+waterBounce)*(.021+.979*marineDay);
     reflectedLight.indirectDiffuse+=hullGains.y*returnLight*material.diffuseColor;
     #ifdef STANDARD
       // Approximate the second reflection off the sea in glossy topsides.
@@ -91,7 +94,7 @@ const indirect=/* glsl */`
         vec2 grad=marineWind*wave.x+axis*wave.y;
         vec3 reflectedSky=reflect(ray,normalize(vec3(-grad.x,1.,-grad.y)));
         float glimmer=pow(max(0.,dot(reflectedSky,marineSun)),54.);
-        float f0=.048+.26*pow(1.-clamp(dot(wn,sight),0.,1.),4.);
+        float f0=.035+.39*pow(1.-clamp(dot(wn,sight),0.,1.),5.);
         vec3 spark=vec3(.17,.34,.45)*max(.0,.56+wave.y*3.)+marineKey*glimmer*3.1;
         float coverage=smoothstep(.01,.19,-ray.y)*(1.-dark);
         reflectedLight.indirectSpecular+=hullGains.y*gloss*f0*spark*coverage*(.03+.97*marineDay);

@@ -3,3 +3,5 @@ bake.html
 KEEL-*-Simulator.zip
 .DS_Store
 *.log
+References/
+__pycache__/

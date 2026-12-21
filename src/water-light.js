@@ -1,3 +1,4 @@
+import {foamHeightGLSL} from './foam.js';
 import {waveReflection} from './wave-reflection.js';
 import {hullReflectionGLSL,mirrorScale} from './ray-reflections.js';
 import {waterFilterGLSL} from './water-filter.js';
@@ -45,6 +46,7 @@ varying float swellTrail;
 varying vec3 hullWave;
 uniform vec4 normalFlow;
 uniform vec3 trailFoam;
+${foamHeightGLSL}
 varying vec4 reprojection,cameraClip;
 uniform float waveHeight,choppiness,capStrength,eyeDepth,normalIntensity;
 uniform vec3 foamScale; // overall opacity, wake density, waterline density
@@ -502,6 +504,8 @@ void main(){
     // short breaking waves onto the forward face of the wind sea.
     float seaEnergy=clamp(.81*smoothstep(2.,16.,wind)+.48*smoothstep(.34,3.5,waveHeight)*(.4+choppiness),0.,1.);
     if(foamScale.x>0. && capStrength>0. && (seaEnergy>.001 || resolvedCompression>.12 || swellTrail>.001)){
+      // Subtract actual hull displacement. Wake and shore foam are independent.
+      float gate=crestGate(world.y-hullWave.z);
       float front=clamp(-waves.r*gain.x-.42*crossSea.r*gain.y,-.24,.24);
       float white=1.09*resolvedCompression+.82*waves.a*gain.x+.40*crossSea.a*gain.y+1.40*groups.z;
       float start=.35-.098*seaEnergy-.115*(capStrength-1.);
@@ -514,7 +518,7 @@ void main(){
       float historyLevel=level+log2(historySize/128.);
       float history=waterMip(crestMap,p/41.+historyOrigin,historyLevel-5.58,dx/41.,dy/41.).r+
                 .43*waterMip(crestMap,middle+historyOrigin,historyLevel-3.13,dx/8.3,dy/8.3).g;
-      history*=trailFoam.x;
+      history*=trailFoam.x*gate;
       float driftSpeed=wind*.016*trailFoam.y;
       float drift=time*driftSpeed;
       vec2 orbit=vec2(dot(foamVelocity,windDir),dot(foamVelocity,axis));
@@ -538,8 +542,8 @@ void main(){
       float unresolvedFoam=smoothstep(.05,.48,pixel);
       float edgeWidth=.033+.09*unresolvedFoam;
       float activation=load+.55*pockets+.14*(holes-.5)+.085*history*gain.x;
-      float heads=smoothstep(-edgeWidth,edgeWidth+.061,activation);
-      float lip=smoothstep(-.046-edgeWidth,.02,activation)*(1.-smoothstep(.023,.12+edgeWidth,activation));
+      float heads=gate*smoothstep(-edgeWidth,edgeWidth+.061,activation);
+      float lip=gate*smoothstep(-.046-edgeWidth,.02,activation)*(1.-smoothstep(.023,.12+edgeWidth,activation));
       float fresh=heads*(.25+.73*cells)+lip*(.26+.35*rims);
       // The history survives the passing front. Concentrate remnants in
       // parallel windrows, with gaps where the film has already drained.
@@ -555,7 +559,7 @@ void main(){
       // At grazing angles retain fractional coverage instead of a solid
       // painted stripe where the projected crest becomes subpixel.
       float sprayLine=smoothstep(.11,.35,white+.09*(peak-.5));
-      float coverage=clamp(sprayLine*seaEnergy*capStrength*distant,0.,.65);
+      float coverage=gate*clamp(sprayLine*seaEnergy*capStrength*distant,0.,.65);
       foam=max(foam,coverage*(.20+.40*raft.b));
       float bubbles=clamp((.73*heads+.51*remnants)*seaEnergy*(.45+.56*holes)*capStrength,0.,1.);
       color=mix(color,crestTint*(.07+.97*day)*(.5+.5*shadow),.55*foamScale.x*bubbles);

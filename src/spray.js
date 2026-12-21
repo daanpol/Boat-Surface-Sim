@@ -1,4 +1,4 @@
-import {sprayDrop,advanceDrop} from './spray-motion.js';
+import {sprayDrop,advanceDrop,sheetNoise} from './spray-motion.js';
 import {seaState} from './wave-settings.js';
 import * as T from 'three';
 import {makeSprayMesh,SprayFilm} from './spray-render.js';
@@ -31,12 +31,12 @@ export function splashTip(entry,deadrise,out={}){
 }
 
 export class SprayPool{
-  constructor(scene,name,capacity,lanes=0,rows){
-    Object.assign(this,makeSprayMesh(name,capacity,lanes>0));
+  constructor(scene,name,capacity,{lanes=0,rows,bow=false}={}){
+    Object.assign(this,makeSprayMesh(name,capacity,lanes>0,bow));
     if(lanes){
       this.film=new SprayFilm(this.mesh,lanes,rows);
       this.settling=new SpraySettling();
-      this.fans=new SprayFans(this.mesh,this.settling);
+      this.fans=new SprayFans(this.mesh,this.settling,bow);
       this.mist=new SprayMist(this.fans.mesh);
     }
     scene.add(this.mesh);
@@ -150,9 +150,10 @@ export class SprayPool{
       out[i]=d.x;out[i+1]=d.y;out[i+2]=d.z;
       // Blade packets leave a narrow disc and expand into a mist wall
       // downstream. Keep the newly released cloud clear of the transom.
-      const spread=d.blade&&d.mist?.32+.4*smoothstep(d.age,0,.42):.72;
+      const ribbon=d.blade||d.chine;
+      const spread=ribbon&&d.mist?.32+.4*smoothstep(d.age,0,.42):.72;
       out[i+3]=d.diameter*(d.mist ? spread+age*1.48 : d.sheet ? .75+age : 1-.34*age)*size;
-      out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?(d.blade?3:2):d.mist;
+      out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?(ribbon?3:2):d.mist;
       out[i+8]=gain*d.alpha*(1-smoothstep(age,d.mist ? .10 : d.sheet ? .18 : .52,1));out[i+9]=d.seed;
       if(extra){
         const k=8*j;
@@ -185,7 +186,7 @@ export class SprayPool{
 
 export class BowSpray extends SprayPool{
   constructor(scene){
-    super(scene,'Bow spray',limit,2);
+    super(scene,'Bow spray',limit,{lanes:2,bow:true});
     this.forward=new T.Vector3();
     this.edges=[];
     this.jet={};
@@ -214,7 +215,7 @@ export class BowSpray extends SprayPool{
       const side=speed*(.22+.43*seed),run=(.18+.28*this.random())*s.surge;
       d.vx=fx*run+fz*side;d.vz=fz*run-fx*side;d.vy=speed*(.27+.54*this.random());
       const type=this.random(),size=this.random();
-      d.mist=+(type<.24);d.sheet=+(type>=.24&&type<.59);d.seed=seed;
+      d.chine=false;d.mist=+(type<.24);d.sheet=+(type>=.24&&type<.59);d.seed=seed;
       d.drag=d.mist?3.2:d.sheet?.87:.65-.23*size;
       d.diameter=d.mist?.19+.29*size:d.sheet?.072+.104*size:.012+.016*size;
       d.alpha=d.mist?.24:d.sheet?.61:.82;
@@ -268,7 +269,7 @@ export class BowSpray extends SprayPool{
   // Leave holes where a crest loses contact. The leading membrane and its
   // free spray use the same local water, wedge and running velocities.
   _sheet(body,front,span,fx,fz,scale,root){
-    const line=body.waterline;
+    const line=body.waterline,time=this.film.clock/root;
     for(const side of [-1,1]){
       const row=this.film.emit(side<0?0:1,(.195+.098*this.intensity)*root,scale);
       for(let j=0;j<row.length;j++){
@@ -284,7 +285,7 @@ export class BowSpray extends SprayPool{
         if(!best)continue;
         const {c,dx,dy,dz,entry,push,up,forward}=best,i=c.offset;
         const jet=splashTip(entry,c.deadrise,this.jet),p=row[j];
-        const ripple=Math.sin(27*this.film.clock+19*u+side);
+        const ripple=2*sheetNoise(u*6+side*47,time*9)-1;
         const packet=.62+.07*ripple;
         const spread=side*Math.min(17*root,Math.hypot((.88+.045*ripple)*push,packet*jet.lateral));
         const rise=Math.min(14*root,Math.hypot((.77+.06*ripple)*up,packet*jet.vertical));
@@ -339,10 +340,20 @@ export class BowSpray extends SprayPool{
       d.mist=mist?1:0;d.sheet=sheet?1:0;d.seed=this.random();
       const size=this.random();
       d.drag=(mist ? 2.45+1.65*d.seed : sheet ? .72+.32*d.seed : .79-.43*size)/root;
-      const diameter=mist ? .23+.37*size : sheet ? .076+.118*size : .010+.022*size**2;
+      const diameter=mist ? .23+.37*size : sheet ? .076+.118*size : .007+.017*size**2;
       d.diameter=scale*diameter*(1+(mist ? .37 : sheet ? .42 : .12)*strength);
       d.alpha=mist ? .16+.14*d.seed : sheet ? .52+.25*d.seed : .75+.24*d.seed;
       const life=mist ? (.32+.31*this.random())*(1+.56*strength) : sheet ? .11+.12*this.random()+.12*strength : .27+1.8*d.vy/(g*root);
+      // Dense sheets use the same tapered, torn ribbons and narrow
+      // initial mist cone as the stern. Preserve impact-driven motion.
+      const load=smoothstep(forward/root,5,21);
+      d.chine=(mist||sheet)&&load>.08;
+      if(d.chine){
+        const bodyWidth=mist?.34+.46*d.seed:.073+.21*d.seed;
+        d.diameter+=load*(scale*bodyWidth-d.diameter);
+        d.alpha+=load*((mist?.41:.84)*(.8+.32*d.seed)-d.alpha);
+        if(sheet)d.drag+=load*((.24+.24*d.seed)/root-d.drag);
+      }
       d.life=clamp(life*root,.08,2.5);
       d.age=0;
       this._release(d,c.vx+c.wx,c.vy+c.wy,c.vz+c.wz);

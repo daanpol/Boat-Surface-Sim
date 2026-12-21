@@ -77,7 +77,7 @@ export class MistField {
       // Midpoint samples of a parabolic taper sum to (2n² + 1)/(3n).
       const n=1+Math.ceil(streak/d),length=d+streak;
       const scale=length/Math.max(.00001,speed);
-      const weight=.20*blend*b[i+8]*d*length*(3*n)/(2*n*n+1);
+      const weight=.11*blend*b[i+8]*d*length*(3*n)/(2*n*n+1);
       if(this.used+5*n>this.sites.length){
         const more=new Float32Array(this.sites.length*2);
         more.set(this.sites);this.sites=more;

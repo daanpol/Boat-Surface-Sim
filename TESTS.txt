@@ -1,3 +1,107 @@
+Keel 35.3 · Bow lofts
+
+  * The WebGL 2 build includes ten rebuilt boats. The largest uses 95,091
+    triangles with stock running gear. The WaveWorks experiment stays separate.
+  * 421 tests passed, including bow curvature and symmetry on the exported hulls.
+    Chrome launched, saved and reloaded all ten boats.
+  * The offline comparison slider loaded all 50 Blender images. The photo viewer
+    loaded 219 views, including 13 separate Sea Ray component checks.
+  * 82 of 206 exterior or partial views meet 1% at all marked points, down
+    from 159 in 35.2. The forward loft is protected from local adjustments.
+    2,232 of 3,348 sampled points remain within tolerance.
+
+Keel 35.2 · Blender fleet revision
+
+  * The WebGL 2 build includes all ten verified meshes. The largest is 94,259
+    triangles with stock running gear. The separate WaveWorks experiment is excluded.
+  * 419 tests passed including the native adapter, large grids and photo residuals.
+    Chrome passed all ten previews, launches, propulsion readouts, saves and reloads.
+  * python -B tools/audit.py checks all 219 comparisons with the exported geometry.
+    159 of 206 exterior and partial views pass at all marked points, up from 124.
+    2885 of 3348 measured points pass. All 472 control points are within tolerance.
+    13 Sea Ray component checks are reported separately and remain above 1%.
+  * Chrome loads the reference images and supports switching between 35.1
+    and 35.2 outlines. The two versions use identical targets and spans.
+
+Keel 35.1 · Multi-view fitting
+
+  * npm run build and node tests/fleet.mjs
+    Standalone WebGL 2 build, boat previews, propulsion readouts, saves and reloads.
+    418 tests including the native adapter, large grids, relay and photo residuals.
+
+  * python -B tools/audit.py
+    Across all ten boats, 124 of 206 exterior checks pass, up from 74 before refitting.
+    2567 of 3348 sampled points pass.
+    Sea Ray has seven exterior checks and 13 separate component checks.
+    See models/README.md for coverage and the original control cameras.
+
+Keel 35 · Blender fleet and photo comparisons
+
+  * npm run build
+    Standalone offline WebGL 2 simulator. The standard test run includes the
+    native C++ adapter, relay and large-grid tests. 416 checks passed.
+
+  * node tests/fleet.mjs
+    Verified selectable previews, launches, propulsion readouts, saves and reloads.
+
+  * python -B tools/compare.py
+    Inspected 12 fitted views covering all ten exported meshes. 472 of 472
+    selected points fit within 1% of the visible hull span. See models/README.md
+    for the error measure, source photographs and limitations.
+
+Keel 33.1 · Finer bow spray
+
+  * npm run build
+    Standard WebGL 2 build. All 412 tests passed with the native adapter,
+    relay and large-grid tests enabled. The bow tests check spatial and
+    temporal variation, reset, paused redraws and shared instance buffers.
+
+  * node tests/bow-render.mjs
+    Verified eight fine droplets per bow parcel and four per drive parcel
+    in Chrome. The test now counts liquid and airborne mist separately.
+    After jet cutoff the remaining 123 instances were all mist, matching
+    the previous build. Inspection mode, reset and hidden spray drew none.
+
+  * Chrome regressions passed for volumetric-spray, foam-motion,
+    race-cameras and annotations. Compared 1420 × 870 captures from both
+    builds in head seas, from overhead, close to the catamaran and at
+    water level beside the Vortex 38.
+
+  * Compared KEEL 33 and 33.1 on the overhead spray demo in Chrome at
+    1280 × 720 on an RTX 5090. Used the performance harness with the orbit
+    camera, allowing the two builds to differ visually. Timed six batches
+    of 75 frames per build after warmup and repeated in reverse load order.
+    Means were 12.33 vs 12.65 ms and 11.12 vs 11.19 ms respectively.
+    These timings depend on the scene, hardware and other system activity.
+
+Keel 33 · Crest height, spray, rough reflections and F1 annotations
+
+  * npm run build
+    Standard WebGL 2 build, 410 tests passed with the native adapter,
+    relay and large-grid tests enabled. The packaged Keel.html matches
+    the build. The optional draft extension is packaged separately.
+
+  * node tests/crest-reflections.mjs and node tests/wave-tuning.mjs
+    Compared paused WebGL frames on the same camera. Raising the minimum
+    crest height from 0 to 1.25 m and then to 12 m reduced foam in both
+    comparisons. The roughness slider changed the traced hull reflection.
+    Both controls restored the original frame when reset. Verified GPU
+    uniforms, 5/13 rough rays, 1 sharp Medium ray, saved settings and
+    planar-mode visibility. Wave presets include the height threshold.
+
+  * node tests/annotations.mjs
+    The F1 snapshot exactly matched the last presented 1376 × 756 frame.
+    Checked freeze, resize, freehand, arrow, numbered notes, undo after
+    clearing, clipboard payload, downloaded PNG and return to simulation.
+    Tested the optional extension's paste functions against an intercepted
+    local editor fixture. It retained existing draft text and rejected a
+    changed conversation. No live ChatGPT account or clipboard was used.
+
+  * Chrome regressions passed for spindrift, volumetric-spray, foam-motion,
+    race-cameras and graphics. The racing plume retained visible mist at
+    26.67 s. Storm particles continued to respond to gain and paused wind,
+    with zero spray on flat water, in calm conditions and in X-ray mode.
+
 Keel 32 · Rendering performance and image comparison
 
   * npm run build

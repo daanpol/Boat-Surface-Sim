@@ -1,0 +1,62 @@
+{
+  "aster": {
+    "body": 44925,
+    "runningGear": 16576,
+    "appendages": 0,
+    "total": 61501
+  },
+  "warpath": {
+    "body": 73165,
+    "runningGear": 16576,
+    "appendages": 0,
+    "total": 89741
+  },
+  "aquarama": {
+    "body": 75816,
+    "runningGear": 9148,
+    "appendages": 0,
+    "total": 84964
+  },
+  "sport": {
+    "body": 45493,
+    "runningGear": 11214,
+    "appendages": 0,
+    "total": 56707
+  },
+  "offshore": {
+    "body": 74286,
+    "runningGear": 16576,
+    "appendages": 0,
+    "total": 90862
+  },
+  "cat": {
+    "body": 72663,
+    "runningGear": 22428,
+    "appendages": 0,
+    "total": 95091
+  },
+  "unlimited": {
+    "body": 43696,
+    "runningGear": 10528,
+    "appendages": 8542,
+    "total": 62766
+  },
+  "f1": {
+    "body": 34229,
+    "runningGear": 11214,
+    "appendages": 0,
+    "total": 45443
+  },
+  "pwc": {
+    "body": 42522,
+    "runningGear": 5224,
+    "appendages": 0,
+    "total": 47746
+  },
+  "b24": {
+    "body": 74896,
+    "runningGear": 8288,
+    "appendages": 0,
+    "total": 83184
+  }
+}

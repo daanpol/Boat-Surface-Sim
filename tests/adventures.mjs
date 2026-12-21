@@ -23,8 +23,8 @@ try{
   await tick(1);
   assert.equal(await page.locator('#destinations button').count(),5);
   assert.ok(await page.evaluate(()=>[...document.images].every(i=>i.naturalWidth>0)));
-  for(const [id,name] of [['hydro','Unlimited hydroplane'],['keys','Apache 41 Warpath'],
-    ['f1','F1 tunnel racer'],['jam','Water scooter'],['como','Riva Aquarama']]){
+  for(const [id,name] of [['hydro','U-11 Miss FLAV-R-PAC'],['keys','Apache 41 Warpath'],
+    ['f1','DAC F1 · Team Vietnam 1'],['jam','Sea-Doo RXP-X 325'],['como','Riva Aquarama Special']]){
     await click('[data-course="'+id+'"]');
     if(id==='jam')await click('#paceBoat');
     if(id==='keys'){

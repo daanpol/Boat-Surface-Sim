@@ -5,7 +5,7 @@ import {engineProfile,decodeRecording} from '../src/engine-voices.js';
 import {makeLoop,readEngineSamples,writeEngineSamples,sampleGains} from '../src/engine-samples.js';
 
 const fleet={
-  warpath:'stern',aquarama:'shaft',offshore:'arneson',sport:'mercury',
+  warpath:'stern',aquarama:'shaft',offshore:'stern',sport:'mercury',
   cat:'mercury',f1:'mercury',unlimited:'arneson',pwc:'jet'
 };
 

@@ -29,6 +29,11 @@ vec2 dropTravel(vec3 centre,vec3 velocity,vec4 p){
     motion+=camera*dropExposure.y*(-2.*p.z)/vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
   }
   return motion;
+}
+vec3 random3(float seed){
+  vec3 p=fract(vec3(seed)*vec3(.1031,.1030,.0973));
+  p+=dot(p,p.yzx+33.33);
+  return fract((p.xxy+p.yxx)*p.zyx);
 }`;
 
 // originSize      centre of a liquid parcel, diameter (m)
@@ -53,11 +58,6 @@ varying vec2 coord;
 varying vec4 style;
 varying vec3 radiance;
 
-vec3 random3(float seed){
-  vec3 p=fract(vec3(seed)*vec3(.1031,.1030,.0973));
-  p+=dot(p,p.yzx+33.33);
-  return fract((p.xxy+p.yxx)*p.zyx);
-}
 void main(){
   vec3 centre=originSize.xyz;
   vec3 velocity=velocityMist.xyz;
@@ -78,11 +78,18 @@ void main(){
     vec3 h=random3(seed*179.+position.z*29.);
     vec3 kick=random3(seed*47.+position.z*101.)-.5;
     float spread=min(.62,release.w)*(.35+.18*min(16.,length(stream)));
+    #ifdef BOW_SPRAY
+      spread*=1.24+.55*h.y;
+    #endif
     centre+=breakup.xyz*(.16+.84*h.z)+kick*spread;
     axis=velocity+kick*(spread/max(.01,release.w));
     diameter*=mode<.5 ? .27+.56*h.x : mode>1.5 ? .058+.102*h.x : .015+.026*h.x;
     float torn=smoothstep(.04,.31,age);
     alpha*=mode<.5 ? .65 : mode>1.5 ? .46+.79*torn : .71+1.40*torn;
+    #ifdef BOW_SPRAY
+      diameter*=.36+.56*h.y*h.y;
+      alpha*=1.24;
+    #endif
     alpha*=.50+.67*h.z;
     seed=h.y;
     mode=0.;
@@ -122,7 +129,7 @@ void main(){
   #ifdef SPINDRIFT
     if(mode>.5){
       streak=min(6.7*width,speed*.245);
-      if(volumeMist)alpha*=.25+.75*smoothstep(20.,36.,distance(centre,cameraPosition));
+      if(volumeMist)alpha*=.52+.48*smoothstep(20.,36.,distance(centre,cameraPosition));
     }
   #else
     if(mode>1.5){
@@ -132,6 +139,9 @@ void main(){
       float span=min(5.*width/max(.01,length(v)),.047+.027*seed);
       span*=1.-.84*smoothstep(.04,.44,release.w);
       if(mode>2.5)span=min(8.*width/max(.01,length(v)),.066+.093*seed)*(1.-.62*age);
+      #ifdef BOW_SPRAY
+        span*=.42+.41*seed;
+      #endif
       float head=span*.38,tail=min(release.w,span*.62);
       p.xyz+=v*mix(-tail,head,.5+.5*coord.y);
       streak=0.;
@@ -163,6 +173,9 @@ void main(){
   float edge=mu*mu*mu*mu;
   float silver=edge*edge;
   float sparkle=mode<.5 ? 6.4*pow(seed,10.) : 0.;
+  #ifdef BOW_SPRAY
+    sparkle*=.48;
+  #endif
   radiance=tint*(.73+.37*seed)+beam*(.34+.42*edge+1.65*silver+sparkle);
   dropTransmission=sprayAir.x<0.?-1.:sprayTransmission(cameraPosition,centre,length(p.xyz));
   // Dark refracted facets separate the occasional sun glints from a
@@ -211,15 +224,27 @@ void main(){
     float mask=(1.-smoothstep(.46,1.,abs(x)))*(1.-smoothstep(.42,1.,r2));
     opacity=mask*smoothstep(.30,.61,wet);
     if(style.z>2.5)opacity=mask*smoothstep(.13,.51,wet+.15*age);
+    #ifdef BOW_SPRAY
+      // Thin strands between connected water and the free spray. Filter
+      // them back to mean coverage when they no longer span a pixel.
+      vec2 uv=vec2(23.*x+3.1*holes,8.*t-5.*age)+style.y*71.;
+      float detail=1.-smoothstep(.42,1.3,length(fwidth(uv)));
+      float fleck=noise2(uv);
+      opacity*=mix(.78,smoothstep(.22,.62,fleck+.20*wet),detail);
+      light*=1.+detail*.75*(fleck-.5);
+    #endif
     light*=mix(vec3(.48,.75,.86),vec3(1.36),smoothstep(.32,.68,rib));
   }else if(style.z>.5){
     vec2 p=coord*3.1+style.y*177.;
     float cloud=.58*noise2(p)+.29*noise2(p*2.7)+.13*noise2(p*6.4);
     #ifdef SPINDRIFT
-      float rib=coord.x/(.76+.24*coord.y);
-      float filaments=noise2(vec2(rib*10.,coord.y*2.7)+style.y*40.);
-      r2=min(1.,rib*rib+coord.y*coord.y);
-      opacity=(1.-r2)*smoothstep(.31,.77,cloud*.58+.42*filaments);
+      // Taper at the crest, then tear the downwind edge into filaments.
+      float rib=(coord.x+.29*(cloud-.5))/(.70+.29*coord.y);
+      vec2 q=vec2(12.*rib,2.4*coord.y)+style.y*40.;
+      float strands=.65*noise2(q)+.35*noise2(q*2.85);
+      float mask=max(0.,1.-rib*rib-coord.y*coord.y);
+      opacity=mask*smoothstep(.26,.72,cloud*.49+.51*strands);
+      light*=.66+.73*strands;
     #else
       float rib=(coord.x+.23*(cloud-.5))/(.76+.23*coord.y);
       vec2 q=vec2(rib*12.,coord.y*2.3-style.w)+style.y*50.;
@@ -242,9 +267,9 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
-// Both draws share all per-instance data. The fine spray adds four small
-// quads per parcel without four more CPU pools or water-intersection tests.
-export function makeSprayMesh(name,capacity,vessel){
+// Both draws share all per-instance data. The fine spray adds small
+// quads per parcel without more CPU pools or water-intersection tests.
+export function makeSprayMesh(name,capacity,vessel,bow=false){
   const dynamic=n=>new T.InstancedInterleavedBuffer(new Float32Array(capacity*n),n)
     .setUsage(T.DynamicDrawUsage);
   const buffer=dynamic(10),flight=vessel?dynamic(8):null;
@@ -282,7 +307,11 @@ export function makeSprayMesh(name,capacity,vessel){
     mesh.frustumCulled=false;mesh.renderOrder=copies>1?6:5;
     return mesh;
   }
-  const mesh=layer(1),fines=vessel?layer(4):null;
+  const mesh=layer(1),fines=vessel?layer(bow?8:4):null;
+  if(bow&&fines){
+    mesh.material.defines.BOW_SPRAY=1;
+    fines.material.defines.BOW_SPRAY=1;
+  }
   if(fines)mesh.add(fines);
   return {mesh,fines,buffer,flight};
 }
@@ -306,6 +335,7 @@ export class SprayFilm{
     geo.setIndex(new T.BufferAttribute(new Uint16Array(total*6),1).setUsage(T.DynamicDrawUsage));
     const material=new T.ShaderMaterial({
       name:'Aerated water sheets',uniforms:parent.material.uniforms,
+      defines:parent.material.defines.BOW_SPRAY?{BOW_SPRAY:1}:{},
       transparent:true,depthWrite:false,depthTest:true,toneMapped:false,
       side:T.DoubleSide,forceSinglePass:true,
       blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
@@ -349,6 +379,14 @@ export class SprayFilm{
           float mask=smoothstep(-width,width,remain);
           float border=smoothstep(0.,.11,min(uv.x,1.-uv.x));
           float alpha=vFilm.w*border*mask*(1.-smoothstep(.46,1.,age));
+          #ifdef BOW_SPRAY
+            vec2 threads=vec2(uv.x*93.+4.*warp+1.9*holes,uv.y*4.);
+            float flake=noise2(threads);
+            float resolved=1.-smoothstep(.45,1.1,length(fwidth(threads)));
+            float split=smoothstep(.05,.46,age)*resolved;
+            alpha*=mix(1.,smoothstep(.21,.60,flake+.19*web),split);
+            grain=mix(grain,flake,.65*split);
+          #endif
           if(dense){
             float breakup=smoothstep(.08,.92,age);
             float ribs=noise2(vec2(uv.x*72.+warp*3.,uv.y*1.35));

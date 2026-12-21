@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KEEL • Fleet measurements</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10191f;color:#f5f7f5;font:14px/1.5 system-ui,sans-serif;--line:#36434a;--muted:#a9bcc4;--sea:#79e0d1;--warm:#ffaf74}
+main{max-width:1700px;margin:auto;padding:21px 3vw}a{color:var(--sea);text-underline-offset:3px}button,select{cursor:pointer;background:#1a2931;color:inherit;border:1px solid #465961;border-radius:6px;padding:8px 11px;font:inherit}button:hover,select:hover{border-color:var(--sea)}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #77dcff}
+h1,h2,p{margin:0}header,.bar,footer,.nums,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{justify-content:space-between;padding-bottom:18px;border-bottom:1px solid var(--line)}.mark{font-size:21px;font-weight:840;letter-spacing:4px}.mark span{font-size:11px;letter-spacing:2px;color:var(--sea);margin-left:10px}
+h1{font-size:clamp(22px,2.1vw,36px);line-height:1.15;letter-spacing:-.02em}h2{font-size:19px}
+.nums{gap:26px}.nums b{font-size:22px;display:block;letter-spacing:-.03em}.tiny,.nums,th{font-size:11px;text-transform:uppercase;letter-spacing:1.1px;font-weight:650;color:var(--muted)}
+.top{display:flex;gap:18px;align-items:center;justify-content:space-between;padding:18px 0;flex-wrap:wrap}.muted{color:var(--muted)}.good{color:var(--sea)}.bad{color:var(--warm)}.box{background:#18242b;border-radius:11px;border:1px solid var(--line);overflow:hidden}
+.grid{display:grid;grid-template-columns: minmax(0,1fr) 354px;gap:16px;align-items:start}
+.bar{padding:10px 14px;gap:9px}.end{margin-left:auto}#view{max-width:100%;flex:1;min-width:135px}.stage{height:clamp(360px,48vh,760px);position:relative;background:#081219}svg{width:100%;height:100%;display:block}
+footer{padding:13px 15px;border-top:1px solid var(--line);justify-content:space-between}label{cursor:pointer;white-space:nowrap}input{accent-color:#58d4c3;vertical-align:middle}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:right;font-size:13px;padding:9px 10px}th{font-size:10px}tr+tr td,tbody tr:first-child td{border-top:1px solid var(--line)}th:first-child,td:first-child{text-align:left;padding-left:13px}tbody tr{cursor:pointer}tr:hover td{background:#243842}tr.chosen td{background:#234349;color:#f5fffb}tr.chosen td:first-child{box-shadow:inset 3px 0 var(--sea)}td button{background:none;padding:0;border:none;text-align:left}.note{font-size:13px;color:var(--muted);padding:13px 15px}.note p+p{margin-top:8px}.info{padding:14px 16px}.info h2{color:#fff}.info .nums{margin:10px 0;gap:18px}.info b{font-size:18px}
+details{margin-top:14px;color:var(--muted);max-width:1100px}summary{cursor:pointer;color:#deebee;font-weight:600}details p{margin:8px 0}.dot{display:inline-block;width:8px;height:8px;background:var(--sea);border-radius:50%;margin:0 6px 0 0}.dot.red{background:#ff7447}#studio{width:100%;height:100%;object-fit:contain;display:none}
+@media(max-width:980px){.grid{grid-template-columns:1fr}th,td{font-size:14px}.nums{gap:12px}.stage{height:44vh}footer{gap:8px}.top{padding:12px 0}.bar{padding:8px;gap:6px}button,select{padding:6px 8px}main{padding:14px 2vw}}
+</style></head>
+<body><main>
+<header><div class="mark">KEEL <span>FLEET STUDY</span></div><nav><a href="compare.html">Blender overlays</a><a href="index.html">Photo library</a></nav></header>
+<div class="top"><div><h1>Photo alignment</h1><p class="muted">Exterior and partial views · 1% maximum error at sampled points</p></div><div class="nums" id="totals"></div></div>
+<div class="grid"><section class="box">
+<div class="bar"><button id="prev" aria-label="Previous photo">←</button><button id="next" aria-label="Next photo">→</button><select id="view" aria-label="Photo"></select><select id="filter" aria-label="Filter"><option value="all">All checks</option><option value="fail">Over 1%</option><option value="ok">Within 1%</option><option value="details">Details</option><option value="changed">Changed result</option></select><button id="crop">Full photo</button></div>
+<div class="stage"><svg id="stage" xmlns="http://www.w3.org/2000/svg"><image id="photo"/><g id="overlay"></g></svg><img id="studio" alt="Blender studio render"></div>
+<div class="bar"><label><input id="outline" type="checkbox" checked> Current outline</label><label style="color:#ffcb6e"><input id="prior" type="checkbox"> 35.2 outline</label><label><input id="samples" type="checkbox" checked> Photo points</label><label><input id="errors" type="checkbox" checked> Largest miss</label><select class="end" id="mode" aria-label="Display"><option value="">Photo check</option><option value="fore">Bow close-up · side</option><option value="fore-plan">Bow close-up · plan</option><option value="fore-quarter">Bow close-up · quarter</option><option value="bow">Blender · bow</option><option value="aft">Blender · aft</option><option value="side">Blender · profile</option><option value="above">Blender · plan</option><option value="helm">Blender · helm</option></select></div>
+<footer><span><i class="dot"></i>Within 1% &nbsp; <i class="dot red"></i>Over 1%</span><a id="source" target="_blank" rel="noopener">Original source ↗</a></footer>
+</section>
+<aside><div class="box"><table><thead><tr><th>Boat</th><th>Passed</th><th>Worst</th></tr></thead><tbody id="boats"></tbody></table>
+<div class="note">Sea Ray has 7 hull checks and 13 separate component checks. The table excludes details. Small video preview frames supplement Windy and Sea-Doo.</div></div></aside></div>
+<section class="box info" style="margin-top:14px"><h2 id="title"></h2><div class="nums" id="stats"></div><p class="muted" id="caption"></p></section>
+<details><summary>How to read the measurements</summary>
+<p>Each orange point exceeds the threshold for its own photo. The ring marks the worst point. The cyan stroke follows the projected game mesh in its fitted camera. The dashed gold outline shows the previous 35.2 mesh. Each version has its own camera fit to the same photo points. Switch off both outlines to inspect the photo. Use Changed result to see views that crossed the threshold. Use the arrow keys to change views.</p>
+<p>The 12 control photos combine landmark and outline checks in their original working crops. Additional photos use hand-traced points along visible portions of the boat. For these views the denominator is the longer side of the traced bounding box in original photo coordinates. The distance is from each photo point to the nearest extremal projected hull edge sampled along horizontal and vertical scans. Detailed controls also include point-to-point distances. The drawn contour is rasterized for display. It can include fine concavities between scan extremes.</p>
+<p>Each camera has seven parameters. The same geometry is used in all views. The bow follows the section loft. Fitting the camera and afterbody uses the measured points, so these are fitting residuals. The scores do not establish shape accuracy elsewhere. Crops, spray, people, lens distortion, missing equipment and waterlines limit coverage. Small video frames may have only one or two pixels of tolerance. Movable running gear is separate. Similar race and listing angles can be correlated.</p>
+<p>The close-up Sea Ray results use estimated three-dimensional component landmarks, with scale measured over the feature. They have their own fitted cameras and include open and folded hardware photographed in a different state. Their errors are excluded from the exterior comparison. No result certifies a whole image or a 3D hull within 1%.</p></details>
+</main><script>
+const rows=/*ROWS*/;
+const $=id=>document.getElementById(id);
+const names={aquarama:'Riva Aquarama',warpath:'Apache 41',unlimited:'U-11',f1:'DAC F1',cat:'MTI 340X',b24:'Mannerfelt B24',offshore:'Cigarette 42X',pwc:'Sea-Doo RXP-X',aster:'Windy 39 Camira',sport:'Sea Ray SPX 190'};
+const exterior=rows.filter(r=>!r.detail), total=exterior.filter(r=>r.worst<=1).length;
+function score(v){return (v>1&&v<1.005?'>1.00':v.toFixed(2))+'%'}
+function stat(label,value,type=''){return '<span>'+label+'<b class="'+type+'">'+value+'</b></span>'}
+$('totals').innerHTML=stat('Measured',exterior.length)+stat('35.2 passes',exterior.filter(r=>r.before<=1).length)+stat('Within 1%',total,'good')+stat('Over 1%',exterior.length-total,'bad')+stat('Details',rows.length-exterior.length);
+const requested=rows.find(r=>r.key===location.hash.slice(1));
+let boat=requested?.boat||'aquarama',selected=[],n=0,cropped=true;
+for(const [id,name] of Object.entries(names)){
+ let a=exterior.filter(r=>r.boat===id), tr=document.createElement('tr');tr.id=id;
+ tr.innerHTML='<td><button>'+name+'</button></td><td>'+a.filter(r=>r.worst<=1).length+' / '+a.length+'</td><td class="'+(a.every(v=>v.worst<=1)?'good':'bad')+'">'+score(Math.max(...a.map(r=>r.worst)))+'</td>';
+ tr.onclick=()=>{boat=id;if($('filter').value==='details'&&id!=='sport')$('filter').value='all';list()};$('boats').append(tr)
+}
+function list(){
+ const t=$('filter').value;
+ if(t==='details')boat='sport';
+ for(const id in names)$(id).classList.toggle('chosen',boat===id);
+ selected=rows.filter(r=>r.boat===boat&&(t==='all'||(t==='details'?r.detail:!r.detail&&(t==='changed'?(r.worst<=1)!==(r.before<=1):(r.worst>1)===(t==='fail'))))).sort((a,b)=>Number(!!a.detail)-Number(!!b.detail)||b.worst-a.worst);
+ const filters=$('filter').options, checks=exterior.filter(r=>r.boat===boat);
+ filters[1].disabled=checks.every(r=>r.worst<=1);
+ filters[2].disabled=checks.every(r=>r.worst>1);
+ filters[4].disabled=!checks.some(r=>(r.worst<=1)!==(r.before<=1));
+ if(!selected.length&&t!=='all'){$('filter').value='all';list();return}
+ $('view').replaceChildren(...selected.map((r,i)=>new Option((i+1)+' / '+selected.length+'  ·  '+(r.detail||r.key)+'  ·  '+score(r.worst),i)));
+ $('mode').value='';n=0;show()
+}
+function show(){
+ const r=selected[n];$('view').value=n;
+ let [w,h]=r.wh,H=500*h/w,pts=r.points,span=r.span;
+ const fit=s=>Math.min(...pts.map(p=>p[s])),high=s=>Math.max(...pts.map(p=>p[s]));
+ let pad=span*.12;
+ let bound=cropped?[fit(0)-pad,fit(1)-pad,high(0)-fit(0)+2*pad,high(1)-fit(1)+2*pad]:[0,0,500,H];
+ $('stage').setAttribute('viewBox',bound.join(' '));
+ const im=$('photo');im.setAttribute('href',encodeURI(r.src));
+ const [cx,cy]=r.crop||[0,0],mult=r.crop?3:1;
+ for(const [k,v] of Object.entries({x:-500*cx/w,y:-500*cy/w,width:500*mult,height:H*mult}))im.setAttribute(k,v);
+ const size=Math.max(bound[2],bound[3])/270;
+ const max=r.err.indexOf(r.worst);
+ let s='<clipPath id="frame"><rect width="500" height="'+H+'"/></clipPath>';
+ im.setAttribute('clip-path','url(#frame)');$('outline').disabled=!!r.detail;
+ $('prior').disabled=!r.priorOutline;
+ if(r.priorOutline&&$('prior').checked)s+='<path d="'+r.priorOutline+'" fill="none" stroke="#ffcb6e" stroke-dasharray="'+size*5+' '+size*3+'" stroke-width="'+size*1.6+'" transform="scale(.333333)"/>';
+ if(r.outline&&$('outline').checked)s+='<path d="'+r.outline+'" fill="none" stroke="#57ede3" opacity=".92" stroke-linejoin="round" stroke-width="'+size*1.35+'" transform="scale(.333333)"/>';
+ pts.forEach(([x,y],i)=>{
+    const [u,v]=r.match[i],c=r.err[i]<=1?'#7bffce':'#ff683d';
+    if($('samples').checked){
+      s+='<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+c+'" stroke-width="'+size*.67+'"/>';
+      s+='<circle cx="'+x+'" cy="'+y+'" r="'+size*1.25+'" fill="'+c+'" stroke="#06111d" stroke-width="'+size*.43+'"><title>'+score(r.err[i])+'</title></circle>';
+      if(r.detail)s+='<circle cx="'+u+'" cy="'+v+'" r="'+size+'" fill="#ffef96"/>'
+    }
+    if(i===max&&$('errors').checked)s+='<circle cx="'+x+'" cy="'+y+'" r="'+size*3.1+'" fill="none" stroke="'+c+'" stroke-width="'+size*.86+'"/>'
+ });
+ $('overlay').innerHTML=s;
+ const m=$('mode').value;
+ $('studio').style.display=m?'block':'none';$('stage').style.display=m?'none':'block';
+ if(m)$('studio').src='KEEL-35-'+m+'-'+boat+'.png';
+ $('source').href=r.source;
+ $('title').textContent=names[boat]+'  ·  '+(r.detail||r.key)+(r.crop?'  ·  Video preview':'');
+ $('stats').innerHTML=stat('Largest error',score(r.worst),r.worst<=1?'good':'bad')+(r.before===null?'':stat('35.2 error',score(r.before)))+stat('Points within 1%',r.err.filter(v=>v<=1).length+' / '+pts.length)+stat('1% span',(span*w/50000).toFixed(1)+' px')+stat('Image',w+' × '+h)+stat('Check',r.kind);
+ $('caption').textContent=(r.detail?'Yellow points mark estimated feature locations. This comparison checks the component only.':r.kind==='Control'?'Original control photograph with fittings and hull outline.':'Only the marked portions of the outline are scored. Other visible differences may be larger.')+(r.crop?' The source is a low-resolution preview from the linked footage.':'')+(span*w/50000<2?' The tolerance is below two source pixels.':'');
+ $('crop').textContent=cropped?'Full photo':'Fit subject';
+}
+function move(step){n=(n+step+selected.length)%selected.length;show()}
+$('view').onchange=()=>{n=+$('view').value;show()};$('filter').onchange=list;
+$('prev').onclick=()=>move(-1);$('next').onclick=()=>move(1);$('crop').onclick=()=>{cropped=!cropped;show()};
+for(const id of ['samples','outline','prior','errors','mode'])$(id).onchange=show;
+document.onkeydown=e=>{if(e.target.tagName==='SELECT')return;if(e.key==='ArrowRight')move(1);if(e.key==='ArrowLeft')move(-1)};
+list();
+if(requested){n=selected.indexOf(requested);show()}
+</script></body></html>

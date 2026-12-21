@@ -1,3 +1,4 @@
+import {installStockModel} from './shipyard.js';
 // Original racing and recreational study hulls. Local coordinates in
 // metres, +X starboard, -Z forward, keel datum Y=0. Dimensions, load cases
 // and appendages are representative starting estimates for editing.
@@ -19,7 +20,7 @@ const {PI}=Math;
 // pass between their inside faces without meeting an invisible plate.
 const classes={
   unlimited:{
-    name:'Unlimited hydroplane',length:9.2,beam:4.35,height:1.04,
+    name:'U-11 Miss FLAV-R-PAC',length:9.2,beam:4.35,height:1.04,
     mass:3050,cg:[0,.59,.61],helm:[0,1.402,-2.14],
     base:0xd71f17,accent:0xffb321,contrast:0x15182b,join:-3.24,
     lines:[
@@ -40,7 +41,7 @@ const classes={
     ]
   },
   f1:{
-    name:'F1 tunnel racer',length:5.2,beam:2.20,height:.705,
+    name:'DAC F1 · Team Vietnam 1',length:5.2,beam:2.20,height:.705,
     mass:550,cg:[0,.405,.72],helm:[0,1.079,-.53],
     base:0x0354d9,accent:0xaffb22,contrast:0x0b1633,join:-1.7,
     lines:[
@@ -57,36 +58,36 @@ const classes={
     ]
   },
   cat:{
-    name:'Offshore tunnel cat',length:10.4,beam:3.20,height:1.39,
+    name:'MTI 340X',length:10.3632,beam:3.048,height:1.39,
     mass:3550,cg:[0,.754,1.49],helm:[.43,1.748,.38],
     base:0xeeeae0,accent:0xe94323,contrast:0x12354d,join:-3.32,
     lines:[
-      [-5.2,1.026,1.081,.971,.037,1.129,1.042,.96,1.154],
-      [-4.97,.955,1.188,.765,.092,1.16,.965,.871,1.19],
-      [-4.64,.851,1.28,.565,.163,1.207,.898,.835,1.255],
-      [-4.05,.757,1.393,.382,.209,1.252,.835,.783,1.336],
-      [-3.32,.68,1.474,.246,.242,1.305,.772,.739,1.368],
-      [-2.52,.648,1.533,.139,.264,1.325,.721,.69,1.39],
-      [-1.44,.634,1.579,.055,.264,1.315,.676,.638,1.365],
-      [-.22,.643,1.598,.012,.246,1.278,.657,.587,1.315],
-      [1.07,.649,1.6,0,.246,1.221,.616,.529,1.268],
-      [2.6,.669,1.585,0,.219,1.144,.579,.513,1.2],
-      [3.8,.687,1.566,0,.215,1.092,.559,.49,1.133],
-      [5.2,.699,1.541,0,.201,1.025,.541,.48,1.061]
+      [-5.1816,0.977265,1.029653,.971,.037,1.129,1.042,.96,1.154],
+      [-4.952414,0.909637,1.13157,.765,.092,1.16,.965,.871,1.19],
+      [-4.623582,0.810577,1.2192,.565,.163,1.207,.898,.835,1.255],
+      [-4.035669,0.721043,1.326833,.382,.209,1.252,.835,.783,1.336],
+      [-3.32,0.6477,1.403985,.246,.242,1.305,.772,.739,1.368],
+      [-2.511083,0.61722,1.460182,.139,.264,1.325,.721,.69,1.39],
+      [-1.434905,0.603885,1.503997,.055,.264,1.315,.676,.638,1.365],
+      [-0.219222,0.612457,1.522095,.012,.246,1.278,.657,.587,1.315],
+      [1.066214,0.618173,1.524,0,.246,1.221,.616,.529,1.268],
+      [2.5908,0.637223,1.509713,0,.219,1.144,.579,.513,1.2],
+      [3.786554,0.654368,1.491615,0,.215,1.092,.559,.49,1.133],
+      [5.1816,0.665797,1.467802,0,.201,1.025,.541,.48,1.061]
     ]
   },
   pwc:{
-    name:'Water scooter',length:3.32,beam:1.24,height:.81,
+    name:'Sea-Doo RXP-X 325',length:3.318,beam:1.25,height:.81,
     mass:475,cg:[0,.435,.44],helm:[0,1.50,.225],
     base:0x05bcb7,accent:0xd7f63a,contrast:0x132331,
     // Z, half-breadth, keel rise, chine, rub rail, deck.
     lines:[
-      [-1.66,.044,.553,.618,.706,.721],[-1.58,.207,.396,.532,.723,.751],
-      [-1.42,.353,.261,.456,.744,.789],[-1.19,.483,.152,.398,.746,.81],
-      [-.92,.557,.081,.337,.72,.776],[-.568,.603,.029,.284,.666,.688],
-      [-.31,.619,.007,.247,.618,.625],[.16,.62,0,.208,.572,.568],
-      [.64,.608,0,.184,.539,.525],[1.16,.59,0,.161,.498,.477],
-      [1.53,.552,0,.158,.467,.451],[1.66,.507,.015,.171,.442,.422]
+      [-1.659,0.044355,.553,.618,.706,.721],[-1.579048,0.208669,.396,.532,.723,.751],
+      [-1.419145,0.355847,.261,.456,.744,.789],[-1.189283,0.486895,.152,.398,.746,.81],
+      [-0.919446,0.561492,.081,.337,.72,.776],[-0.567658,0.607863,.029,.284,.666,.688],
+      [-0.309813,0.623992,.007,.247,.618,.625],[0.159904,0.625,0,.208,.572,.568],
+      [0.639614,0.612903,0,.184,.539,.525],[1.159301,0.594758,0,.161,.498,.477],
+      [1.529078,0.556452,0,.158,.467,.451],[1.659,0.511089,.015,.171,.442,.422]
     ]
   }
 };
@@ -129,8 +130,8 @@ function frame(d,z){
 
 // All section edges have a matching opposite edge, including the front
 // bridge bulkhead and both separate closed bows. The coarser pressure
-// shell and the visible loft use the same equations at different pitches.
-function hull(id,d,f,m){
+// shell also drives the fallback view when the asset loader is absent.
+function hull(id,d,f,m,embedded){
   const shell=[];
   function loft(display){
     const step=d.length/(display?70:24);
@@ -224,7 +225,7 @@ function hull(id,d,f,m){
       }
     }
   }
-  loft(false);loft(true);
+  loft(false);if(!embedded)loft(true);
   return new Float32Array(shell);
 }
 
@@ -238,8 +239,9 @@ export function makeRace(id){
   if(!Object.hasOwn(classes,id))throw Error('Unknown race hull');
   const d=classes[id],group=new T.Group();
   group.name=d.name;
-  const f=yard(group),paint=color=>f.finish(color,.236,.13,{surface:'paint'});
-  const m={
+  const embedded=installStockModel(id,group);
+  const f=embedded?null:yard(group),paint=color=>f.finish(color,.236,.13,{surface:'paint'});
+  const m=embedded?{}:{
     base:paint(d.base),accent:paint(d.accent),contrast:paint(d.contrast),
     white:paint(0xfafbf7),silver:f.finish(0xd2dbe3,.18,.72,{surface:'chrome'}),
     alloy:f.finish(0x929eab,.30,.68,{surface:'alloy'}),
@@ -251,12 +253,11 @@ export function makeRace(id){
     port:f.finish(0xf53218,.25,.19,{emissive:0xc41c04}),
     starboard:f.finish(0x10ee99,.25,.19,{emissive:0x02c941})
   };
-  const triangles=hull(id,d,f,m);
-  fittings(id,d,f,m);
-  f.build();
+  const triangles=hull(id,d,f,m,embedded);
+  if(!embedded){fittings(id,d,f,m);f.build()}
   const boat={group,name:d.name,triangles,length:d.length,beam:d.beam,height:d.height,
-    mass:d.mass,cg:[...d.cg],helm:[...d.helm],
-    lightsAtDusk(amount){
+    mass:d.mass,cg:[...d.cg],helm:[...(group.helmRig?.eye??d.helm)],
+    lightsAtDusk:group.lightsAtDusk??function(amount){
       m.screen.emissiveIntensity=.9+1.6*amount;
       m.port.emissiveIntensity=m.starboard.emissiveIntensity=.6+4*amount;
     }};
@@ -271,12 +272,12 @@ export function makeRace(id){
     unit.thrust=Math.round(bollardThrust(unit,boat));
     items.push(unit);
   }
-  if(id==='cat')for(const s of [-1,1])drive('mercury',450,.534,1.035*s);
+  if(id==='cat')for(const s of [-1,1])drive('mercury',400,.534,1.01*s);
   if(id==='f1')drive('mercury',360,.332);
   if(id==='pwc'){
     boat.planingHull=true;
-    drive('jet',170,.10);
-    items[0].steer=40;
+    drive('jet',325,.10);
+    items[0].steer=31;
   }
   if(id==='unlimited'){drive('arneson',2700,.11);items[0].steer=12;items[0].finBias=.92;}
   return {boat,items};

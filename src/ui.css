@@ -489,3 +489,117 @@ dialog:has(#fleet){width:min(856px,96vw)}
 .wavePanel details{border-block:1px solid #ffffff20;padding:9px 0}
 .wavePanel summary{cursor:pointer;font-size:13px;font-weight:600}
 .wavePanel details[open] summary{margin-bottom:10px}
+
+/* Screenshot and prompt workspace */
+#markup{width:100vw;height:100dvh;max-width:none;max-height:none;inset:0;margin:0;padding:0;border:0;background:#08121b;color:var(--fg);overflow:hidden}
+#markup[open]{display:flex;flex-direction:column}
+#markup::backdrop{background:#08121b;backdrop-filter:none}
+#markup button{font-weight:550;min-height:36px;padding:0 10px;border:1px solid transparent;border-radius:8px;color:#dce7f0;transition:background .12s}
+#markup button:enabled:hover{background:#243c4d}
+#markup button:disabled{opacity:.33;cursor:default}
+#markup [hidden]{display:none}
+#markup button:focus-visible,#markup textarea:focus{outline:2px solid var(--a);outline-offset:1px}
+.mkBar,.mkTitle,.mkTools,.mkColors,.mkHistory,.mkIntro strong,.mkActions>div{display:flex;align-items:center;gap:6px}
+.mkBar,.mkPanel{background:#101f2c}
+.mkBar{flex:none;padding:12px 18px;gap:18px;border-bottom:1px solid var(--line);user-select:none}
+.mkTitle{margin-right:auto;gap:10px;font-size:15px}
+.mkTitle svg,.mkIntro svg{color:var(--a)}
+#markup small{font:12px Plex,monospace;color:var(--muted)}
+.mkTools,.mkHistory,.mkColors{gap:2px}
+.mkTools{padding:3px;background:#07141e;border-radius:11px}
+#markup .mkTools [aria-pressed=true]{color:var(--a);background:#193e42}
+#markup [data-ink]{padding:4px;width:30px}
+#markup [data-ink]:before{content:'';width:17px;height:17px;border-radius:50%;background:var(--ink)}
+#markup [data-ink][aria-pressed=true]:before{box-shadow:0 0 0 3px #101f2c,0 0 0 4px var(--ink)}
+#markup #mkClose{margin-left:auto;border-color:var(--line)}
+.mkBody{display:grid;grid-template-columns:minmax(0,1fr) clamp(285px,24vw,368px);min-height:0;flex:1}
+.mkStage{display:grid;place-items:center;min-height:0;min-width:0;overflow:hidden;margin:16px}
+.mkFrame{position:relative;box-shadow:0 0 0 1px #334353,0 15px 40px #0005}
+.mkFrame canvas{position:absolute;inset:0;width:100%;height:100%}
+#mkInk{cursor:crosshair;touch-action:none}
+.mkPanel{min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.mkIntro,.mkActions,.mkScroll{padding:18px}
+.mkIntro{border-bottom:1px solid var(--line)}
+.mkIntro strong{font-size:16px;gap:10px;margin-bottom:8px}
+#markup #mkCaption{font-size:11px;line-height:1.55;overflow-wrap:anywhere}
+#annotate{color:#d5e0e9}
+@media(max-width:1140px){#options span,#import span{display:none}}
+@media(max-width:780px){#help{display:none}}
+.mkScroll{flex:1;min-height:0;overflow:auto}
+.mkScroll label{font-size:13px;font-weight:600;display:flex;align-items:flex-start;gap:10px;margin-bottom:10px}
+#markup textarea{padding:12px;border:1px solid #35495a;border-radius:10px;background:#0a1620;color:#e8f4fa;line-height:1.55;font:14px/1.5 Inter,sans-serif;resize:vertical;min-height:60px;width:100%;display:block}
+#markup textarea::placeholder{color:#8498a9}
+#mkNotes{margin-top:16px}
+#mkNotes span{border-radius:50%;width:26px;height:26px;flex-shrink:0;display:grid;place-items:center;color:#07141e;font-weight:750;margin-top:8px}
+#markup p{color:var(--muted);font:12px/1.5 Inter,sans-serif;margin:10px 0 0}
+.mkActions{border-top:1px solid var(--line)}
+#markup #mkCopy,#markup #mkPaste{flex:1;min-height:42px;background:var(--a);color:#082628;font-weight:700}
+#markup #mkPaste{width:100%;margin-bottom:8px}
+#markup #mkPaste:not([hidden])+div #mkCopy,#markup #mkSave{background:#213747;color:var(--fg);min-height:42px}
+#markup .mkActions button:hover{filter:brightness(1.09)}
+#mkStatus{min-height:36px}
+@media(max-width:980px){
+  .mkTitle small,.mkTools button span,#mkClose span{display:none}
+  .mkBar{gap:8px;padding:8px}
+  .mkStage{margin:8px}
+}
+@media(max-width:730px){
+  .mkTitle{display:none}
+  .mkBar{justify-content:center;flex-wrap:wrap;gap:4px}
+  #markup #mkClose{margin-left:0}
+  #markup .mkBar button{padding:0 6px}
+  #markup [data-ink]{width:26px}
+  .mkBody{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) min(46dvh,310px)}
+  .mkPanel{border-top:1px solid var(--line);border-left:none}
+  .mkIntro,.mkActions,.mkScroll{padding:10px 14px}
+  .mkIntro{display:flex;align-items:center;gap:10px}
+  .mkIntro strong{margin:0;font-size:14px}
+  #mkStatus{min-height:0}
+  #markup textarea{font-size:16px}
+}
+@media(max-height:500px){
+  .mkIntro,#mkStatus:empty{display:none}
+  .mkBody{grid-template-columns:minmax(0,1fr) 260px;grid-template-rows:1fr}
+  .mkActions,.mkScroll{padding:9px}
+}
+
+/* One dock for simulator settings, navigation and tools. */
+#rail #options{width:100%}
+#rail button{flex-shrink:0;height:clamp(43px,8.2vh,61px)}
+#settingsBar{flex:none;padding:0 var(--edge) 11px;background:#101f2c;border-bottom:1px solid var(--line)}
+#panel .ph{background:#101f2c;border:0;padding-bottom:7px}
+.findSettings{background:#091521;display:flex;align-items:center;gap:8px;padding:0 10px;height:36px;border-radius:7px;border:1px solid #394d5f;color:#a6bece}
+.findSettings:focus-within{border-color:var(--a)}
+.findSettings svg{width:15px;height:15px}
+.findSettings #settingsSearch{width:0;min-width:0;flex:1;background:none;border:none;padding:0;font:500 12px 'Inter Variable',sans-serif;color:white;outline:none}
+.findSettings input::placeholder{color:#aabfce}
+.findSettings kbd{font:10px Plex,monospace;border:1px solid #35475b;color:#8da6b6;border-radius:4px;padding:2px 4px}
+#settingsLinks{display:flex;gap:3px;margin-top:9px;overflow-x:auto;scrollbar-width:thin}
+#settingsLinks button{padding:0 7px;font-size:11px;color:#b1c2cf;flex:1;height:27px;border-radius:6px}
+#settingsLinks [aria-current=location]{background:#214442;color:#93ffeb}
+#settingsResults{position:absolute;top:96px;left:var(--edge);right:var(--edge);padding:6px;background:#1a2e3e;border:1px solid #466072;border-radius:9px;box-shadow:0 12px 32px #020e1ccc;z-index:5;overflow:auto;max-height:calc(100% - 112px);font-size:12px}
+#settingsResults button{width:100%;justify-content:space-between;font-size:12px;padding:0 10px}
+#settingsResults small{color:#92b2c7;font-weight:450}
+#editor{min-height:0;scroll-padding-block:12px;overscroll-behavior:contain}
+#helmQuick[aria-pressed=true]{color:var(--a);background:#4ef2db18}
+.atHelm :is(#gauge,#metrics,#compass){visibility:hidden}
+@media(max-width:1180px){
+  #helmQuick span{display:none}
+  #helmQuick{width:32px;padding:0}
+}
+@media(max-height:670px){
+  #rail button{height:42px;gap:3px}
+  #rail button svg{height:17px}
+  #settingsBar{padding-bottom:6px}
+  #settingsLinks{margin-top:5px}
+}
+@media(max-height:495px){
+  #rail button{height:32px}
+  #rail button svg{display:none}
+  #panel .ph{padding-block:2px}
+  #settingsResults{top:78px}
+}
+@media(max-width:575px){
+  #settingsLinks button{font-size:10px;padding:0 4px}
+  .findSettings kbd{display:none}
+}

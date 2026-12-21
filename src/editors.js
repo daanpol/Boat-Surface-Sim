@@ -50,21 +50,6 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
       <p id="frameHelp">Enter ${minHz}–${maxHz} Hz for the whole view. Wave FPS is separate. Your display and hardware determine the actual rate.</p>
     </div>
     <hr>
-    <div class="split">
-      <h3 id="pilotTitle">Pilot &amp; neck</h3>
-      <button class="soft" id="pilotReset" aria-label="Reset pilot and neck settings">Reset</button>
-    </div>
-    <div role="group" aria-labelledby="pilotTitle" style="display:grid;gap:9px">
-      <div class="grid2">
-        ${check('headMotion','Head motion',env.headMotion)}
-        ${check('headMeter','G-meter',env.headMeter)}
-      </div>
-      <p>Press 1 or choose Helm view in the camera menu. Levelling steadies the horizon as the boat rolls and pitches.</p>
-      ${headSliders.map(([key,label])=>pilotSlider(key,label)).join('')}
-      ${pilotSlider('neckStiffness','Neck stiffness')}
-      <p>Stiffness changes the simulated head response and loads. The other sliders adjust the view. The G-meter and Data work with head motion off.</p>
-    </div>
-    <hr>
     <div class="split" id="graphicsHeader">
       <h3>Rendering</h3>
       <button class="soft" id="graphicsReset" aria-label="Reset rendering settings">Reset</button>
@@ -73,6 +58,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
       ${option('antiAliasing','Anti-aliasing',aaOptions.filter(([id])=>cine.supported(id)||id===env.antiAliasing),env.antiAliasing)}
       ${option('anisotropy','Water mipmaps',filterSteps.map(n=>[n,n+'×']),env.anisotropy)}
       ${option('waterReflections','Water reflections',reflectionOptions,env.waterReflections)}
+      <div id="reflectionControls">${slider('reflectionRoughness','Reflection roughness',0,1,.01,env.reflectionRoughness)}</div>
       ${option('rayShadows','Sun shadows',shadowOptions,env.rayShadows)}
       ${check('waterShadows','Shadows on water',env.waterShadows)}
       ${option('upscaler','AMD FidelityFX',upscaleOptions,env.upscaler)}
@@ -82,12 +68,18 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
       <details id="graphicsHelp"><summary>Rendering details</summary>
         <p id="aaHelp"></p>
         <p>Water mipmaps use anisotropic filtering to keep ripples and foam sharp at shallow viewing angles. 1× retains the original filtering. Higher levels can increase GPU load.</p>
-        <p>Water reflections use a planar mirror or trace rays from the wave surface to the hull. Medium traces one ray per sample and High traces three. Planar uses less GPU time.</p>
+        <p>Water reflections use a planar mirror or trace rays from the wave surface to the hull. At zero roughness, Medium traces one ray and High traces three. Adding roughness spreads 5 or 13 rays across the reflected hull. This costs more GPU time. Islands and other scenery keep their planar reflections.</p>
         <p>Ray-traced sun shadows test the hull against sunlight and add contact shadows for nearby scenery. High casts three rays per sample. X-ray and underwater views skip this pass.</p>
         <p>Enable Shadows on water for object and cloud shadows on the sea. Turning it off saves GPU time and keeps reflections and shadows on boats and islands active.</p>
         <p>FSR 1 renders at a lower resolution and sharpens the upscaled image. It works with the selected anti-aliasing mode. NVIDIA DLSS needs a native renderer and is unavailable in WebGL.</p>
       </details>
     </div>
+    <hr><h3>Spray rendering</h3>
+    ${option('sprayVolume','Volumetric spray',sprayVolumes,env.sprayVolume)}
+    <p>Sets the quality of mist from breaking crests, bow impacts and drive spray. The Waves panel controls each source separately.</p>
+    <hr><h3>Colour precision</h3>
+    <output id="colourPrecision"></output>
+    <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>
     <hr>
     <div class="split">
       <h3>Water &amp; wake</h3>
@@ -114,6 +106,28 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
       <div class="grid2">${Object.entries(internalMaps).map(([key,[label,sizes]])=>
         option(key,label,[[0,'Auto'],...sizes.map(n=>[n,mapLabel(key,n)])],env[key])).join('')}</div>
     </details>
+    <hr><h3 id="cameraTitle">Camera effects</h3>
+    ${slider('blur','Motion blur strength',0,2,.05,env.blur)}
+    <div class="seg" id="blurPresets" role="group" aria-label="Motion blur presets">
+      <button>Off</button><button>Default</button><button>Strong</button>
+    </div>
+    <p>Blur affects the view, keeping instruments sharp. Save the project to keep your settings.</p>
+    <hr>
+    <div class="split">
+      <h3 id="pilotTitle">Pilot &amp; neck</h3>
+      <button class="soft" id="pilotReset" aria-label="Reset pilot and neck settings">Reset</button>
+    </div>
+    <div role="group" aria-labelledby="pilotTitle" style="display:grid;gap:9px">
+      <div class="grid2">
+        ${check('headMotion','Head motion',env.headMotion)}
+        ${check('headMeter','G-meter',env.headMeter)}
+      </div>
+      <p>Press 1 or choose Helm view in the camera menu. Levelling steadies the horizon as the boat rolls and pitches.</p>
+      ${headSliders.map(([key,label])=>pilotSlider(key,label)).join('')}
+      ${pilotSlider('neckStiffness','Neck stiffness')}
+      <p>Stiffness changes the simulated head response and loads. The other sliders adjust the view. The G-meter and Data work with head motion off.</p>
+    </div>
+    <hr>
     <div class="split" id="soundHeader">
       <h3>Sound</h3><output id="soundStatus"></output>
       <button class="soft" id="soundToggle">Enable sound</button>
@@ -121,19 +135,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
     ${slider('volume','Master volume',0,1,.01,env.volume)}
     ${slider('engineVolume','Engines',0,1,.01,env.engineVolume)}
     ${slider('waterVolume','Water &amp; weather',0,1,.01,env.waterVolume)}
-    <div id="engineSamples"></div>
-    <hr><h3>Camera effects</h3>
-    ${slider('blur','Motion blur strength',0,2,.05,env.blur)}
-    <div class="seg" id="blurPresets" role="group" aria-label="Motion blur presets">
-      <button>Off</button><button>Default</button><button>Strong</button>
-    </div>
-    <p>Blur affects the view, keeping instruments sharp. Save the project to keep your settings.</p>
-    <hr><h3>Spray rendering</h3>
-    ${option('sprayVolume','Volumetric spray',sprayVolumes,env.sprayVolume)}
-    <p>Sets the quality of mist from breaking crests, bow impacts and drive spray. The Waves panel controls each source separately.</p>
-    <hr><h3>Colour precision</h3>
-    <output id="colourPrecision"></output>
-    <p>The renderer uses the highest precision supported by this device. Display colour depth is separate.</p>`;
+    <div id="engineSamples"></div>`;
   const number=$('frameLimit'),range=$('set-frameLimit'),meter=$('frameRate');
   function showRate(){
     const fps=frameLimit.measured;
@@ -203,8 +205,14 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
     filter.value=Math.min(env.anisotropy,limit);
     filter.disabled=limit===1;
   }
+  const refreshRoughness=bind('reflectionRoughness',env,applyWaterGraphics,v=>v?Math.round(v*100)+'%':'Sharp');
+  function showReflectionControls(){
+    $('reflectionControls').hidden=env.waterReflections==='off';
+  }
+  showReflectionControls();
   function applyWaterGraphics(){
-    sea.set({anisotropy:env.anisotropy,waterShadows:env.waterShadows,waterReflections:env.waterReflections});
+    showReflectionControls();
+    sea.set({anisotropy:env.anisotropy,waterShadows:env.waterShadows,waterReflections:env.waterReflections,reflectionRoughness:env.reflectionRoughness});
     showFilter();
     cine.reset();
   }
@@ -230,7 +238,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
     frameLimit.set(maxHz);frameLimit.save();showLimit();
     for(const key of ['antiAliasing','rayShadows','waterReflections','upscaler'])$(key).value=env[key];
     $('waterShadows').checked=env.waterShadows;
-    refreshSharpness();showGraphics();applyWaterGraphics();
+    refreshSharpness();refreshRoughness();showGraphics();applyWaterGraphics();
   };
   showGraphics();
   engineSampleControls($('engineSamples'),sound,boat);
@@ -381,15 +389,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     <p id="waveinfo"></p>
     ${slider('crestShape','Crest sharpness',0,2,.05,env.crestShape)}
     <p>${ww?'Sharpness adjusts lateral displacement on WaveWorks and the profile of the two Gerstner layers.':'Sharpness shapes the combined surface and hull loads. Zero keeps each layer’s Gerstner profile.'}</p>
-    <hr><h3>Spray &amp; hull</h3>
-    ${slider('sprayGain','Bow spray',0,2,.05,env.sprayGain)}
-    ${slider('driveSprayGain','Stern spray &amp; rooster tail',0,2,.05,env.driveSprayGain)}
-    ${slider('crestSprayGain','Wind-blown crest spray',0,2,.05,env.crestSprayGain)}
-    ${check('interaction','Hull interaction',env.interaction)}
-    ${slider('grip','Lateral grip',0,2,.05,env.grip)}
-    <p id="slipAlert" class="warn" hidden>Low grip can let the stern slide out in hard turns. Aster 12 uses 100% as its baseline.</p>
-    <p>Long swell shifts wave energy into longer waves and changes hull motion. Directional spread steers the waves apart. At 0% all Gerstner waves travel on the same bearing. Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>
-    <hr><h3>Wind &amp; direction</h3>
+    <hr><h3 id="windTitle">Wind &amp; direction</h3>
     ${check('windLinked',ww?'Wind follows WaveWorks':'Wind follows Gerstner 1',env.windLinked)}
     ${slider('windDirection','Wind travel bearing',0,359,1,env.windDirection)}
     <p>Both bearings point toward the direction of travel, clockwise from north. A wind bearing of 180° blows south.</p>
@@ -424,8 +424,8 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     </label>
     ${slider('waveTopThreshold','Colour threshold',0,1,.01,env.waveTopThreshold)}
     ${slider('waveTopGain','Crest brightness',0,3,.01,env.waveTopGain)}
-    <p>Raise the threshold to keep the colour on the highest parts of a wave. Match water restores the palette colour. Foam has its own threshold below.</p>
-    <h3>Surface normal map</h3>
+    <p>Raise the threshold to keep the colour on the highest parts of a wave. Match water restores the palette colour. Use Foam to set the whitecap threshold.</p>
+    <h3 id="normalTitle">Surface normal map</h3>
     ${sliders(surfaceControls)}
     <p>Adjusts the fine ripples in reflections without changing wave height or boat motion. On Flat, set this to 0% for a mirror finish.</p>
     ${slider('reach','Distant waves',0,2,.05,env.reach)}
@@ -434,19 +434,29 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
     ${slider('crossRipples','Cross ripples',0,2,.05,env.crossRipples)}
     ${slider('causticGain','Seabed caustics',0,2,.05,env.causticGain)}
     <p>Cross ripples break up reflections near the boat and on distant water. Caustics are sunlight patterns on the seabed. The Distant waves slider exaggerates swell beyond 42 m from the camera and hull. It leaves measured heights and hull loads unchanged.</p>
-    <hr><h3>Foam</h3>
+    <hr><h3 id="foamTitle">Foam</h3>
     <div class="grid2"><button class="soft" id="lightFoam">Light</button><button class="soft" id="oldFoam">Original</button></div>
     ${slider('foamBlur','Foam motion blur',0,2,.05,env.foamBlur)}
-    <p>Scales the shutter effect on moving foam and spray. Motion blur in Options controls the camera exposure.</p>
+    <p>Scales the shutter effect on moving foam and spray. Motion blur in Settings controls the camera exposure.</p>
     ${slider('foamOpacity','Overall opacity',0,1,.05,env.foamOpacity)}
     ${slider('wakeFoam','Wake &amp; prop wash',0,2,.05,env.wakeFoam)}
     ${slider('hullFoam','Hull waterline',0,2,.05,env.hullFoam)}
     ${slider('foamLife','Wake lifetime',.5,9,.5,env.foamLife)}
+    ${slider('foamHeight','Minimum crest height',0,12,.05,env.foamHeight)}
+    <p>Only crests above this height over mean water can make whitecaps. Set to zero for all heights. Wake and shore foam stay independent.</p>
     ${slider('whitecaps','Whitecaps',0,2,.01,env.whitecaps)}
     ${slider('shoreFoam','Shore foam',0,2,.05,env.shoreFoam)}
-    <h3>Crest foam trails</h3>
+    <h3 id="trailTitle">Crest foam trails</h3>
     ${sliders(trailControls)}
-    <p>Lower the threshold to leave foam behind more waves. Decay time controls how long the film persists. Whitecaps sets the overall strength.</p>`;
+    <p>Lower compression to leave trails behind gentler crests above the minimum height. Decay time controls how long the film persists. Whitecaps sets the overall strength.</p>
+    <hr><h3 id="sprayTitle">Spray &amp; hull</h3>
+    ${slider('sprayGain','Bow spray',0,2,.05,env.sprayGain)}
+    ${slider('driveSprayGain','Stern spray &amp; rooster tail',0,2,.05,env.driveSprayGain)}
+    ${slider('crestSprayGain','Wind-blown crest spray',0,2,.05,env.crestSprayGain)}
+    ${check('interaction','Hull interaction',env.interaction)}
+    ${slider('grip','Lateral grip',0,2,.05,env.grip)}
+    <p id="slipAlert" class="warn" hidden>Low grip can let the stern slide out in hard turns. Aster 12 uses 100% as its baseline.</p>
+    <p>Grip scales the extra sideways water force. At 0% the hull still experiences panel pressure and friction. Head seas sends waves toward the bow at the current heading. Spray sliders affect visibility only. Strong winds strip spray from steep crests in Storm.</p>`;
   $('waveFPS').onchange=e=>{
     env.waveFPS=Number(e.target.value);
     $('waveRate').textContent=sea.waveClock.paused?'Paused':'Measuring…';
@@ -541,8 +551,8 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   $('resetWaveTop').onclick=()=>{env.waveTopColor='auto';appearance('waveTopColor')};
   const surface=[...surfaceControls,...trailControls].map(([key,,,,,f])=>bind(key,env,appearance,f));
   for(const key of ['waveTopThreshold','waveTopGain','reach','microWaves','detail','crossRipples','causticGain'])surface.push(bind(key,env,appearance,percent));
-  const foamControls=['foamBlur','foamOpacity','wakeFoam','hullFoam','foamLife','whitecaps','shoreFoam'].map(k=>
-    bind(k,env,appearance,k==='foamLife'?v=>v.toFixed(1)+' s':percent));
+  const foamControls=['foamHeight','foamBlur','foamOpacity','wakeFoam','hullFoam','foamLife','whitecaps','shoreFoam'].map(k=>
+    bind(k,env,appearance,k==='foamHeight'?v=>v?v.toFixed(2)+' m':'Off':k==='foamLife'?v=>v.toFixed(1)+' s':percent));
   bindLibrary(env,settings=>{
     Object.assign(env,settings);
     $('windLinked').checked=env.windLinked;
@@ -761,7 +771,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   ${running.length?`<h3>Planing</h3>
   <dl>${running.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>The reference speed uses the level waterline at the current load. The gauge shows planing when forward speed through water reaches that reference and lift carries more of the load than buoyancy.</p>`:''}
-  <h3>Hull loads</h3>
+  <h3 id="loadsTitle">Hull loads</h3>
   <dl>${rows.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>${env.interaction?'Bow wave measures the local rise around the first wet section and its leading crest. Generated crest and trough show the largest rise and drop caused by the hull across the local water surface, relative to the incoming waves.':'Hull interaction is off. Bow wave, crest and trough are zero.'}</p>
   <h3>Shallow water</h3>
@@ -774,7 +784,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
   <h3>Air loads</h3>
   <dl>${winds.map(([key,label])=>`<div><dt>${label}</dt><dd id="stat-${key}"></dd></div>`).join('')}</dl>
   <p>Positive moments turn the bow to starboard or heel the hull to starboard. Exposed areas are estimated from the model.</p>
-  <div class="split"><h3>Last 30 seconds</h3><small><span style="color:var(--a)">Pitch</span> · <span class="warn">Roll</span></small></div>
+  <div class="split"><h3 id="historyTitle">Last 30 seconds</h3><small><span style="color:var(--a)">Pitch</span> · <span class="warn">Roll</span></small></div>
   <canvas id="trace" width="590" height="190"></canvas>
   <div class="grid2"><button class="primary" id="csv">Export trial CSV</button>
     <button class="soft" id="wlCSV">Waterline CSV</button></div>

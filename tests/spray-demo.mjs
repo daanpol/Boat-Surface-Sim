@@ -49,7 +49,7 @@ try{
       await page.selectOption('#sprayBoat',id);
       await page.click('#'+button);
       const fans=await tick();
-      assert.equal(await page.textContent('#name'),id==='cat'?'Offshore tunnel cat':'Vortex 38');
+      assert.equal(await page.textContent('#name'),id==='cat'?'MTI 340X':'Cigarette 42X');
       assert.ok(fans.length>=2&&fans.every(n=>n>0&&n<=4096),'live side and drive fans');
       await page.click('#play');
       await page.keyboard.press('h');

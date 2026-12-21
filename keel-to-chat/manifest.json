@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "KEEL to ChatGPT",
+  "description": "Pair a ChatGPT tab, then paste an annotated KEEL frame into its draft. You review and send.",
+  "version": "1.0.0",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Pair this ChatGPT tab or enable paste in KEEL"
+  }
+}

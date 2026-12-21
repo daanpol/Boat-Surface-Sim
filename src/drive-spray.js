@@ -17,7 +17,7 @@ export function streamSpeed(jet,thrust,advance,rho,scale,type=jet?'jet':'stern')
 
 export class DriveSpray extends SprayPool{
   constructor(scene){
-    super(scene,'Drive spray',capacity,24,96);
+    super(scene,'Drive spray',capacity,{lanes:24,rows:96});
     this.sources=[];
     this.foam=Array.from({length:patches},()=>({}));
     this.reset();

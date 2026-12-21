@@ -129,11 +129,12 @@ test('Portable wave files allow only wave settings, reject invalid values and in
 test('Wave top colour and foam exposure round-trip independently from whitecaps',t=>{
   const sea=ocean(t,{...waveDefaults,windLinked:true,windDirection:35,crestSprayGain:1});
   const u=sea.uniforms,original=u.crestTint.value.clone();
-  const custom={waveTopColor:'#ff0000',waveTopGain:1.75,waveTopThreshold:.45,foamBlur:1.2};
+  const custom={waveTopColor:'#ff0000',waveTopGain:1.75,waveTopThreshold:.45,foamBlur:1.2,foamHeight:.8};
   sea.set(custom);
   assert.deepEqual(u.waveTopTint.value.toArray(),[1.75,0,0]);
   assert.ok(original.equals(u.crestTint.value));
   assert.equal(u.waveTopThreshold.value,.45);
+  assert.equal(u.foamHeight.value,.8);
   const preset=wavePreset(sea.conditions,'Blue South');
   const current=readWavePreset(preset).settings;
   for(const [key,val] of Object.entries(custom)){
@@ -142,7 +143,7 @@ test('Wave top colour and foam exposure round-trip independently from whitecaps'
   }
   const legacy=readWavePreset(preset).settings;
   for(const key of Object.keys(custom))assert.equal(legacy[key],waveDefaults[key]);
-  for(const [key,val] of Object.entries({waveTopColor:'red',waveTopThreshold:-.01,waveTopGain:5,foamBlur:2.1})){
+  for(const [key,val] of Object.entries({waveTopColor:'red',waveTopThreshold:-.01,waveTopGain:5,foamBlur:2.1,foamHeight:-.1})){
     assert.throws(()=>readWavePreset({...preset,settings:{...current,[key]:val}}),/Invalid wave setting/);
   }
   sea.set(legacy);

@@ -10,7 +10,7 @@ export const layerRanges={
 const extra={waveEnabled:true,waveResolution:16,waveScale:1,waveSpeed:1,waveDepth:0,
   waveOffset:0,waveLoop:0,waveSeed:0,shortest:0,opposition:0};
 export const singleLayer={...extra,waveEnabled2:false,waveEnabled3:false};
-const appearanceDefaults={waveTopColor:'auto',waveTopThreshold:.27,waveTopGain:1,foamBlur:1};
+const appearanceDefaults={waveTopColor:'auto',waveTopThreshold:.27,waveTopGain:1,foamBlur:1,foamHeight:.35};
 export const waveDefaults={...extra,...appearanceDefaults,waveFPS:30,normalSpeed:1,normalScale:1,normalDirection:0,normalCross:1,
   crestLife:.75,crestThreshold:1,crestAmount:1,crestDrift:1,crestBreakup:1};
 for(const [i,profile] of [
@@ -51,7 +51,7 @@ export function seaState(s){
 }
 
 const controls={
-  waveTopThreshold:[0,1],waveTopGain:[0,3],foamBlur:[0,2],
+  waveTopThreshold:[0,1],waveTopGain:[0,3],foamBlur:[0,2],foamHeight:[0,12],
   waveFPS:waveRates,windLinked:null,windDirection:[0,360],crestShape:[0,2],reach:[0,2],normalIntensity:[0,2],
   normalScale:[.2,5],normalSpeed:[0,3],normalDirection:[0,360],normalCross:[0,2],
   microWaves:[0,2],detail:[0,1.5],crossRipples:[0,2],causticGain:[0,2],

@@ -60,8 +60,15 @@ export function foamTexture(N=512){
   return tex;
 }
 
-// Hold remnants in material space after a crest has passed. Both layers
-// decay with elapsed simulation time, independent of the display rate.
+// Feather only above the cutoff. The same gate controls fresh pixels
+// and injection into the moving trail, in metres above mean water.
+export const foamHeightGLSL=/* glsl */`
+uniform float foamHeight;
+float crestGate(float h){
+  return foamHeight<=0.?1.:smoothstep(foamHeight,foamHeight+clamp(.17*foamHeight,.045,.30),h);
+}
+`;
+// Decay with elapsed simulation time, independent of the display rate.
 export function foamRetention(dt,life=.75){
   return dt>0&&dt<Math.max(3,life*8)?Math.exp(-dt/life):0;
 }

@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark"><title>Keel 32 · Boat simulator</title><style>/*STYLES*/</style></head>
+<meta name="color-scheme" content="dark"><title>Keel 35 · Boat simulator</title><style>/*STYLES*/</style></head>
 <body>
 <div id="stage"><canvas id="scene" aria-label="Boat simulation. Drag to orbit, scroll to zoom."></canvas>
 <div id="fade"></div></div>
 <header>
- <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">32</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
+ <div class="left"><div id="brand"><svg width="35" height="32" viewBox="0 0 42 36" fill="none" aria-hidden="true"><path fill="currentColor" d="M1 22 15 3h7L10 19l21-5 5-7h6L33 19 1 27z"/><path fill="currentColor" d="m6 30 25-7-5 7-14 3zM20 14l8-11h7l-6 8z"/></svg>KEEL<small id="buildNo">35</small></div><i class="divide"></i><button id="project"><span id="name">Aster 12</span><i data-i="ChevronDown"></i></button></div>
  <div id="transport" class="row">
  <button id="restart" class="icon" title="Reset run (R)" aria-label="Reset"><i data-i="RotateCcw"></i></button>
  <button class="icon" id="play" title="Pause (Space)" aria-label="Pause"><i data-i="Pause"></i></button>
@@ -15,7 +15,8 @@
  </div>
  <div class="right">
    <button id="adventures" title="Adventures" aria-label="Adventures"><i data-i="Waves"></i><span>Adventures</span></button>
-   <button id="options" data-id="options" aria-controls="panel" aria-expanded="false" aria-label="Options" title="Options"><i data-i="Settings"></i><span>Options</span></button>
+   <button id="helmQuick" aria-pressed="false" title="Helm view (1)" aria-label="Helm view"><i data-i="ShipWheel"></i><span>Helm</span></button>
+   <button id="annotate" class="icon" aria-label="Annotate screenshot" title="Annotate screenshot (F1)"><i data-i="Camera"></i></button>
    <button id="help" aria-label="Controls" title="Controls"><i data-i="Keyboard"></i><span>Controls</span></button>
    <button class="primary" id="import" aria-label="Import model"><i data-i="Upload"></i><span>Import model</span></button>
  </div>
@@ -47,8 +48,16 @@
   <div id="demoHint">Demo · Reset to start at rest</div>
  </section>
 </div>
-<nav class="float" id="rail" aria-label="Vessel and simulation editors"></nav>
-<aside id="panel" class="float" hidden><div class="ph"><h2 id="panelTitle"></h2><button class="icon" id="close" aria-label="Close panel"><i data-i="X"></i></button></div><div id="editor"></div></aside>
+<nav class="float" id="rail" aria-label="Settings and trial tools">
+ <button id="options" data-id="options" aria-controls="panel" aria-expanded="false" aria-label="Options" title="Settings · Search with Ctrl+K"><i data-i="Settings"></i>Settings</button>
+</nav>
+<aside id="panel" class="float" hidden><div class="ph"><h2 id="panelTitle"></h2><button class="icon" id="close" aria-label="Close panel"><i data-i="X"></i></button></div>
+<div id="settingsBar">
+  <label class="findSettings"><i data-i="Search"></i><input id="settingsSearch" type="search" role="combobox" autocomplete="off" aria-label="Search all settings" aria-expanded="false" aria-controls="settingsResults" placeholder="Search all settings"><kbd>Ctrl K</kbd></label>
+  <div id="settingsLinks" aria-label="Jump to section"></div>
+  <div id="settingsResults" hidden></div>
+</div>
+<div id="editor"></div></aside>
 <div id="hud">
  <div id="gauge" title="Speed over ground in knots">
  <svg viewBox="0 0 220 171"><g id="ticks"></g><path id="arcBack"/><path id="arc" pathLength="100"/></svg>

@@ -22,7 +22,7 @@ const stock={
 const models={
   warpath:['stern',v8(920,5950,1.21,.68,1980,5140)],
   aquarama:['shaft',v8(665,4450,.80,.52,2110,4800)],
-  offshore:['arneson',v8(760,6500,1.52,.62,1870,4650)],
+  offshore:['stern',v8(760,6500,1.52,.62,1870,4650)],
   sport:['mercury',outboard(720,5800,1.08,.32,980,4380,'four')],
   cat:['mercury',outboard(690,6400,1.27,.49,1020,3970)],
   f1:['mercury',outboard(980,7000,1.7,.67,1050,3650)],
@@ -31,7 +31,7 @@ const models={
 };
 export function engineProfile(type,boat){
   const pair=models[boat?.fleetId];
-  return pair?.[0]===type?pair[1]:Object.hasOwn(stock,type)?stock[type]:null;
+  return (pair?.[0]===type||(boat?.fleetId==='offshore'&&type==='arneson'))?pair[1]:Object.hasOwn(stock,type)?stock[type]:null;
 }
 
 export function clipDefaults(boat,type){

@@ -181,7 +181,9 @@ function horizonProbe() {
     const el=Math.sin(((y+.5)/h-.5)*Math.PI);
     for(let x=0; x<w; x++) {
       const t=TAU*(x+.5)/w;
-      const glint=22*Math.exp(-210*((el-.55)**2+1-Math.cos(t-.4)));
+      // A broad horizon for polished metal. The light supplies the solar
+      // highlight at its true altitude, so the probe needs no fixed sun.
+      const glint=1.65*Math.exp(-9*((el-.31)**2+1-Math.cos(t-.4)));
       const a=Math.exp(-Math.abs(el)*3.1), b=Math.exp(-Math.abs(el)*22);
       const rgb=el<0?[.025+.08*a,.095+.13*a,.13+.14*a]:[.16+.63*a,.36+.51*a,.65+.34*a];
       for(let k=0;k<3;k++) data[j++]=toHalf(rgb[k]+.3*b+glint);
@@ -507,7 +509,7 @@ export class Ocean {
     this.format=format;
     this.scene=scene;
     this.time=0;
-    this.conditions={...resolutionDefaults,swell:0,crestShape:0,...waveDefaults,normalIntensity:1,anisotropy:1,waterShadows:false,waterReflections:"medium",
+    this.conditions={...resolutionDefaults,swell:0,crestShape:0,...waveDefaults,normalIntensity:1,anisotropy:1,waterShadows:false,waterReflections:"medium",reflectionRoughness:0,
       ...opticsDefaults,foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9,spread:1,crossRipples:1,causticGain:1,shoreFoam:1,wind:5,direction:32,wave:.42,period:4.7,hour:15.5,xray:false,steepness:.6,choppiness:.5,clear:false,waterColor:"atlantic",detail:1,whitecaps:1,microWaves:1,reach:1};
     this.grid=null;
     this.lastTime=NaN;
@@ -559,7 +561,7 @@ export class Ocean {
       bankMap:U(null),lensActivity:U(0),bankDepth:U(0),extinction:U(new THREE.Vector3()),waterIOR:U(0),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),attenuation:U(new THREE.Vector3()),
       waveTopTint:U(new THREE.Color()),waveTopThreshold:U(.27),
-      foamScale:U(new THREE.Vector3(1,1,1)),capStrength:U(1),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
+      foamScale:U(new THREE.Vector3(1,1,1)),capStrength:U(1),foamHeight:U(0),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
       pitchLaw:U(null),gridFocus:U(new THREE.Vector4()),gridWeight:U(new THREE.Vector2()),maxWaveK:U(0),
       underMap:U(null),underDepth:U(null),cameraRange:U(new THREE.Vector2()),underOn:U(false),
       responseRect:U(this.interaction.rect),responseMap:U(this.interaction.map),responseScale:U(1),
@@ -690,7 +692,7 @@ export class Ocean {
     const seaChanged=!this.state || layerKeys.filter(k=>!k.startsWith('swell'))
        .some(k=>k in settings && settings[k]!==s[k]);
     const spectrumChanged=seaChanged||['swell','swell2','swell3'].some(k=>k in settings&&settings[k]!==s[k]);
-    if(spectrumChanged||['crestLife','crestThreshold','crestShape'].some(k=>k in settings&&settings[k]!==s[k])){
+    if(spectrumChanged||['crestLife','crestThreshold','crestShape','foamHeight'].some(k=>k in settings&&settings[k]!==s[k])){
       this.crests.reset();this.trails?.reset();
     }
     this.setResolution(settings);
@@ -743,6 +745,7 @@ export class Ocean {
     u.seaTint.value.x+=.018*Math.max(0,haze);
     if(u.shallows.value)u.bankMap.value??=bankTexture();
     u.capStrength.value=clamp(s.whitecaps,0,2);
+    u.foamHeight.value=clamp(s.foamHeight,0,12);
     u.foamScale.value.set(clamp(s.foamOpacity,0,1),clamp(s.wakeFoam,0,2),clamp(s.hullFoam,0,2));
     u.peakPeriod.value=state.period;
     // The local height, velocity and spray solvers use exactly the same
@@ -1115,15 +1118,25 @@ export class Ocean {
     if(xray)rgb.set(1,.95,.90);
     this.light.color.setRGB(rgb.x,rgb.y,rgb.z);
     rgb.multiplyScalar(.26+.82*day);
-    this.directBase=xray?.8:(.46+2.06*day)*(1.-.86*u.overcast.value);
+    // Solar attenuation already colours the beam. As cloud thickens,
+    // move energy from the directional source to a softer sky dome.
+    const cover=clamp(u.overcast.value,0,1);
+    const high=smoothstep(h,.02,.65);
+    const direct=(.19+.13*night)+(2.26+1.00*high)*beamWeight;
+    this.directBase=xray?.8:direct*(1-.94*cover);
     this.light.intensity=this.directBase;
     const sky=this.skyLight;
-    sky.color.setRGB(.59+.14*day,.72+.12*day,1);
-    sky.groundColor.setRGB(.23,.36,.46);
-    this.skyBase=xray?1.34:(.19+1.23*day)*(1.-.36*u.overcast.value);
+    const warm=dusk*(1-cover),water=u.seaTint.value;
+    sky.color.setRGB(.49+.12*day+.24*cover+.20*warm,.666+.10*day+.13*cover-.046*warm,1-.21*warm);
+    // Diffuse return depends on the water palette and loses saturation
+    // under cloud. Keep a little neutral skylight in the shaded footwell.
+    const haze=.14+.102*cover;
+    sky.groundColor.setRGB(haze+.42*Math.sqrt(Math.max(water.x,0)),
+      haze+.56*Math.sqrt(Math.max(water.y,0)),haze+.68*Math.sqrt(Math.max(water.z,0)));
+    this.skyBase=xray?1.34:.142+day*(.98+.38*cover)+.132*warm;
     sky.intensity=this.skyBase;
     if(this.scene.environment===this.probe) {
-      this.scene.environmentIntensity=xray?.12:.08+.61*day;
+      this.scene.environmentIntensity=xray?.12:.046+(.69-.22*cover)*day;
       this.scene.environmentRotation.y=a;
     }
   }

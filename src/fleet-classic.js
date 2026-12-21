@@ -1,3 +1,4 @@
+import {installStockModel} from './shipyard.js';
 // Original, approximate station plans for two historic boats and two
 // design studies. Dimensions and power refer to representative versions,
 // not offsets measured from the named vessels. All coordinates in metres.
@@ -18,7 +19,7 @@ const plans={
       [.65,1,0,.51,1.39],[.82,.991,0,.50,1.36],[1,.964,0,.485,1.32]]
   },
   aquarama:{
-    name:'Riva Aquarama',length:8.02,beam:2.62,height:1.26,
+    name:'Riva Aquarama Special',length:8.78,beam:2.60,height:1.26,
     mass:2600,cg:[0,.60,.84],helm:[-.57,1.844,-.06],drive:'shaft',hp:220,spacing:.54,
     lines:[[0,.012,1.02,1.15,1.26],[.02,.16,.63,.94,1.25],[.06,.36,.33,.68,1.24],
       [.15,.667,.14,.53,1.22],[.30,.903,.028,.43,1.17],[.48,1,0,.38,1.10],
@@ -26,15 +27,15 @@ const plans={
       [1,.773,.037,.27,1.025]]
   },
   sport:{
-    name:'Sport 19',length:5.8,beam:2.2,height:1.14,
-    mass:1180,cg:[0,.53,.58],helm:[.51,1.693,.26],drive:'mercury',hp:150,spacing:0,
+    name:'Sea Ray SPX 190 OB',length:5.944,beam:2.54,height:1.14,
+    mass:1180,cg:[0,.53,.58],helm:[.596,1.725,.454],drive:'mercury',hp:115,spacing:0,
     lines:[[0,.03,.87,1.00,1.14],[.04,.331,.43,.67,1.14],[.13,.685,.18,.54,1.13],
       [.26,.888,.034,.419,1.096],[.46,1,0,.348,1.04],[.65,.994,0,.31,.98],
       [.88,.953,0,.288,.92],[1,.903,0,.277,.89]]
   },
   offshore:{
-    name:'Vortex 38',length:11.58,beam:2.80,height:1.39,
-    mass:4680,cg:[0,.68,1.53],helm:[.39,1.82,1.24],drive:'arneson',hp:700,spacing:.55,
+    name:'Cigarette 42X',length:12.65,beam:2.44,height:1.39,
+    mass:4680,cg:[0,.68,1.53],helm:[.39,1.82,1.24],drive:'stern',hp:860,spacing:.49,
     lines:[[0,.018,1.08,1.23,1.39],[.025,.124,.69,.97,1.39],[.09,.296,.36,.76,1.39],
       [.20,.576,.147,.647,1.37],[.36,.866,.02,.57,1.35],[.55,.986,0,.504,1.32],
       [.70,1,0,.493,1.285],[.84,.951,0,.46,1.213],[1,.86,0,.43,1.15]]
@@ -72,8 +73,8 @@ function form({lines,length,beam},wood){
       [x*(1-.055*turn),mix(c,h,.92),z],[x*(.97-.128*turn),h,z],[0,h+.033*w,z]
     ];
   }
-  // The sealed shell includes a single deck cap. The same offsets drive
-  // the visible skin, which has open cockpit wells and deck furniture.
+  // The pressure shell includes a sealed cap. The Blender model carries
+  // the open cockpit, crew stations and deck fittings.
   const triangles=[];
   for(const s of sides){
     const tri=(a,b,c)=>s>0?triangles.push(...a,...b,...c):triangles.push(...a,...c,...b);
@@ -100,6 +101,8 @@ export function makeClassic(id){
   const group=new T.Group();
   group.name=name;
   const {section,triangles}=form(spec,wood),D=length/2;
+  const lightsAtDusk=installStockModel(id,group)?group.lightsAtDusk:legacyShell();
+  function legacyShell(){
   const {finish,geometry,box,tube,tubeLine:line,cylinder,quad,ribbon,build}=yard(group);
   const coat=surface=>({surface});
   const silver=finish(0xd8e3e5,.142,.74,coat('chrome')),black=finish(0x0b121e,.37,.11,coat('rubber'));
@@ -501,17 +504,19 @@ export function makeClassic(id){
     hatch(-2.093,.931,.54);transomPipes(.769,.792,D,.077);
   }
   build();
-  const lightsAtDusk=amount=>{
+  return amount=>{
     for(const lamp of lights)lamp.emissiveIntensity=.75+amount*3;
     screen.emissiveIntensity=1+1.6*amount;
   };
-  const boat={name,length,beam,height,mass,cg:cg.slice(),helm:helm.slice(),triangles,group,lightsAtDusk,planingHull:true};
+  }
+  const boat={name,length,beam,height,mass,cg:cg.slice(),helm:(group.helmRig?.eye??helm).slice(),triangles,group,lightsAtDusk,planingHull:true};
   const items=(spec.spacing?sides:[0]).map(s=>{
     const d={...makeDrive(spec.drive,boat),x:s*spec.spacing,hp:spec.hp};
     if(wood)d.y=.135;
     // Small race-helm travel on the narrow, high-powered deep V. Full
     // cruise-drive lock at racing speed can roll the hull over.
     if(apache)d.steer=7;
+    if(race)d.steer=10;
     d.thrust=Math.round(bollardThrust(d,boat));
     return d;
   });

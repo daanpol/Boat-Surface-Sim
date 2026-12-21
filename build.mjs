@@ -104,7 +104,7 @@ if(cache){
   for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
   let shell=await source('src/shell.html');
-  if(ww)shell=shell.replace('Keel 32 · Boat simulator','KEEL · WaveWorks 2.2 test').replace('id="buildNo">32','id="buildNo" title="WaveWorks 2.2 test">WW 2.2');
+  if(ww)shell=shell.replace('Keel 35 · Boat simulator','KEEL · WaveWorks 2.2 test').replace('id="buildNo">35','id="buildNo" title="WaveWorks 2.2 test">WW 2.2');
   const html=shell.replace('/*STYLES*/',()=>css).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>(license+extra).replaceAll('&','&amp;').replaceAll('<','&lt;'));
   const pilot=process.argv.includes('--pilot'),hydro=process.argv.includes('--hydroplane');
   const wind=process.argv.includes('--windsea'),banks=process.argv.includes('--sandbanks');

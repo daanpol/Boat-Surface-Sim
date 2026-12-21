@@ -1,4 +1,4 @@
-// Count the instanced two-triangle quads submitted to WebGL for airborne spray.
+// Distinguish liquid, fine droplets, breaking sheets and persistent airborne mist.
 import {chromium} from 'playwright-core';
 import assert from 'node:assert/strict';
 const b=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
@@ -11,14 +11,25 @@ await page.addInitScript(()=>{
     if(fn.toString().includes('requestAnimationFrame(')&&fn.toString().includes('startup')){window.mainTick=fn;return 0}
     return req(fn);
   };
-  window.t=1000;window.particles=0;
+  window.t=1000;
   // Skip rasterization only for intermediate simulation frames.
   const ogl=WebGL2RenderingContext.prototype;
   for(const name of ['drawElements','drawArrays','drawArraysInstanced','drawElementsInstanced']){
     const fn=ogl[name];
     ogl[name]=function(...args){
-      if(name==='drawElementsInstanced'&&args[1]===6)window.particles=Math.max(window.particles,args[4]);
-      if(!window.skipRaster)return fn.apply(this,args);
+      if(window.skipRaster)return;
+      if(name==='drawElementsInstanced'&&args[4]>0&&window.sprayDraws){
+        const p=this.getParameter(this.CURRENT_PROGRAM),has=key=>this.getAttribLocation(p,key)>=0;
+        const quads=args[1]/6;
+        const layer=has('aerosol')?'mist':has('parcel')?'sheets':
+          has('originSize')&&has('release')?(quads===1?'liquid':'fines'):null;
+        if(layer){
+          const counts=window.sprayDraws;
+          counts[layer]=Math.max(counts[layer],args[4]);
+          if(layer==='fines')counts.copies=quads;
+        }
+      }
+      return fn.apply(this,args);
     };
   }
 });
@@ -26,14 +37,25 @@ const snap=async(name,steps=1)=>{
   const data=await page.evaluate(n=>{
     window.skipRaster=true;
     for(let i=1;i<n;i++)window.mainTick(window.t+=100);
-    window.skipRaster=false;window.particles=0;
+    window.skipRaster=false;
+    window.sprayDraws={liquid:0,fines:0,copies:0,sheets:0,mist:0};
     window.mainTick(window.t+=100);
-    return [document.querySelector('#clock').textContent,document.querySelector('#knots').textContent,window.particles]
+    return [document.querySelector('#clock').textContent,document.querySelector('#knots').textContent,window.sprayDraws]
   },steps);
   console.log(name,data);
-  if(['idle','inspection','reset','hidden drives','coasting'].includes(name))assert.equal(data[2],0);
-  else assert.ok(data[2]>50&&data[2]<=3072);
-  return data[2];
+  const {liquid,fines,copies,sheets,mist}=data[2];
+  if(['idle','inspection','reset','hidden drives','coasting'].includes(name)){
+    assert.equal(liquid+fines+sheets,0);
+    // The jets are off, but windborne aerosol persists after the last drops land.
+    if(name==='coasting')assert.ok(mist>0);
+    else assert.equal(mist,0);
+  }else{
+    assert.ok(liquid>50&&liquid<=3072);
+    assert.equal(fines,liquid);
+    const drive=['sterndrives','twin jets','restored jets','bucket'].includes(name);
+    assert.equal(copies,drive?4:8);
+  }
+  return liquid;
 };
 try{
  await page.goto(new URL('../Keel.html#classic',import.meta.url).href);

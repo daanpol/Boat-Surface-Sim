@@ -61,6 +61,7 @@ export function prepareReflections(sea,root,shadows){
   if(!u.hullNodes){
     const U=value=>({value});
     const uniforms={hullNodes:U(null),hullNodeEnd:U(0),hullToLocal:U(new T.Matrix4()),
+      hullSpread:U(0),hullSphere:U(new T.Vector4()),
       hullMin:U(new T.Vector3()),hullMax:U(new T.Vector3()),hullRayCount:U(1),hullNodeBudget:U(0)};
     Object.assign(u,uniforms);
   }
@@ -70,10 +71,18 @@ export function prepareReflections(sea,root,shadows){
     u.hullMin.value.fromArray(tree.map.image.data);
     u.hullMax.value.fromArray(tree.map.image.data,4);
     sea.planarParts=planarParts(tree.reflectedMeshes);
+    sea.hullBounds=new T.Box3(u.hullMin.value,u.hullMax.value).getBoundingSphere(new T.Sphere());
   }
   root.updateWorldMatrix(true,false);
   u.hullToLocal.value.copy(root.matrixWorld).invert();
-  u.hullRayCount.value=quality==='high'?3:1;
+  const rough=T.MathUtils.clamp(sea.conditions.reflectionRoughness??0,0,1);
+  u.hullSpread.value=.24*rough*rough;
+  u.hullRayCount.value=rough>0?(quality==='high'?13:5):(quality==='high'?3:1);
+  if(rough>0){
+    const bounds=sea.hullBounds,m=root.matrixWorld;
+    u.hullSphere.value.copy(bounds.center).applyMatrix4(m);
+    u.hullSphere.value.w=bounds.radius*m.getMaxScaleOnAxis();
+  }
   u.hullNodeBudget.value=quality==='high'?768:512;
 }
 
@@ -83,7 +92,8 @@ uniform highp sampler2D hullNodes;
 uniform mat4 hullToLocal;
 uniform vec3 hullMin,hullMax;
 uniform int hullNodeEnd,hullRayCount,hullNodeBudget;
-uniform float mirrorLevel;
+uniform float mirrorLevel,hullSpread;
+uniform vec4 hullSphere;
 
 vec4 hullTexel(int address){
   return texelFetch(hullNodes,ivec2(address % ${row},address / ${row}),0);
@@ -159,14 +169,42 @@ vec4 hullHit(vec3 origin,vec3 reflected,bool submerged,float surfaceY){
 // moving wake. Premultiplied coverage retains the background between hits.
 vec4 reflectHull(vec3 point,vec3 reflected,float width,bool submerged){
   vec3 origin=(hullToLocal*vec4(point,1.)).xyz;
-  vec4 sum=hullHit(origin,reflected,submerged,point.y);
-  if(hullRayCount==1)return sum;
+  // Reject the whole cone far from the boat, including rays whose
+  // centre misses the hull but whose outer samples can still reach it.
+  float radius=clamp(width,.0006,.044)+hullSpread;
+  if(hullSpread>0.){
+    vec3 delta=hullSphere.xyz-point;
+    float along=dot(delta,reflected);
+    float reach=hullSphere.w+radius*(max(along,0.)+hullSphere.w);
+    vec3 perp=delta-along*reflected;
+    if(along < -hullSphere.w || dot(perp,perp)>reach*reach)return vec4(0.);
+  }
   vec3 axis=abs(reflected.y)<.98?vec3(0.,1.,0.):vec3(1.,0.,0.);
   vec3 side=normalize(cross(axis,reflected));
-  vec3 offset=(side*.8+cross(reflected,side)*.6)*clamp(width,.0006,.044);
-  sum+=hullHit(origin,normalize(reflected+offset),submerged,point.y);
-  sum+=hullHit(origin,normalize(reflected-offset),submerged,point.y);
-  return sum/3.;
+  vec3 up=cross(reflected,side);
+  vec2 dir=vec2(.8,.6);
+  if(hullSpread>0.){
+    float phase=6.2831853*fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+    dir=vec2(cos(phase),sin(phase));
+  }
+  // One traversal call site keeps the compiled shader small. At zero
+  // roughness retain the original one- or three-ray reflection. For a
+  // rough surface, distribute all samples over a disk in angular space
+  // so a sharp central ray cannot leave a second reflection.
+  vec4 sum=vec4(0.);
+  for(int i=0;i<hullRayCount;i++){
+    vec3 ray=reflected;
+    if(hullSpread>0.){
+      float r=radius*sqrt((float(i)+.5)/float(hullRayCount));
+      ray=normalize(ray+r*(side*dir.x+up*dir.y));
+      dir=mat2(-.7373689,.6754903,-.6754903,-.7373689)*dir;
+    }else if(i>0){
+      vec3 offset=(side*.8+up*.6)*radius;
+      ray=normalize(i==1?ray+offset:ray-offset);
+    }
+    sum+=hullHit(origin,ray,submerged,point.y);
+  }
+  return sum/float(hullRayCount);
 }
 #endif
 `;

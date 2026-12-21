@@ -2,7 +2,7 @@ import {filterSteps} from './water-filter.js';
 
 // Display controls live outside waterResolution. The latter still sets the
 // output pixel budget, reflection maps, spectra and geometry independently.
-export const graphicsDefaults={anisotropy:16,antiAliasing:'taa',rayShadows:'medium',waterReflections:'medium',waterShadows:false,upscaler:'native',fsrSharpness:.6};
+export const graphicsDefaults={anisotropy:16,antiAliasing:'taa',rayShadows:'medium',waterReflections:'medium',reflectionRoughness:0,waterShadows:false,upscaler:'native',fsrSharpness:.6};
 export const legacyGraphics={...graphicsDefaults,anisotropy:1,antiAliasing:'edge',rayShadows:'off',waterReflections:'off',waterShadows:true};
 const rayQuality=[['medium','Ray traced · Medium'],['high','Ray traced · High']];
 export const shadowOptions=[['off','Shadow maps'],...rayQuality];
@@ -21,6 +21,7 @@ export function checkGraphics(env){
     ['waterReflections',reflectionOptions],['upscaler',upscaleOptions]]){
     if(!choices.some(([id])=>id===env[key]))throw Error('Invalid graphics setting.');
   }
+  if(!Number.isFinite(env.reflectionRoughness)||env.reflectionRoughness<0||env.reflectionRoughness>1)throw Error('Invalid reflection roughness.');
   if(!Number.isFinite(env.fsrSharpness)||env.fsrSharpness<0||env.fsrSharpness>1)throw Error('Invalid FSR sharpness.');
 }
 export function multisampleCounts(gl,format){

@@ -64,6 +64,15 @@ test('A level external grid produces no crest while a central hump preserves its
   assert.equal(sea.crestPoint(14,-5,0,{}),false);
 });
 
+test('Storm mist entrains downwind and outlives the short heavy spray',t=>{
+  const {render}=setup(t);
+  const drops=render();
+  const mist=drops.filter(d=>d.mist&&d.age>1.3);
+  assert.ok(mist.length>0&&mist.some(d=>d.vx>18));
+  assert.ok(drops.some(d=>!d.mist&&d.life<1.1));
+  assert.ok(drops.every(d=>d.age<d.life&&d.life<=2.55));
+});
+
 test('Crosswind reversal reverses mean spray velocity independently of the wave bearing',t=>{
   const {sea,render}=setup(t);
   function meanX(drops){

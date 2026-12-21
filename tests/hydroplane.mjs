@@ -24,7 +24,7 @@ try{
   await page.goto(new URL(scene,import.meta.url).href);
   const water=await capture();
   for(const key of ['windMap','swellMap','capillaryMap'])assert.deepEqual(water[key],[128,128]);
-  assert.equal(await page.textContent('#name'),'Unlimited hydroplane');
+  assert.equal(await page.textContent('#name'),'U-11 Miss FLAV-R-PAC');
   assert.ok(await page.isVisible('#flapControl'));
   const frame=()=>page.evaluate(()=>{window.skipRaster=true;window.trialFrame(window.t+=100)});
   const stat=async sel=>parseFloat((await page.textContent(sel)).replaceAll(',',''));

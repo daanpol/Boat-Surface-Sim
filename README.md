@@ -1,12 +1,18 @@
-# Keel 32 · Boat simulator
+# Keel 35 · Boat simulator
 
 [Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
-Open **Keel.html** in a desktop browser with WebGL 2 and hardware acceleration. KEEL runs offline. **Options → Water & wake** shows the WebGL 2 device and whether the wave maps run on the GPU.
+Open **Keel.html** in a desktop browser with WebGL 2 and hardware acceleration. KEEL runs offline. **Settings → Water & wake** shows the WebGL 2 device and whether the wave maps run on the GPU.
 
-**Options → Frame limit** sets the frame rate cap for the entire view. Drag the slider or type a value from **24 to 240 Hz**, including fractions such as **59.94**. The counter shows the achieved frame rate. The default cap is 240 Hz. The browser remembers the setting for this build when local storage is available. The display refresh rate and hardware may limit the actual rate. The hull still advances in 1/60 s steps.
+**Ctrl+K** searches all six settings panels. Choose a result to jump to its control. Use **Settings** for display, graphics, grid sizes, camera and audio. **Waves** groups sea, wind, water, foam and spray.
+
+**F1** captures the last presented simulator view without the controls. Click the camera icon if your browser reserves F1. The boat, sound and camera pause while the editor is open. Draw, add arrows or place numbered pins, then type a note for each pin. Use Ctrl+Z and Ctrl+Y to undo and redo. **Copy for ChatGPT** or Ctrl+Enter copies one PNG containing the scene, marks and notes. Paste it in your chat with Ctrl+V or ⌘V. The download button saves the same PNG if clipboard access is unavailable. Esc or Close discards the draft and returns to the previous running or paused state.
+
+For direct draft attachment in a selected ChatGPT browser tab, see the optional [KEEL to ChatGPT extension](keel-to-chat/README.md). You choose when to transfer an image and when to send the draft.
+
+**Settings → Frame limit** sets the frame rate cap for the entire view. Drag the slider or type a value from **24 to 240 Hz**, including fractions such as **59.94**. The counter shows the achieved frame rate. The default cap is 240 Hz. The browser remembers the setting for this build when local storage is available. The display refresh rate and hardware may limit the actual rate. The hull still advances in 1/60 s steps.
 
 Open `Keel.html#windsea` to start the Aster 12 in the Wind sea preset with Gerstner waves.
 
@@ -64,7 +70,7 @@ Press **1** or select **Helm view** on any vessel. The pilot demo opens at the w
 
 The eyes shift back under acceleration, lean outward as the boat turns and drop when it lands. Gaze follows the direction of travel and turns gently into a corner. Drag or use the right stick to look around independently. The motion follows physics time, including pause, slow motion and single-step. It stays out of external cameras.
 
-| Setting in Options → Pilot & neck | Effect |
+| Setting in Settings → Pilot & neck | Effect |
 | --- | --- |
 | Head motion | Off restores the rigid helm camera. Loads continue in all views. |
 | Head motion strength | 0–200% visual gain. Zero locks the camera to the hull. |
@@ -101,17 +107,17 @@ The port sponson carries a canted skid fin. It adds grip during left turns, thro
 
 ## Fleet and water
 
-All nine boats and seven hardware types have revised models. Details include sculpted decks and seats, helm instruments, race paint, swept propellers and hydraulic cylinders. The Aster chart displays and compass follow the trial. The finish library includes carbon weave, varnished timber, upholstery, alloy and clear-coated paint. The pressure hulls remain separate from this detail. These are original interpretations of each design.
+The ten WebGL 2 boats use original Blender meshes. Version 35.3 rebuilds the bows as smooth lofts and keeps local photo adjustments behind midships. This leaves 82 of 206 exterior and partial views within 1% at every marked point, down from 159. The measured points alone cannot establish the accuracy of the entire shape. The photo review covers 206 exterior and partial views and 13 component checks, with point-by-point results in [the measurement file](models/photo-checks.json). Open the [fleet notes and references](models/README.md) for the modelling sources and export steps. The [triangle budget](models/triangles.json) includes the stock running gear. Details include sculpted decks and seats, helm instruments, race paint, swept propellers and hydraulic cylinders. Press **1** or click **Helm** to see live instruments, steering and throttle motion. The Apache adds independent port and starboard readouts. Drag to look around and scroll to inspect individual instruments. RPM is estimated and accessory switches are decorative. The finish library includes carbon weave, varnished timber, upholstery, alloy and clear-coated paint. The pressure hulls remain separate from this detail. These are original interpretations of each design.
 
-**Options → Water & wake** defaults to **128 × 128** samples on each spectral band. The physical hull wave grid remains **256 × 256**. Projects keep their saved choices, including Auto.
+**Settings → Water & wake** defaults to **128 × 128** samples on each spectral band. The physical hull wave grid remains **256 × 256**. Projects keep their saved choices, including Auto.
 
 **Inspect the crests.** Select **Waves → Wind sea** for 1.65 m significant height, a 5.2 s peak period, 12 m/s wind and 67% choppiness. The preset leaves the bearing, long swell and crest sharpness controls in your hands. The standalone Wind Sea demo opens in deep water on a 146° wave bearing. Use **Islands → Start in island channel** to return to the lagoon.
 
 **Build a crossing sea.** In **Waves**, choose **Example · Crossing swell** and press **Load preset** to try all three layers. To build your own sea from a single layer, select **Gerstner 2**. Enable it and set its travel bearing across the first swell. Enable **Gerstner 3** for shorter chop. Each tab shows the layer height or Off. **Save preset** keeps this sea in the current browser. **Export file** creates a portable snapshot. All five sea-state buttons, Head seas and Tropical sandbanks return to one active layer.
 
-**Water reflections** start at Ray traced · Medium for new trials. **Options → Rendering → Water reflections** also offers High and Planar. The ray modes follow the opaque hull above and below the waterline, even when it leaves the camera view.
+**Water reflections** start at Ray traced · Medium for new trials. **Settings → Rendering → Water reflections** also offers High and Planar. The ray modes follow the opaque hull above and below the waterline, even when it leaves the camera view.
 
-**Water shadows** start off for new trials. **Options → Rendering → Shadows on water** turns them back on independently of the shadows on the hull and islands. Changes to lighting and reflections leave forces unchanged.
+**Water shadows** start off for new trials. **Settings → Rendering → Shadows on water** turns them back on independently of the shadows on the hull and islands. Changes to lighting and reflections leave forces unchanged.
 
 **Choose a boat.** Open the boat name menu or **Vessel → Choose boat**. Drag the model to inspect the hull and drives. **Start trial** replaces the boat and unsaved edits. The new trial starts at rest with the current sea and weather. **Drives** sets shaft horsepower per unit. **Data → Propulsion** shows the enabled rating, commanded shaft power and estimated static and running thrust in newtons.
 
@@ -119,6 +125,8 @@ All nine boats and seven hardware types have revised models. Details include scu
 
 - **2 · Eye-level flyby** holds a station ahead of the boat at the driver’s eye height. Each new pass switches sides. Scroll to adjust the lens.
 - **3 · Helicopter** flies in from the aft quarter over 5.5 seconds. After a close pass, it pulls away to show the wake, crosses ahead of the bow and settles alongside on the other side. The operator punches in for a close-up and eases back to a wide lens. The horizon tilts as the helicopter banks. Vibration and small tracking errors move the boat around the frame before the operator corrects. Pausing freezes the zoom and shake. Drag and scroll to adjust the angle and distance throughout. Double-click or press **3** to replay the flight.
+
+**Bow spray.** Look along the waterline in Bow view to see sheets split into fine strands and droplets. Their size, direction and spacing vary along the wet hull. At planing speed the spray follows the water contact back along each side. Pause and orbit to inspect a burst.
 
 **Returning spray.** Water from the chines, propellers and jets falls back onto the moving sea. The foam spreads at the landing site and fades after you pass. **Waves → Foam → Wake lifetime** controls how long it lasts, from 0.5 to 9 seconds. New trials use 5 seconds.
 
@@ -132,11 +140,11 @@ All nine boats and seven hardware types have revised models. Details include scu
 
 **Waves → Crest sharpness** narrows the wave tops and changes how the boat rides them. **Long swell** shifts energy toward slower waves. For a clear view of the horizon, select **Islands → Open ocean** and **Waves → Swell**. **Waves → Surface detail → Distant waves** controls the strength of the offshore visual effect.
 
-**Options → Rendering → Water mipmaps** offers up to 16× anisotropic filtering for ripples and foam. New trials request 16×, TAA, medium ray-traced shadows and native resolution, with 100% crest sharpness and 100% long swell. Projects saved before Keel 18 retain their original crest shape and 1× filtering until you change them.
+**Settings → Rendering → Water mipmaps** offers up to 16× anisotropic filtering for ripples and foam. New trials request 16×, TAA, medium ray-traced shadows and native resolution, with 100% crest sharpness and 100% long swell. Projects saved before Keel 18 retain their original crest shape and 1× filtering until you change them.
 
 **Waterjet roll.** Open the boat name menu, choose **Waterjet demo**, tick **Roll jets outward 15° on each side** and start the demo. In **Drives**, select either waterjet and change **Installation roll (°)**. The setting is independent for each pump. [Aster-Rolled-Jets](examples/Aster-Rolled-Jets.keel) provides the same angles in a paused project.
 
-**Options → Water & wake** now lets you set up to **2,000,000 triangles**, **4096 × 4096 samples per spectral band** and a **4096 × 4096 hull wave grid**. On Aster 12, select **2048 × 2048** or **4096 × 4096** and **2 cm** spacing. [Resolution defaults](#water-and-wake-resolution) use 128² spectra. Large grids can take several seconds per simulation step.
+**Settings → Water & wake** now lets you set up to **2,000,000 triangles**, **4096 × 4096 samples per spectral band** and a **4096 × 4096 hull wave grid**. On Aster 12, select **2048 × 2048** or **4096 × 4096** and **2 cm** spacing. [Resolution defaults](#water-and-wake-resolution) use 128² spectra. Large grids can take several seconds per simulation step.
 
 **Waves → Tropical sandbanks** sets a gentle 0.16 m sea, 2 m/s wind and clear lagoon water. Seven palm-covered islands, channels and submerged sandbanks share a repeating 512 m map. The preset keeps your vessel and hides the wake contours. In **Water & seabed**, turn off **Tropical islands** to remove the beaches and retain the offshore banks.
 
@@ -146,7 +154,7 @@ All nine boats and seven hardware types have revised models. Details include scu
 
 ![Aster 12 making contact with the shore at zero clearance](examples/Grounding.png)
 
-**Options → Volumetric spray** controls the 3D mist from bow impacts, sterndrives, waterjet rooster tails and nearby wave crests. High is the default. Performance reduces rendering work and Ultra resolves finer structure. Off keeps the original particle rendering. The two vessel spray intensity sliders are in **Waves**.
+**Settings → Volumetric spray** controls the 3D mist from bow impacts, sterndrives, waterjet rooster tails and nearby wave crests. High is the default. Performance reduces rendering work and Ultra resolves finer structure. Off keeps the original particle rendering. The two vessel spray intensity sliders are in **Waves**.
 
 **Lighting → Atmosphere → Sun shafts** moves the sun to 17:30, selects broken cumulus and sets a light layer of sea fog. Look toward the setting sun in Orbit. For a comparison at the same instant, pause with Space and change **God rays** from 160% to 0%. The [sun shafts trial](examples/Aster-Sunshafts.keel) starts with these atmospheric conditions.
 
@@ -168,7 +176,7 @@ All nine boats and seven hardware types have revised models. Details include scu
 
 **Enable sound** with a click, tap or control key. A gamepad alone may leave audio locked until the browser receives that first interaction. Open **Options** for mute, master volume, engines, and water and weather. **Waves → Stern spray & rooster tail** changes drive spray from 0% to 200% independently of **Bow spray**.
 
-**Options → Motion blur strength** runs from 0% to 200% in steps of 5%. The gear in the top bar opens Options. Choose Off (0%), Default (75%) or Strong (150%). The slider takes effect immediately. Save the project to keep the value. Older projects start at 75%. The same panel shows the active colour precision.
+**Settings → Motion blur strength** runs from 0% to 200% in steps of 5%. The gear in the top bar opens Options. Choose Off (0%), Default (75%) or Strong (150%). The slider takes effect immediately. Save the project to keep the value. Older projects start at 75%. The same panel shows the active colour precision.
 
 **To see the ocean and hull lighting**, choose **Waves → Water & seabed → Clear lagoon** and set **Distant waves** to 135%. Toggle **Wake** to hide the contour overlay. Press **G** for a long flyby. **Lighting → Hull lighting** controls the shadowing in recesses and the light reflected from the water and nearby parts of the boat. The [lagoon project](examples/Aster-Lagoon.keel) includes these water settings.
 
@@ -193,6 +201,7 @@ The vessel name in the top bar opens the project menu. **Save project** download
 | Boat | Length × beam | Trial mass | Installed propulsion |
 | --- | --- | ---: | --- |
 | Apache 41 Warpath | 12.50 × 2.49 m | 5,216 kg | 2 × 1,000 hp sterndrives |
+| Ocke Mannerfelt B24 | 7.30 × 2.54 m | 1,475 kg | 350 hp sterndrive |
 | Riva Aquarama | 8.02 × 2.62 m | 2,600 kg | 2 × 220 hp inboard shafts with rudders |
 | Sport 19 | 5.80 × 2.20 m | 1,180 kg | 150 hp Mercury outboard |
 | Water scooter | 3.32 × 1.24 m | 475 kg | 170 hp waterjet |
@@ -313,6 +322,7 @@ The default drive coefficients approximate useful power, steering, immersion and
 | Pause or resume | Space | Menu |
 | Single step | Period | — |
 | Reset | R | View |
+| Capture and annotate the current view | F1 | — |
 | Hide instruments / fullscreen | H / F | — |
 
 Press a controller button with the simulator focused. The Controls panel reports standard-mapped gamepad detection. Browser or operating system restrictions may require running the included local server. On a touch device, drag and pinch control the camera and the arrows provide basic steering and thrust.
@@ -373,6 +383,8 @@ Under **Waves → Wave tops**, choose the colour of the light passing through th
 
 ### Crest foam trails
 
+**Waves → Foam → Minimum crest height** is measured in metres above mean water. The default is **0.35 m**. Try **1.25 m** in Storm to leave more faces clear, or **0** for the previous unrestricted behaviour. This gate acts on fresh whitecaps, short-wave foam and the birth of Gerstner trails. Existing trails can drift into troughs as they decay. Changing the cutoff clears the old histories. Hull foam, prop wash, shoreline foam and the wave-top colour control remain independent. Wave presets and project files store the cutoff.
+
 Watch a steep wave pass a fixed point in **Wind sea** or **Storm**. The water surface keeps a single height at each horizontal location. The separate curling sheets and their impact plumes have been removed. Whitecaps still form where water converges, and strong winds can strip spray from the wave tops.
 
 **Waves → Crest foam trails** controls the film left behind after the crest moves on. Two spectral maps retain foam in the wind sea. A 128 m window around the boat tracks compression of the combined Gerstner surface, carries older foam downwind and fades at the edges.
@@ -385,6 +397,8 @@ Watch a steep wave pass a fixed point in **Wind sea** or **Storm**. The water su
 
 ### Wind-blown crest spray
 
+A gust now carries fine mist for up to 2.55 seconds with a fading updraft. Heavier droplets fall back sooner. The chine and stern share the same dense spray core, with thinner fingers at the outer edges of the hull splash.
+
 Wind strips fine water off steep, converging wave tops even with the engines stopped. The moving surface gives each plume its launch position and velocity. Fine droplets accelerate downwind faster than heavy ones, which fall back sooner. To blow the spray across the swell, clear **Wind follows Gerstner 1** in Waves and adjust **Wind travel bearing**. The bearing is the direction the spray travels toward.
 
 ![Wind carrying spray off the tops of steep waves in Stern view](examples/Spindrift.png)
@@ -395,19 +409,20 @@ All three spray controls work while paused. They change the visibility of airbor
 
 The standalone file includes six loops from five CC0 recordings of motorboats, outboards and a two-stroke Sea-Doo. [Audio credits](src/engine-credits.txt) identify the source recordings. These are representative engine classes. The exact boats were not individually recorded. The simulator combines the loops with boat-specific firing and pump sounds. The hydroplane turbine and electric motor are synthesized. Load, camera position, relative speed and submersion affect the mix.
 
-**Options → Sound → Engine recordings** accepts one to three steady recordings for the active boat. Choose Idle, Cruise or Full power and enter the source RPM. Each clip must be 0.5–20 seconds and at most 4 MB, in an audio format the browser can decode. Enter increasing RPM values. The engine crossfades the loops as RPM changes. Saving a project embeds the processed clips locally. Remove all clips to restore the stock engine sound.
+**Settings → Sound → Engine recordings** accepts one to three steady recordings for the active boat. Choose Idle, Cruise or Full power and enter the source RPM. Each clip must be 0.5–20 seconds and at most 4 MB, in an audio format the browser can decode. Enter increasing RPM values. The engine crossfades the loops as RPM changes. Saving a project embeds the processed clips locally. Remove all clips to restore the stock engine sound.
 
 Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and weather, and 100% stern spray. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
 
 ### Rendering
 
-The **Options → Rendering** controls are saved with the boat. Reset in this section restores the rendering defaults and leaves the water and wake grids alone.
+The **Settings → Rendering** controls are saved with the boat. Reset in this section restores the rendering defaults and leaves the water and wake grids alone.
 
 | Setting | Behaviour |
 | --- | --- |
 | Anti-aliasing | Off, the previous edge filter, FXAA, SMAA, TAA or MSAA. The available MSAA levels (2×, 4× or 8×) depend on support for both the current colour and depth formats. A saved level that is unavailable on another device falls back to FXAA with a warning. |
 | Water mipmaps | 1×, 2×, 4×, 8× or 16×. The renderer uses the highest supported level up to the saved preference. Lower hardware limits leave that preference intact. |
-| Water reflections | Planar, Ray traced · Medium or Ray traced · High. Medium casts one reflected ray per water sample. High casts three to soften edges. Older projects without this setting use Planar. |
+| Water reflections | Planar, Ray traced · Medium or Ray traced · High. Sharp reflections use one ray on Medium and three on High. Older projects without this setting use Planar. |
+| Reflection roughness | Available with ray tracing. The default is 0%. Raise it to sample the reflected hull across a wider cone with five rays on Medium or thirteen on High. Higher sample counts cost GPU time. Small ripples, foreground geometry and planar scenery keep their own sharpness. |
 | Sun shadows | Shadow maps, Ray traced · Medium or Ray traced · High. Medium tests one direction toward the sun. High tests three across the solar disc. |
 | Shadows on water | Off skips the ocean’s shadow map and cloud mask lookups and skips contact and triangle shadow rays at water pixels. The atmospheric pass, overall cloud cover, hull reflections and water inside the wake still contribute to lighting. Older projects without this key retain the previous on setting. |
 | AMD FidelityFX | Native or [FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR). Ultra Quality, Quality, Balanced and Performance divide the working width and height by 1.3, 1.5, 1.7 and 2.0 respectively. The EASU upsampling and RCAS sharpening passes work with the selected anti-aliasing. Sharpness starts at 60%. The readout shows the working and output sizes. The controls and instruments stay at display resolution. |
@@ -447,7 +462,7 @@ The sky model integrates RGB Rayleigh and Mie scattering, ozone absorption and e
 
 Above the water the renderer integrates a wind-advected 3D density field along each viewing ray up to the water or hull. It projects the visible Cloud Lab formations onto an assumed 550 m cloud base to estimate sunlight along the path and on the water. Integration runs at reduced resolution with depth-aware upsampling before tone mapping. X-ray bypasses this pass and the underwater camera uses separate water optics.
 
-Lightning generates a branching channel and lights the sky, fog, vessel, rain and water. Thunder follows at the simulated strike distance divided by 343 m/s. **Options → Water & weather** adjusts the rain and thunder mix. The rainfall rates, strike distances and optical effects are illustrative. No weather observation, certified visibility estimate or additional structural load is implied.
+Lightning generates a branching channel and lights the sky, fog, vessel, rain and water. Thunder follows at the simulated strike distance divided by 343 m/s. **Settings → Water & weather** adjusts the rain and thunder mix. The rainfall rates, strike distances and optical effects are illustrative. No weather observation, certified visibility estimate or additional structural load is implied.
 
 ### Exposure and tone mapping
 
@@ -583,7 +598,7 @@ The pixel shader combines up to 16 gravity–capillary components with wavelengt
 
 Fine spray separates near the top of each plume. It drifts downwind and spreads as it descends for 26–31 simulation seconds. The heavier water still falls quickly and leaves foam on the moving surface. Wind, lighting and distance affect how long the mist remains visible.
 
-**Waves → Foam → Foam motion blur** adjusts motion streaks on the crest film, wake, sheets of spray and individual droplets. It ranges from 0% to 200% of the shutter set by **Options → Motion blur strength**. At 0% the camera can still blur the whole scene. Pause for a sharp frame. The foam setting travels with wave presets.
+**Waves → Foam → Foam motion blur** adjusts motion streaks on the crest film, wake, sheets of spray and individual droplets. It ranges from 0% to 200% of the shutter set by **Settings → Motion blur strength**. At 0% the camera can still blur the whole scene. Pause for a sharp frame. The foam setting travels with wave presets.
 
 **Waves → Foam** provides two presets. Light starts new trials at 80% overall opacity, 75% wake and prop wash, 70% hull waterline foam and a five-second wake foam lifetime. Original restores the earlier 100% levels and nine seconds. Each preset restores whitecaps and shore foam to 100%. Older projects retain their saved whitecap and shore settings.
 
@@ -608,7 +623,7 @@ With Auto selected, High and Ultra resolve shorter wind waves. Both filter elong
 | Hull wave grid | 256² | 128² · 256² · 512² · 1024² · 2048² · 4096² |
 | Grid spacing | Auto, 20 cm | 2 · 4 · 5 · 8 · 10 · 20 · 40 cm |
 
-Expand **Options → Water & wake → Internal wave resolutions** for twelve independent overrides. Auto shows the inherited size. Each Gerstner layer also has its own component count in **Waves**.
+Expand **Settings → Water & wake → Internal wave resolutions** for twelve independent overrides. Auto shows the inherited size. Each Gerstner layer also has its own component count in **Waves**.
 
 | Map | What you can tune |
 | --- | --- |
@@ -764,6 +779,8 @@ node tests/optics.mjs
 node tests/sandbanks.mjs
 node tests/grounding.mjs
 node tests/volumetric-spray.mjs
+node tests/annotations.mjs
+node tests/crest-reflections.mjs
 node tests/atmosphere.mjs
 node tests/weather.mjs
 node tests/sky.mjs

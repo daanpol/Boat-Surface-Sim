@@ -71,7 +71,7 @@ export async function waterProbe(browser,inspectFields=false){
             water[sampler]=sizes.get(bound);
             if(inspect&&sampler!=='mirrorMap'&&sampler!=='underMap')(water.filled??={})[sampler]=filled.has(bound);
           }
-          for(const name of ['foamShutter','waveTopTint','waveTopThreshold']){
+          for(const name of ['foamShutter','waveTopTint','waveTopThreshold','foamHeight','hullSpread','hullRayCount']){
             const loc=this.getUniformLocation(program,name);
             if(loc)water[name]=this.getUniform(program,loc);
           }

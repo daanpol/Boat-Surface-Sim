@@ -299,6 +299,17 @@ export class Cinema {
     this.taa.begin(camera,w,h,this.temporal);
   }
   end(camera){this.taa.end(camera)}
+
+  // WebGL may discard the default framebuffer after presentation. Repeat
+  // only the final full-screen pass from its retained textures, on demand.
+  // This avoids advancing time, jitter, exposure or camera on an F1 press.
+  capture(renderer,canvas){
+    if(!this.lastKey||renderer.getContext().isContextLost())throw Error('No frame');
+    const scene=renderer.domElement;
+    renderer.render(this.uniforms.encodedPass.value?this.copy:this.screen,this.camera);
+    canvas.width=scene.width;canvas.height=scene.height;
+    canvas.getContext('2d',{alpha:false}).drawImage(scene,0,0);
+  }
   render(renderer,sea,camera,group,state){
     const submerged=sea.uniforms.eyeDepth.value>0;
     const motionState={...state,submerged};

@@ -9,6 +9,8 @@ const renderer=max=>({capabilities:{getMaxAnisotropy:()=>max}});
 
 test('Water filtering uses supported levels, preserves 1× legacy projects and validates preferences',()=>{
   assert.equal(graphicsDefaults.anisotropy,16);
+  for(const reflectionRoughness of [-.01,1.1,NaN,'0'])assert.throws(
+    ()=>checkGraphics({...graphicsDefaults,reflectionRoughness}),/roughness/);
   assert.equal(legacyGraphics.anisotropy,1);
   assert.deepEqual(filterSteps,[1,2,4,8,16]);
   for(const anisotropy of filterSteps)checkGraphics({...graphicsDefaults,anisotropy});

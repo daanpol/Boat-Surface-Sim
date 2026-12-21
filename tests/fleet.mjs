@@ -62,6 +62,6 @@ try{
     assert.deepEqual(errors,[]);
     console.log(id,info.solid,hp,draft);
   }
-  assert.equal(previews.size,8);
-  console.log('All eight selectable previews, launches, propulsion readouts, saves and reloads passed.');
+  assert.equal(previews.size,designs.length);
+  console.log('All selectable previews, launches, propulsion readouts, saves and reloads passed.');
 } finally {await browser.close()}

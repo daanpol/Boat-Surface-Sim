@@ -1,0 +1,492 @@
+[
+  {
+    "key": "lv-003",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg2.webp",
+    "rect": [
+      0,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=15s"
+  },
+  {
+    "key": "lv-010",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      320,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=49s"
+  },
+  {
+    "key": "lv-011",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      640,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=54s"
+  },
+  {
+    "key": "lv-012",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      0,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=59s"
+  },
+  {
+    "key": "lv-013",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      320,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=64s"
+  },
+  {
+    "key": "lv-014",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      640,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=69s"
+  },
+  {
+    "key": "lv-015",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      0,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=74s"
+  },
+  {
+    "key": "lv-016",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      320,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=79s"
+  },
+  {
+    "key": "lv-017",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg3.webp",
+    "rect": [
+      640,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=84s"
+  },
+  {
+    "key": "lv-018",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      0,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=89s"
+  },
+  {
+    "key": "lv-019",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      320,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=94s"
+  },
+  {
+    "key": "lv-020",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      640,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=99s"
+  },
+  {
+    "key": "lv-021",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      0,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=104s"
+  },
+  {
+    "key": "lv-022",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      320,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=109s"
+  },
+  {
+    "key": "lv-023",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      640,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=114s"
+  },
+  {
+    "key": "lv-024",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      0,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=119s"
+  },
+  {
+    "key": "lv-025",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      320,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=123s"
+  },
+  {
+    "key": "lv-026",
+    "boat": "aster",
+    "src": "Frames/_bDnXGdd_Fg4.webp",
+    "rect": [
+      640,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=_bDnXGdd_Fg&t=128s"
+  },
+  {
+    "key": "rx-003",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc2.webp",
+    "rect": [
+      0,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=30s"
+  },
+  {
+    "key": "rx-006",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc2.webp",
+    "rect": [
+      0,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=59s"
+  },
+  {
+    "key": "rx-027",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc5.webp",
+    "rect": [
+      0,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=266s"
+  },
+  {
+    "key": "rx-031",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc5.webp",
+    "rect": [
+      320,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=306s"
+  },
+  {
+    "key": "rx-038",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc6.webp",
+    "rect": [
+      640,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=375s"
+  },
+  {
+    "key": "rx-066",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc9.webp",
+    "rect": [
+      0,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=651s"
+  },
+  {
+    "key": "rx-067",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc9.webp",
+    "rect": [
+      320,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=661s"
+  },
+  {
+    "key": "rx-068",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc9.webp",
+    "rect": [
+      640,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=671s"
+  },
+  {
+    "key": "rx-078",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc10.webp",
+    "rect": [
+      0,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=770s"
+  },
+  {
+    "key": "rx-080",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc10.webp",
+    "rect": [
+      640,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=789s"
+  },
+  {
+    "key": "rx-103",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc13.webp",
+    "rect": [
+      320,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=1016s"
+  },
+  {
+    "key": "rx-104",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc13.webp",
+    "rect": [
+      640,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=1026s"
+  },
+  {
+    "key": "rx-106",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc13.webp",
+    "rect": [
+      320,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=1046s"
+  },
+  {
+    "key": "rx-126",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc16.webp",
+    "rect": [
+      0,
+      0
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=1243s"
+  },
+  {
+    "key": "rx-129",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc16.webp",
+    "rect": [
+      0,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=1273s"
+  },
+  {
+    "key": "rx-131",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc16.webp",
+    "rect": [
+      640,
+      180
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=1293s"
+  },
+  {
+    "key": "rx-133",
+    "boat": "pwc",
+    "src": "Frames/XbNO5u8dvRc16.webp",
+    "rect": [
+      320,
+      360
+    ],
+    "dimensions": [
+      320,
+      180
+    ],
+    "source": "https://www.youtube.com/watch?v=XbNO5u8dvRc&t=1313s"
+  }
+]
