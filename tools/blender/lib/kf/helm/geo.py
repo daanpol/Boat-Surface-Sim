@@ -558,7 +558,7 @@ def loft(sections, mat, n=None, k=None, closed=False, flip=False):
     return patch(S, mat, wrap_v=closed, flip=flip)
 
 
-def stitches(path, ups, mat='leather_thread', pitch=.0078, length=.0060, width=.0013, height=.0008, slant=7., side=0.):
+def stitches(path, ups, mat='fabric_thread', pitch=.0078, length=.0060, width=.0013, height=.0008, slant=7., side=0.):
     """A seam of single thread stitches on a surface. ups: surface normal (one or per point). side: offset to the
     right of the walk, so the two rows of a twin seam can share one path."""
     if not near():
