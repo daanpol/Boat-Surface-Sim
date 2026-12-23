@@ -1,19 +1,23 @@
 """Grow all plants of the kit and write them as compact elements.
 
-    python tools/blender/plants/build.py [--only mangrove_red,oak] [--out assets/plants]
+    python tools/blender/plants/build.py [--grow red_mangrove,oak] [--out assets/plants]
 
+--grow regrows these species and takes the others from the last run, which is kept in <HZ_TMP>/plants/grown.
 Needs numpy only, no Blender. Writes plants.json (names, sizes, counts) and plants.bin (deflated columns of small
-integers). src/world/plant-kit.js reads both. The order of the columns below is the file format.
+integers). src/world/plant-mesh.js reads both. The order of the columns below is the file format.
 """
 import argparse
 import json
 import math
 import os
+import pickle
 import sys
 import time
 import zlib
 
-import numpy as np
+# The arrays are small. More threads only wait for each other.
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+import numpy as np  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -133,16 +137,38 @@ def encode(plant, cols):
                 cards=[len(plant.cards[k]) for k in (0, 1, 2)], fronds=len(f), height=round(top, 2), radius=round(max(reach, 0.2), 2))
 
 
-def crown_colour(plant, spec):
-    """Mean leaf colour (linear) with the contact shadow of the twigs, for ground shaders that draw far woods."""
+TEMP = os.path.join(os.environ.get('HZ_TMP', 'C:/Claude Scratch/BoatSim/hz/tmp'), 'plants')
+
+
+def tile_table():
+    """Measured colour and cover of the rendered tiles. Empty before the first run of atlas.py."""
     try:
-        with open(os.path.join(os.environ.get('HZ_TMP', 'C:/Claude Scratch/BoatSim/hz/tmp'), 'plants', 'atlas.json')) as f:
-            table = json.load(f)['tiles']
+        with open(os.path.join(TEMP, 'atlas.json')) as f:
+            return json.load(f)['tiles']
     except OSError:
-        return [0.04, 0.08, 0.02]
+        return {}
+
+
+def crown_colour(plant, tint, table):
+    """Mean leaf colour (linear) with the contact shadow of the twigs, for ground shaders that draw far woods."""
+    if not plant.fronds and not plant.cards[1]:
+        return [0.24, 0.23, 0.21]            # dead wood
     names = [c['tile'] for c in plant.cards[2] or plant.cards[1]] or ['fan_leaf' if plant.fronds and plant.fronds[0]['kind'] else 'coco_side']
-    c = np.mean([table[n]['albedo'] for n in names], axis=0) * np.array(spec.get('tint', (1, 1, 1)))
+    c = np.mean([table.get(n, {}).get('albedo', (0.04, 0.08, 0.02)) for n in names], axis=0) * np.array(tint)
     return [round(float(v), 4) for v in c]
+
+
+def leaf_area(plant, table):
+    """Square metres of leaf in the cards of every level. The levels should agree, or crowns get thinner with distance."""
+    return [round(sum(np.prod(size_of(c)) * table.get(c['tile'], {}).get('cover', 0.4) for c in plant.cards[k])) for k in (0, 1, 2)]
+
+
+def trunk_radius(plant, spec):
+    """Radius of the wood at the ground or the waterline, for solid obstacles."""
+    t = plant.tubes[0] if plant.tubes and spec['grow'] is not grow.shingled else None
+    if t is None or t['pts'][0, 1] >= 0 or t['pts'][-1, 1] <= 0:
+        return round(float(t['radii'].max()), 2) if t is not None and 'length' in spec else 0
+    return round(float(np.interp(0, t['pts'][:, 1], t['radii'])) + (spec.get('stem_gap', 0) if spec.get('stems', 1) > 1 else 0), 2)
 
 
 def scaled(spec, k):
@@ -161,38 +187,63 @@ def scaled(spec, k):
     return s
 
 
+def produce(name, spec, table):
+    """Grow all variants of one species. Returns its column data and its entry for plants.json."""
+    cols, variants = Columns(), []
+    for seed, k, *own in spec['variants']:
+        s = scaled({**spec, **(own[0] if own else {})}, k)
+        plant = s['grow'](np.random.default_rng(seed), s)
+        grow.openness(plant, s['lai'], size_of)
+        if not s.get('cards', (0,))[0]:
+            plant.cards[0] = []          # only needed for the light, see leaf_clump
+        entry = encode(plant, cols)
+        entry['trunk'] = trunk_radius(plant, s)
+        if 'length' in s:
+            entry['length'] = s['length']  # the height in a planting list means this for logs
+        variants.append(entry)
+    needles, how = spec['grow'] is grow.conifer, spec['grow']
+    tint = [round(a * b, 3) for a, b in zip(spec.get('tint', (1, 1, 1)), S.SUNLIT_NEEDLES if needles else S.SUNLIT)]
+    # base: where the crown begins, as a share of the height. fine: leaf tile for the detail of far pictures.
+    base = 0.86 if how is grow.palm else 0 if how in (grow.tufts, grow.pads) else spec.get('base', 0.5)
+    v = variants[0]
+    print(f"{name:18s} {len(variants)} x  h {v['height']:5.1f}  r {v['radius']:4.1f}  trunk {v['trunk']:4.2f}  tubes {v['tubes']:4d}  cards {v['cards']}  "
+          f"leaf area {leaf_area(plant, table)}  fronds {v['fronds']}", flush=True)
+    return bytes(cols.data), dict(
+        regions=spec['regions'], crown=crown_colour(plant, tint, table), tint=tint, base=base, fine=spec['tiles'][1] if how in (grow.broadleaf, grow.shingled, grow.conifer) else '',
+        vary=spec['vary'], gloss=spec.get('gloss', 1.0), wet=spec.get('wet', False), solid=spec.get('solid', False),
+        low=2 if how is grow.pads else 1 if how is grow.tufts else 0, variants=variants)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    ap.add_argument('--only', default='')
+    ap.add_argument('--grow', default='')
     ap.add_argument('--out', default=os.path.join(HERE, '..', '..', '..', 'assets', 'plants'))
     args = ap.parse_args()
-    only = set(filter(None, args.only.split(',')))
-    cols, kit = Columns(), {}
-    t0 = time.time()
+    fresh, store = set(filter(None, args.grow.split(','))), os.path.join(TEMP, 'grown')
+    os.makedirs(store, exist_ok=True)
+    data, kit, table, t0 = bytearray(), {}, tile_table(), time.time()
     for name, spec in S.SPECIES.items():
-        if only and name not in only:
-            continue
-        variants = []
-        for seed, k in spec['variants']:
-            s = scaled(spec, k)
-            plant = s['grow'](np.random.default_rng(seed), s)
-            grow.openness(plant, s['lai'], size_of)
-            if not s.get('cards', (0,))[0]:
-                plant.cards[0] = []          # only needed for the light, see leaf_clump
-            variants.append(encode(plant, cols))
-        kit[name] = dict(regions=spec['regions'], crown=crown_colour(plant, spec), tint=spec.get('tint', [1, 1, 1]), vary=spec['vary'], gloss=spec.get('gloss', 1.0),
-                         wet=spec.get('wet', False), low=spec['grow'] in (grow.tufts, grow.pads), variants=variants)
-        v = variants[0]
-        print(f"{name:18s} {len(variants)} x  h {v['height']:5.1f}  r {v['radius']:4.1f}  tubes {v['tubes']:4d}  cards {v['cards']}  fronds {v['fronds']}", flush=True)
+        kept = os.path.join(store, name + '.pickle')
+        # The numbers of the tiles are part of the data.
+        if fresh and name not in fresh and os.path.exists(kept):
+            with open(kept, 'rb') as f:
+                names, blob, info = pickle.load(f)
+            if names != TILE_NAMES[:len(names)]:
+                sys.exit(f'The tiles of {name} have moved. Build everything once without --grow.')
+        else:
+            blob, info = produce(name, spec, table)
+            with open(kept, 'wb') as f:
+                pickle.dump((TILE_NAMES, blob, info), f)
+        kit[name] = {**info, 'variants': [{**v, 'offset': v['offset'] + len(data)} for v in info['variants']]}
+        data += blob
     os.makedirs(args.out, exist_ok=True)
-    packed = zlib.compress(bytes(cols.data), 9)
+    packed = zlib.compress(bytes(data), 9)
     with open(os.path.join(args.out, 'plants.bin'), 'wb') as f:
         f.write(packed)
-    head = dict(version=1, barks=S.BARKS, tiles={n: [t.w, t.h, t.width] for n, t in tiles.TILES.items()}, blades=tiles.BLADES, species=kit,
-                clumps={k: v for k, v in S.CLUMPS.items() if all(m[0] in kit for m in v['mix'])})
+    head = dict(version=1, barks=S.BARKS, tiles={n: [t.w, t.h, t.width] for n, t in tiles.TILES.items()}, blades=tiles.BLADES, species=kit)
     with open(os.path.join(args.out, 'plants.json'), 'w', newline='\n') as f:
         json.dump(head, f, separators=(',', ':'))
-    print(f'{len(kit)} species, {len(cols.data) / 1024:.0f} KiB raw, {len(packed) / 1024:.0f} KiB packed, {time.time() - t0:.0f} s')
+    print(f'{len(kit)} species, {len(data) / 1024:.0f} KiB raw, {len(packed) / 1024:.0f} KiB packed, {time.time() - t0:.0f} s')
 
 
 if __name__ == '__main__':

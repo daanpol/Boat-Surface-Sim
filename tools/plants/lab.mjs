@@ -2,6 +2,7 @@
 //   node tools/plants/lab.mjs --plan shots.json
 //   node tools/plants/lab.mjs --sheet red_mangrove,oak        all levels of a species next to each other
 //   node tools/plants/lab.mjs --sheet all --opt '{"sun":[200,30]}'
+//   node tools/plants/lab.mjs --levels all                    how much light and cover change where levels meet
 // A plan is a list of {name,width,height,...} with the options of lab.shoot in lab-page.js.
 import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
@@ -31,7 +32,7 @@ function sheet(species,variant=0){
   return {name:'sheet-'+species+(variant||''),dist,views:[[near?'near':'middle',near?20:Math.min(30,b*.5)],['middle',Math.max(a+1,(a+b)/2)],['far',(b+.88*c)/2],['picture',1.3*c]]
     .map(([label,at])=>({label,plants:[{s:species,h,yaw:.6,tint:.5}],eye:[0,Math.min(3,.35*h)+.2*h,dist],look:[0,.5*h,0],bias:at/dist,wind:2,...extra}))};
 }
-const plan=args.sheet?(args.sheet==='all'?Object.keys(head.species):args.sheet.split(',')).map(s=>sheet(...s.split(':').map((v,i)=>i?+v:v)))
+const plan=args.levels?[]:args.sheet?(args.sheet==='all'?Object.keys(head.species):args.sheet.split(',')).map(s=>sheet(...s.split(':').map((v,i)=>i?+v:v)))
   :JSON.parse(await fs.readFile(args.plan,'utf8'));
 const release=await gpuSlot();
 const browser=await chromium.launch({executablePath:process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -49,6 +50,10 @@ try{
     if(shot.time)r.gpu=await page.evaluate(()=>lab.time());
     return [image,r];
   };
+  if(args.levels)for(const s of args.levels==='all'?Object.keys(head.species):args.levels.split(',')){
+    const rows=await page.evaluate(o=>lab.levels(o),{s,h:head.species[s].variants[0].height});
+    console.log(s.padEnd(18),rows.map(r=>`${r.from}>${r.from+1} at ${String(r.metres).padStart(3)} m  cover ${r.cover.toFixed(2)}  light ${r.light.toFixed(2)}  red ${r.red.toFixed(2)}  blue ${r.blue.toFixed(2)}`).join('   |   '));
+  }
   for(const shot of plan){
     if(shot.views){
       const W=540,H=760,parts=[];

@@ -75,3 +75,19 @@ def build(place, tiles, workers=8):
 
 def save_webp(file, pixels, quality, **more):
     Image.fromarray(pixels).save(file, 'WEBP', quality=quality, method=6, **more)
+
+
+class Surface:
+    """The ground as the page will see it: sample(x, z) in metres, NaN where no tile lies."""
+
+    def __init__(self, listed, sections):
+        self.tiles = [(x, z, size, pack.decode_heights(planes, N, step)) for (x, z, size, _, step, _), planes in zip(listed, sections)]
+
+    def sample(self, x, z):
+        x, z = np.asarray(x, float), np.asarray(z, float)
+        out = np.full(x.shape, np.nan)
+        for x0, z0, size, h in self.tiles:
+            on = (x >= x0) & (x <= x0 + size) & (z >= z0) & (z <= z0 + size)
+            if on.any():
+                out[on] = R.Grid(x0 - size / (N - 1) / 2, z0 - size / (N - 1) / 2, size / (N - 1), h).sample(x[on], z[on])
+        return out

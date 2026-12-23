@@ -56,7 +56,9 @@ def main():
         say(f'bed written, largest height error {np.abs(seen - bed["heights"]).max():.3f} m')
 
     if 'trees' in parts:
-        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), place.heights, getattr(place, 'PLANT_Y_STEP', 1)))
+        surface = tiles.Surface(json.loads((facts / 'tiles.json').read_text()), np.load(facts / 'tile-heights.npy'))
+        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), surface, getattr(place, 'PLANT_Y_STEP', 1),
+                                   place.woods() if hasattr(place, 'woods') else None))
 
     if 'lists' in parts:
         lists = place.lists()

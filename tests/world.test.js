@@ -4,6 +4,7 @@ import {gzipSync} from 'node:zlib';
 import {meshTile,heightIn} from '../src/world/mesher.js';
 import {openPack,decodeHeights} from '../src/world/pack.js';
 import {openChart} from '../src/world/chart.js';
+import {growWoods,joinPlants} from '../src/world/woods.js';
 import {hasAsset,assetBytes,assetJSON} from '../src/assets.js';
 
 const n=257,size=256;
@@ -98,4 +99,46 @@ test('The Keys files are complete and agree with their description',async t=>{
   const [ha,hb]=await Promise.all([0,1].map(async i=>decodeHeights(await pack.read('t'+i),{n:count,step:list[i][4]})));
   for(let j=0;j<count;j+=16)assert.ok(Math.abs(ha[j*count+count-1]-hb[j*count])<=(a[4]+b[4])/200+1e-3);
   assert.ok(heightIn(ha,count,.9,.9)>0,'Pigeon Key is dry');
+});
+
+test('Every open gate has a mark on each side, a bridge has them on its approach in deep water',async()=>{
+  const {markPlaces}=await import('../src/world/buoys.js');
+  const {adventures}=await import('../src/courses.js');
+  const course=adventures.find(c=>c.id==='keys'),{gates,chart}=course,places=markPlaces(gates);
+  gates.forEach((g,i)=>{
+    const pair=places.filter(p=>p.index===i);
+    if(g.clear===g.half)assert.equal(pair.length,2,'gate '+i);
+    for(const p of pair){
+      assert.ok(chart.depth(p.x,p.z)>1.2,`mark ${i} stands on a shoal`);
+      const across=(p.x-g.x)*-g.dz+(p.z-g.z)*g.dx;
+      assert.equal(Math.sign(across),p.side);
+      assert.ok(Math.abs(across)<=g.half+1e-6);
+    }
+  });
+  // All turns of this lap go to port, so the inner marks lie there.
+  assert.ok(places.every(p=>p.kind!=='inner'||p.side===-1));
+  const t5=places.find(p=>p.index===14&&p.side===-1);
+  assert.ok(Math.hypot(t5.x-244,t5.z-96)<6,'the last inner mark is the official turn mark 5');
+});
+
+test('A wood grows inside its cells, as dense and tall as the raster says, the same every time',()=>{
+  const facts={x:100,z:-50,cell:8,cols:40,rows:30,kinds:[{name:'a',spacing:3},{name:'b',spacing:2}]},n=1200;
+  const planes=new Uint8Array(3*n);
+  for(let i=0;i<n;i++)if(i%40>=20){planes[i]=2;planes[n+i]=24;planes[2*n+i]=128}
+  const wood=growWoods(facts,planes,(x,z)=>x-z),again=growWoods(facts,planes,(x,z)=>x-z);
+  assert.deepEqual(wood.data,again.data);
+  const count=wood.kind.length,expected=600*64*(128/255)/(4*.866);
+  assert.ok(Math.abs(count/expected-1)<.03,count+' of '+expected);
+  let tall=0;
+  for(let i=0;i<count;i++){
+    const [x,y,z,h]=wood.data.subarray(6*i,6*i+4);
+    assert.ok(x>=260&&x<420&&z>=-50&&z<190);
+    assert.ok(Math.abs(y-(x-z))<1e-3);
+    assert.equal(wood.kind[i],1);
+    tall+=h/count;
+  }
+  assert.ok(Math.abs(tall-6)<.1);
+  const both=joinPlants({species:['c','b'],data:new Float32Array(6),kind:Uint8Array.of(1)},wood);
+  assert.deepEqual(both.species,['c','b','a']);
+  assert.equal(both.kind[0],both.kind[1],'the same plant keeps one number');
 });

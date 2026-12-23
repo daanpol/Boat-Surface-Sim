@@ -1,24 +1,52 @@
 // The scene of a loaded place for one trial, with the interface of CourseScene.
 import * as T from 'three';
+import {Plants} from './plants.js';
+import {RaceMarks} from './buoys.js';
+import {PaceBoat} from './pace-boat.js';
+import {makeCanopy} from './canopy.js';
+import {sunPath} from './sun-path.js';
+import {dress as dressKeys} from './places/keys.js';
+import {dress as dressComo} from './places/como.js';
+
+// Gear that only one place has.
+const dressers={keys:dressKeys,como:dressComo};
 
 export class WorldScene{
   constructor(world,course,ghost,context){
     this.world=world;this.course=course;this.context=context;
     this.root=new T.Group();
     this.root.name=world.facts.title;
-    this.parts=[];this.marks=[];
-    const {sea}=context;
-    this.root.add(world.terrain.attach({sea}));
-    if(world.bed)sea.setBed?.(world.bed);
+    this.root.userData.world={part:world,scene:this};       // for developer tools
+    this.parts=[];
+    const {sea,renderer}=context,{terrain,flora,trees,facts}=world;
+    // The sun of the real day at the real place.
+    if(facts.sun){sea.sunPath=sunPath(facts.sun);sea._sunlight()}
+    const canopy=facts.canopy?this.add(makeCanopy(renderer)):undefined;
+    this.root.add(terrain.attach({sea,canopy}));
+    if(world.bed)sea.setBed(world.bed);
+    if(flora){
+      const plants=new Plants(flora,trees,{sea,ground:world.height});
+      this.add({root:plants.root,update:(trial,s,camera)=>plants.update(camera,s),dispose:()=>plants.dispose()});
+    }
+    if(course.gates.length)this.add(new RaceMarks(course));
+    if(ghost)this.add(new PaceBoat(ghost,sea));
+    dressers[course.id]?.(world,this);
+  }
+  // A part is {root?, update(trial,sea,camera)?, dispose()?}.
+  add(part){
+    this.parts.push(part);
+    if(part.root)this.root.add(part.root);
+    return part;
   }
   update(trial,sea,visible){
     this.root.visible=visible;
     if(!visible)return;
-    for(const part of this.parts)part.update(trial,sea,this.context.camera);
+    for(const part of this.parts)part.update?.(trial,sea,this.context.camera);
   }
   dispose(){
     this.root.removeFromParent();
     for(const part of this.parts)part.dispose?.();
-    this.context.sea.setBed?.(null);
+    this.context.sea.setBed(null);
+    this.context.sea.sunPath=null;
   }
 }

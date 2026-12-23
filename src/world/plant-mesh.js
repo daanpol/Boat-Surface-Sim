@@ -83,7 +83,7 @@ export class Sink{
 }
 
 // Every n-th ring and the number of sides by thickness, for the three levels.
-const RULES=[{stride:1,sides:[14,9,6,3]},{stride:2,sides:[8,6,4,3]},{stride:3,sides:[6,4,3,3]}];
+const RULES=[{stride:1,sides:[12,7,4,3]},{stride:2,sides:[8,5,3,3]},{stride:3,sides:[5,3,3,3]}];
 
 // ---------------------------------------------------------------- wood
 
@@ -92,7 +92,8 @@ function tube(sink,plant,t,level,barks){
   for(let i=t.from;i<end;i+=rule.stride)keep.push(i);
   keep.push(end);
   const thick=max(radius[keep[0]],radius[keep[1]]),fluted=t.lobes>0&&t.flute>.15;
-  const sides=fluted?t.lobes*[4,2,1][level]:rule.sides[thick>.16?0:thick>.07?1:thick>.025?2:3];
+  const sides=fluted?t.lobes*[3,2,1][level]:rule.sides[thick>.16?0:thick>.07?1:thick>.03?2:3];
+  const inside=t.level===3?-1:1;                         // a hollow end is seen from within
   const {size}=barks[t.bark],around=max(1,round(2*PI*thick*.85/size[0]))/32,ph=1.7*t.phase*6;
   sink.room(keep.length*(sides+1),keep.length*sides*6);
   let bx=0,by=0,bz=0,way=0;
@@ -116,9 +117,9 @@ function tube(sink,plant,t,level,barks){
       const w=2*PI*j/sides,c=cos(w),e=sin(w);
       const wave=t.lobes?cos(t.lobes*w+ph)*deep:deep?sin(3*w+y*2)*deep:0,turn=t.lobes?t.lobes*sin(t.lobes*w+ph)*deep:0;
       const R=r*(1+wave),ux=bx*c+cx*e,uy=by*c+cy*e,uz=bz*c+cz*e,vx=cx*c-bx*e,vy=cy*c-by*e,vz=cz*c-bz*e;
-      const v=sink.vertex(x+ux*R,y+uy*R,z+uz*R,ux+vx*turn+dx*slope,uy+vy*turn+dy*slope,uz+vz*turn+dz*slope,0,
+      const v=sink.vertex(x+ux*R,y+uy*R,z+uz*R,inside*(ux+vx*turn+dx*slope),inside*(uy+vy*turn+dy*slope),inside*(uz+vz*turn+dz*slope),0,
         around*j/sides,way/size[1]/32,sway[i],t.phase,0,(t.bark+.5)/255,open.c[i],open.d[i],open.d[i+N],open.d[i+2*N]);
-      if(k&&j){const o=v-sides-1;sink.quad(o-1,o,v,v-1)}
+      if(k&&j){const o=v-sides-1;inside>0?sink.quad(o-1,o,v,v-1):sink.quad(o,o-1,v-1,v)}
     }
   });
 }
@@ -146,13 +147,13 @@ function cards(sink,plant,level,atlas){
     // u, v from -1 to 1 across the card, lift out of its plane. The normal opens
     // towards the rim, so that a card shades like a rounded bough.
     const put=(u,v,lift,flutter)=>{
-      const x=u*w/2,y=v*h/2,z=lift*h,X=m[0]*x+m[3]*y+m[6]*z,Y=m[1]*x+m[4]*y+m[7]*z,Z=m[2]*x+m[5]*y+m[8]*z,k=.55/h;
+      const x=u*w/2,y=v*h/2,z=lift*h,X=m[0]*x+m[3]*y+m[6]*z,Y=m[1]*x+m[4]*y+m[7]*z,Z=m[2]*x+m[5]*y+m[8]*z,k=.30/h;
       return sink.vertex(c.xyz[i]+X,c.xyz[i+n]+Y,c.xyz[i+2*n]+Z,m[6]*(1-b)+o[0]*b+k*X,m[7]*(1-b)+o[1]*b+k*Y,m[8]*(1-b)+o[2]*b+k*Z,0,
         t.u0+(t.u1-t.u0)*(u+1)/2,t.v0+(t.v1-t.v0)*(v+1)/2,c.sway[i],c.phase[i],flutter,.5+.18*c.tone[i],...light);
     };
-    if(level===2)sink.quad(put(-1,-1,0,.2),put(1,-1,0,.2),put(1,1,0,1),put(-1,1,0,1));
+    if(level)sink.quad(put(-1,-1,0,.2),put(1,-1,0,.2),put(1,1,0,1),put(-1,1,0,1));
     else{
-      // Domed: the middle stands out, the corners fall back.
+      // Close by a card is domed: the middle stands out, the corners fall back.
       const a=put(-1,-1,-.10,.2),b1=put(1,-1,-.10,.2),c1=put(1,1,-.12,1),d=put(-1,1,-.12,1),k=put(0,0,.09,.5);
       sink.tri(a,b1,k);sink.tri(b1,c1,k);sink.tri(c1,d,k);sink.tri(d,a,k);
     }
@@ -211,7 +212,7 @@ function feather(sink,f,i,level,atlas){
       // The leaflet leaves the midrib upwards and hangs at its end. Its width lies along the midrib.
       const pair=(q,up,k)=>[put(p,out*l*q,up*l+half*.35*k,ahead*l*q-half*k*sin(sweep),na+side*.2*q,.9,nc,u0,v(q),q,.4*t),
         put(p,out*l*q,up*l-half*.35*k,ahead*l*q+half*k*sin(sweep),na+side*.2*q,.9,nc,u1,v(q),q,.4*t)];
-      const [a,b]=pair(0,0,.75),[c,d]=pair(.46,lift*.30,1),e=put(p,out*l,(lift*.2-.34)*l,ahead*l,na+side*.45,.8,nc,(u0+u1)/2,v(1),1,.4*t);
+      const [a,b]=pair(0,0,.75),[c,d]=pair(.46,lift*.30,1),e=put(p,out*l*.88,(lift*.2-.46-.12*noise(id+17))*l,ahead*l,na+side*.45,.8,nc,(u0+u1)/2,v(1),1,.4*t);
       if(side>0){sink.quad(a,b,d,c);sink.tri(c,d,e)}else{sink.quad(b,a,c,d);sink.tri(d,c,e)}
     }
     const u=tile.u0+w*(age>.5?5.5:3.5);
@@ -226,13 +227,15 @@ function feather(sink,f,i,level,atlas){
   // Two wings with the leaflets as a picture, folded like a roof.
   const tile=atlas.tiles[atlas.frond],seg=level===1?7:4,cross=level===1?2:1;
   sink.room(2*(seg+1)*(cross+1),2*seg*cross*6);
+  // Across a wing: the leaflets rise a little from the midrib and then hang.
+  const shape=level===1?[[0,0],[.50,.09],[.82,-.40]]:[[0,0],[.86,-.26]];
   for(const side of [-1,1])for(let k=0;k<=seg;k++){
     const t=k/seg,p=at(t);
-    for(let c=0;c<=cross;c++){
-      const q=c/cross,up=level===1?(c===1?.14*(1-.3*t):-.12*q):-.05*q;
-      const v=put(p,side*reach*.94*q,up*reach,0,side*(.15+.6*q),1,0,tile.u0+(tile.u1-tile.u0)*(.012+.976*t),tile.v0+(tile.v1-tile.v0)*(.025+.955*q),q,.4*t);
+    shape.forEach(([away,up],c)=>{
+      const q=c/cross,v=put(p,side*reach*away,up*reach*(1-.25*t),0,side*(.15+.65*q),1,0,
+        tile.u0+(tile.u1-tile.u0)*(.012+.976*t),tile.v0+(tile.v1-tile.v0)*(.025+.955*q),q,.4*t);
       if(k&&c){const o=v-cross-1;side>0?sink.quad(o-1,v-1,v,o):sink.quad(o,v,v-1,o-1)}
-    }
+    });
   }
 }
 

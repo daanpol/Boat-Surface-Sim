@@ -3,9 +3,11 @@
 Inputs: geo/keys/raw (lidar, CUDEM, charts, photos) and geo/keys/processed (albedo, land cover, bed kinds, bridges, houses and
 tree tops worked out by the map researcher, see design/geo-keys.md).
 """
+import json
 import numpy as np
 from rasterio.enums import Resampling
-from lib import chart as C, plants as P, raster as R, tiles as T
+from scipy import ndimage as ndi
+from lib import chart as C, plants as P, raster as R, shelter as S, tiles as T
 
 ID, TITLE = 'keys', 'Marathon, Florida Keys'
 # UTM 17N on NAD83, the grid of the lidar and of the aerial photos. The origin is the middle of the start line,
@@ -19,19 +21,22 @@ CREDITS = ['Topography and bathymetry: NOAA National Geodetic Survey, NOAA NCEI 
            'Map data: OpenStreetMap contributors, ODbL']
 EXTRA = {'water': {'color': 'gulfstream', 'inshore': 'bay'}}
 
+SWELL_FROM = 120.0                               # compass degrees
 BED = (-4608.0, -2880.0, 3584.0, 5312.0)          # the square of the sea bed, 8192 m
 # Control points of the racing line. The pairs at 6, 7 and 16, 17 are the middles of real bridge openings: the old swing span,
 # the high arch, and one span of each bridge at Knights Key Channel.
 LINE = [(0, 0), (-860, 72), (-1700, 350), (-2380, 720), (-2800, 1130), (-2935, 1500), (-2921, 1707), (-2873, 1839), (-2745, 2180),
         (-2440, 2670), (-1900, 3010), (-1160, 3130), (-400, 3080), (230, 2800), (560, 2270), (604, 1743), (506.8, 1151),
         (491.4, 1056.5), (432, 680), (372, 340), (306, 130), (190, 22)]
-# x, z, half width. The heading comes from the line, except where the opening of a bridge decides.
-GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800, 1130, 70), (-2921, 1707, 25), (-2873, 1839, 13.5),
-         (-2440, 2670, 80), (-1160, 3130, 90), (230, 2800, 90), (604, 1743, 80), (506.8, 1151, 18.5), (491.4, 1056.5, 10.2),
-         (400, 500, 60), (290, 66, 42)]
+# x, z, half width that counts, half width that is really free. The heading comes from the line, except where the opening
+# of a bridge decides. At a bridge every span nearby counts, the piers are solid.
+GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800, 1130, 70), (-2921, 1707, 75, 25), (-2873, 1839, 75, 13.5),
+         (-2440, 2670, 80), (-1160, 3130, 90), (230, 2800, 90), (604, 1743, 80), (506.8, 1151, 75, 18.5), (491.4, 1056.5, 75, 10.2),
+         (400, 500, 60), (289, 57, 60)]             # the last one has the official mark T5 on its port side
 OPENING = {5: 160.0, 6: 160.0, 11: 350.7, 12: 350.7}
 JEWELS = [(-1600.0, 1136.0, 256.0)]               # Pigeon Key gets the finest tiles
 AREA = (-9536.0, -3808.0, 4928.0, 6160.0)         # where lidar and aerial photos exist
+CHAIN = (-23760.0, -24480.0, 22200.0, 21420.0)    # the skyline
 AT = {}
 
 
@@ -44,6 +49,8 @@ def prepare(raw, work):
     if not file.exists():
         np.save(file, heights(AREA, 8.0).data)
     AT['coarse'] = R.Grid(AREA[0], AREA[1], 8.0, np.load(file))
+    # The chain of keys from Big Pine to Grassy Key, bare ground on 60 m cells.
+    AT['chain'] = R.read(AT['done'] / 'height_far_60m.tif', FRAME, CHAIN, 60.0, how=Resampling.bilinear, fill=-20)
 
 
 def heights(rect, cell):
@@ -57,8 +64,26 @@ def heights(rect, cell):
         both = seen & np.isfinite(model)
         shift, near = R.blur_masked(np.where(both, z - model, 0), both, 12 / cell)
         z = np.where(seen, z, model + shift * np.clip(near * 4, 0, 1))
-        z = np.where(np.isfinite(z), z, -6)
+        px, pz = lidar.centres()
+        far = np.full(z.shape, -20.0)
+        if not np.isfinite(z).all():
+            far = AT['chain'].sample(px[None], pz[:, None]) + SEA_LEVEL
+        # Out there no single plants stand. The ground carries their crowns.
+        out = ~np.isfinite(z)
+        z = np.where(out, far + (crown_height(px[None], pz[:, None]) * R.smoothstep(far, .1, .5) if out.any() else 0), z)
     return lidar.like((z - SEA_LEVEL).astype(np.float32))
+
+
+def crown_height(x, z):
+    """The uneven top of a mangrove wood or a palm lined street, seen from miles away."""
+    rng = np.random.default_rng(3)
+    if 'crowns' not in AT:
+        a = rng.random((512, 512))
+        AT['crowns'] = .55 * ndi.gaussian_filter(a, .7, mode='wrap') / .22 + .45 * ndi.gaussian_filter(a, 5, mode='wrap') / .032
+        AT['crowns'] = (AT['crowns'] - AT['crowns'].mean()) / AT['crowns'].std()
+    r, c = np.broadcast_arrays(z / 14.0, x / 14.0)
+    bumps = ndi.map_coordinates(AT['crowns'], [r.ravel() % 512, c.ravel() % 512], order=1, mode='grid-wrap').reshape(r.shape)
+    return np.clip(6.2 + 1.7 * bumps, 2.5, 12)
 
 
 def distance(x, z, size):
@@ -70,12 +95,13 @@ def distance(x, z, size):
 
 
 def roots():
-    return [(-5696.0 + i * 8192, -2960.0, 8192.0) for i in (-1, 0, 1)]
+    return [(-5696.0 + i * 8192, -2960.0 + j * 8192, 8192.0) for i in (-3, -2, -1, 0, 1, 2, 3) for j in (-2, -1, 0, 1)]
 
 
 def split(x, z, size):
-    land = AT['coarse'].window(x, z, x + size, z + size).data
-    if land.size == 0 or not (land > .25).any():
+    dry = lambda grid, least: (grid.window(x, z, x + size, z + size).data > .25).sum() * grid.cell ** 2 > least
+    beyond = x < AREA[0] or z < AREA[1] or x + size > AREA[2] or z + size > AREA[3]
+    if not dry(AT['coarse'], 0) and not (beyond and dry(AT['chain'], 8000)):
         return 'skip'
     jewel = any(x < a + s and x + size > a and z < b + s and z + size > b for a, b, s in JEWELS)
     texel = .26 if jewel else max(.5, distance(x, z, size) / 2200)
@@ -87,7 +113,8 @@ def error(x, z, size):
 
 
 def flags(x, z, size):
-    return T.NO_SHADOW if distance(x, z, size) > 3500 else 0
+    beyond = x + size > AREA[2] or x < AREA[0] or z < AREA[1] or z + size > AREA[3]
+    return (T.NO_SHADOW if distance(x, z, size) > 3500 else 0) | (T.CANOPY | T.NO_MIRROR if beyond else 0)
 
 
 def ground(rect, cell):
@@ -100,6 +127,7 @@ def ground(rect, cell):
         photo.data[new] = p[new]
         seen |= new
     colour = np.maximum(R.to_linear(photo.data) * .62 - .02, .004)
+    colour[~seen] = (.034, .046, .021)          # mangrove from above
     return photo.like(colour), photo.like(np.zeros(photo.shape + (4,), np.float32))
 
 
@@ -115,26 +143,126 @@ def bed():
     kind = np.zeros((2048, 2048, 4), np.float32)
     kind[..., 0], kind[..., 1] = .55, .45
     return {'x': (BED[0] + BED[2]) / 2, 'z': (BED[1] + BED[3]) / 2, 'span': BED[2] - BED[0], 'heights': bed_heights(), 'kind': kind,
-            'shelter': np.ones((256, 256), np.float32)}
+            'shelter': sea_share()}
+
+
+def sea_share():
+    """The trade wind swell comes from 120 degrees. East of the survey the island chain goes on."""
+    depth = AT['coarse'].like(-AT['coarse'].data)
+    chain = lambda x, z: np.where((x > 4900) & (z < 1500 + (x - 4900) * -.45), 0, 1e3)
+    share = S.shelter(depth, BED, SWELL_FROM, 2.35, outside=chain)
+    n = (np.arange(256) + .5) / 256
+    x, z = np.meshgrid(BED[0] + n * (BED[2] - BED[0]), BED[1] + n * (BED[3] - BED[1]))
+    return share.sample(x, z, order=1)
+
+
+def green():
+    """Share of closed crowns on 2 m cells from the near infrared of the 2025 photo, and the ground below."""
+    file = AT['work'] / 'green2.npz'
+    if not file.exists():
+        rect, c = (-5696.0, -1520.0, 4928.0, 4240.0), 2.0
+        photo = R.read(AT['raw'] / 'naip_core_0p6m_2025_wide.tif', FRAME, rect, c, (1, 2, 3, 4), nodata=0, fill=0).data
+        far = R.read(AT['raw'] / 'naip_coarse_3m_2025.tif', FRAME, rect, c, (1, 2, 3, 4), nodata=0, fill=0).data
+        photo = np.where(photo.sum(-1, keepdims=True) > 0, photo, far)
+        red, nir = photo[..., 0], photo[..., 3]
+        index = (nir - red) / np.maximum(nir + red, 1)
+        z = heights(rect, c).data
+        crowns = R.smoothstep(index, .06, .2) * R.smoothstep(170 - photo[..., :3].mean(-1), 0, 40) * (z > -.35)
+        np.savez(file, crowns=crowns.astype(np.float32), z=z)
+    d = np.load(file)
+    return R.Grid(-5696.0, -1520.0, 2.0, d['crowns']), R.Grid(-5696.0, -1520.0, 2.0, d['z'])
+
+
+WOODS = [('red_mangrove', 3.1), ('black_mangrove', 3.6), ('gumbo_limbo', 4.2), ('sea_grape', 2.6), ('coconut_palm', 6.0), ('sabal_palm', 4.5)]
+
+
+def woods():
+    """Woods by the photo, species by the height of the ground, until surveyed tree tops arrive."""
+    crowns, floor = green()
+    cover, y = R.shrink(crowns.data, 4), R.shrink(floor.data, 4)
+    rng = np.random.default_rng(5)
+    pick = rng.random(cover.shape)
+    kind = np.where(y < .3, 1, np.where(y < .75, 2, 3))
+    town = y > .75
+    kind = np.where(town & (pick < .3), 5, np.where(town & (pick < .5), 4, np.where(town & (pick < .6), 6, kind)))
+    tall = np.choose(kind - 1, [5, 6.5, 7, 3.6, 9.5, 6.5]) * (.85 + .3 * rng.random(cover.shape))
+    grid = R.Grid(crowns.x, crowns.z, 8.0, np.where(cover > .12, kind, 0))
+    return {'grid': grid, 'height': tall, 'cover': cover, 'kinds': [{'name': n, 'spacing': s} for n, s in WOODS]}
 
 
 def plants():
     return P.columns([-1470.], [1280.], 9, 'coconut_palm', np.random.default_rng(1))
 
 
+def surveyed(name):
+    """One list of the map researcher: bridges, marks, buildings, docks, walls, roads, fred ..."""
+    file = AT['done'] / 'structures.json'
+    if 'survey' not in AT:
+        AT['survey'] = json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
+    return AT['survey'].get(name)
+
+
 def lists():
-    return {}
+    surveyed('bridges')
+    return {k: v for k, v in AT['survey'].items() if k not in ('version', 'frame', 'notes') and v}
+
+
+# Outlines of the piers: across the road and along it, metres. Taken from the lidar and the 0.3 m photo.
+PIERS = {'new': (9.0, 2.4), 'old': (8.0, 3.0)}
+
+
+def solids(reach=420):
+    """Piers, fenders and decks near the racing line, for the race and for the cameras."""
+    data, near = surveyed('bridges'), lambda x, z: np.hypot(AT['line'][:, 0] - x, AT['line'][:, 1] - z).min() < reach
+    if not data:
+        return []
+    out = []
+    for name, (wide, deep) in PIERS.items():
+        for p in data[name]['piers']:
+            if p.get('kind') != 'abutment' and near(p['x'], p['z']):
+                out.append({'x': p['x'], 'z': p['z'], 'w': wide, 'l': deep, 'heading': p['heading']})
+        line = data[name]['line'][::3]
+        for (x0, y0, z0), (x1, y1, z1) in zip(line, line[1:]):
+            x, z, span = (x0 + x1) / 2, (z0 + z1) / 2, float(np.hypot(x1 - x0, z1 - z0))
+            in_gap = name == 'old' and span > 90
+            if near(x, z) and not in_gap:
+                out.append({'x': x, 'z': z, 'w': 11.6 if name == 'new' else 7.6, 'l': span, 'heading': float(np.arctan2(x1 - x0, z0 - z1) % (2 * np.pi)),
+                            'y0': (y0 + y1) / 2 - 2.6, 'y1': max(y0, y1) + 1.1, 'deck': True})
+    for f in data['fenders']:
+        for (x0, z0), (x1, z1) in zip(f['line'][::2], f['line'][2::2]):
+            if near(x0, z0):
+                out.append({'x': (x0 + x1) / 2, 'z': (z0 + z1) / 2, 'w': .9, 'l': float(np.hypot(x1 - x0, z1 - z0)),
+                            'heading': float(np.arctan2(x1 - x0, z0 - z1) % (2 * np.pi))})
+    for p in data.get('poles', []):
+        if near(p['x'], p['z']):
+            out.append({'x': p['x'], 'z': p['z'], 'r': 1.9})
+    out += [{'x': m['x'], 'z': m['z'], 'r': .35, 'name': 'Hit a channel mark'} for m in surveyed('marks') or [] if near(m['x'], m['z'])]
+    return [{k: round(v, 2) if isinstance(v, float) else v for k, v in o.items()} for o in out]
+
+
+def outlines():
+    data = surveyed('bridges')
+    thin = lambda line: [[round(p[0]), round(p[-1])] for p in line[::12] + line[-1:]]
+    return [{'kind': 'bridge', 'points': thin(data[k]['line'])} for k in ('new', 'old')] if data else []
+
+
+def buoyage(reach=1500):
+    """Channel marks near the course with their real names, for the chart in the cockpit."""
+    near = lambda m: np.hypot(AT['line'][:, 0] - m['x'], AT['line'][:, 1] - m['z']).min() < reach
+    return [{'x': round(m['x'], 1), 'z': round(m['z'], 1), 'name': m['name'], 'number': m['number'], 'colour': m['colour'],
+             'shape': m['shape'], 'kind': 'channel'} for m in surveyed('marks') or [] if near(m)]
 
 
 def chart():
     line = C.line_through(LINE, 100)
     gates = []
-    for i, (x, z, half) in enumerate(GATES):
+    for i, (x, z, half, *clear) in enumerate(GATES):
         near = np.argmin(np.hypot(line['x'] - x, line['z'] - z))
-        gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half])
+        gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half, *clear])
     return {'start': {'x': 0, 'z': 0, 'heading': gates[0][2]}, 'laps': 2, 'length': float(line['length']), 'gates': gates,
             'line': np.round(np.stack([line['x'], line['z']], 1), 1).tolist(),
-            'names': [[-1470, 1280, 'Pigeon Key'], [2000, 1000, 'Knight Key'], [-2873, 1839, 'Moser Channel'], [3700, 2300, 'Boot Key'],
-                      [500, 1700, 'Knights Key Channel'], [4300, 200, 'Marathon']],
-            'marks': [],
+            'names': [[-1470, 1280, 'Pigeon Key', 'island'], [2000, 1000, 'Knight Key', 'island'], [-2873, 1839, 'Moser Channel', 'channel'],
+                      [3700, 2300, 'Boot Key', 'island'], [500, 1700, 'Knights Key Channel', 'channel'], [4300, 200, 'Marathon', 'town'],
+                      [-700, 1240, 'Seven Mile Bridge', 'bridge']],
+            'marks': buoyage(), 'solids': solids(), 'lines': outlines(), 'cameras': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
             'heights': R.Grid(BED[0], BED[1], 16.0, R.shrink(bed_heights(), 4))}

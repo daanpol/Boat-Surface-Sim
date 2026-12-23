@@ -9,23 +9,24 @@ export const LEVELS=3,BLOCK=128,CELL=32,MIRROR=28;
 
 // Where one level hands over to the next for a plant of height h, in metres at
 // the normal lens. The shader has the same three numbers (reach in plant-shaders.js).
-export const reach=h=>[40,12+7.5*h,35+14*h];
+export const reach=h=>[40,12+7.5*h,35+14*h+70*exp(-.9*h)];
 const BAND=.88;                              // a hand-over takes the last 12 percent
 
-// Pick a variant of about the right height for every plant of the list.
+// Pick a variant of about the right height for every plant of the list. For a
+// fallen log the height of the list means its length (size of the variant).
 export function chooseVariants(kit,{species,data,kind}){
   const n=kind.length,infos=species.map(name=>kit.species.get(name)??null);
   const p={count:n};
-  for(const key of ['x','y','z','scale','yaw','tint','height','crown'])p[key]=new Float32Array(n);
+  for(const key of ['x','y','z','scale','yaw','tint','height','crown','base'])p[key]=new Float32Array(n);
   p.variant=new Uint16Array(n);
   for(let i=0;i<n;i++){
     const info=infos[kind[i]],o=6*i;
     if(!info)throw Error('Plant '+species[kind[i]]+' is not in the loaded kit');
-    const want=max(.05,data[o+3]),off=v=>abs(log(want/v.height)),best=min(...info.variants.map(off));
-    const fit=info.variants.filter(v=>off(v)<best+.22),v=fit[mixBits(i)%fit.length],scale=clamp(want/v.height,.5,1.7);
+    const want=max(.05,data[o+3]),off=v=>abs(log(want/v.size)),best=min(...info.variants.map(off));
+    const fit=info.variants.filter(v=>off(v)<best+.22),v=fit[mixBits(i)%fit.length],scale=clamp(want/v.size,.5,1.7);
     p.x[i]=data[o];p.y[i]=info.wet?max(0,data[o+1]):data[o+1];p.z[i]=data[o+2];
     p.scale[i]=scale;p.yaw[i]=((data[o+4]%(2*PI))+2*PI)%(2*PI);p.tint[i]=clamp(data[o+5],0,1);
-    p.height[i]=scale*v.height;p.crown[i]=scale*v.crown;p.variant[i]=v.id;
+    p.height[i]=scale*v.height;p.crown[i]=scale*v.crown;p.base[i]=scale*v.base;p.variant[i]=v.id;
   }
   return p;
 }
@@ -35,7 +36,7 @@ export function chooseVariants(kit,{species,data,kind}){
 // a wood gets light only at its top, one at the shore also from the water.
 const SECTORS=8,range=15;
 export function surroundings(p){
-  const {count:n,x,y,z,height,crown}=p;
+  const {count:n,x,y,z,height,crown,base}=p;
   p.stand=new Float32Array(n);p.canopy=new Float32Array(n);
   // Hashed squares of the search radius. A clash only costs a distance test.
   const mask=(1<<max(10,min(20,Math.ceil(Math.log2(n+1)))))-1,head=new Int32Array(mask+1).fill(-1),next=new Int32Array(n);
@@ -54,7 +55,10 @@ export function surroundings(p){
       const dx=x[j]-x[i],dz=z[j]-z[i],q=dx*dx+dz*dz;
       if(q>range*range||j===i||floor(x[j]/range)!==u||floor(z[j]/range)!==v)continue;
       const d=Math.sqrt(q);
-      const above=clamp((y[j]+height[j]-y[i]-.3*height[i])/(.6*height[i]+.5),0,1);
+      // A neighbour hides what stands beside its crown. Under a high crown, like
+      // that of a palm, the light still comes in from the side.
+      const over=y[j]+base[j]-y[i]-.6*height[i];
+      const above=clamp((y[j]+height[j]-y[i]-.3*height[i])/(.6*height[i]+.5),0,1)*(over>0?max(.12,1-over*.45):1);
       if(!above)continue;
       const half=min(1.3,atan2(.75*crown[j],max(.3,d))),at=atan2(dz,dx),fade=1-(d/range)**2;
       const from=(at-half)/wide,to=(at+half)/wide;
@@ -212,7 +216,7 @@ export class Field{
       if(!this.test[k]){for(let i=r.first;i<end&&used<ids.length;i++)ids[used++]=i;continue}
       for(let i=r.first;i<end&&used<ids.length;i++){
         const o=8*i,d=zoom*hypot(packed[o]-eye.x,packed[o+1]-eye.y,packed[o+2]-eye.z),h=height[i];
-        const from=first?0:BAND*(level===1?40:12+7.5*h),to=level===0?40:level===1?12+7.5*h:35+14*h;
+        const r=reach(h),from=first?0:BAND*r[level-1],to=r[level];
         if(d>=from&&d<=to)ids[used++]=i;
       }
     }

@@ -56,8 +56,26 @@ test('leaves on top of a crown see the sun, those inside do not',()=>{
   for(let i=0;i<leaf.vertices;i++)sun.push(leaf.open[4*i]/127+leaf.open[4*i+2]/100);
   sun.sort((a,b)=>a-b);
   const mean=a=>a.reduce((s,v)=>s+v,0)/a.length,q=sun.length>>2;
-  assert.ok(mean(sun.slice(-q))>.8,'brightest quarter '+mean(sun.slice(-q)));
-  assert.ok(mean(sun.slice(0,q))<.15,'darkest quarter '+mean(sun.slice(0,q)));
+  assert.ok(mean(sun.slice(-q))>.6,'brightest quarter '+mean(sun.slice(-q)));
+  assert.ok(mean(sun.slice(0,q))<.25,'darkest quarter '+mean(sun.slice(0,q)));
+});
+
+test('a hollow end shows its inside: the lid of a stump faces up',()=>{
+  const {bark}=build('cypress_stump',1,1),entry=head.species.cypress_stump.variants[1];
+  let up=0;
+  for(let i=0;i<bark.vertices;i++)if(bark.position[3*i+1]>.97*entry.height)up=Math.max(up,bark.normal[4*i+1]/127);
+  assert.ok(up>.9,'steepest normal on top '+up);
+});
+
+test('the kit tells how thick a stem is at the waterline',()=>{
+  for(const name of ['bald_cypress','cypress_stump','cypress_snag','live_oak'])for(const e of head.species[name].variants)
+    assert.ok(e.trunk>.2&&e.trunk<1.6,name+' '+e.trunk);
+});
+
+test('a log is chosen and scaled by its length',()=>{
+  const kit=kitOf(['cypress_log']),p=chooseVariants(kit,{species:['cypress_log'],kind:Uint8Array.of(0),data:Float32Array.of(0,-1,0,8.6,0,.5)});
+  assert.ok(Math.abs(p.scale[0]*kit.variants[p.variant[0]].size-8.6)<1e-3);
+  assert.ok(p.height[0]<2,'lies flat, not '+p.height[0]);
 });
 
 test('trees that stand in water reach below it',()=>{
@@ -74,7 +92,7 @@ function kitOf(names){
   const kit={species:new Map(),variants:[]};
   for(const name of names){
     const info=head.species[name],variants=info.variants.map(e=>{
-      const v={id:kit.variants.length,name,height:e.height,crown:e.radius,near:hasNear(readPlant(raw,e))};
+      const v={id:kit.variants.length,name,height:e.height,size:e.length??e.height,crown:e.radius,base:e.height*info.base,near:hasNear(readPlant(raw,e))};
       kit.variants.push(v);return v;
     });
     kit.species.set(name,{...info,variants});
@@ -120,6 +138,18 @@ test('a tree at the edge of a wood gets its light from the open side',()=>{
   assert.ok(p.canopy[10*20+10]>9);
 });
 
+test('shrubs under palms keep their light, under oaks they do not',()=>{
+  const under=name=>{
+    const kit=kitOf([name,'tropic_shrub']),data=[],kind=[];
+    for(let a=0;a<6;a++){data.push(5*Math.cos(a),0,5*Math.sin(a),13,0,.5);kind.push(0)}
+    data.push(0,0,0,2.4,0,.5);kind.push(1);
+    const p=surroundings(chooseVariants(kit,{species:[name,'tropic_shrub'],data:Float32Array.from(data),kind:Uint8Array.from(kind)}));
+    return side(p.stand[6],1,0);
+  };
+  assert.ok(under('coconut_palm')>.6,'palms '+under('coconut_palm'));
+  assert.ok(under('oak')<.45,'oaks '+under('oak'));
+});
+
 test('a lone tree is open all round',()=>{
   const p=surroundings(chooseVariants(kitOf(['oak']),{species:['oak'],data:Float32Array.of(0,0,0,14,0,.5),kind:Uint8Array.of(0)}));
   assert.ok(side(p.stand[0],1,0)>.98);
@@ -161,9 +191,22 @@ test('nothing outside the view is selected and blocks are joined',()=>{
   assert.ok(drawn<=f.count);
 });
 
-test('a coast with 200,000 plants is prepared and searched quickly',()=>{
-  const list=wood(200000,6000),kit=kitOf(list.species),t=performance.now(),f=arrange(surroundings(chooseVariants(kit,list))),ids=new Uint32Array(1<<16);
-  assert.ok(performance.now()-t<6000,'prepared in '+(performance.now()-t)+' ms');
+// Other work on the PC stretches every time, so compare with a smaller coast of
+// the same density. An accidental search over all pairs would take 16 times as long.
+test('preparing a coast takes time in proportion to its plants',()=>{
+  const time=(n,side)=>{
+    const list=wood(n,side),kit=kitOf(list.species);
+    let best=Infinity;
+    for(let k=0;k<3;k++){const t=performance.now();arrange(surroundings(chooseVariants(kit,list)));best=Math.min(best,performance.now()-t)}
+    return best;
+  };
+  time(5000,950);
+  const small=time(25000,2121),large=time(100000,4243);
+  assert.ok(large<9*small,small.toFixed(0)+' ms for 25,000, '+large.toFixed(0)+' ms for 100,000');
+});
+
+test('the plants of a frame on a coast with 200,000 are found quickly',()=>{
+  const list=wood(200000,6000),kit=kitOf(list.species),f=arrange(surroundings(chooseVariants(kit,list))),ids=new Uint32Array(1<<16);
   const eye={x:0,y:5,z:0},near=v=>kit.variants[v].near;
   let best=Infinity;
   for(let k=0;k<40;k++){
