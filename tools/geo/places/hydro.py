@@ -265,21 +265,21 @@ def marks():
     """The buoys of the course as the race site rules want them: kind of mark, place, colour."""
     out = []
 
-    def put(kind, s, c, name=''):
+    def put(kind, s, c, name='', outer=False):
         x, z = on(s, c)
-        out.append({'kind': 'race', 'shape': kind[0], 'colour': kind[1], 'x': float(x), 'z': float(z), 'name': name})
+        out.append({'kind': 'race', 'shape': kind[0], 'colour': kind[1], 'x': float(x), 'z': float(z), 'name': name, **({'outer': 1} if outer else {})})
     course, gate, line = ('tetrahedron', 'orange'), ('tetrahedron', 'yellow'), ('cylinder', 'white')
     for end, first, last in ((1, 'Turn 1 entry', 'Turn 1 exit'), (-1, 'Turn 2 entry', 'Turn 2 exit')):
         for i, (s, c, q) in enumerate(turn(end)):
             put(gate if i in (0, 4) else course, s, c, first if i == 0 else last if i == 4 else '')
             wide = (FRONT_OUTER, BACK_OUTER)[(i > 2) == (end == 1)] if i != 2 else (FRONT_OUTER + BACK_OUTER) / 2
-            put(course, s + end * wide * np.cos(q), c + end * wide * np.sin(q))
+            put(course, s + end * wide * np.cos(q), c + end * wide * np.sin(q), outer=True)
     for s in (-362., -121., 362.):
         put(course, s, -WIDTH / 2)
-        put(course, s, -WIDTH / 2 - FRONT_OUTER)
+        put(course, s, -WIDTH / 2 - FRONT_OUTER, outer=True)
     for s in (-362., -121., 121., 362.):
         put(course, s, WIDTH / 2)
-        put(course, s, WIDTH / 2 + BACK_OUTER)
+        put(course, s, WIDTH / 2 + BACK_OUTER, outer=True)
     put(line, START, -WIDTH / 2, 'Start and finish')
     put(line, START, -WIDTH / 2 - FRONT_OUTER, 'Start and finish')
     return out

@@ -7,10 +7,12 @@ import {makeCanopy} from './canopy.js';
 import {sunPath} from './sun-path.js';
 import {dress as dressKeys} from './places/keys.js';
 import {dress as dressComo} from './places/como.js';
-import {dress as dressHydro} from './places/hydro.js';
+import {dress as dressHydro,Marks as HydroMarks} from './places/hydro.js';
 
 // Gear that only one place has.
 const dressers={keys:dressKeys,como:dressComo,hydro:dressHydro};
+// Buoys of another kind than the offshore cylinders.
+const markKinds={hydro:HydroMarks};
 
 export class WorldScene{
   constructor(world,course,ghost,context){
@@ -29,7 +31,7 @@ export class WorldScene{
       const plants=new Plants(flora,trees,{sea,ground:world.height});
       this.add({root:plants.root,update:(trial,s,camera)=>plants.update(camera,s),dispose:()=>plants.dispose()});
     }
-    if(course.gates.length)this.add(new RaceMarks(course));
+    if(course.gates.length)this.add(new (markKinds[course.id]??RaceMarks)(course));
     if(ghost)this.add(new PaceBoat(ghost,sea));
     dressers[course.id]?.(world,this);
   }
