@@ -1,4 +1,105 @@
-# KEEL 41 developer handoff
+# KEEL developer handoff
+
+KEEL is a desktop WebGL 2 boat simulator distributed as one offline [Keel.html](Keel.html). This file has two parts: the state of **KEEL 42**, a complete overhaul that is paused halfway, and the guide to the **KEEL 41** code base it grows from.
+
+# Part 1: KEEL 42, paused on 23 December 2026
+
+Work continues on Saturday 26 December 2026. All builders and programs are stopped, and every unfinished file is committed on its own branch.
+
+## Where everything is
+
+| What | Where |
+| --- | --- |
+| Released KEEL 41 | branch `main`, unchanged |
+| Tested state of 42 | branch `keel-42`, with its built [Keel.html](Keel.html) |
+| Preview with the new MTI and the new spray | branch `wip/preview`, only to look at, never to merge |
+| Unfinished work, one branch per subject | `wip/<name>`, listed below |
+| Working copies on the build PC | `C:/Claude Scratch/BoatSim/repo` and `wt/<name>`. Create with `worktree.sh <name>`, remove only with `worktree-rm.sh <name>`, because `node_modules` is a junction |
+| Rules, budgets, names, briefs, boat dossiers | `C:/Claude Scratch/BoatSim/design/`: start with `CONTRACT.md` and `AGENTS.md` |
+| Handover note of every branch | `design/log/<name>.handover.md`: done, half done, next steps, numbers, traps |
+| Map data, reference photos, recordings, captures | `geo/`, `refs/`, `downloads/`, `shots/` in the same folder. Reference photos never ship |
+
+## What the owner wants
+
+Everything at the level of a big studio game: all boats far more precise, cockpits after real cockpits, raw and real sound, photoreal water and surroundings, real map data for the Florida Keys and the hydroplane course, crews who hold the wheel and move with the physics, and a higher frame rate. Added on the way:
+
+- Mercury Racing 500R outboards, modelled precisely, moving as they do in helicopter footage of Florida races.
+- A foam trail on the water from photographic textures.
+- Three new race boats from scratch: a Vector offshore racer, a race catamaran with twin 500Rs, and Miss GEICO with its two inboard engines, exactly.
+- The helicopter view as a simulated helicopter (the XINSURANCE machine of the offshore races) with a stabilised camera ball under it.
+- The Riva Aquarama exactly, with its flowing lines and V8 sound. This is a top priority.
+
+Fixed limits from earlier work still hold (see Part 2): WebGL 2 only, one offline file, fair continuous bows, at most 100,000 triangles per boat with stock gear (crew and close cockpit counted separately), no sailboat, spray that lingers, old projects keep loading.
+
+## Already in `keel-42`
+
+- **Light** (`src/scene-depth.js`, `surface-tag.js`, `sky-probe.js`, `daylight.js`, `sun-field.js`, `sun-shadow.js`, `solid-light.js`, `picture.js`, `lens.js`): one scene pass, reversed depth to 200 km, the real sky as light source, sun shadows at three scales with a 1.5 mm window around the driver, ambient occlusion, automatic exposure. 431 tests, 419 passed, 12 skipped.
+- **Speed** (`src/wasm.js`, `wave-query.js`, `wake-kernel.js`, `wake-worker.js`): waves and wake in WebAssembly without a compiler, `Ocean.sampleMany`, the next wake step in a worker. The physics part of a Keys frame fell from 5.5 to 1.9 ms on a busy PC. 446 tests, 434 passed, 12 skipped.
+- **Open question about speed:** the same shot before and after the merge differs in 1.4 % of the pixels, in droplets and one foam patch. Sea, boat and horizon are equal. The cause is not known. It is step 1 of `speed.handover.md`.
+- **Tools:** asset embedding and `--dev` builds in `build.mjs`, `tools/shoot.mjs` (repeatable captures), `tools/gpu-profile.mjs`, `tools/profile.mjs`, `tools/gpu-slots.mjs` (five graphics and twelve processor slots for the whole PC), the Blender library in `tools/blender/lib`.
+- Independent reviews of the light and speed code were started and stopped by the pause. Run them again.
+
+## Branches, state and first step
+
+"Unseen" means that nobody has looked at the newest commit in the running simulator.
+
+| Branch | State | First step |
+| --- | --- | --- |
+| `fleet-runtime` | New MTI with live screens, glass, wetness runs in the simulator. Last fixes unseen | Merge `keel-42` (one import conflict in `aero.js`, keep both lines), test switching boats |
+| `kit-core` | Fleet library and MTI exterior (56,663 triangles). Newest commit never run, its parent is proven | Build the MTI again, black inner shell, sharp livery |
+| `kit-helm` | Cockpit library with README, MTI cockpit at 115,185 triangles. Some skins face the wrong way, so water shows through | Turn the skins (list in the handover), rebuild the file |
+| `kit-soft` | Seats, seams, hardware; complete Riva cockpit, slightly over budget | Look at the newest pictures, fit the new Riva hull |
+| `boat-aquarama` | Riva lines lofted from the original drawing and 14 photos, bare skin builds | Look at it in the showroom, smooth the rail, show the owner the bare hull |
+| `kit-drives` | Mercury 400R and F1 outboard done. Three small drives unreviewed. **500R not started** | Pack the two again, then the 500R |
+| `spray` | Spray on the graphics card, all parts run | Prove repeatability (`tools/spray/replay.mjs`, `tests/spray-gpu.mjs`), then the shape of the plume |
+| `light` | Second round: faster shutter, cooler shade, haze per place. Unseen | Capture plan `look2`, then compare |
+| `water` | New sea shading, whitecaps, sea bed. Last two commits never compiled | Start the lab, fix shaders, merge `keel-42` |
+| `foam` | 22 CC0 photos and the tool that maps them onto the water. No foam in the game yet | Finish the tile builder |
+| `crew` | People in all ten boats with hands on the controls. Crashes in the browser after the last merge | One line in `src/crew/motion.js`: give the copied mesh its bounding sphere |
+| `world-core` | Real Florida Keys near Marathon with both Seven Mile bridges and a 10.8 km course | Draw or remove the 75 anchored boats: they are solid but invisible |
+| `world-washington` | Real course and Mount Rainier run. Trees, houses, bridges unseen | Merge `world-core`, build, look |
+| `world-como` | Real terrain runs. Houses, ferries, haze unseen | Merge `world-core` (conflicts in `scene.js`, `world.js`) |
+| `world-florida` | Swamp course ran once, F1 lake never built. **This branch does not build** | Run `tools/geo/build.py f1` once |
+| `plants` | 46 species. Palms far too tall, two tests fail | Fix the length in `build.py`, build again |
+| `structures`, `structures-seattle`, `structures-como`, `structures-boats` | Bridges and Pigeon Key run. Some walls are black. Many models are not exported | Run the corrected occlusion, export all packages |
+| `ui` | New title, events, garage, HUD and workshop written. Never seen in the simulator | Look at the 25 lab pictures, then build |
+| `cameras` | Chase, television, replay, stage. Tests not rerun after the last change | Run the four camera tests |
+| `sound-engine` | Engine synthesis and powertrain. **Only `b9c16c6` may be merged**, the commit above it is uncalibrated | Calibrate, then finish the five Riva clips |
+| `sound-world` | Water, wind, blows, rain, places. Last commit untested | Run its two test files, balance the levels |
+| `outboard-motion` | Engine movement measured from six clips. No game code yet | Write `src/outboard-motion.js` from the numbers |
+| `helicopter` | Research only: the machine is an AS350 B3, N773X. No photo shows a camera dome on it, so a real AS350 nose mount is planned | Photos, then flight model |
+| `boat-offshore` | Cigarette 42X measured, unpainted geometry builds | Fix four faults, run the livery |
+| `boat-warpath` | Apache measured. The drives sit at +/-0.23 m, the physics has +/-0.55 m | Make the draft skin run, then the new pressure shell |
+| `boat-unlimited` | U-11 lines and photo fit. The builder script stops with an error | Find the infinite point in `deck_outline()` |
+| `boat-f1` | F1 surfaces measured to about 3 mm. No mesh | Write `exterior.py` |
+| `boat-geico` | Miss GEICO #113, 44 ft Victory, 2016 livery, twin Mercury 1650. Measured | Dossier, then the shape |
+| `boat-cat500` | Jackhammer #42, 38 ft Valor, proven twin 500R. Measured | Dossier, then the shape |
+| `boat-vector` | Vector V40, Martini livery. Photos and first cameras | Finish the calibration |
+| `helm-warpath`, `helm-offshore`, `helm-f1`, `helm-unlimited` | Cockpits measured from photos, no pictures yet | See each handover |
+
+Not started: exterior and cockpit of the Mannerfelt B24, Sea-Doo, Sea Ray and Windy (Aster).
+
+## Order for Saturday
+
+1. Settle the open question about speed and repeat the two code reviews.
+2. MTI: `kit-helm`, `kit-core`, `fleet-runtime`, then merge. It is the model for every other boat.
+3. `spray`, `crew`, second round of `light`.
+4. Riva: hull, cockpit, own physics (2 x 350 hp, about 3,000 kg, 40 to 44 knots) and V8 sound.
+5. `world-core` with the map colours of `geo/keys`, `plants`, `structures`, then `water` and `foam`, then the other places.
+6. `sound-engine`, `sound-world`, `cameras`, `ui`.
+7. 500R, engine movement, then Miss GEICO, Jackhammer and Vector, the other boats and their cockpits, and the helicopter.
+8. Finish: frame rate on a quiet PC, file size, licences, documents, version numbers, full checks.
+
+**Way of working.** Helpers run on Sonnet 5.6 and get the contract, the brief and the handover note of their branch. Start about a dozen at a time: with fifty, a test run of half a minute took twelve. Merge a branch into `keel-42` only after its builder says "ready to merge", its diff has been read, the tests pass and captures show no console errors.
+
+## Open risks
+
+- **File size.** GitHub refuses files over 100 MB. The sum of all budgets is larger. Options: drop the old `.gz` models, a denser encoding than base64, or publishing the file as a release.
+- **Frame rate.** No gain is proven in the whole frame yet. The aim is 60 frames per second at 2560 x 1440 in every scene.
+- **Licences.** New map data and recordings carry their credits in `tools/geo/places/*.py` and in `NOTICES.txt` of `sound-world`. Before release they all belong in [NOTICES](NOTICES.txt): Regione Lombardia (CC BY 4.0), OpenStreetMap (ODbL), NOAA, USGS, USDA NAIP, King County, CC0 authors.
+- **Physics shells.** The real Riva, Apache, F1 boat and MTI differ from the old pressure shells by up to 20 cm. Each new hull needs a shell from the same lines.
+
+# Part 2: guide to the code base (KEEL 41)
 
 KEEL is a desktop WebGL 2 boat simulator distributed as one offline [Keel.html](Keel.html). Its two main uses are driving convincing boats in cinematic water and running repeatable experiments with hulls, propulsion, loading and sea states. A prettier render should preserve the forces, observations and saved trials that people use to compare designs.
 
