@@ -85,6 +85,22 @@ def grid(f, us, zs, material, flip=False, trim=None):
     return sh.part('', material)
 
 
+_stern = S.stern[:5][::-1]       # plan of the transom, from the inner wall to the corner
+
+
+def stern_z(x, y, top):
+    """Station of the transom: its edge in plan, leaning 0.05 m forward from the joint to the chine."""
+    return np.interp(x, _stern[:, 0], _stern[:, 1]) - .05 * np.clip((top - y) / .34, 0, 1)
+
+
+def hull_surface(u, z):
+    """HULL, drawn in at the stern so that it ends in the plane of the transom."""
+    P = HULL(u, z)
+    t = np.clip((P[..., 2] - 4.8) / (STERN - 4.8), 0, 1)
+    end = stern_z(P[..., 0], P[..., 1], S.joint(P[..., 2])[..., 1])
+    return np.where((t > 0)[..., None], HULL(u, np.where(t > 0, 4.8 + (end - 4.8) * t, P[..., 2])), P)
+
+
 SIDE = skin.Girth(HULL, HULL.u_of('joint'), HULL.u_of('chine'), S.TIP_OUT[2], STERN)      # metres below the joint
 
 
@@ -97,7 +113,7 @@ def side(step=.1):
     """Topside from the joint to the chine, with the fields for the lettering as parts of their own."""
     zs = stations(step)
     zs = np.unique(np.r_[S.TIP_OUT[2], zs[zs >= S.TIP_OUT[2] - 1e-9]])
-    sh = skin.sheet(HULL, HULL.lines(.13, bend=2, u0=HULL.u_of('chine')), zs, centre=False,
+    sh = skin.sheet(hull_surface, HULL.lines(.13, bend=2, u0=HULL.u_of('chine')), zs, centre=False,
                     splits={'badge': box(SIDE, *art.BADGE), 'number': box(SIDE, *art.NUMBER)})
     return {'side': sh.part('', SKIN, SIDE), 'badge': sh.part('badge', SKIN, SIDE), 'number': sh.part('number', SKIN, SIDE)}
 
@@ -110,7 +126,7 @@ def bottom(step=.1):
     cuts = [BOW + .002, *(s for s, _ in S.STEPS), STERN]
     for a, b in zip(cuts[:-1], cuts[1:]):
         z = np.unique(np.r_[a + 1e-7, zs[(zs > a + step * .3) & (zs < b - step * .3)], b - 1e-7])
-        parts.append(grid(HULL, lower, z, BLACK))
+        parts.append(grid(hull_surface, lower, z, BLACK))
     for s, _ in S.STEPS:
         front, back = HULL(lower, np.full(len(lower), s - 1e-7)), HULL(lower, np.full(len(lower), s + 1e-7))
         parts.append(skin.strip([front, back], [np.tile([0., 0, 1], (len(lower), 1))] * 2, False, BLACK))
@@ -167,7 +183,7 @@ NOSE = _nose_cut()
 
 def deck_edge():
     """Front edge of the deck in (u, z): centreline, tunnel mouth, inner edge of the sponson, up to the nose bevel."""
-    m = deck_uz(fair.densify(S.mouth, .06))
+    m = deck_uz(fair.densify(fair.rounded(S.mouth, .022, closed=False, steps=4), .06))
     cut = np.interp(m[:, 0], NOSE[:, 0], NOSE[:, 1])
     ahead = (m[:, 1] < cut) & (m[:, 1] < -4.8)
     first = int(np.argmax(ahead))
@@ -229,7 +245,7 @@ SEAM = rounded([(.899, -1.845), (1.355, -1.845), (1.355, -1.572), (1.129, -1.505
 
 
 def gaps():
-    return [Gap(deck_uz(c), name, .006, .0025, .016) for name, c in HATCHES.items()] + [Gap(deck_uz(SEAM), 'access', .003, .0015, .008)]
+    return [Gap(deck_uz(c), name, .008, .003, .018) for name, c in HATCHES.items()] + [Gap(deck_uz(SEAM), 'access', .003, .0015, .008)]
 
 
 DECK = skin.Girth(S.deck_surface, 2, 0, BOW, 5.66)      # metres from the centreline outwards
@@ -273,7 +289,7 @@ def deck_rims():
     # Over the transom only a rolled edge, the notch between the engines and the tail gets a wall.
     x = S.deck_surface(REAR[:, 0], REAR[:, 1])[:, 0]
     rear = [skin.rim(S.deck_surface, REAR[m], skin.roll(.008, d, 3), side=-1, closed=False, material=SKIN)
-            for m, d in ((x > .70, .014), ((x < .705) & (x > 1e-3), .10))]
+            for m, d in ((x > .635, .014), (x < .665, .10))]
     # Nose: flat face between the cut on the deck and the lower edge.
     keep = (NOSE[:, 0] >= 0) & (NOSE[:, 0] <= FRONT[-1, 0])
     top = np.vstack([S.deck_surface(NOSE[keep, 0], NOSE[keep, 1]), S.deck_surface(FRONT[-1:, 0], FRONT[-1:, 1])])[::-1]
@@ -304,7 +320,11 @@ def logo_field():
 def coaming(ns=120):
     """Black band around the cockpit and the ridges beside the sun deck. Returns the logo field and the rest."""
     s = np.linspace(0, 1, ns)
-    f = lambda t, q: S.band(np.clip(t, -1e-3, 1.001), np.clip(q, 0, 1))
+
+    def f(t, q):
+        P = S.band(np.clip(t, -1e-3, 1.001), np.clip(q, 0, 1))
+        P[..., 0] = np.where(np.asarray(q) <= 0, 0, P[..., 0])        # meets its mirror image
+        return P
     sh = skin.sheet(f, [0, .12, .3, .5, .7, .86, .96, 1.], s, splits={'logo': logo_field()})
     N = fair.normal(f, np.ones(ns), s)
     N[N[:, 1] < 0] *= -1
@@ -316,6 +336,8 @@ def coaming(ns=120):
     up = unit(N)
     inward = unit(np.cross(tangent, up))
     inward = np.where(((inward * np.stack([-c[:, 0], 0 * s, 1.35 - c[:, 2]], 1)).sum(1) < 0)[:, None], -inward, inward)
+    inward[0, 0] = 0        # both halves meet on the centreline
+    inward = unit(inward)
     r = .012
     rows, normals = [], []
     for a in np.radians([0, 30, 60, 90, 120]):
@@ -331,7 +353,12 @@ def coaming(ns=120):
     n = np.where(((n * flat).sum(1) < 0)[:, None], -n, n)
     rows += [rows[-1], low]
     normals += [n, n]
-    return sh.part('logo', SKIN, band_uv), Mesh.join([sh.part('', NAVY, band_uv), skin.strip(rows, normals, False, NAVY)])
+    # The open end at the tail: from the outer face over the round edge to the inner face.
+    ring_ = np.vstack([f(np.linspace(0, 1, 8), np.ones(8)), np.array(rows)[1:, -1]])
+    ring_ = np.vstack([ring_, ring_.mean(0)])
+    k = len(ring_) - 1
+    end = Mesh(ring_, np.tile([0., 0, 1], (k + 1, 1)), [(i, i + 1, k) for i in range(k - 1)] + [(k - 1, 0, k)], materials=[NAVY]).oriented()
+    return sh.part('logo', SKIN, band_uv), Mesh.join([sh.part('', NAVY, band_uv), skin.strip(rows, normals, False, NAVY), end])
 
 
 # ---- sun deck -------------------------------------------------------------------------------------
@@ -459,10 +486,9 @@ def transom():
     z_top = np.interp(x, edge[:, 0], edge[:, 1])
     u = fair.locate(S.deck_surface, x, 0, np.minimum(z_top, 5.236), 0, 2)
     top = S.deck_surface(u, z_top) - [0, .010, 0]
-    uu = np.linspace(HULL.at[0], HULL.at[-1], 160)
-    ring_ = HULL(uu, np.full(160, 5.19))
-    low_y = np.interp(x, ring_[:, 0], np.minimum.accumulate(ring_[::-1, 1])[::-1] * 0 + ring_[:, 1])
-    low = np.stack([x, low_y, z_top - .05], 1)
+    ring_ = HULL(np.linspace(HULL.at[0], HULL.at[-1], 160), np.full(160, 5.19))
+    low_y = np.interp(x, ring_[:, 0], ring_[:, 1])
+    low = np.stack([x, low_y, stern_z(x, low_y, S.joint(5.19)[1])], 1)
     t = np.linspace(0, 1, 4)[:, None, None]
     rows = top + (low - top) * t
     n = np.broadcast_to(np.array([0, -.14, .99]), rows.shape)
@@ -492,25 +518,27 @@ def hardware():
     f, sun = Fittings(S.deck_surface, on_deck), Fittings(sun_base, lambda x, z: (x, z), flip=True)
     w, d = S.WIDE, 'mid'
     for x, z in ((1.364, -2.475), (1.419, .961), (1.386, 4.356)):
-        f.put(W.cleat_flush.shell(length=.215, width=.036, detail=d), x * w, z)
+        f.put(W.cleat_flush.shell(length=.215, width=.036, detail='far'), x * w, z)
     for x, z, size in ((1.128, -1.579, .070), (1.331, -1.395, .070), (1.095, 4.091, .072)):
         f.put(W.latch_round.shell(size, detail=d), x * w, z)
     for x, z in ((.812, -1.776), (.812, -1.023)):          # hinge line along z: the leaves lie across x
-        f.put(W.hinge_flush.shell((.055, .050), detail=d), x * w, z, forward=(1, 0, 0))
+        f.put(W.hinge_flush.shell((.055, .050), detail='far'), x * w, z, forward=(1, 0, 0))
     for x, z in ((1.26, -1.843), (.997, -1.843)):
-        f.put(W.hinge_flush.shell((.045, .036), .003, detail=d), x * w, z)
+        f.put(W.hinge_flush.shell((.045, .036), .003, detail='far'), x * w, z)
     for x, z in ((1.29, 3.521), (1.057, 3.521)):
-        f.put(W.hinge_flush.shell((.055, .046), detail=d), x * w, z)
+        f.put(W.hinge_flush.shell((.055, .046), detail='far'), x * w, z)
     for x, z in ((1.328, -.367), (1.299, 3.173)):
         f.put(W.vent_round.shell(.058, detail=d), x * w, z)
     f.put(W.filler.shell(.085, detail=d), 1.187 * w, 3.047)
     sun.put(W.latch_round.shell(.085, detail=d), .516 * w, 3.114, lift=.0065)
     for z in (3.691, 3.903):
-        sun.put(W.hinge_flush.shell((.048, .044), .012, detail=d), .408 * w, z, lift=.0065)
+        sun.put(W.hinge_flush.shell((.048, .044), .012, detail='far'), .408 * w, z, lift=.0065)
     centre = Fittings(sun_base, lambda x, z: (x, z), flip=True)
     centre.put(W.latch_round.shell(.085, detail=d), 0, 4.483, lift=.0065)
+    dome = Fittings(S.deck_surface, on_deck)
+    dome.put(_round_lamp('white', .062), 0, -2.572)       # dome light in the M
     # Where the rigging of each engine leaves the deck: boot of the 70 mm loom, plate of the steering lines.
-    f.put(W.hose_flange.shell(.130, .072, detail=d), 1.08 * w, 5.02)
+    f.put(W.hose_flange.shell(.130, .072, detail='far'), 1.08 * w, 5.02)
     f.put(W.vent_round.shell(.085, detail=d), .92 * w, 4.86)
     # Black handle beside the tail, to climb out of the water.
     f.put(W.grab_rail.shell(.17, .042, .0075, 'black', detail='far'), .245 * w, 5.44)
@@ -518,12 +546,12 @@ def hardware():
     z = -4.93
     n = unit(np.array([0, -.02, S.keel_y(z + .01) - S.keel_y(z - .01)]))
     stem = np.array([S.wall_x(z) + .02, S.keel_y(z), z])
-    f.at(W.u_bolt.shell(.062, .010, .042, detail=d), stem + n * .001, n, (0, 1, -.4))
+    f.at(W.u_bolt.shell(.062, .010, .042, detail='far'), stem + n * .001, n, (0, 1, -.4))
     # Screws of the joint, one every 0.2 m through the rail.
     zs = np.arange(-4.6, 5.15, .20)
     j = S.joint(zs)
     f.shell.join(W.screws.shell(kf.core.to_blender(np.stack([j[:, 0] + .0092, j[:, 1] + .001, zs], 1)), kf.core.to_blender(np.tile([1., 0, 0], (len(zs), 1))), .0075, detail='far'))
-    return Mesh.join([both(f.mesh(), sun.mesh()), centre.mesh()])
+    return Mesh.join([both(f.mesh(), sun.mesh()), centre.mesh(), dome.mesh()])
 
 
 def lamps():
@@ -591,12 +619,13 @@ def build(step=.1, size=4096, samples=128):
     topside = side(step)
     badge, band_ = coaming()
     paint = kf.livery.Skin(size)
-    paint.add('deck', top['deck'], cut=(CUT,))
-    paint.add('side', topside['side'], cut=(CUT,))
-    paint.add('letters', top['letters'], 1.6, across=True)
-    paint.add('badge', topside['badge'], 1.6)
-    paint.add('number', topside['number'], 2.5)
-    paint.add('logo', badge, 3.)
+    # Stripes run fore and aft: more pixels across them than along them. Deck and side are the same on both sides.
+    paint.add('deck', top['deck'], (1.5, .72), cut=(CUT,), shared=True)
+    paint.add('side', topside['side'], (1.5, .72), cut=(CUT,), shared=True)
+    paint.add('letters', top['letters'], 1.5, across=True)
+    paint.add('badge', topside['badge'], 1.4)
+    paint.add('number', topside['number'], 2.)
+    paint.add('logo', badge, 2.)
     paint.edge('deck', walls, plan_uv(walls.P))
     paint.place()
     with hz.timer('livery'):
@@ -604,7 +633,12 @@ def build(step=.1, size=4096, samples=128):
         picture = art.paint(paint.atlas, marks)
         art.logo(picture, badge, marks)
     under = Mesh.join([both(bottom(step)), both(tunnel(), transom()), both(rail())])
-    ware = Mesh.join([both(band_), sundeck(), hardware()])
+    # Plain parts take their colour from a spot of the livery: one material less, and no edge around the logo.
+    band_, sun = both(band_), sundeck()
+    for m, old, spot in ((band_, NAVY, paint.atlas['logo_s'].uv(badge.uv0.max(0) - [.05, .03])), (sun, PAINT_DECK, paint.atlas['deck_0'].uv((.35, -1.2)))):
+        m.materials = [SKIN if n == old else n for n in m.materials]
+        m.uv1 = np.tile(spot, (len(m.P), 1))
+    ware = Mesh.join([band_, sun, hardware()])
     with hz.timer('occlusion'):
         ao = kf.bake.occlusion(paint.painted, [*paint.edges, under, ware], size=2048, samples=samples)
     colours = {k: kf.bake.average(paint.named(k), picture.colour) for k in ('deck', 'side')}

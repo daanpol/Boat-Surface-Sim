@@ -16,7 +16,7 @@ BADGE = (-.01, .40, 1.55, 4.22)         # g from, g to, z from, z to
 NUMBER = (.055, .19, -3.05, -2.51)
 LOGO = (None, (2.24, 3.12))
 
-SILVER, GREY, WHITE, BLACK = '#b4bcc4', '#878f98', '#e9ecee', '#0d1219'
+SILVER, GREY, WHITE, BLACK = '#b4bcc4', '#969ea6', '#e9ecee', '#0d1219'
 PAINT = dict(rough=.30, metal=.65)      # metal: how strongly the engine lets flakes sparkle
 SOLID = dict(rough=.26, metal=0.)
 VINYL = dict(rough=.40, metal=0.)       # stuck on film is a little duller than paint
@@ -28,6 +28,7 @@ M = [(0, 0), (.977, 1), (4.592, 1), (5.862, .423), (8.354, 1), (11.99, 1), (10.9
      (4.708, 0), (3.004, .7), (2.669, .7), (2.042, 0)]
 T = [(13.02, .69), (13.32, 1), (21.17, 1), (20.86, .69), (17.98, .69), (17.35, 0), (15.19, 0), (15.85, .69)]
 I = [(22.45, 1), (24.62, 1), (23.58, 0), (21.47, 0)]
+ROUND = [(np.cos(a), np.sin(a)) for a in np.linspace(0, 2 * np.pi, 16, endpoint=False)]
 WIDTH = 23.24           # on the side the letters stand closer together
 SIDE_T, SIDE_I = [((x - 13.02) * 1.035 + 12.2, y) for x, y in T], [((x - 21.47) * .87 + 20.5, y) for x, y in I]
 
@@ -68,7 +69,7 @@ class Marks:
     def __init__(self, deck, side, plan_gz):
         stretch = (1 / S.WIDE, 1, 1)
         top, port = kf.view.photo('cat', 'cat2-030'), kf.view.photo('cat', 'cat2-041')
-        self.deck = livery.Trace(top, deck, stretch)
+        self.deck = livery.Trace(top, kf.Mesh.join([deck, deck.mirrored()]), stretch)      # letters cross the centreline
         self.side = livery.Trace(port, side.mirrored(), stretch)
         self.hip = livery.Trace(port, deck.mirrored(), stretch)
         self.port = port
@@ -136,6 +137,10 @@ def _deck(art, on, k):
     taper = np.linspace(.040, 0, len(up)) ** 1.0
     art.polygon(on, band(up + np.stack([taper, 0 * taper], 1), up), WHITE, **SOLID)
     art.polygon(on, band(up, lo), BLACK, **SOLID)
+    # Black studs beside the latches, the black end of the tail.
+    for x, y in k.deck([(764, 756), (772, 756), (921, 758), (921, 766), (1820, 693)]):
+        art.polygon(on, [(x + .006 * c, y + .006 * s) for c, s in ROUND], BLACK, **SOLID)
+    art.polygon(on, [(-.1, 5.575), (.4, 5.535), (.4, 5.8), (-.1, 5.8)], BLACK, **SOLID)
     # Needle that runs into the coaming.
     n = k.deck([(1007, 752), (1149, 749), (1149, 752)])
     art.polygon(on, shifted(n, .018), WHITE, **SOLID)
@@ -197,7 +202,7 @@ def _lettering(art, deck, side, k):
     for tag, s in (('p', shape), ('s', shape * [-1, 1] + [WIDTH, 0])):
         put = basis(s) @ bent           # on starboard the letters run the other way along the same line
         loops = [put[:len(M)], put[len(M):len(M) + len(T)], put[-len(I):]]
-        on = [f'{c}_{tag}' for c in ('side', 'badge')]
+        on = f'badge_{tag}'
         art.outlined(on, loops, BLACK, .008, **VINYL)
         art.polygon(on, loops, WHITE, **VINYL)
     worst.append(f'side letters {left * 1000:.0f} mm')
@@ -207,7 +212,7 @@ def _lettering(art, deck, side, k):
     size = .074
     for tag, z, way in (('p', za, 1), ('s', zb, -1)):
         natural = max(l[:, 0].max() for l in livery.outline('VA 1128 D', ARIAL))
-        art.text([f'number_{tag}', f'side_{tag}'], 'VA 1128 D', (g0, z), size, along=(0, way), up=(-1, 0), colour='#dfe5ea', font=ARIAL,
+        art.text(f'number_{tag}', 'VA 1128 D', (g0, z), size, along=(0, way), up=(-1, 0), colour='#dfe5ea', font=ARIAL,
                  stretch=(zb - za) / (natural * size), edge='#141b24', edge_width=.0045, **VINYL)
 
 
@@ -237,18 +242,16 @@ def logo(art, field, k):
 
 
 def _wear(art, deck, side):
-    """A clean boat that has been used: light wash marks, dried spray on the shoulders, a film above the waterline."""
-    broad, fine, drops = livery.noise(4, .9), livery.noise(9, .16), livery.noise(2, .035, 2)
+    """A clean boat that has been used, in roughness only: dried drops on the deck, a film and runs above the waterline.
+    Weak changes of colour are out: WebP turns one step of 255 into blocks that a glossy deck shows."""
+    drops, runs_, edge = livery.noise(2, .035, 2), livery.noise(7, .05), livery.noise(4, .9)
 
     def on_deck(g, z):
-        r = .010 * broad(g, z) + .010 * fine(g, z) + .03 * np.clip(drops(g, z) - .55, 0, 1)
-        return 1 + .006 * broad(g + 3, z), r
+        return 1., .10 * np.clip(drops(g, z) - .62, 0, .5)
 
     def on_side(g, z):
-        film = np.clip((g - .34 - .05 * broad(np.zeros((1, 1)), z)) / .22, 0, 1)
-        runs = np.clip(noise_z(z) - .35, 0, 1) * np.clip(g / .5, 0, 1)
-        return 1 - .045 * film - .02 * runs, .025 * broad(g, z) + .015 * fine(g, z) + .10 * film + .05 * runs
-    lines = livery.noise(7, .05)
-    noise_z = lambda z: lines(np.full((1, 1), .3), z)
+        film = np.clip((g - .36 - .05 * edge(np.zeros((1, 1)), z)) / .2, 0, 1)
+        runs = np.clip(runs_(np.full((1, 1), .3), z) - .35, 0, 1) * np.clip(g / .5, 0, 1)
+        return 1., .10 * film + .07 * runs
     art.shade(deck, on_deck)
     art.shade(side, on_side)

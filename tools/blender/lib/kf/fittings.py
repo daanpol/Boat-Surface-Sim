@@ -42,4 +42,4 @@ class Fittings:
         me = ob.data
         bpy.data.objects.remove(ob, do_unlink=True)
         bpy.data.meshes.remove(me)
-        return m
+        return m.oriented()         # some kit parts are wound the wrong way, the engine would not draw them

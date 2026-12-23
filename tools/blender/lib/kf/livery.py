@@ -41,11 +41,11 @@ class Chart:
     name: str
     lo: np.ndarray
     hi: np.ndarray
-    density: float = 1.
+    density: object = 1.        # pixels relative to the atlas, one number or (along g, along z)
     atlas: object = None
     at: tuple = (0, 0)          # pixel of the low corner in the texture
     turned: bool = False        # z runs along the picture's rows when False
-    scale: float = 1.           # pixels per metre
+    scale: object = 1.          # pixels per metre along g and z
 
     @property
     def size(self):
@@ -53,7 +53,7 @@ class Chart:
 
     def pixels(self, scale):
         """Width and height in pixels with margin, before turning (z across, g up)."""
-        g, z = self.size * scale * self.density
+        g, z = self.size * scale * np.broadcast_to(self.density, 2)
         return int(math.ceil(z)) + 2 * PAD, int(math.ceil(g)) + 2 * PAD
 
     def uv(self, gz):
@@ -95,10 +95,10 @@ class Atlas:
         scale, spots = best
         for name, (x, y, turned) in spots.items():
             c = self.charts[name]
-            c.at, c.turned, c.scale = (x, y), turned, scale * c.density
+            c.at, c.turned, c.scale, c.base = (x, y), turned, scale * np.broadcast_to(c.density, 2), scale
         area = sum(np.prod(c.pixels(scale)) for c in self.charts.values()) / self.size ** 2
         hz.log(f'livery atlas {self.size}: {scale:.0f} px per metre, {area:.0%} used, '
-               + ', '.join(f'{c.name} {c.scale:.0f}' for c in self.charts.values() if c.density != 1))
+               + ', '.join(f'{c.name} {c.scale[0]:.0f}x{c.scale[1]:.0f}' for c in self.charts.values()))
         return self
 
     def _pack(self, scale):
@@ -141,7 +141,8 @@ class Skin:
 
         skin = Skin(4096)
         skin.add('deck', deck, cut=(.4,))           charts deck_s_0, deck_s_1, deck_p_0, deck_p_1: a long part in two pieces
-        skin.add('name', name, density=3)           lettering gets three times the pixels
+        skin.add('side', side, (1.5, .7), shared=True)    one chart for both sides, more pixels across the stripes than along
+        skin.add('name', name, density=3)           lettering gets three times the pixels, port and starboard apart
         skin.add('letters', letters, across=True)   one chart across the centreline, port has negative g
         skin.edge('deck', walls, gz)                small walls take their colour from the chart beside them, gz per vertex
         skin.place()                                now skin.atlas can be painted
@@ -152,16 +153,16 @@ class Skin:
         self.atlas = Atlas(size)
         self.parts, self.walls, self.painted, self.edges, self.of = {}, [], [], [], []
 
-    def add(self, name, mesh, density=1., cut=(), across=False):
+    def add(self, name, mesh, density=1., cut=(), across=False, shared=False):
         ends = [-np.inf, *cut, np.inf]
         pieces = [mesh.pick(lambda P: (P[:, 2] >= a) & (P[:, 2] < b)) for a, b in zip(ends[:-1], ends[1:])] if len(cut) else [mesh]
-        self.parts[name] = (pieces, ends, across)
+        self.parts[name] = (pieces, ends, across, shared)
         for i, m in enumerate(pieces):
             lo, hi = m.uv0.min(0), m.uv0.max(0)
             if across:
                 self.atlas.chart(self._chart(name, '', i), (-hi[0], lo[1]), hi, density)
                 continue
-            for side in 'sp':
+            for side in ('',) if shared else 'sp':
                 self.atlas.chart(self._chart(name, side, i), lo, hi, density)
 
     def _chart(self, name, side, i):
@@ -172,21 +173,21 @@ class Skin:
 
     def place(self):
         self.atlas.place()
-        for name, (pieces, _, across) in self.parts.items():
+        for name, (pieces, _, across, shared) in self.parts.items():
             for i, m in enumerate(pieces):
                 for side, sign in (('s', 1), ('p', -1)):
                     half = m.moved() if side == 's' else m.mirrored()
-                    half.uv1 = self.atlas[self._chart(name, '' if across else side, i)].uv(half.uv0 * ([sign, 1] if across else 1))
+                    half.uv1 = self.atlas[self._chart(name, '' if across or shared else side, i)].uv(half.uv0 * ([sign, 1] if across else 1))
                     self.painted.append(half)
                     self.of.append(name)
         for name, mesh, gz in self.walls:
             mesh = mesh.moved()
             mesh.uv1 = gz
-            _, ends, _ = self.parts[name]
+            _, ends, _, shared = self.parts[name]
             for i, (a, b) in enumerate(zip(ends[:-1], ends[1:])):
                 piece = mesh.pick(lambda P: (P[:, 2] >= a) & (P[:, 2] < b))
                 for side in 'sp' if len(piece.faces) else '':
-                    c = self.atlas[self._chart(name, side, i)]
+                    c = self.atlas[self._chart(name, '' if shared else side, i)]
                     half = piece.moved() if side == 's' else piece.mirrored()
                     half.uv1 = c.uv(np.clip(piece.uv1, c.lo + .003, c.hi - .003))
                     self.edges.append(half)
@@ -324,14 +325,14 @@ class Art:
 
     def _window(self, chart, lo, hi, grow=0):
         """Slices of the picture and the (g, z) of its pixels for a box in metres."""
-        w, h = chart.pixels(chart.scale / chart.density)
+        w, h = chart.pixels(chart.base)
         a = np.floor((np.maximum(lo, chart.lo - PAD / chart.scale) - chart.lo) * chart.scale + PAD).astype(int) - grow
         b = np.ceil((np.minimum(hi, chart.hi + PAD / chart.scale) - chart.lo) * chart.scale + PAD).astype(int) + grow
         g0, g1, z0, z1 = max(a[0], 0), min(b[0], h), max(a[1], 0), min(b[1], w)
         if g0 >= g1 or z0 >= z1:
             return None
-        g = (np.arange(g0, g1) + .5 - PAD) / chart.scale + chart.lo[0]
-        z = (np.arange(z0, z1) + .5 - PAD) / chart.scale + chart.lo[1]
+        g = (np.arange(g0, g1) + .5 - PAD) / chart.scale[0] + chart.lo[0]
+        z = (np.arange(z0, z1) + .5 - PAD) / chart.scale[1] + chart.lo[1]
         x, y = chart.at
         where = (slice(y + z0, y + z1), slice(x + g0, x + g1)) if chart.turned else (slice(y + g0, y + g1), slice(x + z0, x + z1))
         return where, g, z
@@ -357,13 +358,13 @@ class Art:
         loops = [np.asarray(l, float) for l in (loops if isinstance(loops, (list, tuple)) and np.ndim(loops[0]) == 2 else [loops])]
         lo, hi = np.min([l.min(0) for l in loops], 0), np.max([l.max(0) for l in loops], 0)
         for c in self.atlas.match(charts):
-            reach = max(soft, 1.5 / c.scale)
+            reach = max(soft, 1.5 / c.scale.min())
             view = self._window(c, lo - reach, hi + reach)
             if view is None:
                 continue
             where, g, z = view
-            d = _distance(loops, g, z, reach)
-            cover = np.clip(.5 - d / max(soft, 1 / c.scale), 0, 1).astype(np.float32)
+            d, px = _distance(loops, g, z, reach, c.scale)
+            cover = np.clip(.5 - (d / soft if soft else px * d), 0, 1).astype(np.float32)
             self._lay(c, where, cover, colour, rough, metal)
 
     def stripe(self, charts, line, width, colour, rough=None, metal=None):
@@ -392,7 +393,8 @@ class Art:
             if view is None:
                 continue
             where, g, z = view
-            cover = np.clip(.5 - (_distance(loops, g, z, width * 1.5 + 2 / c.scale) - width) * c.scale, 0, 1).astype(np.float32)
+            d, px = _distance(loops, g, z, width * 1.5 + 2 / c.scale.min(), c.scale)
+            cover = np.clip(.5 - (d - width) * px, 0, 1).astype(np.float32)
             self._lay(c, where, cover, colour, rough, metal)
 
     def shade(self, charts, change):
@@ -434,10 +436,11 @@ def noise(seed, scale, octaves=3):
     return f
 
 
-def _distance(loops, g, z, reach):
+def _distance(loops, g, z, reach, scale):
     """Signed distance (negative inside, even-odd) from the pixel grid g x z to the loops. Exact within `reach` of the
-    outline, beyond that only the sign counts, so a long stripe costs no more than its edges."""
-    best = np.full((len(g), len(z)), (2 * reach) ** 2)
+    outline, beyond that only the sign counts, so a long stripe costs no more than its edges.
+    Also returns the pixels per metre across the nearest edge, for charts with different pixels along g and z."""
+    best, px = np.full((len(g), len(z)), (2 * reach) ** 2), np.full((len(g), len(z)), 1 / scale.min() ** 2)
     odd = np.zeros(best.shape, bool)
     for l in loops:
         for (ag, az), (bg, bz) in zip(l, np.roll(l, -1, 0)):
@@ -450,10 +453,12 @@ def _distance(loops, g, z, reach):
             if i0 < i1 and j0 < j1:
                 G, Z = g[i0:i1, None], z[None, j0:j1]
                 t = np.clip(((G - ag) * dg + (Z - az) * dz) / size, 0, 1)
-                near = best[i0:i1, j0:j1]
-                np.minimum(near, (G - ag - t * dg) ** 2 + (Z - az - t * dz) ** 2, out=near)
+                a, b = (G - ag - t * dg) ** 2, (Z - az - t * dz) ** 2
+                m = a + b < best[i0:i1, j0:j1]
+                best[i0:i1, j0:j1][m] = (a + b)[m]
+                px[i0:i1, j0:j1][m] = ((a / scale[0] ** 2 + b / scale[1] ** 2) / np.maximum(a + b, 1e-18))[m]
             j0, j1 = np.searchsorted(z, (min(az, bz), max(az, bz)))
             if j0 < j1:
                 odd[:, j0:j1] ^= g[:, None] < ag + (z[None, j0:j1] - az) * dg / dz
     d = np.sqrt(best)
-    return np.where(odd, -d, d)
+    return np.where(odd, -d, d), 1 / np.sqrt(np.maximum(px, 1e-12))
