@@ -129,15 +129,13 @@ export class SprayField{
     renderer.autoClear=automatic;
   }
 
+  // Radiance of a white board in the sun and under the open sky.
   _lightUp(sea){
-    const u=this.picture.uniforms,s=sea.uniforms,{light,skyLight}=sea;
-    const colour=(v,c,k)=>v.value.set(c.r,c.g,c.b).multiplyScalar(k/Math.PI);
+    const u=this.picture.uniforms,s=sea.uniforms,{sun,sky,body}=sea.daylight;
     u.sunDir.value.copy(s.keyDir.value);
-    colour(u.sunWhite,light.color,light.intensity);
-    colour(u.skyWhite,skyLight.color,1.7*(sea.skyIrradiance??skyLight.intensity));
-    // Shaded spray is lit by the blue dome alone, without the warm horizon.
-    u.skyWhite.value.multiply(this.shade??=new T.Vector3(.80,.98,1.15));
-    u.seaBody.value.copy(s.seaTint.value).multiplyScalar(.2*(.06+.94*s.day.value));
+    u.sunWhite.value.copy(sun).multiplyScalar(1/Math.PI);
+    u.skyWhite.value.copy(sky).multiplyScalar(1/Math.PI);
+    u.seaBody.value.copy(body);
   }
 
   // Before the sea is drawn, because its mirror also shows the spray.
@@ -146,7 +144,8 @@ export class SprayField{
     this.lastEye??=new T.Vector3();
     this.lastEye.copy(camera.position);
     const gains=[env.sprayGain??1,env.driveSprayGain??1,env.crestSprayGain??1].map(x=>clamp(x,0,2));
-    this.visible=!env.xray&&this.quiet<32&&gains.some(x=>x>0);
+    // The balance of the light is set up while the first picture is drawn.
+    this.visible=!env.xray&&this.quiet<32&&gains.some(x=>x>0)&&!!sea.daylight;
     this.advance();
     picture.mirrorMesh.visible=this.visible;
     this.hasDrops=this.visible;

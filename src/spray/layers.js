@@ -3,6 +3,8 @@ import {dryInteriorGLSL} from '../dry-interior.js';
 import {screenPass,flatCamera} from './parcels.js';
 import {shapeGLSL,sunGLSL,viewGLSL,radianceGLSL,sceneGLSL,thinGLSL} from './shading.js';
 
+import {sunFieldUniforms} from '../sun-field.js';
+
 export const atlasColumns=8,atlasRows=4,atlasPeak=12,grainSize=512;
 
 const cornerGLSL='vec2 cornerOf(){return vec2(gl_VertexID&1,(gl_VertexID>>1)&1)*2.-1.;}\n';
@@ -343,7 +345,7 @@ export class SprayPicture{
     this.layer=new T.WebGLRenderTarget(2,2,{type:T.HalfFloatType,format:T.RGBAFormat,
       minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false,generateMipmaps:false});
     this.layer.texture.name='Spray layer';
-    const u=this.uniforms={...state,...light.uniforms,...interior,
+    const u=this.uniforms={...state,...light.uniforms,...interior,...sunFieldUniforms,
       sunWhite:U(new T.Vector3()),skyWhite:U(new T.Vector3()),seaBody:U(new T.Vector3()),sunDir:U(new T.Vector3(0,1,0)),
       dropAtlas:U(blank()),grainAtlas:U(blank()),sprayAir:U(new T.Vector3(0,0,55)),
       sceneDepth:U(null),unproject:U(new T.Vector4()),priorView:U(new T.Matrix4()),shutter:U(new T.Vector2()),

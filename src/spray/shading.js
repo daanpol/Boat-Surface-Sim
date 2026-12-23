@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {stateGLSL} from './kernel.js';
+import {depthGLSL} from '../scene-depth.js';
+import {sunFieldGLSL} from '../sun-field.js';
 
 // How large a parcel is and how much water it still shows, by age. One law for
 // the light, the view and the picture.
@@ -89,12 +91,13 @@ float sunFacing(vec3 p){
                   frontOf(at+vec2(0.,d.y),own)-frontOf(at-vec2(0.,d.y),own))*sunScale.z/(2.*stepM);
   return inversesqrt(1.+dot(slope,slope));
 }
+${sunFieldGLSL}
 // Length of the sun ray inside the boat, with a soft edge. 1 is open sun.
 float hullLight(vec3 p){
   vec3 q=(worldToHull*vec4(p,1.)).xyz,inv=1./mix(vec3(-1.),vec3(1.),step(0.,sunInHull))/max(abs(sunInHull),vec3(1e-4));
   vec3 a=(hullLow-q)*inv,b=(hullHigh-q)*inv,lo=min(a,b),hi=max(a,b);
   float chord=min(hi.x,min(hi.y,hi.z))-max(0.,max(lo.x,max(lo.y,lo.z)));
-  return 1.-.86*smoothstep(0.,.9,chord);
+  return (1.-.86*smoothstep(0.,.9,chord))*sunOpen(p);
 }`;
 
 export const viewGLSL=/* glsl */`
@@ -131,16 +134,13 @@ vec2 sprayGlow(vec3 ray,vec2 depth,float bulk,float open,float facing){
   return vec2((once+often)*open,dome);
 }`;
 
-// Depth of the scene as a distance along the view axis. Works with ordinary
-// and with reversed depth buffers.
+// Depth of the scene as a distance along the view axis.
 export const sceneGLSL=/* glsl */`
+${depthGLSL}
 uniform highp sampler2D sceneDepth;
 uniform vec4 unproject;    // elements 10, 11, 14, 15 of the inverse projection
 float sceneDistance(ivec2 at){
-  float z=texelFetch(sceneDepth,at,0).r;
-  #ifndef USE_REVERSED_DEPTH_BUFFER
-    z=2.*z-1.;
-  #endif
+  float z=clipDepth(texelFetch(sceneDepth,at,0).r);
   return -(unproject.x*z+unproject.z)/max(1e-9,unproject.y*z+unproject.w);
 }`;
 
