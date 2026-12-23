@@ -5,7 +5,10 @@
 //
 // One shot: {name, scene, boat, view, seconds, keys, env, eval, width, height, hud, pilot, timing}
 //   scene    URL fragment without '#', for example keys, hydro, como, spray, islands
+//   boat     replace the boat of the scene (fleet id), through the developer hook
 //   view     camera index (see src/pilot.js views), applied before the run
+//   cam      {yaw,pitch,distance} for the orbit, chase and helm cameras
+//   free     {pos:[x,y,z],look:[x,y,z],fov} camera in boat-local metres, set for the last frame
 //   seconds  simulated time to run at 60 Hz before the capture
 //   keys     key codes held during the run, for example ["KeyW","KeyD"]
 //   env      trial settings merged through the developer hook, if the build has one
@@ -15,10 +18,15 @@ import {chromium} from 'playwright-core';
 import {pathToFileURL} from 'node:url';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {gpuSlot} from './gpu-slots.mjs';
 
-const args=Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map(s=>{
-  const [k,...v]=s.trim().split(' ');return [k,v.join(' ')||true];
-}));
+const args={};
+for(let i=2;i<process.argv.length;i++){
+  const a=process.argv[i];
+  if(!a.startsWith('--'))throw Error('Unexpected argument '+a);
+  const next=process.argv[i+1];
+  args[a.slice(2)]=next===undefined||next.startsWith('--')?true:(i++,next);
+}
 const chrome=process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const html=path.resolve(args.html||'Keel.html');
 const out=path.resolve(args.out||'shots');
@@ -26,9 +34,10 @@ const plan=args.plan?JSON.parse(await fs.readFile(args.plan,'utf8')):[{
   name:args.name||args.scene||'shot',scene:args.scene||'pilot',view:args.view===undefined?undefined:+args.view,
   seconds:+(args.seconds??4),keys:args.keys?args.keys.split(','):[],timing:+(args.timing??0),
   width:+(args.width??1920),height:+(args.height??1080),hud:args.hud!==undefined,
-  boat:args.boat,eval:args.eval,env:args.env?JSON.parse(args.env):undefined
+  boat:args.boat,eval:args.eval,cam:args.cam?JSON.parse(args.cam):undefined,free:args.free?JSON.parse(args.free):undefined,env:args.env?JSON.parse(args.env):undefined
 }];
 await fs.mkdir(out,{recursive:true});
+const release=await gpuSlot();
 const browser=await chromium.launch({executablePath:chrome,headless:args.headed===undefined,
   args:['--headless=new','--use-angle=d3d11','--ignore-gpu-blocklist','--enable-gpu-rasterization',
     '--disable-gpu-vsync','--disable-frame-rate-limit','--mute-audio','--autoplay-policy=no-user-gesture-required',
@@ -71,6 +80,7 @@ try{
       return {ms:(performance.now()-start)/frames,p50:cpu[frames>>1],p95:cpu[Math.floor(frames*.95)],
         w:gl.drawingBufferWidth,h:gl.drawingBufferHeight,error:gl.getError()};
     },frames);
+    if(shot.boat)await page.evaluate(id=>window.KEEL.boatOnly(id),shot.boat);
     if(!shot.hud)await page.keyboard.press('h');
     if(shot.view!==undefined){
       await page.evaluate(v=>{
@@ -80,12 +90,15 @@ try{
       },shot.view);
     }
     if(shot.env)await page.evaluate(e=>window.KEEL?.set?.(e),shot.env);
+    if(shot.cam)await page.evaluate(c=>Object.assign(window.KEEL.pilot,c),shot.cam);
     if(shot.before)await page.evaluate(shot.before);
     for(const key of shot.keys??[])await page.keyboard.down(key);
     await run(Math.max(2,Math.round((shot.seconds??4)*60)));
     for(const key of shot.keys??[])await page.keyboard.up(key);
     if(shot.eval)await page.evaluate(shot.eval);
-    if(shot.eval)await run(2);
+    // Hold the boat still and look from a point fixed to the hull.
+    if(shot.free)await page.evaluate(f=>{window.KEEL.pause(true);window.KEEL.free=f},shot.free);
+    if(shot.eval||shot.free)await run(3);
     const file=path.join(out,shot.name+(args.png!==undefined?'.png':'.jpg'));
     await page.screenshot({path:file,...(args.png!==undefined?{}:{type:'jpeg',quality:92})});
     let timing;
@@ -99,6 +112,6 @@ try{
     console.log(JSON.stringify(row));
     await page.close();
   }
-}finally{await browser.close()}
+}finally{await browser.close();release()}
 await fs.writeFile(path.join(out,'report.json'),JSON.stringify(report,null,1));
 if(report.some(r=>r.errors.length))process.exitCode=1;

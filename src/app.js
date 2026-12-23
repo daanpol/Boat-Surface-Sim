@@ -750,6 +750,15 @@ function frame(now){
   const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
   if(pilot.snap)cine.reset();
   pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea,env);
+  const inspect=window.KEEL?.free;
+  if(inspect){
+    // Developer captures from a point fixed to the hull.
+    camera.position.fromArray(inspect.pos).applyMatrix4(group.matrixWorld);
+    camera.up.set(0,1,0).applyQuaternion(group.quaternion);
+    camera.lookAt(new T.Vector3().fromArray(inspect.look).applyMatrix4(group.matrixWorld));
+    camera.up.set(0,1,0);
+    camera.fov=inspect.fov??50;camera.near=.02;camera.updateProjectionMatrix();camera.updateMatrixWorld();
+  }
   if(trial)markGate(trial,camera,env.xray||pilot.mode===7);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.shot,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,filmSettings:env,
