@@ -65,9 +65,11 @@ GROUND = [
      lambda t: {'01': 'rock', '05': 'rock', '06': 'rock', '09': 'beach', '16': 'beach'}.get(t, 'works')),
     ('AATT', 'select Shape,AATT_TY t from AATT', lambda t: 'yard'),
     ('AR_VMS', 'select s.Shape,c.AR_VMS_TY t from AR_VMS c join AR_VMS_AR_VMS_SUP s on s.CLASSREF=c.CLASSID', lambda t: 'track'),
-    ('AC_PED', 'select Shape,AC_PED_POS t from AC_PED', lambda t: 'paving'),
-    ('AC_VEI', "select Shape,'' t from AC_VEI", lambda t: 'road'),
-    ('SD_FER', "select Shape,'' t from SD_FER_SD_FER_SUP", lambda t: 'rail'),
+    # Code 03 of the bed is a tunnel: nothing to see on the slope above it.
+    ('AC_PED', 'select Shape,AC_PED_SED t from AC_PED_AC_PED_SUP_SR', lambda t: 'paving' if t != '03' else None),
+    ('AC_VEI', 'select Shape,AC_VEI_SED t from AC_VEI_AC_VEI_SUP_SR', lambda t: 'road' if t != '03' else None),
+    ('SD_FER', 'select Shape,SD_FER_SED t from SD_FER_SD_FER_SUP_SR', lambda t: 'rail' if t != '03' else None),
+    ('ATTR_SP', 'select Shape,ATTR_SP_TY t from ATTR_SP', lambda t: 'pool' if t == '01' else None),
     ('UN_VOL', "select Shape,'' t from UN_VOL", lambda t: 'building')]
 HOUSE = {'01': 'house', '02': 'house', '04': 'villa', '05': 'house', '07': 'tower', '08': 'shed', '09': 'shed', '10': 'castle', '11': 'church',
          '18': 'house', '19': 'hall', '95': 'house'}
@@ -97,7 +99,8 @@ def _survey(files):
                 continue
             try:
                 for row, g in p.rows(sql):
-                    ground[kind(row['t'])].append(shapely.force_2d(g))
+                    if kind(row['t']):
+                        ground[kind(row['t'])].append(shapely.force_2d(g))
             except sqlite3.OperationalError as e:
                 print(p.name, table, e)
         main, main_type = _footprints(p, True)
@@ -170,7 +173,6 @@ class Survey:
         if not cache.exists():
             work.mkdir(parents=True, exist_ok=True)
             data = {'dbt': _survey(sorted((raw / 'dbgt').glob('*/dbgt.gpkg'))), 'osm': _street_map(raw / 'osm_core.json')}
-            data['towns'] = shapely.union_all([shapely.convex_hull(g) for g in data['dbt'][0]['wood'][:0]] or [shapely.Point(0, 0)])
             cache.write_bytes(pickle.dumps(data, protocol=5))
         data = pickle.loads(cache.read_bytes())
         self.ground, self.things = data['dbt']
