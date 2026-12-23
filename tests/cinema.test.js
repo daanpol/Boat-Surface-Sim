@@ -13,11 +13,10 @@ const camera=()=>{
 const input={time:1/60,delta:1/60,blur:1,mode:0,shot:null,cover:0,submerged:false,paused:false,inspect:false};
 const projected=(p,m)=>p.clone().applyMatrix4(m);
 
-test('Choose a blendable colour buffer, preferring full float and falling back when needed',()=>{
+test('Choose a blendable colour buffer, half float first and bytes as the fallback',()=>{
   const opts=gl=>candidateFormats(gl).map(f=>f.type);
-  assert.deepEqual(opts(full),[T.FloatType,T.HalfFloatType,T.UnsignedByteType]);
-  const noFilter=available('EXT_color_buffer_float','EXT_float_blend');
-  assert.equal(candidateFormats(noFilter)[0].filter,T.NearestFilter);
+  assert.deepEqual(opts(full),[T.HalfFloatType,T.UnsignedByteType]);
+  assert.equal(candidateFormats(full)[0].filter,T.LinearFilter);
   assert.deepEqual(opts(available('EXT_color_buffer_float')),[T.HalfFloatType,T.UnsignedByteType]);
   assert.deepEqual(opts(available('EXT_color_buffer_half_float')),[T.HalfFloatType,T.UnsignedByteType]);
   assert.deepEqual(opts(available()),[T.UnsignedByteType]);
@@ -26,19 +25,19 @@ test('Choose a blendable colour buffer, preferring full float and falling back w
 test('Reject incomplete framebuffers, restore the renderer and dispose all probes',()=>{
   const original={},disposed=[];
   let active=original;
-  const gl={...full,FRAMEBUFFER_COMPLETE:1,checkFramebufferStatus:()=>active.texture.type===T.FloatType?0:1};
+  const gl={...full,FRAMEBUFFER_COMPLETE:1,checkFramebufferStatus:()=>active.texture.type===T.HalfFloatType?0:1};
   const r={getContext:()=>gl,getRenderTarget:()=>active,setRenderTarget:t=>{
     active=t;
     if(t!==original)t.addEventListener('dispose',()=>disposed.push(t.texture.type));
   }};
-  assert.equal(chooseFormat(r).type,T.HalfFloatType);
+  assert.equal(chooseFormat(r).type,T.UnsignedByteType);
   assert.equal(active,original);
-  assert.deepEqual(disposed,[T.FloatType,T.HalfFloatType]);
+  assert.deepEqual(disposed,[T.HalfFloatType,T.UnsignedByteType]);
 });
 
 test('Render targets preserve scene linear light and floating-point depth',()=>{
   const target=colourTarget(43,27,candidateFormats(full)[0],true);
-  assert.equal(target.texture.type,T.FloatType);
+  assert.equal(target.texture.type,T.HalfFloatType);
   assert.equal(target.depthTexture.type,T.FloatType);
   assert.equal(target.texture.colorSpace,T.LinearSRGBColorSpace);
   assert.equal(target.texture.minFilter,T.LinearFilter);
