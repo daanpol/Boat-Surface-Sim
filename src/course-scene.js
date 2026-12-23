@@ -53,7 +53,7 @@ function landscape(course,root){
     batches[id].push([obj.matrix.clone(),new T.Color(tint).multiplyScalar(.75+rand()*.35)]);
   }
   const [cx,cz,rx,rz]=course.shore;
-  const como=course.id==='como',lake=course.id==='hydro',keys=course.id==='keys';
+  const como=course.id==='como',lake=course.id==='hydro';
   function tree(x,y,z,h,detail=false){
     const green=rand()<.48?0x4f7728:0x31582c;
     if(lake||como){
@@ -61,12 +61,6 @@ function landscape(course,root){
       const w=h*(como?.15:.37);
       part(2,green,x,y+h*.63,z,w,h*.91,w);
       if(!como)part(2,0x294e3e,x,y+h*.43,z,w*1.35,h*.55,w*1.35);
-    }else if(keys){
-      part(1,0x89613f,x,y+h*.45,z,.05*h,h,.05*h);
-      for(let j=0;j<7;j++){
-        const a=tau*j/7;
-        part(3,green,x+.16*h*cos(a),y+h*(.92+rand()*.12),z-.16*h*sin(a),h*.51,h*.055,h*.135,a,rand()*.93-.49);
-      }
     }else{
       const width=detail?1.25:.095*h;
       part(1,0x655546,x,y+.38*h,z,width,h,width);
@@ -88,16 +82,7 @@ function landscape(course,root){
     }
   }
   for(const [x,z] of course.trees)tree(x,0,z,9+rand()*7,true);
-  for(const [x,z,w,d] of course.islands??[]){
-    part(3,0xf5df9d,x,-2,z,2.27*w,14,2.27*d);
-    part(3,0x65883b,x,1,z,1.91*w,16,1.91*d);
-    for(let i=0;i<80;i++){
-      const a=rand()*tau,r=.24+.57*rand();
-      const tx=x+r*w*cos(a),tz=z+r*d*sin(a);
-      if(Math.abs(tx+389)>15)tree(tx,4,tz,9+rand()*12);
-    }
-  }
-  for(let i=0;i<(keys?0:1850);i++){
+  for(let i=0;i<1850;i++){
     const a=rand()*tau,d=rand()**2*(lake||como?139:49)+4;
     const r=shoreRadius(a);
     const x=cx+(rx*r+d)*cos(a),z=cz+(rz*r+d)*sin(a);
@@ -132,16 +117,6 @@ function landscape(course,root){
       part(0,0x647888,x,h+27,z,23,8,25);
     }
   }
-  if(keys){
-    for(let i=-21;i<=21;i++){
-      const z=62*i-160,h=10+16*Math.exp(-i*i*.031);
-      part(0,0xeee7d7,-389,h,z,17,2,63,0);
-      for(const side of [-1,1]){
-        part(0,0xd4cbbc,-389+side*6,h/2-2,z,3.3,h+4,4);
-        part(0,0xece7df,-389+side*8,h+1.6,z,.6,1.3,63);
-      }
-    }
-  }
   const mat=new T.MeshStandardMaterial({roughness:.92,flatShading:true});
   batches.forEach((batch,i)=>{
     const mesh=new T.InstancedMesh(shapes[i],mat,batch.length);
@@ -154,8 +129,7 @@ export class CourseScene{
   constructor(course,boat){
     const root=this.root=new T.Group();
     root.name=course.location;
-    if(!course.islands)terrain(course,root);
-    landscape(course,root);
+    if(course.shore){terrain(course,root);landscape(course,root)}
     // Atmospheric perspective on distant ridges in the linear HDR pass.
     for(const mat of new Set(root.children.map(o=>o.material))){
       mat.onBeforeCompile=shader=>{
@@ -182,7 +156,7 @@ export class CourseScene{
       root.add(this.ghost);
     }
     this.marks=[];
-    const scale=course.id==='jam'?.54:course.id==='keys'?1.65:1;
+    const scale=course.id==='jam'?.54:1;
     const drum=new T.CylinderGeometry(.68,.95,2.45,16);
     const band=new T.CylinderGeometry(.755,.79,.34,16);
     const cap=new T.SphereGeometry(.68,16,8,0,tau,0,PI/2);
