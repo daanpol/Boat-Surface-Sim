@@ -74,7 +74,7 @@ DUNEGRASS = Look((0.130, 0.160, 0.070), (0.140, 0.170, 0.080), spread=0.16, hue=
                  old_color=(0.42, 0.33, 0.18), rough=0.5)
 LAWN = Look((0.070, 0.130, 0.028), (0.080, 0.145, 0.036), spread=0.18, hue=0.10, old=0.14,
             old_color=(0.30, 0.24, 0.10), rough=0.5)
-MOSS = (0.160, 0.170, 0.130)
+MOSS = (0.082, 0.098, 0.078)
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -184,7 +184,7 @@ def palm_leaflet(t):
 
 
 @tile('coco_side', 4, 1, 4.4)
-def _(rng, length=4.4, reach=1.08, count=92, sweep=(62, 28), width=0.050):
+def _(rng, length=4.4, reach=1.08, count=74, sweep=(62, 28), width=0.044):
     # One side of a feather palm leaf: the midrib along the lower edge, base at the left, leaflets up the card.
     s = Soup()
     x0 = -0.49 * length
@@ -251,10 +251,10 @@ def _(rng, H=1.70):
     s = Soup()
     main = curve((0, -0.49 * H, 0), Y, H * 0.86, (rng.normal(0, 0.12), 0, 0), 12, 0.25, rng)
     stem(s, main, 0.007, 0.002)
-    for c in side_twigs(rng, main, 26, 0.54, 44, 0.04, (0, 0.1, 0), 0.6, 0.35, 0.4) + [main[6:]]:
+    for c in side_twigs(rng, main, 34, 0.56, 46, 0.04, (0, 0.1, 0), 0.6, 0.35, 0.4) + [main[6:]]:
         stem(s, c, 0.0028, 0.0012)
-        for _ in range(80):
-            p, d = at(c, rng.uniform(0.05, 1.0))
+        for _ in range(120):
+            p, d = at(c, rng.uniform(0.02, 1.0))
             leaf(s, p, unit(d * 0.8 + rng.normal(0, 0.45, 3)), Z, rng.uniform(0.13, 0.27), 0.0050, strap, bend=0, fold=0.0,
                  rows=3, narrow=True, **CASUARINA.pick(rng))
             # Weight pulls the threads over.
@@ -291,7 +291,7 @@ def hedge_twig(rng):
 
 @tile('hedge', 1, 1, 0.62)
 def _(rng, W=0.62):
-    return lk.bough(rng, variants(hedge_twig, (51, 52, 53, 54, 55)), 46, W * 1.14, 1.0, dome=0.3, stems=False,
+    return lk.bough(rng, variants(hedge_twig, (51, 52, 53, 54, 55)), 74, W * 1.10, 1.0, dome=0.3, stems=False,
                     inside=lambda q: max(abs(q)) < 0.98 - 0.12 * math.sin(7 * q[0] + 5 * q[1]), layers=(0, -0.12))
 
 
@@ -355,6 +355,51 @@ def _(rng, H=1.5):
         an = math.radians(56 + rng.normal(0, 7))
         fern(p, unit(Y * math.cos(an) + X * (1 if i % 2 else -1) * math.sin(an) + Z * rng.normal(0, 0.2)), L, 2)
     return s
+
+
+def conifer_side(rng, H, look, shoot, count=34):
+    """A bough from the side: the branch runs up the card, long shoots hang to the right, short ones stand to the left."""
+    s = Soup()
+    main = curve((-0.17 * H, -0.49 * H, 0), unit(Y + X * 0.10), H * 0.97, (-0.12, 0, 0), 12, 0.10, rng)
+    stem(s, main, 0.009, 0.003)
+    for i in range(count):
+        t = 0.02 + 0.95 * (i + rng.uniform(0.2, 0.8)) / count
+        p, d = at(main, t)
+        body = math.sin(math.pi * min(1, 0.20 + 0.74 * t)) ** 0.7
+        hang = i % 3 != 2
+        L = H * (0.36 if hang else 0.15) * body * rng.uniform(0.72, 1.12) + 0.05
+        an = math.radians((38 if hang else -34) + rng.normal(0, 9))
+        start = unit(Y * math.cos(an) + X * math.sin(an) + Z * rng.normal(0, 0.3))
+        shoot(s, curve(p, start, L, (0.95 if hang else -0.1, -0.25, 0), 8, 0.15, rng), L)
+    return s
+
+
+@tile('fir_side', 1, 2, 0.75)
+def _(rng, H=1.5):
+    def shoot(s, c, L):
+        needles(s, rng, c, FIR, 0.0030, 0.031, 0.0062, flat=0.3, r0=0.003)
+        for _ in range(int(L / 0.036)):
+            b, e = at(c, rng.uniform(0.1, 0.9))
+            g = curve(b, unit(e + rng.normal(0, 0.55, 3) + X * 0.25), rng.uniform(0.06, 0.14), (0.4, 0, 0), 4)
+            needles(s, rng, g, FIR, 0.0036, 0.028, 0.0060, flat=0.3, r0=0.002)
+    return conifer_side(rng, H, FIR, shoot)
+
+
+@tile('cedar_side', 1, 2, 0.75)
+def _(rng, H=1.5):
+    def shoot(s, c, L):
+        # Strings of flat scale leaves, forked twice.
+        for t in np.linspace(0.05, 1, max(4, int(L / 0.020))):
+            p, d = at(c, t)
+            for q in (1, -1):
+                a = spin(d, Z, q * math.radians(38 + rng.normal(0, 8)))
+                n = rng.uniform(0.05, 0.12) * (1.15 - 0.6 * t)
+                leaf(s, p, unit(a + rng.normal(0, 0.12, 3)), Z, n, 0.0085, strap, bend=0.1, rows=4, narrow=True, **CEDAR.pick(rng))
+                m = p + a * n * 0.45
+                leaf(s, m, spin(a, Z, q * 0.6), Z, n * 0.5, 0.0075, strap, bend=0.1, rows=3, narrow=True, **CEDAR.pick(rng))
+                leaf(s, m, spin(a, Z, -q * 0.6), Z, n * 0.5, 0.0075, strap, bend=0.1, rows=3, narrow=True, **CEDAR.pick(rng))
+        leaf(s, c[0], c[-1] - c[0], Z, L, 0.006, strap, rows=6, narrow=True, **CEDAR.pick(rng))
+    return conifer_side(rng, H, CEDAR, shoot, 40)
 
 
 def maple_lobe(t):
@@ -527,15 +572,18 @@ from_twigs('swamp', swamp_twig, 0.62, 1.5, (131, 132, 133), 14, 0.86, dome=0.45,
 
 @tile('moss', 1, 2, 0.55)
 def _(rng, H=1.10):
+    # Curly grey-green threads in a few long tails, thick at the branch and nearly nothing at the end.
     s = Soup()
-    for _ in range(260):
-        x = rng.normal(0, 0.085)
-        L = H * rng.uniform(0.25, 0.95) * math.exp(-(x / 0.16) ** 2)
-        c = curve((x, -0.49 * H, rng.normal(0, 0.05)), unit(Y + X * rng.normal(0, 0.10)), L, (rng.normal(0, 0.35), 0, 0), 12, 1.9, rng)
+    tails = [(rng.normal(0, 0.055), rng.uniform(0.45, 0.97)) for _ in range(7)]
+    for i in range(210):
+        x0, reach = tails[i % len(tails)]
+        x = x0 + rng.normal(0, 0.022)
+        L = H * reach * rng.uniform(0.25, 1.0) ** 0.7
+        c = curve((x, -0.49 * H, rng.normal(0, 0.05)), unit(Y + X * rng.normal(0, 0.12)), L, (rng.normal(0, 0.25), 0, 0), 14, 2.6, rng)
         q = np.cross(np.gradient(c, axis=0), Z)
         q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-9)
-        k = rng.uniform(0.0022, 0.0045) * (1 - np.linspace(0, 1, len(c)) ** 3)[:, None]
-        tone = np.array(MOSS) * rng.uniform(0.6, 1.25)
+        k = rng.uniform(0.0018, 0.0034) * (1 - 0.8 * np.linspace(0, 1, len(c)))[:, None]
+        tone = np.array(MOSS) * rng.uniform(0.6, 1.3)
         s.add(np.stack([c - q * k, c + q * k], axis=1).reshape(-1, 3), lk.grid_quads(len(c), 2), tone, tone, (0.45, 0.8, 0))
     return s
 
@@ -591,6 +639,76 @@ def _(rng):
             leaf(s, p, unit(d + X * rng.normal(0, 0.7) - Y * 0.2), Z, rng.uniform(0.04, 0.10), 0.008, lk.elliptic, rows=4, narrow=True,
                  top=(0.21, 0.115, 0.045), back=(0.24, 0.14, 0.06), rough=0.8)
     return tuft(rng, SAWGRASS, 96, 1.94, 0.30, 0.014, 0.10, 4, seed, lean=0.8, rows=12)
+
+
+def heart(t):
+    # Blade of a spatterdock or pickerelweed: broad lobes at the stalk, round tip.
+    return np.clip(np.sin(np.pi * np.clip(0.18 + 0.80 * t, 0, 1)), 0, 1) ** 0.65 * (1 - 0.25 * t)
+
+
+SPATTERDOCK = Look((0.062, 0.132, 0.030), (0.120, 0.180, 0.060), spread=0.13, hue=0.08, old=0.06, old_color=(0.30, 0.20, 0.04), young=0.08, rough=0.30, rib=1.6)
+PICKEREL = Look((0.056, 0.128, 0.034), (0.105, 0.165, 0.060), spread=0.13, hue=0.07, old=0.04, rough=0.33, rib=1.3)
+FERN = Look((0.090, 0.165, 0.030), (0.120, 0.190, 0.055), spread=0.14, hue=0.09, old=0.05, old_color=(0.30, 0.17, 0.05), rough=0.5)
+
+
+def standing_leaves(rng, look, W, count, L, wide, low, high, upright):
+    """Leaves on bare stalks that rise from the water, seen from the side."""
+    s = Soup()
+    for i in range(count):
+        x = (i + rng.uniform(0.1, 0.9)) / count - 0.5
+        h = rng.uniform(low, high) * (1 - 0.8 * x * x)
+        foot, top = np.array([x * 0.62 * W, -0.5 * W, rng.normal(0, 0.05)]), np.array([x * 0.80 * W + rng.normal(0, 0.02), -0.5 * W + h, rng.normal(0, 0.09)])
+        stem(s, np.array([foot, foot * 0.5 + top * 0.5 + X * rng.normal(0, 0.012), top]), 0.0045, 0.0030, (0.090, 0.140, 0.045), 0.2, 0.4)
+        lean = X * (2.2 * x + rng.normal(0, 0.45)) * (1 - upright)
+        a = unit(Y * upright + lean + Z * rng.normal(0.15, 0.25))
+        leaf(s, top - a * 0.02, a, unit(Z + X * rng.normal(0, 0.8) - Y * 0.2), L * rng.uniform(0.8, 1.12), wide * rng.uniform(0.85, 1.1), heart, fold=0.30,
+             bend=rng.uniform(0.0, 0.7), rows=11, wave=0.05, phase=rng.uniform(0, 6), **look.pick(rng))
+    return s
+
+
+@tile('spatterdock', 1, 1, 1.0)
+def _(rng, W=1.0):
+    s = standing_leaves(rng, SPATTERDOCK, W, 26, 0.27, 0.21, 0.24, 0.60, 0.80)
+    for _ in range(3):                    # small yellow globes
+        c = np.array([rng.uniform(-0.3, 0.3), rng.uniform(-0.05, 0.15), 0.16])
+        for k in range(6):
+            a = 2 * np.pi * k / 6
+            leaf(s, c, unit(Y * 0.9 + X * math.cos(a) * 0.6 + Z * math.sin(a) * 0.6), unit(X * math.cos(a) + Z * math.sin(a)), 0.035, 0.032, lk.disc, bend=-1.0,
+                 rows=5, narrow=True, top=(0.62, 0.42, 0.02), back=(0.60, 0.40, 0.02))
+    return s
+
+
+@tile('pickerel', 1, 1, 0.95)
+def _(rng, W=0.95):
+    s = standing_leaves(rng, PICKEREL, W, 34, 0.17, 0.092, 0.34, 0.66, 0.92)
+    for _ in range(5):                    # blue flower spikes
+        c = curve((rng.uniform(-0.32, 0.32), -0.5 * W, 0.10), unit(Y + X * rng.normal(0, 0.08)), rng.uniform(0.68, 0.86), (0, 0, 0), 6)
+        stem(s, c, 0.004, 0.003, (0.085, 0.135, 0.045), 0.2, 0.4)
+        for _ in range(70):
+            p, d = at(c, rng.uniform(0.84, 1.0))
+            leaf(s, p, unit(d * 0.4 + rng.normal(0, 1, 3)), Y, 0.014, 0.006, lk.elliptic, rows=3, narrow=True, top=(0.17, 0.13, 0.50), back=(0.17, 0.13, 0.50))
+    return s
+
+
+@tile('fern', 1, 1, 0.95)
+def _(rng, W=0.95):
+    # Royal fern: airy fronds with separate oblong leaflets, twice divided.
+    s = Soup()
+    for i in range(15):
+        f = (i + 0.5) / 15 * 2 - 1
+        f += rng.normal(0, 0.05)
+        L = W * rng.uniform(0.70, 0.98) * (1 - 0.18 * abs(f))
+        main = curve((0.05 * f, -0.49 * W, rng.normal(0, 0.03)), unit(Y + X * 0.62 * f + Z * rng.normal(0, 0.2)), L, (0.85 * f, -0.20, 0.10), 10, 0.10, rng)
+        stem(s, main, 0.0030, 0.0012, (0.150, 0.160, 0.050), 0.2, 0.5)
+        for k in range(18):
+            t = 0.34 + 0.64 * (k // 2 + 0.5) / 9
+            p, d = at(main, t)
+            q = unit(np.cross(d, Z)) * (1 if k % 2 else -1)
+            n = 0.21 * W * math.sin(math.pi * min(1, 0.22 + 0.72 * (t - 0.34) / 0.64)) * rng.uniform(0.85, 1.1)
+            sub = curve(p, unit(q + d * 0.55 + Z * rng.normal(0, 0.2)), n, (0, -0.15, 0), 6)
+            leafy_twig(s, rng, sub, FERN, 0.0125, 0.042, 0.0125, lk.elliptic, pairs=True, angle=66, bend=0.2, fold=0.15, petiole=0, taper=0.2, rows=4, tilt=0.35,
+                       narrow=True, r0=0.0010, wood=(0.150, 0.160, 0.050))
+    return s
 
 
 # Eight flat strips for modelled leaflets and blades.

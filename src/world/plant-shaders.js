@@ -4,10 +4,13 @@
 // An instance is two texels: x y z size | variant*8+yaw, tint, stand, canopy.
 // stand packs how open the surroundings are (all round, east, south), canopy is
 // the height of the neighbours above the foot of this plant in metres.
-// A variant is four texels: tint and gloss | height, sphere radius, sphere
-// centre, colour spread | picture rectangle | crown radius, base, low, -.
+// A variant is five texels: tint and gloss | height, crown radius, depth range
+// of its picture, colour spread | picture rectangle | crown radius and base for
+// the shadow, low plant or not | centre and half size of a leaf tile that gives
+// the picture its fine detail, metres it covers.
 
 import {MIRROR} from './plant-layout.js';
+import {tags} from '../surface-tag.js';
 
 export const DRAWS=192;                       // draw ranges per call
 export const LIST=256;                        // side of the list of visible plants
@@ -42,7 +45,7 @@ Plant plantAt(int id){
 vec3 turned(vec3 v,vec2 cs){return vec3(v.x*cs.x+v.z*cs.y,v.y,v.z*cs.x-v.x*cs.y);}
 // Where one level hands over to the next, in metres at the normal lens. The
 // same three numbers are used by the list builder in plants.js.
-vec3 reach(float h){return vec3(40.,12.+7.5*h,35.+14.*h);}
+vec3 reach(float h){return vec3(40.,12.+7.5*h,35.+14.*h+70.*exp(-.9*h));}
 // Shares of a level that are visible: x grows as the level comes in, y as it
 // leaves. -1 is the second level of a plant that has no near model, 4 the
 // models close to the camera in the mirror.
@@ -70,6 +73,12 @@ vec3 sway(vec3 p,Plant plant,vec4 move,vec3 n){
 }
 `;
 
+// Light left for a leaf that lies deep in its bough. x: sun, y: sky. This is
+// what breaks a card up into lit leaves and dark gaps.
+const leafDepth=/* glsl */`
+vec2 leafDepth(float ao){return vec2(.12+1.13*smoothstep(.12,.92,ao),.30+.80*ao);}
+`;
+
 // Light on a leaf. n is the side that is seen, open the light that reaches the
 // spot: constant and direction. Everything is linear radiance.
 export const plantLight=/* glsl */`
@@ -78,8 +87,11 @@ uniform mat3 envTurn;
 uniform float envGain;
 uniform bool mainView;
 uniform float wet;
-#define ENVMAP_TYPE_CUBE_UV
 #include <cube_uv_reflection_fragment>
+// Sun after clouds and ridges, and after the shadow maps of boat and coast.
+float sunAt(vec3 p){
+  return getShadowMask()*sunOpen(p);
+}
 vec3 skyLight(vec3 n){
   vec3 c=envGain*textureCubeUV(envMap,envTurn*n,1.).rgb;
   #if NUM_HEMI_LIGHTS > 0
@@ -87,6 +99,7 @@ vec3 skyLight(vec3 n){
   #endif
   return c;
 }
+${leafDepth}
 vec3 plantColour(vec3 rgb,float tint,float vary){
   // Two plants never have the same green: brightness, yellow against blue.
   vec2 h=fract(tint*vec2(17.31,41.77))-.5;
@@ -95,7 +108,7 @@ vec3 plantColour(vec3 rgb,float tint,float vary){
 vec3 leafLight(vec3 albedo,float through,float gloss,float rough,vec3 n,vec3 view,vec3 sunDir,vec3 sunLight,float direct,float sky,float shine){
   float k=dot(n,sunDir);
   // Leaves point everywhere. Part of the light is spread over all angles.
-  float lit=mix(max(k,0.),.42,.30),back=mix(max(-k,0.),.42,.30);
+  float lit=mix(max(k,0.),.50,.35),back=mix(max(-k,0.),.42,.35);
   vec3 glow=albedo*vec3(1.42,1.22,.42)*through;
   float ahead=max(0.,dot(-view,sunDir));
   back*=1.+1.9*pow(ahead,5.);
@@ -107,8 +120,9 @@ vec3 leafLight(vec3 albedo,float through,float gloss,float rough,vec3 n,vec3 vie
   c+=sunLight*direct*gloss*shine*min(6.,a*a/(PI*q*q)*.25)*f*smoothstep(-.05,.35,k);
   vec3 ambient=skyLight(n),behind=skyLight(-n);
   c+=sky*(albedo*ambient+glow*.55*behind);
-  float edge=.025+.16*pow(1.-max(0.,dot(n,view)),5.);
-  c+=sky*sky*gloss*edge*ambient;
+  // Sheen of the sky, from the mirrored direction. Grazing views see the pale horizon.
+  vec3 mirror=envGain*textureCubeUV(envMap,envTurn*reflect(-view,n),.55).rgb;
+  c+=sky*sky*gloss*(.018+.085*pow(1.-max(0.,dot(n,view)),4.))*mirror;
   return c;
 }
 `;
@@ -117,7 +131,7 @@ vec3 leafLight(vec3 albedo,float through,float gloss,float rough,vec3 n,vec3 vie
 // plant itself and from the neighbours. x: sun, y: sky.
 const reachLight=/* glsl */`
 vec2 lightAt(vec4 open,vec3 n,float y,Plant plant,vec3 sunDir){
-  float self=clamp(open.x+dot(open.yzw,sunDir),0.,1.);
+  float self=clamp(1.18*(open.x+dot(open.yzw,sunDir))-.03,0.,1.);
   float deep=clamp(1.-y/max(plant.canopy,.1),0.,1.);
   vec2 level=sunDir.xz/max(.05,length(sunDir.xz));
   float side=clamp(plant.stand.x+dot(plant.stand.yz,level),0.,1.);
@@ -224,9 +238,10 @@ void main(){
   rgb=mix(rgb,vec3(.30,.175,.085)*(.35+3.2*dot(rgb,vec3(.3,.6,.1))),clamp(vTone.z,0.,1.)*.85);
   if(!gl_FrontFacing){n=-n;rgb*=vec3(1.18,1.12,1.35);}
   rgb*=1.-.22*wet;
-  float under=.60+.40*data.w,rough=mix(.40,.62,smoothstep(15.,110.,far));
+  vec2 under=leafDepth(data.w);
+  float rough=mix(.40,.62,smoothstep(15.,110.,far));
   gl_FragColor=vec4(leafLight(rgb,data.z*(1.-.6*vTone.z),look.a*(1.+.8*wet),mix(rough,.28,wet*.6),n,view,sunDir,directionalLights[0].color,
-    vLight.x*getShadowMask()*under,vLight.y*under,1.-.75*smoothstep(25.,160.,far)),mainView?.56:1.);
+    vLight.x*sunAt(vWorld)*under.x,vLight.y*under.y,1.-.75*smoothstep(25.,160.,far)),mainView?${tags.leaf}:1.);
 }
 `;
 
@@ -236,7 +251,7 @@ uniform sampler2DArray barkColour,barkData;
 void main(){
   float noise=grain(0.);
   if(noise>vShare.x||noise<vShare.y)discard;
-  vec3 at=vec3(vMap.x,-vMap.y,floor(vTone.x*255.));
+  vec3 at=vec3(vMap.x,-vMap.y,floor(vTone.x*255.+.5));
   vec4 t=texture(barkColour,at),data=texture(barkData,at);
   vec3 view=normalize(cameraPosition-vWorld);
   vec3 n=bump(normalize(vNormal),(data.xy*2.-1.)*1.3);
@@ -247,7 +262,7 @@ void main(){
   rgb*=1.-.35*wet;
   float shade=.35+.65*data.z,gloss=max(.15,max(tide,wet));
   gl_FragColor=vec4(leafLight(rgb,0.,gloss,mix(.72,.34,max(tide,wet)),n,view,sunDir,directionalLights[0].color,
-    vLight.x*getShadowMask()*shade,vLight.y*shade,1.),mainView?.5:1.);
+    vLight.x*sunAt(vWorld)*shade,vLight.y*shade,1.),mainView?${tags.land.toFixed(1)}:1.);
 }
 `;
 
@@ -262,6 +277,11 @@ void frameAxes(float turn,int row,out vec3 f,out vec3 r,out vec3 u){
   r=vec3(cos(a),0.,-sin(a));
   u=cross(f,r);
 }
+// Half width and half height of a picture that just holds the plant, seen from
+// an elevation with this sine. body: height, crown radius, depth range.
+vec2 frameSize(vec3 body,float rise){
+  return vec2(body.y,.5*body.x*sqrt(max(0.,1.-rise*rise))+body.y*abs(rise))*1.03;
+}
 `;
 
 const farVaryings=/* glsl */`
@@ -270,7 +290,8 @@ varying vec4 vCell0,vCell1,vMix;              // corners of the four pictures, t
 varying vec4 vTone;
 varying vec3 vWorld,vSpread;
 varying vec2 vShare,vTurn;
-varying vec4 vStand;
+varying vec4 vStand,vFine;
+varying float vFineSize;
 `;
 
 const farVertex=/* glsl */`
@@ -281,27 +302,31 @@ ${frameAxes}
 #include <shadowmap_pars_vertex>
 uniform vec3 sunDir;
 uniform float nearest,pixels,photoStretch;    // where pictures begin (0 = by height), pixels per radian, width of the sheet by height
-vec4 ray(vec3 x,vec3 v,vec2 cs,float turn,int row,float r0){
+// The ray of this pixel in one picture: where it meets the middle plane, and
+// how far it moves per unit of stored depth.
+vec4 ray(vec3 x,vec3 v,vec2 cs,float turn,int row,vec3 body){
   vec3 f,r,u;
   frameAxes(turn,row,f,r,u);
   f=turned(f,cs);r=turned(r,cs);u=turned(u,cs);
-  vec3 o=vec3(dot(x,r),dot(x,u),dot(x,f))/r0,d=vec3(dot(v,r),dot(v,u),dot(v,f));
-  vec2 s=d.xy/min(d.z,-.2);
-  return vec4(o.xy-s*o.z,s);
+  vec3 o=vec3(dot(x,r),dot(x,u),dot(x,f)),d=vec3(dot(v,r),dot(v,u),dot(v,f));
+  vec2 s=d.xy/min(d.z,-.2),size=frameSize(body,f.y);
+  return vec4((o.xy-s*o.z)/size,s*body.z/size);
 }
 void main(){
   Plant plant=plantAt(int(draws[drawIndex].x)+gl_InstanceID);
   vec4 body=texelFetch(kinds,ivec2(1,plant.kind),0),cell=texelFetch(kinds,ivec2(2,plant.kind),0);
-  float d=distance(eye,plant.foot)*zoom,radius=body.y*plant.size;
+  vec3 size=body.xyz*plant.size;
+  float d=distance(eye,plant.foot)*zoom;
   vShare=nearest>0.?vec2(smoothstep(.85*nearest,nearest,d),0.):shares(3,d,plant.height);
-  vec3 centre=vec3(0.,body.z*plant.size,0.);
+  vec3 centre=vec3(0.,.5*size.x,0.);
   centre+=sway(centre,plant,vec4(0.),vec3(0.));
   centre+=plant.foot;
   vec3 look=cameraPosition-centre;
   float away=length(look);
   look/=away;
   vec3 right=normalize(vec3(look.z,0.,-look.x)),up=cross(look,right);
-  vec3 x=(right*position.x+up*position.y)*radius;
+  vec2 half2=frameSize(size,look.y);
+  vec3 x=right*position.x*half2.x+up*position.y*half2.y;
   vWorld=centre+x;
   vec2 cs=vec2(cos(plant.yaw),sin(plant.yaw));
   float turn=mod((atan(look.x,look.z)-plant.yaw)*${(AZIMUTHS/2/Math.PI).toFixed(7)},${AZIMUTHS}.);
@@ -312,21 +337,25 @@ void main(){
   // Sharper than linear: most pixels show one picture, few show a blend.
   af=smoothstep(.12,.88,af);ef=smoothstep(.10,.90,ef);
   vec3 v=normalize(vWorld-cameraPosition);
-  vView0=ray(x,v,cs,a0,row,radius);vView1=ray(x,v,cs,a1,row,radius);
-  vView2=ray(x,v,cs,a0,row+1,radius);vView3=ray(x,v,cs,a1,row+1,radius);
+  vView0=ray(x,v,cs,a0,row,size);vView1=ray(x,v,cs,a1,row,size);
+  vView2=ray(x,v,cs,a0,row+1,size);vView3=ray(x,v,cs,a1,row+1,size);
   float R=float(row);
   float tall=cell.z*photoStretch;
   vCell0=vec4(cell.x+a0*cell.z,cell.y+R*tall,cell.x+a1*cell.z,cell.y+R*tall);
   vCell1=vCell0+vec4(0.,tall,0.,tall);
   vMix=vec4((1.-af)*(1.-ef),af*(1.-ef),(1.-af)*ef,af*ef);
   // Mip level from the size on screen. Derivatives would break at the parallax steps.
-  vSpread=vec3(cell.z,clamp(log2(cell.w*away/(2.*radius*pixels)),0.,3.6),vWorld.y-plant.foot.y);
-  vTone=vec4(radius,plant.tint,body.w,float(plant.kind));
+  vSpread=vec3(cell.z,clamp(log2(cell.w*away/(2.*max(half2.x,half2.y)*pixels)),0.,3.6),vWorld.y-plant.foot.y);
+  vec4 fine=texelFetch(kinds,ivec2(4,plant.kind),0);
+  vFine=vec4(position.xy*half2/max(fine.w,.01)+plant.tint*vec2(7.,13.),fine.xy);vFineSize=fine.w>0.?fine.z:0.;
+  vTone=vec4(size.y,plant.tint,body.w,float(plant.kind));
   vStand=vec4(plant.stand,plant.canopy);
   vTurn=cs;
+  // Pads on the water are too flat for a picture.
+  if(texelFetch(kinds,ivec2(3,plant.kind),0).z>1.5)vShare.x=0.;
   if(vShare.x<=0.||vShare.y>=1.)vWorld=centre;
   gl_Position=projectionMatrix*viewMatrix*vec4(vWorld,1.);
-  vec3 shadowSpot=centre+sunDir*(radius+1.);
+  vec3 shadowSpot=centre+sunDir*(max(size.x*.5,size.y)+1.);
   ${shadowVertex}
 }
 `;
@@ -340,9 +369,9 @@ const farFragment=/* glsl */`
 struct Plant{float canopy;vec3 stand;};
 ${reachLight}
 ${farVaryings}
-uniform sampler2D kinds,photoColour,photoShape,photoOpen;
+uniform sampler2D kinds,photoColour,photoShape,photoOpen,leafColour;
 uniform vec3 sunDir;
-uniform float photoStretch;
+uniform float photoStretch,leafStretch;
 ${dither}
 ${plantLight}
 vec3 turned(vec3 v,vec2 cs){return vec3(v.x*cs.x+v.z*cs.y,v.y,v.z*cs.x-v.x*cs.y);}
@@ -359,6 +388,8 @@ void main(){
     // One step along the ray to the depth stored in the picture.
     vec2 st=clamp(q.xy*.5+.5,.004,.996);
     vec4 s=textureLod(photoShape,corner+st*cell,vSpread.y);
+    // Beside a thin stem there is no depth. Take that of the surroundings.
+    if(s.a<.3)s=textureLod(photoShape,corner+st*cell,vSpread.y+2.5);
     float z=s.a>.02?s.z/s.a*2.-1.:0.;
     st=q.xy+q.zw*z;
     if(max(abs(st.x),abs(st.y))>.99)continue;
@@ -367,10 +398,16 @@ void main(){
     shape+=w*textureLod(photoShape,st,vSpread.y);
     open+=w*textureLod(photoOpen,st,vSpread.y);
   }
-  float a=(colour.a-.42)/max(fwidth(colour.a),.22)+.5;
+  // The picture knows the shape of the crown, the leaf tile knows the leaves.
+  // Its folded middle is laid over the picture at true size and fades by its own mip levels.
+  vec4 fine=texture2D(leafColour,vFine.zw+vFineSize*vec2(1.,leafStretch)*(abs(fract(vFine.xy)*2.-1.)*2.-1.));
+  if(vFineSize==0.)fine=vec4(vec3(.077),1.);
+  float cover=colour.a-.42*(1.-fine.a)*smoothstep(1.,.55,colour.a);
+  float a=(cover-.42)/max(fwidth(cover),.22)+.5;
   if(a<mix(.5,fract(noise+.37),.85*hashed))discard;
   float inv=1./max(colour.a,.02);
   vec3 rgb=colour.rgb*inv;rgb*=rgb;
+  rgb*=mix(1.,.30+9.*dot(fine.rgb,vec3(.3,.6,.1)),.55*fine.a)*(.72+.28*fine.a);
   vec2 oct=shape.xy*inv*2.-1.;
   vec3 n=vec3(oct.x,1.-abs(oct.x)-abs(oct.y),oct.y);
   if(n.y<0.)n.xz=(1.-abs(n.zx))*vec2(n.x<0.?-1.:1.,n.z<0.?-1.:1.);
@@ -384,44 +421,42 @@ void main(){
   Plant plant=Plant(vStand.w,vStand.xyz);
   vec3 view=normalize(cameraPosition-vWorld);
   vec2 reached=lightAt(light,n,vSpread.z,plant,sunDir);
-  gl_FragColor=vec4(leafLight(rgb,.62*leaf,look.a,.6,n,view,sunDir,directionalLights[0].color,reached.x*getShadowMask(),reached.y,.25),mainView?.56:1.);
+  gl_FragColor=vec4(leafLight(rgb,.62*leaf,look.a,.6,n,view,sunDir,directionalLights[0].color,reached.x*sunAt(vWorld),reached.y,.25),mainView?${tags.leaf}:1.);
 }
 `;
 
 // ---------------------------------------------------------------- shadows on the ground
 
-// Every tree casts one card that faces the sun: the outline of its crown with
-// holes, and the stem. The map has half a metre per texel, more would be lost.
+// Every tree casts one card that faces the sun and carries the picture that was
+// taken from that side: the real outline of the crown for two triangles.
 const casterVertex=/* glsl */`
 #include <common>
 ${lookup}
+${frameAxes}
 uniform vec3 sunDir;
-varying vec3 vAt;
-varying float vSeed;
+uniform float photoStretch;
+varying vec2 vMap;
 void main(){
   Plant plant=plantAt(int(draws[drawIndex].x)+gl_InstanceID);
-  vec4 crown=texelFetch(kinds,ivec2(3,plant.kind),0);
-  float r=crown.x*plant.size*.86,low=crown.y*plant.size,b=max(.2,(plant.height-low)*.5);
-  float rise=clamp(sunDir.y,.05,1.),low2=1.-rise*rise;
-  vec3 right=normalize(vec3(sunDir.z,0.,-sunDir.x)),up=cross(sunDir,right);
-  float tall=sqrt(b*b*low2+r*r*rise*rise);
-  vec3 c=plant.foot+vec3(0.,low+b,0.);
-  vec3 x=c+right*position.x*r+up*position.y*tall;
-  vAt=vec3(position.xy,crown.z);vSeed=plant.tint*61.;
-  if(plant.height<1.2)x=c;
+  vec4 body=texelFetch(kinds,ivec2(1,plant.kind),0),cell=texelFetch(kinds,ivec2(2,plant.kind),0);
+  float low=texelFetch(kinds,ivec2(3,plant.kind),0).z;
+  vec3 size=body.xyz*plant.size;
+  vec3 right=normalize(vec3(sunDir.z,0.,-sunDir.x)),up=cross(sunDir,right),x=plant.foot+vec3(0.,.5*size.x,0.);
+  vec2 half2=frameSize(size,sunDir.y);
+  if(low<.5&&size.x>1.2)x+=right*position.x*half2.x+up*position.y*half2.y;
+  float turn=floor(mod((atan(sunDir.x,sunDir.z)-plant.yaw)*${(AZIMUTHS/2/Math.PI).toFixed(7)}+.5,${AZIMUTHS}.));
+  float row=sunDir.y<${Math.sin((ELEVATIONS[0]+ELEVATIONS[1])/2).toFixed(3)}?0.:sunDir.y<${Math.sin((ELEVATIONS[1]+ELEVATIONS[2])/2).toFixed(3)}?1.:2.;
+  vMap=cell.xy+(vec2(turn,row)+position.xy*.5+.5)*cell.z*vec2(1.,photoStretch);
   gl_Position=projectionMatrix*viewMatrix*vec4(x,1.);
 }
 `;
 const casterFragment=/* glsl */`
 #include <common>
 #include <packing>
-varying vec3 vAt;
-varying float vSeed;
+varying vec2 vMap;
+uniform sampler2D photoColour;
 void main(){
-  float a=atan(vAt.y,vAt.x),r=length(vAt.xy);
-  float rim=.86+.09*sin(3.*a+vSeed)+.06*sin(5.*a-2.*vSeed)+.05*sin(9.*a+3.*vSeed);
-  float holes=sin(vAt.x*9.+vSeed)*sin(vAt.y*8.-vSeed)+.6*sin(vAt.x*17.-vAt.y*13.+vSeed*2.);
-  if(r>rim||holes>mix(1.15,.55,r))discard;
+  if(textureLod(photoColour,vMap,1.5).a<.45)discard;
   gl_FragColor=packDepthToRGBA(gl_FragCoord.z);
 }
 `;
@@ -429,7 +464,8 @@ void main(){
 // ---------------------------------------------------------------- taking the pictures
 
 // All views of all variants are drawn in one call. A job is one plant in one
-// view: cell centre and half size in clip space, view | offset, size, yaw.
+// view: cell centre and half size in clip space, view | offset, yaw | row and
+// size of the plant | light between its neighbours, tint.
 const photoVertex=wood=>/* glsl */`
 precision highp float;
 uniform sampler2D jobs,kinds;
@@ -447,17 +483,20 @@ void main(){
   ivec2 at=ivec2(0,drawIndex);
   vec4 cell=texelFetch(jobs,at,0),place=texelFetch(jobs,at+ivec2(1,0),0),more=texelFetch(jobs,at+ivec2(2,0),0),stand=texelFetch(jobs,at+ivec2(3,0),0);
   vec2 cs=vec2(cos(place.w),sin(place.w));
-  vec3 p=turned(position,cs)*more.w+place.xyz;
+  vec3 p=turned(position,cs)+place.xyz;
   vec3 f,r,u;
   frameAxes(cell.w,int(more.x),f,r,u);
-  vec3 q=(p-vec3(0.,more.z,0.))/more.y;
-  vDepth=dot(q,f);
-  gl_Position=vec4(cell.xy+vec2(dot(q,r),dot(q,u))*cell.z,-vDepth*.5,1.);
+  vec3 q=p-vec3(0.,.5*more.y,0.),body=vec3(more.y,more.z,more.w);
+  vDepth=dot(q,f)/body.z;
+  gl_Position=vec4(cell.xy+vec2(dot(q,r),dot(q,u))/frameSize(body,f.y)*cell.z,-vDepth*.5,1.);
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    gl_Position.z=vDepth*.5+.5;
+  #endif
   vMap=uv${wood?'*32.':''};
   vNormal=turned(bent.xyz,cs);vWorld=p;vTone=vec4(move.w,stand.w,bent.w,0.);
   // Neighbours in a group of trees take light away, more so further down.
   vec4 o=vec4(open.x,turned(open.yzw*1.27,cs));
-  float deep=smoothstep(0.,.8,1.-p.y/max(.1,2.*more.z));
+  float deep=smoothstep(0.,.8,1.-p.y/max(.1,more.y));
   vec3 s=mix(vec3(1.,0.,0.),stand.xyz,deep);
   vOpen=vec4(o.x*s.x+(o.y*s.y+o.w*s.z)*.33,o.yzw*s.x+vec3(s.y,0.,s.z)*o.x);
 }
@@ -469,15 +508,16 @@ layout(location=0) out vec4 colour;
 layout(location=1) out vec4 shape;
 layout(location=2) out vec4 light;
 ${wood?'uniform sampler2DArray barkColour,barkData;':'uniform sampler2D leafColour,leafData;'}
+${leafDepth}
 void main(){
   vec3 n=normalize(vNormal),rgb;
   float shade;
   ${wood?`
-  vec3 at=vec3(vMap.x,-vMap.y,floor(vTone.x*255.));
+  vec3 at=vec3(vMap.x,-vMap.y,floor(vTone.x*255.+.5));
   rgb=texture(barkColour,at).rgb;shade=.35+.65*texture(barkData,at).z;`:`
   vec4 t=texture(leafColour,vMap);
   if(t.a<.5)discard;
-  shade=.60+.40*texture(leafData,vMap).w;
+  vec2 under=leafDepth(texture(leafData,vMap).w);shade=.5*(under.x+under.y);
   rgb=t.rgb*exp(.55*(vTone.x-.5));
   rgb=mix(rgb,vec3(.30,.175,.085)*(.35+3.2*dot(rgb,vec3(.3,.6,.1))),clamp(vTone.z,0.,1.)*.85);
   if(!gl_FrontFacing){n=-n;rgb*=vec3(1.18,1.12,1.35);}`}
