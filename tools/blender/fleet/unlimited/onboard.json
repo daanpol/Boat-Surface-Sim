@@ -1,0 +1,82 @@
+{
+ "note": "Onboard cameras of the U-11, solved by onboard.py. rotation: rotation vector of the camera axes (right, up, back) in hull metres. Fisheye: r = f a (1 + k1 a^2 + k2 a^4), pixels of 1280, picture middle moved by centre.",
+ "centre": [
+  3.08,
+  -7.75
+ ],
+ "f": 481.24,
+ "cameras": {
+  "P": {
+   "photo": "yt_frame_PjlrE008FAQ_maxres1",
+   "rotation": [
+    -0.25528,
+    -0.00442,
+    -0.05559
+   ],
+   "eye": [
+    -0.3268,
+    0.9764,
+    -1.3074
+   ],
+   "lens": [
+    481.24,
+    0.05938,
+    0.012
+   ]
+  },
+  "K": {
+   "photo": "yt_frame_KXrYuqU4uak_maxres2",
+   "rotation": [
+    -0.25178,
+    -0.09885,
+    -0.03904
+   ],
+   "eye": [
+    -0.3267,
+    0.9789,
+    -1.3172
+   ],
+   "lens": [
+    481.24,
+    0.05938,
+    0.012
+   ]
+  },
+  "O": {
+   "photo": "yt_frame_ogq7fP5x86c_maxres1",
+   "rotation": [
+    -0.46641,
+    -0.22818,
+    -0.03532
+   ],
+   "eye": [
+    -0.3215,
+    0.972,
+    -1.3039
+   ],
+   "lens": [
+    446.68,
+    0.05938,
+    0.012
+   ]
+  },
+  "U": {
+   "photo": "yt_frame_uZh26krO2M8_maxres1",
+   "rotation": [
+    -0.20747,
+    0.11945,
+    -0.36219
+   ],
+   "eye": [
+    -0.3071,
+    0.9757,
+    -1.2912
+   ],
+   "lens": [
+    481.24,
+    0.05938,
+    0.012
+   ]
+  }
+ }
+}
