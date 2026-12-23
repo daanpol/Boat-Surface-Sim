@@ -5,6 +5,7 @@
     chart('side_S', canvas, facing=(1, 0, 0), x=(0, 0, -1), y=(0, 1, 0), at=(x, y, z), where=...)
     apply(top)       writes UV1 for every face with a livery material and hangs the image into the material
 
+A tint of a livery material (unit.tint(PAINT, 'plain', colour)) never takes a chart: use it for faces beside a stripe.
 A chart is a Canvas (millimetres, see kf.helm.draw) that lies in space: `at` is the point of its middle, `x` and `y`
 are its directions. A face takes the first chart whose `where(centre, normal)` accepts it, else a plain patch.
 Every side has its own chart, so lettering reads correctly on both.
@@ -79,7 +80,7 @@ def apply(top):
         if ob.type != 'MESH':
             continue
         me = ob.data
-        slots = {i: m.name for i, m in enumerate(me.materials) if m.name in PAINTED}
+        slots = {i: m.name for i, m in enumerate(me.materials) if m.name.split('~')[0] in PAINTED}
         if not slots:
             continue
         M = back @ np.array(ob.matrix_world)
@@ -89,20 +90,20 @@ def apply(top):
         me.loops.foreach_get('vertex_index', vi)
         P = co.reshape(-1, 3) @ M[:3, :3].T + M[:3, 3]
         uv = np.zeros((n, 2))
-        for name in set(slots.values()):
+        for name in {s.split('~')[0] for s in slots.values()}:
             if name not in images:
                 images[name] = _image(name)
             _, boxes, blank = images[name]
             b = boxes[blank]
             plain_uv = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
             for p in me.polygons:
-                if slots.get(p.material_index) != name:
+                if slots.get(p.material_index, '').split('~')[0] != name:
                     continue
                 loops = np.arange(p.loop_start, p.loop_start + p.loop_total)
                 Q = P[vi[loops]]
                 normal = np.cross(Q[1] - Q[0], Q[2] - Q[0])
                 normal = normal / max(np.linalg.norm(normal), 1e-12)
-                c = next((c for c in CHARTS[name] if c['where'](Q.mean(0), normal)), None)
+                c = next((c for c in CHARTS[name] if c['where'](Q.mean(0), normal)), None) if slots[p.material_index] == name else None
                 if c is None:
                     uv[loops] = plain_uv
                     continue
