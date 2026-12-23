@@ -5,6 +5,7 @@ import {sunVisibility} from './sun-mask.js';
 import {colourTarget} from './cinema.js';
 import {MistField} from './mist-field.js';
 import {dryInteriorGLSL} from './dry-interior.js';
+import {depthGLSL} from './scene-depth.js';
 import {sprayAirGLSL} from './spray-air.js';
 
 export class SprayVolume{
@@ -43,7 +44,7 @@ export class SprayVolume{
     this.mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
       name:'Cloud Lab spray transport',uniforms:u,
       vertexShader:'varying vec2 uvSpray;void main(){uvSpray=uv;gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader:fragment.replace('#include <sun_visibility>',sunVisibility)
+      fragmentShader:depthGLSL+fragment.replace('#include <sun_visibility>',sunVisibility)
         .replace('#include <spray_air>',sprayAirGLSL)
         .replace('#include <dry_interior>',dryInteriorGLSL),
       depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false
