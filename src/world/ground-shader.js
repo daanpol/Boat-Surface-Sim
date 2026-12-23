@@ -93,9 +93,9 @@ diffuseColor.rgb=max(albedo,vec3(.002));
 
 // Shade that the canopy chunk finds in its own crowns joins the coast shadow.
 const lights=()=>{
-  const text=ShaderChunk.lights_fragment_begin,start='float shadedSun = 1.0;';
+  const text=ShaderChunk.lights_fragment_begin,start='float shadedSun = ';
   if(!text.includes(start))throw Error('The sun shadow shader changed.');
-  return text.replace(start,'float shadedSun = sunSelf;');
+  return text.replace(start,start+'sunSelf * ');
 };
 
 // canopy: optional {pars, colour, uniforms}, GLSL that draws distant woods. It

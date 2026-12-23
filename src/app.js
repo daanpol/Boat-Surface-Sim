@@ -284,7 +284,8 @@ function syncHull(){
   boat.updateInstruments?.(body);
   boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3);
   if(body.foils)boat.hydroplane.setAngle(body.foils.angle);
-  boat.lightsAtDusk?.(T.MathUtils.smoothstep(Math.abs(env.hour-12),5,6.65));
+  // Ask the sun, not the clock: in June it sets after nine.
+  boat.lightsAtDusk?.(1-T.MathUtils.smoothstep(sea.uniforms.sun.value.y,-.162,.246));
   drives.group.visible=!env.xray||active==='drives';
 }
 let externalVersion=0;
@@ -758,12 +759,14 @@ function frame(now){
   pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea,env);
   const inspect=window.KEEL?.free;
   if(inspect){
-    // Developer captures from a point fixed to the hull.
-    camera.position.fromArray(inspect.pos).applyMatrix4(group.matrixWorld);
-    camera.up.set(0,1,0).applyQuaternion(group.quaternion);
-    camera.lookAt(new T.Vector3().fromArray(inspect.look).applyMatrix4(group.matrixWorld));
+    // Developer captures from a point fixed to the hull, or to the world.
+    const fixed=new T.Matrix4();
+    if(!inspect.world)fixed.copy(group.matrixWorld);
+    camera.position.fromArray(inspect.pos).applyMatrix4(fixed);
+    camera.up.set(0,1,0).transformDirection(fixed);
+    camera.lookAt(new T.Vector3().fromArray(inspect.look).applyMatrix4(fixed));
     camera.up.set(0,1,0);
-    camera.fov=inspect.fov??50;camera.near=.02;camera.updateProjectionMatrix();camera.updateMatrixWorld();
+    camera.fov=inspect.fov??50;camera.near=inspect.world?.1:.02;camera.updateProjectionMatrix();camera.updateMatrixWorld();
   }
   if(trial)markGate(trial,camera,env.xray||pilot.mode===7);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.shot,
@@ -814,7 +817,7 @@ function frame(now){
     }
     $('soundPrompt').hidden=!['locked','suspended','interrupted'].includes(sound.state);
     tickUI?.(r);
-    const isNight=env.hour>18.3||env.hour<5.7;
+    const isNight=sea.uniforms.sun.value.y<-.075;
     if(isNight!==night){night=isNight;$('dayIcon').innerHTML=icon(night?'Moon':'Sun')}
     const warning=body.stats.overloaded?'Mass exceeds full hull displacement':boat.approximate?'Approximate hull envelope':Math.abs(r.roll_deg)>85?'Extreme heel · R to reset':'';
     $('warning').textContent=warning;$('warning').hidden=!warning;
@@ -912,6 +915,7 @@ if(window.KEEL_DEV)window.KEEL={
   set(values){Object.assign(env,values);initialHour=env.hour;environment()},
   start:(id,boatId,pace)=>startAdventure(adventures.find(c=>c.id===id)??null,boatId??adventures.find(c=>c.id===id)?.fleet[0]??'unlimited',pace),
   async boatOnly(id){await prepareBoat(id);const next=id==='aster'?null:makeDesign(id);if(next)install(next.boat,next.items,{...env});else demo();paused=false},
+  plantsLab:(region,offset)=>import('./world/plants-lab.js').then(m=>m.testShore(window.KEEL,region,offset)),
   pause(on){paused=on;updatePlay()}
 };
 boot();

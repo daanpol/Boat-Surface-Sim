@@ -7,6 +7,8 @@
 // A variant is four texels: tint and gloss | height, sphere radius, sphere
 // centre, colour spread | picture rectangle | crown radius, base, low, -.
 
+import {MIRROR} from './plant-layout.js';
+
 export const DRAWS=192;                       // draw ranges per call
 export const LIST=256;                        // side of the list of visible plants
 export const PER_ROW=1024;                    // instances per texture row
@@ -40,12 +42,15 @@ Plant plantAt(int id){
 vec3 turned(vec3 v,vec2 cs){return vec3(v.x*cs.x+v.z*cs.y,v.y,v.z*cs.x-v.x*cs.y);}
 // Where one level hands over to the next, in metres at the normal lens. The
 // same three numbers are used by the list builder in plants.js.
-vec3 reach(float h){return vec3(${'40.'},12.+7.5*h,35.+14.*h);}
-// Shares of a level that are visible: x grows as the level comes in, y as it leaves.
+vec3 reach(float h){return vec3(40.,12.+7.5*h,35.+14.*h);}
+// Shares of a level that are visible: x grows as the level comes in, y as it
+// leaves. -1 is the second level of a plant that has no near model, 4 the
+// models close to the camera in the mirror.
 vec2 shares(int level,float d,float h){
   vec3 r=reach(h);
-  float a=level==0?0.:level==1?r.x:level==2?r.y:r.z,b=level==0?r.x:level==1?r.y:level==2?r.z:1e9;
-  return vec2(level==0?1.:smoothstep(.88*a,a,d),smoothstep(.88*b,b,d));
+  float a=level==1?r.x:level==2?r.y:level==3?r.z:0.;
+  float b=level==0?r.x:level==1||level==-1?r.y:level==2?r.z:level==4?${MIRROR.toFixed(1)}:1e9;
+  return vec2(a>0.?smoothstep(.88*a,a,d):1.,smoothstep(.88*b,b,d));
 }
 // Gusts travel with the wind over the whole coast.
 float gust(vec2 p){
@@ -102,8 +107,8 @@ vec3 leafLight(vec3 albedo,float through,float gloss,float rough,vec3 n,vec3 vie
   c+=sunLight*direct*gloss*shine*min(6.,a*a/(PI*q*q)*.25)*f*smoothstep(-.05,.35,k);
   vec3 ambient=skyLight(n),behind=skyLight(-n);
   c+=sky*(albedo*ambient+glow*.55*behind);
-  float edge=.03+.45*pow(1.-max(0.,dot(n,view)),5.);
-  c+=sky*sky*gloss*edge*ambient*.9;
+  float edge=.025+.16*pow(1.-max(0.,dot(n,view)),5.);
+  c+=sky*sky*gloss*edge*ambient;
   return c;
 }
 `;
@@ -130,8 +135,9 @@ vec2 lightAt(vec4 open,vec3 n,float y,Plant plant,vec3 sunDir){
 const dither=/* glsl */`
 uniform float frame,hashed;
 float grain(float shift){
-  vec2 p=gl_FragCoord.xy+5.588238*mod(frame*hashed,64.)+shift;
-  return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));
+  // Even over the screen in one frame, and even over the frames in one pixel.
+  float still=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  return fract(still+.61803399*mod(frame*hashed,128.)+shift);
 }
 `;
 
@@ -218,7 +224,7 @@ void main(){
   rgb=mix(rgb,vec3(.30,.175,.085)*(.35+3.2*dot(rgb,vec3(.3,.6,.1))),clamp(vTone.z,0.,1.)*.85);
   if(!gl_FrontFacing){n=-n;rgb*=vec3(1.18,1.12,1.35);}
   rgb*=1.-.22*wet;
-  float under=.45+.55*data.w,rough=mix(.40,.62,smoothstep(15.,110.,far));
+  float under=.60+.40*data.w,rough=mix(.40,.62,smoothstep(15.,110.,far));
   gl_FragColor=vec4(leafLight(rgb,data.z*(1.-.6*vTone.z),look.a*(1.+.8*wet),mix(rough,.28,wet*.6),n,view,sunDir,directionalLights[0].color,
     vLight.x*getShadowMask()*under,vLight.y*under,1.-.75*smoothstep(25.,160.,far)),mainView?.56:1.);
 }
@@ -274,7 +280,7 @@ ${farVaryings}
 ${frameAxes}
 #include <shadowmap_pars_vertex>
 uniform vec3 sunDir;
-uniform float nearest,pixels;                 // where pictures begin (0 = by height), pixels per radian
+uniform float nearest,pixels,photoStretch;    // where pictures begin (0 = by height), pixels per radian, width of the sheet by height
 vec4 ray(vec3 x,vec3 v,vec2 cs,float turn,int row,float r0){
   vec3 f,r,u;
   frameAxes(turn,row,f,r,u);
@@ -309,8 +315,9 @@ void main(){
   vView0=ray(x,v,cs,a0,row,radius);vView1=ray(x,v,cs,a1,row,radius);
   vView2=ray(x,v,cs,a0,row+1,radius);vView3=ray(x,v,cs,a1,row+1,radius);
   float R=float(row);
-  vCell0=vec4(cell.x+a0*cell.z,cell.y+R*cell.z,cell.x+a1*cell.z,cell.y+R*cell.z);
-  vCell1=vCell0+vec4(0.,cell.z,0.,cell.z);
+  float tall=cell.z*photoStretch;
+  vCell0=vec4(cell.x+a0*cell.z,cell.y+R*tall,cell.x+a1*cell.z,cell.y+R*tall);
+  vCell1=vCell0+vec4(0.,tall,0.,tall);
   vMix=vec4((1.-af)*(1.-ef),af*(1.-ef),(1.-af)*ef,af*ef);
   // Mip level from the size on screen. Derivatives would break at the parallax steps.
   vSpread=vec3(cell.z,clamp(log2(cell.w*away/(2.*radius*pixels)),0.,3.6),vWorld.y-plant.foot.y);
@@ -335,6 +342,7 @@ ${reachLight}
 ${farVaryings}
 uniform sampler2D kinds,photoColour,photoShape,photoOpen;
 uniform vec3 sunDir;
+uniform float photoStretch;
 ${dither}
 ${plantLight}
 vec3 turned(vec3 v,vec2 cs){return vec3(v.x*cs.x+v.z*cs.y,v.y,v.z*cs.x-v.x*cs.y);}
@@ -342,6 +350,7 @@ void main(){
   float noise=grain(0.);
   if(noise>vShare.x||noise<vShare.y)discard;
   vec4 colour=vec4(0.),shape=vec4(0.),open=vec4(0.);
+  vec2 cell=vSpread.x*vec2(1.,photoStretch);
   for(int k=0;k<4;k++){
     float w=k==0?vMix.x:k==1?vMix.y:k==2?vMix.z:vMix.w;
     if(w<.02)continue;
@@ -349,11 +358,11 @@ void main(){
     vec2 corner=k==0?vCell0.xy:k==1?vCell0.zw:k==2?vCell1.xy:vCell1.zw;
     // One step along the ray to the depth stored in the picture.
     vec2 st=clamp(q.xy*.5+.5,.004,.996);
-    vec4 s=textureLod(photoShape,corner+st*vSpread.x,vSpread.y);
+    vec4 s=textureLod(photoShape,corner+st*cell,vSpread.y);
     float z=s.a>.02?s.z/s.a*2.-1.:0.;
     st=q.xy+q.zw*z;
     if(max(abs(st.x),abs(st.y))>.99)continue;
-    st=corner+(st*.5+.5)*vSpread.x;
+    st=corner+(st*.5+.5)*cell;
     colour+=w*textureLod(photoColour,st,vSpread.y);
     shape+=w*textureLod(photoShape,st,vSpread.y);
     open+=w*textureLod(photoOpen,st,vSpread.y);
@@ -375,7 +384,7 @@ void main(){
   Plant plant=Plant(vStand.w,vStand.xyz);
   vec3 view=normalize(cameraPosition-vWorld);
   vec2 reached=lightAt(light,n,vSpread.z,plant,sunDir);
-  gl_FragColor=vec4(leafLight(rgb,.62*leaf,look.a,.6,n,view,sunDir,directionalLights[0].color,reached.x*getShadowMask()*.88,reached.y*.88,.25),mainView?.56:1.);
+  gl_FragColor=vec4(leafLight(rgb,.62*leaf,look.a,.6,n,view,sunDir,directionalLights[0].color,reached.x*getShadowMask(),reached.y,.25),mainView?.56:1.);
 }
 `;
 
@@ -393,9 +402,9 @@ void main(){
   Plant plant=plantAt(int(draws[drawIndex].x)+gl_InstanceID);
   vec4 crown=texelFetch(kinds,ivec2(3,plant.kind),0);
   float r=crown.x*plant.size*.86,low=crown.y*plant.size,b=max(.2,(plant.height-low)*.5);
-  float rise=clamp(sunDir.y,.05,1.),flat=sqrt(1.-rise*rise);
+  float rise=clamp(sunDir.y,.05,1.),low2=1.-rise*rise;
   vec3 right=normalize(vec3(sunDir.z,0.,-sunDir.x)),up=cross(sunDir,right);
-  float tall=sqrt(b*b*flat*flat+r*r*rise*rise);
+  float tall=sqrt(b*b*low2+r*r*rise*rise);
   vec3 c=plant.foot+vec3(0.,low+b,0.);
   vec3 x=c+right*position.x*r+up*position.y*tall;
   vAt=vec3(position.xy,crown.z);vSeed=plant.tint*61.;
@@ -430,7 +439,7 @@ uniform int drawIndex;
 #else
 #define drawIndex gl_DrawID
 #endif
-in vec3 position;in vec2 uv;in vec4 bent,move,open;
+in vec4 bent,move,open;
 out vec2 vMap;out vec3 vNormal,vWorld;out vec4 vOpen,vTone;out float vDepth;
 ${frameAxes}
 vec3 turned(vec3 v,vec2 cs){return vec3(v.x*cs.x+v.z*cs.y,v.y,v.z*cs.x-v.x*cs.y);}
@@ -468,7 +477,7 @@ void main(){
   rgb=texture(barkColour,at).rgb;shade=.35+.65*texture(barkData,at).z;`:`
   vec4 t=texture(leafColour,vMap);
   if(t.a<.5)discard;
-  shade=.45+.55*texture(leafData,vMap).w;
+  shade=.60+.40*texture(leafData,vMap).w;
   rgb=t.rgb*exp(.55*(vTone.x-.5));
   rgb=mix(rgb,vec3(.30,.175,.085)*(.35+3.2*dot(rgb,vec3(.3,.6,.1))),clamp(vTone.z,0.,1.)*.85);
   if(!gl_FrontFacing){n=-n;rgb*=vec3(1.18,1.12,1.35);}`}
