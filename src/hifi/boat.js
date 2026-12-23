@@ -1,5 +1,32 @@
-// Install one prepared glTF boat into the vessel group. The runtime owner
-// extends this file. Keep the signature: fleet-models.js calls it.
-export function installHifi(id,group,gltf){
-  group.add(gltf.scene.clone(true));
+// Put one prepared boat into the vessel group: exterior and helm from their
+// glTF files, materials by name, levels per pass, a living helm.
+import {Box3,Group} from 'three';
+import {instantiate} from './parts.js';
+import {MaterialKit} from './material-kit.js';
+import {Levels} from './lod.js';
+import {HelmRig} from './helm.js';
+
+// fill(what) adds the parts of the older model that this one does not bring
+// yet and returns {eye, rig, lamps}. fleet-models.js supplies it.
+export function installHifi(id,group,{exterior,helm,station},fill){
+  const kit=new MaterialKit(id),nodes=new Map(),root=new Group();
+  root.name='hifi';group.add(root);
+  if(exterior)root.add(instantiate(exterior,kit.make,nodes));
+  if(helm)root.add(instantiate(helm,kit.make,nodes));
+  const near=nodes.get('near')?.[0]??null,far=nodes.get('far')?.[0]??null;
+  // The tracer and the wind take the closed proxy instead of the visible skin.
+  root.traverse(o=>{if(o.isMesh)o.userData.trace=o.material.visible===false});
+  root.updateMatrixWorld(true);
+  const levels=new Levels(group,new Box3().setFromObject(root));
+  levels.attach(root);
+  const old=exterior&&helm?null:fill?.({helm:!helm,exterior:!exterior,station});
+  const eye=station?.eye??exterior?.extras?.eye??old?.eye??[0,1.5,0];
+  group.crewStation=station??undefined;
+  group.weather=kit.weather;
+  group.helmRig=helm?new HelmRig(id,group,{nodes,near,far,station,eye,lamps:kit.lamps,screens:kit.screens,weather:kit.weather}):old.rig;
+  const running=kit.lamps.filter(l=>/^(port|starboard|white|anchor|nav)/.test(l.signal));
+  group.lightsAtDusk=night=>{
+    old?.lamps?.(night);
+    for(const lamp of running)lamp.material.emissiveIntensity=.08+night*3;
+  };
 }

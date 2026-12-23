@@ -81,9 +81,28 @@ async function assetFiles(dir='assets',prefix=''){
   }
   return found.sort(([a],[b])=>a<b?-1:1);
 }
+// The driver's place of every boat is written beside its Blender script.
+async function stationFiles(root='tools/blender/fleet'){
+  const found=[];
+  for(const e of await fs.readdir(root,{withFileTypes:true}).catch(()=>[])){
+    const file=path.join(root,e.name,'station.json');
+    if(e.isDirectory()&&await fs.stat(file).catch(()=>null))found.push(['fleet/'+e.name+'-station.json',file]);
+  }
+  return found;
+}
+// --assets dirA,dirB lays other checkouts over this one: a builder sees his
+// model in the simulator before it is merged.
+async function allAssets(){
+  const files=new Map([...await stationFiles(),...await assetFiles()]);
+  const at=process.argv.indexOf('--assets'),extra=at<0?[]:process.argv[at+1].split(',');
+  for(const dir of extra){
+    for(const [name,file] of [...await stationFiles(path.join(dir,'../tools/blender/fleet')),...await assetFiles(dir)])files.set(name,file);
+  }
+  return files;
+}
 async function embedAssets(){
   const parts=[];
-  for(const [name,file] of await assetFiles())
+  for(const [name,file] of await allAssets())
     parts.push(`<script type="application/octet-stream" id="asset:${name}">${(await fs.readFile(file)).toString('base64')}</script>`);
   return parts.join('\n');
 }
