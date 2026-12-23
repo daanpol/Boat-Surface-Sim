@@ -150,3 +150,60 @@ vec3 skyColor(vec3 ray) {
   return 8.6*scatter*white+bounce+twilight*afterglow+dark*night;
 }
 `;
+
+// Air between two points of the picture, for every pass that shows something
+// at a distance. Two media: the clean atmosphere of the sky above, with the
+// same coefficients per metre, and the marine boundary layer (sea fog and
+// salt haze) that sits on the water. What a distant ridge loses to the clean
+// air it gains in the colour of the sky behind it, so the last ridge melts
+// into the horizon by itself.
+//
+// airMedium: fog at sea level (1/m), its scale height (m), haze at sea level
+// (1/m), haze setting of the sky. airSun: irradiance of the sun at normal
+// incidence, airFill: mean radiance around a point in the air, airFog: the
+// glow of thick fog from within.
+export const airGLSL=/* glsl */`
+uniform vec4 airMedium;
+uniform vec3 airSun,airFill,airFog;
+// Mean density over a straight path between two heights.
+float airLayer(float h0,float h1,float scale){
+  float a=max(h0,0.)/scale,b=max(h1,0.)/scale,d=b-a;
+  return abs(d)<.001?exp(-.5*(a+b)):(exp(-a)-exp(-b))/d;
+}
+// Metres of sea-level air to space in a direction, over a round earth.
+float airColumn(float up,float scale){
+  return 2.*scale/(up+sqrt(up*up+2.5465*scale/6360000.));
+}
+vec3 cleanDepth(float h0,float h1,float metres){
+  // The chord of a round earth dips below both ends.
+  float dip=metres*metres*1.31e-8;
+  return metres*(vec3(5.802e-6,13.558e-6,33.1e-6)*airLayer(h0+dip,h1+dip,8000.)
+    +4.44e-6*airMedium.w*airLayer(h0+dip,h1+dip,1200.));
+}
+vec3 cleanTotal(float up){
+  return vec3(5.802e-6,13.558e-6,33.1e-6)*airColumn(max(up,0.),8000.)+4.44e-6*airMedium.w*airColumn(max(up,0.),1200.);
+}
+float hazePhase(float mu){
+  return .07957747*(.906*.4671/pow(1.5329-1.46*mu,1.5)+.094*.0975/pow(1.9025-1.90*mu,1.5));
+}
+// Light scattered towards the eye per unit of optical depth.
+vec3 hazeSource(float mu,float lit){return .94*(airFill+airSun*(lit*hazePhase(mu)));}
+vec3 fogSource(float mu,float lit){return airFog*(.45+.55*lit)+airSun*(lit*.32*hazePhase(mu));}
+`;
+
+// The closed form for reflections and translucent layers, without shafts and
+// drifting banks. Needs skyGLSL and the uniform `sun`.
+export const airlightGLSL=/* glsl */`
+vec3 airlight(vec3 colour,vec3 from,vec3 to){
+  vec3 path=to-from;
+  float metres=length(path);
+  vec3 dir=path/max(metres,1.e-4);
+  float mu=clamp(dot(dir,sun),-1.,1.);
+  vec3 clean=exp(-cleanDepth(from.y,to.y,metres));
+  vec3 sky=skyColor(vec3(dir.x,max(dir.y,.0015),dir.z))/(1.-exp(-cleanTotal(dir.y)));
+  float fog=airMedium.x*airLayer(from.y,to.y,airMedium.y),haze=airMedium.z*airLayer(from.y,to.y,370.);
+  float t=exp(-(fog+haze)*metres);
+  vec3 source=(fog*fogSource(mu,1.)+haze*hazeSource(mu,1.))/max(1.e-9,fog+haze);
+  return colour*clean*t+sky*(1.-clean)*mix(t,1.,.5)+source*(1.-t);
+}
+`;

@@ -20,7 +20,10 @@ export const motionGLSL=/* glsl */`
 uniform mat4 worldMotion,boatMotion,clipToBoat;
 uniform vec4 verticalMotion,worldW;
 uniform vec3 boatMin,boatMax;
+uniform bool crewOn;
+uniform sampler2D crewMotion; // uv now minus uv one exposure ago
 bool ridesBoat(vec4 clip,float tag){
+  if(isCrew(tag))return true;
   if(tag<.79)return false;
   if(tag<.995)return true;
   vec4 p=clipToBoat*clip;
@@ -105,6 +108,7 @@ void main(){
   vec4 old=priorClip(clip,tag);
   if(old.w<=.0001)return;
   vec2 uv=old.xy*(.5/old.w)+.5-lastJitter-shift;
+  if(crewOn&&isCrew(tag))uv=uv0-textureLod(crewMotion,at,0.).xy;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return;
   float speed=length((uv-uv0)*vec2(size));
   bool water=isSea(tag);

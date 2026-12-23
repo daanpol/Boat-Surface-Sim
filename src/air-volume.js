@@ -1,6 +1,8 @@
 import * as T from 'three';
 import {sunVisibility} from './sun-mask.js';
 import {depthGLSL} from './scene-depth.js';
+import {skyGLSL,airGLSL} from './atmosphere.js';
+import {sunFieldGLSL,sunFieldUniforms} from './sun-field.js';
 
 // Local sea fog is a second medium beneath the free atmosphere. The
 // artist control is cubic so the low end spans many kilometres of visibility.
@@ -32,12 +34,14 @@ varying vec2 uvAir;
 uniform highp sampler3D vapour;
 uniform sampler2D opaqueDepth;
 uniform mat4 invProject,eyeToWorld;
-uniform vec3 sun,solarBeam;
+uniform vec3 sun,keyDir;
 uniform vec2 windDir;
-uniform float wind,time,day,dusk,night,flash,overcast;
-uniform float mistExt,heightScale,aerosolExt,shaftPower;
+uniform float wind,time,day,dusk,night,flash,overcast,shaftPower;
 uniform int samples;
-`+sunVisibility+/* glsl */`
+${sunVisibility}
+${skyGLSL}
+${airGLSL}
+${sunFieldGLSL}
 float fogField(vec3 point){
   vec3 q=point.xzy;
   q.xy-=windDir*(time*wind*.81);
@@ -53,23 +57,18 @@ void main(){
   vec4 p=invProject*vec4(uvAir*2.-1.,clipDepth(z),1.);
   vec3 view=normalize(mat3(eyeToWorld)*p.xyz);
   vec3 eye=eyeToWorld[3].xyz;
-  // Stop at the visible water/hull. Sky rays leave the boundary layer
-  // after several scale heights. Limit the march in optically thick fog.
-  float limit=min(12000.,length(p.xyz)/max(p.w,1e-7));
-  if(view.y>.0)limit=min(limit,max(1000.,heightScale*6.)/view.y);
-  if(eye.y<heightScale&&view.y<.03)limit=min(limit,14./max(.0001,mistExt));
+  bool open=nearness(z)<=0.;
+  // Stop at the visible surface. A sky ray leaves the boundary layer after
+  // several scale heights. The clean air above it is part of the sky itself.
+  float limit=open?min(60000.,2200./max(.02,view.y)):min(170000.,length(p.xyz)/max(p.w,1e-9));
+  float thick=airMedium.x*exp(-max(0.,eye.y)/airMedium.y);
+  if(view.y<.03)limit=min(limit,max(14./max(1.e-5,thick),200.)+(open?0.:step(thick,.001)*limit));
   float mu=clamp(dot(view,sun),-1.,1.);
-  const float g=.76;
-  float hg=.07957747*(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
   float lowSun=smoothstep(.0,.053,sun.y);
-  vec3 ambient=mix(vec3(.012,.023,.049),vec3(.44,.61,.83),day);
-  ambient=mix(ambient,vec3(.29,.215,.222),dusk*.68);
-  ambient*=1.-.48*overcast;
-  ambient+=flash*vec3(.62,.74,1.);
-  vec3 diffuse=ambient+vec3(.19,.16,.12)*day;
-  vec3 direct=solarBeam*lowSun*(1.-overcast);
   float shaft=cloudShadow?shaftPower:0.;
+  vec3 skyAhead=open?vec3(0.):skyColor(vec3(view.x,max(view.y,.0015),view.z))/(1.-exp(-cleanTotal(view.y)));
   float T=1.;
+  vec3 clean=vec3(1.);
   float litPath=0.,fullPath=0.;
   vec3 inscatter=vec3(0.);
   // Keep the jitter fixed to avoid temporal shimmer and make a paused
@@ -77,51 +76,56 @@ void main(){
   float offset=.39+.22*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
   float stepSize=1./float(samples);
   for(int j=0;j<32;j++){
-    if(j>=samples||T<.003)break;
+    if(j>=samples||T*clean.g<.003)break;
     float a=float(j)*stepSize,b=a+stepSize;
     float ds=limit*(b*b-a*a);
-    vec3 loc=view*(limit*a*a+ds*offset);
-    float h=max(0.,eye.y+loc.y);
-    float low=exp(-h/heightScale);
-    float fog=mistExt*low;
+    float along=limit*a*a+ds*offset;
+    vec3 loc=view*along;
+    float h=max(0.,eye.y+loc.y+along*along*6.7e-8);
+    float low=exp(-h/airMedium.y);
+    float fog=airMedium.x*low;
     if(fog*ds>.00003)fog*=fogField(eye+loc);
-    float haze=aerosolExt*exp(-h/370.);
+    float haze=airMedium.z*exp(-h/370.);
     float sigma=max(1e-9,fog+haze);
     float trans=exp(-sigma*ds);
-    // Single scattering with direct and diffuse sources. Sample cloud
-    // transmission at the sunward end of the light path for each slice.
-    float lit=1.;
+    // Sample the cloud transmission and the shadow of the ridges at the
+    // sunward end of the light path for each slice.
+    float ridge=ridgeOpen(eye+loc),lit=ridge;
     if(shaft>.0){
-      lit=incidentSun(loc,eye.y);
+      float gate=incidentSun(loc,eye.y);
       // The clear-sky table assumes an unobstructed sun. Integrate the
       // fraction of that light which reaches the boundary layer along
       // this particular ray. Use the same cloud holes as the wave faces.
       float pathWeight=T*ds*exp(-h/670.)*(1.-smoothstep(455.,550.,h));
-      litPath+=pathWeight*lit;
+      litPath+=pathWeight*gate;
       fullPath+=pathWeight;
+      lit*=max(.03,1.+min(1.,shaft)*(gate-1.));
     }
-    float toSun=exp(-mistExt*heightScale*low/max(.032,sun.y));
-    vec3 light=direct*toSun;
-    float illumination=max(.03,1.+shaft*(1.9*lit-.89));
-    vec3 scatterFog=diffuse*.81+light*(.24+.74*hg)*illumination;
-    vec3 scatterAir=ambient*.76+light*(.095+1.75*hg)*illumination;
-    vec3 source=mix(scatterAir,scatterFog,fog/sigma);
-    inscatter+=T*(1.-trans)*source;
+    // Sunlight itself crosses the fog bank on its way down.
+    lit*=lowSun*exp(-airMedium.x*airMedium.y*low/max(.032,sun.y));
+    vec3 source=(fog*fogSource(mu,lit)+haze*hazeSource(mu,lit))/sigma;
+    inscatter+=clean*(T*(1.-trans))*source;
+    if(!open){
+      vec3 thin=exp(-ds*(vec3(5.802e-6,13.558e-6,33.1e-6)*exp(-h/8000.)+4.44e-6*airMedium.w*exp(-h/1200.)));
+      // In the shade of a ridge the air keeps only the light of the sky.
+      inscatter+=clean*(1.-thin)*T*skyAhead*(.42+.58*ridge);
+      clean*=thin;
+    }
     T*=trans;
   }
   if(fullPath>1.){
     float visibility=litPath/fullPath;
     float reach=(1.-exp(-fullPath*.00085))*smoothstep(20.,165.,fullPath);
     float amount=shaft*reach*lowSun*(1.-overcast)*smoothstep(.41,.97,mu)
-      *smoothstep(.000006,.00003,aerosolExt+mistExt);
+      *smoothstep(.000006,.00003,airMedium.x+airMedium.z);
     // The sky already includes direct forward scattering. Add only
     // the contrast caused by a partially obscured sun. A clear path
     // must not brighten the entire frame as a cloud drifts away.
     float shade=min(.64,amount*.41*(1.-visibility));
     T*=1.-shade;
     inscatter*=1.-.77*shade;
-    float shaftContrast=visibility*(1.-visibility);
-    inscatter+=direct*(.21*hg+.12)*shaftContrast*amount;
+    float contrast=visibility*(1.-visibility);
+    inscatter+=airSun*(.036*hazePhase(mu)+.020)*contrast*amount;
   }
   gl_FragColor=vec4(inscatter,T);
 }
@@ -130,14 +134,19 @@ void main(){
 // Respect depth discontinuities at the silhouette. Filter colour and
 // optical transmission together. A sub-pixel mast can have no matching
 // neighbour, so correct that case by the actual ray length at full resolution.
+// The clean air takes each colour by its own amount, which the small buffer
+// cannot hold: that factor is computed here.
 export const airResolve=/* glsl */`
 uniform bool airEnabled;
 uniform sampler2D airVolume;
 uniform vec2 airSize;
 uniform float nearOverRange;
+uniform mat4 invProject,eyeToWorld;
+${airGLSL}
 vec3 aerial(vec3 scene){
   if(!airEnabled)return scene;
-  float dz=nearness(texture2D(sceneDepth,tex).r)+nearOverRange;
+  float stored=texture2D(sceneDepth,tex).r;
+  float dz=nearness(stored)+nearOverRange;
   vec2 q=tex*airSize-.5,origin=floor(q),f=fract(q);
   vec4 result=vec4(0.);
   float weights=0.;
@@ -158,7 +167,13 @@ vec3 aerial(vec3 scene){
     result+=weight*air;
     weights+=weight;
   }
-  return (scene*result.a+result.rgb)/weights;
+  result/=weights;
+  if(nearness(stored)>0.){
+    vec4 p=invProject*vec4(tex*2.-1.,clipDepth(stored),1.);
+    vec3 ray=mat3(eyeToWorld)*(p.xyz/p.w);
+    scene*=exp(-cleanDepth(eyeToWorld[3].y,eyeToWorld[3].y+ray.y,length(ray)));
+  }
+  return scene*result.a+result.rgb;
 }
 `;
 
@@ -169,9 +184,13 @@ export class AirVolume{
     this.target.texture.name='Integrated airlight and transmittance';
     this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
     const U=value=>({value});
-    const u=this.uniforms={vapour:U(turbulence()),invProject:U(null),eyeToWorld:U(null),
-      opaqueDepth:U(null),mistExt:U(0),heightScale:U(55),aerosolExt:U(0),shaftPower:U(1),samples:U(20)};
-    for(const k of ['solarBeam','sun','flash','overcast','wind','windDir','time','day','dusk','night','cloudShadow','sunMask'])u[k]=shared[k];
+    // Shared with the final resolve, the water and anything translucent.
+    this.medium={airMedium:U(new T.Vector4(0,55,0,1)),airSun:U(new T.Vector3()),airFill:U(new T.Vector3()),airFog:U(new T.Vector3())};
+    const u=this.uniforms={...this.medium,...sunFieldUniforms,vapour:U(turbulence()),invProject:U(null),eyeToWorld:U(null),
+      opaqueDepth:U(null),shaftPower:U(1),samples:U(20),
+      // Read by the spray passes, which know the older names.
+      mistExt:U(0),heightScale:U(55),aerosolExt:U(0)};
+    for(const k of ['solarBeam','skyRadiance','sun','keyDir','flash','overcast','wind','windDir','time','day','dusk','night','cloudShadow','sunMask'])u[k]=shared[k];
     this.mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
       name:'Sea fog and crepuscular rays',uniforms:u,fragmentShader:fragment,
       vertexShader:`varying vec2 uvAir;
@@ -180,17 +199,28 @@ export class AirVolume{
     }));
     this.mesh.frustumCulled=false;
   }
+  // light: the balance of daylight.js. Runs before the scene, because the sea
+  // reads the same medium in its reflections.
+  prepare(sea,light){
+    const u=this.uniforms,s=sea.conditions,{airMedium,airSun,airFill,airFog}=this.medium;
+    u.aerosolExt.value=.000003+(s.haze??1)*(.000012+.0000012*sea.uniforms.wind.value);
+    u.mistExt.value=fogExtinction(s.fog??.12)+.000024*(s.rain??0);
+    u.heightScale.value=s.fogHeight??55;
+    u.shaftPower.value=s.rays??1;
+    airMedium.value.set(u.mistExt.value,u.heightScale.value,u.aerosolExt.value,s.haze??1);
+    const {sun,sky,body}=light,high=Math.max(0,sea.uniforms.sun.value.y);
+    airSun.value.copy(sun);
+    // Half the sphere sees the sky, the other half the sea.
+    airFill.value.copy(sky).multiplyScalar(.159).addScaledVector(body,.5).addScaledVector(sun,.012*high);
+    airFog.value.copy(sun).multiplyScalar(.42*high).add(sky).multiplyScalar(.27);
+  }
   render(renderer,camera,depth,size,sea){
-    const u=this.uniforms,s=sea.conditions;
+    const u=this.uniforms;
     const hardware=sea.hardware,scale=Math.min(hardware?.5:.333,Math.sqrt((hardware?240000:64000)/(size.x*size.y)));
     this.target.setSize(Math.max(1,Math.ceil(size.x*scale)),Math.max(1,Math.ceil(size.y*scale)));
     u.invProject.value=camera.projectionMatrixInverse;
     u.eyeToWorld.value=camera.matrixWorld;
     u.opaqueDepth.value=depth;
-    u.aerosolExt.value=.000003+(s.haze??1)*(.000012+.0000012*sea.uniforms.wind.value);
-    u.mistExt.value=fogExtinction(s.fog??.12)+.000024*(s.rain??0);
-    u.heightScale.value=s.fogHeight??55;
-    u.shaftPower.value=s.rays??1;
     u.samples.value=hardware?32:22;
     const old=renderer.getRenderTarget();
     try{

@@ -1,209 +1,21 @@
 import * as T from 'three';
-import {filmShader,Film} from './film.js';
+import {Film} from './film.js';
 import {TemporalAA} from './temporal-aa.js';
 import {SpatialAA} from './spatial-aa.js';
 import {RayShadows} from './ray-shadows.js';
 import {prepareReflections} from './ray-reflections.js';
 import {FidelityFX} from './fidelity.js';
 import {renderScale,multisampleCounts} from './graphics.js';
-import {AirVolume,airResolve} from './air-volume.js';
-
-// Colour precision is the number of bits PER component. Blended particles
-// and glass require EXT_float_blend in addition to colour renderability.
-// Some WebGL 2 drivers expose float render targets without float filtering.
-export function candidateFormats(gl){
-  const fp=gl.getExtension('EXT_color_buffer_float');
-  const half=fp||gl.getExtension('EXT_color_buffer_half_float');
-  const choices=[];
-  if(fp&&gl.getExtension('EXT_float_blend')){
-    const filter=gl.getExtension('OES_texture_float_linear')?T.LinearFilter:T.NearestFilter;
-    choices.push({type:T.FloatType,filter,label:'RGBA32F · 32-bit float per channel'});
-  }
-  if(half)choices.push({type:T.HalfFloatType,filter:T.LinearFilter,label:'RGBA16F · 16-bit float fallback'});
-  choices.push({type:T.UnsignedByteType,filter:T.LinearFilter,label:'RGBA8 · 8-bit per channel fallback'});
-  return choices;
-}
-
-export function colourTarget(w,h,format,withDepth=false){
-  const {type,filter}=format;
-  const target=new T.WebGLRenderTarget(w,h,{
-    type,format:T.RGBAFormat,colorSpace:T.LinearSRGBColorSpace,
-    minFilter:filter,magFilter:filter,generateMipmaps:false,
-    depthTexture:withDepth?new T.DepthTexture(w,h,T.FloatType):null
-  });
-  return target;
-}
-
-// Validate the real colour + depth configuration before using it. A failure
-// here leaves a lower precision path available instead of a black screen.
-export function chooseFormat(renderer){
-  const gl=renderer.getContext(),prior=renderer.getRenderTarget();
-  for(const f of candidateFormats(gl)){
-    const probe=colourTarget(4,4,f,true);
-    try{
-      renderer.setRenderTarget(probe);
-      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE)return f;
-    }finally{
-      renderer.setRenderTarget(prior);
-      probe.dispose();
-    }
-  }
-  throw Error('A WebGL 2 colour and depth buffer is required.');
-}
-
-const vertex=/* glsl */`
-varying vec2 tex;
-void main(){
-  tex=position.xy*.5+.5;
-  gl_Position=vec4(position.xy,0.,1.);
-}`;
-const fragment=/* glsl */`
-varying vec2 tex;
-uniform sampler2D linearFrame,sceneDepth,sprayVolume,sprayDrops;
-uniform bool sprayEnabled,dropsEnabled;
-uniform vec2 spraySize;
-uniform mat4 worldMotion,boatMotion;
-uniform vec4 verticalMotion,worldW;
-uniform vec2 pixels;
-uniform float shutterScale,waterSharpness;
-uniform bool inspectView,edgeFilter,encodedPass;
-uniform vec2 jitterDelta;
-uniform int displayCurve;
-${airResolve}
-// Three supplies ACES Filmic, AgX and Khronos PBR Neutral.
-// Keep the exposure uniform separate from the renderer's material lighting.
-#define toneMappingExposure photoScale
-#include <tonemapping_pars_fragment>
-#undef toneMappingExposure
-${filmShader}
-vec3 displayColour(vec3 linearRGB){
-  vec3 c=max(linearRGB,vec3(0.));
-  if(inspectView)return c;
-  if(displayCurve==3)return ACESFilmicToneMapping(c);
-  if(displayCurve==1)return AgXToneMapping(c);
-  if(displayCurve==2)return NeutralToneMapping(c);
-  return c*photoScale;
-}
-
-// A short edge-aware filter for silhouettes on devices without multisampled
-// RGBA32F. Reuse these samples for water detail away from silhouettes.
-float marineLuma(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
-vec3 antialias(vec4 c,vec2 stepUV){
-  vec4 a=texture2D(linearFrame,tex+vec2(stepUV.x,0.));
-  vec4 b=texture2D(linearFrame,tex-vec2(stepUV.x,0.));
-  vec4 d=texture2D(linearFrame,tex+vec2(0.,stepUV.y));
-  vec4 e=texture2D(linearFrame,tex-vec2(0.,stepUV.y));
-  if(!inspectView&&max(c.a,max(max(a.a,b.a),max(d.a,e.a)))<.60){
-    if(waterSharpness==0. || min(c.a,min(min(a.a,b.a),min(d.a,e.a)))<.015)return c.rgb;
-    // Limit local contrast recovery in linear light. Fade it out around
-    // extreme sun glints so a single bright pixel cannot leave a dark ring.
-    vec3 avg=.25*(a.rgb+b.rgb+d.rgb+e.rgb);
-    vec3 lo=min(c.rgb,min(min(a.rgb,b.rgb),min(d.rgb,e.rgb)));
-    vec3 hi=max(c.rgb,max(max(a.rgb,b.rgb),max(d.rgb,e.rgb)));
-    float contrast=marineLuma(hi-lo)/(.01+marineLuma(hi+lo));
-    float gain=waterSharpness*(1.-smoothstep(.35,.8,contrast));
-    vec3 limit=.12*(hi-lo);
-    return max(vec3(0.),c.rgb+clamp(gain*(c.rgb-avg),-limit,limit));
-  }
-  if(!edgeFilter)return c.rgb;
-  vec2 gradient=vec2(marineLuma(a.rgb-b.rgb),marineLuma(d.rgb-e.rgb));
-  float contrast=length(gradient);
-  if(contrast<.033)return c.rgb;
-  vec2 along=vec2(-gradient.y,gradient.x)/contrast;
-  vec2 offset=along*stepUV*.87;
-  vec3 aa=.5*(texture2D(linearFrame,tex+offset).rgb+texture2D(linearFrame,tex-offset).rgb);
-  vec3 avg=.25*(a.rgb+b.rgb+d.rgb+e.rgb);
-  return mix(c.rgb,mix(aa,avg,.25),.57*smoothstep(.03,.20,contrast));
-}
-void main(){
-  vec4 centre=texture2D(linearFrame,tex);
-  vec2 stepUV=1./pixels;
-  vec3 base=antialias(centre,stepUV);
-  vec3 colour=base;
-  if(shutterScale>0.){
-    float z=texture2D(sceneDepth,tex).r;
-    vec4 clip=vec4(tex*2.-1.,z*2.-1.,1.);
-    // The alpha channel is only an internal tag. The opaque hull and
-    // hardware use 1, the sea encodes vertical motion around .25, sky 0.
-    float hull=smoothstep(.52,.96,centre.a);
-    vec4 prior=mix(worldMotion*clip,boatMotion*clip,hull);
-    if(centre.a>.015 && centre.a<.49 && z<1.){
-      // A shutter integrates vertical water motion in addition to the camera.
-      prior+=verticalMotion*((centre.a-.25)*25.*dot(worldW,clip));
-    }
-    vec2 delta=prior.w>.001?(.5*(prior.xy/prior.w-clip.xy)-jitterDelta)*shutterScale:vec2(0.);
-    float span=length(delta*pixels);
-    float maxTrail=min(42.,.038*pixels.y);
-    if(span>.48){
-      delta*=min(1.,maxTrail/span);
-      int taps=int(clamp(ceil(min(span,maxTrail)*.56),2.,9.));
-      vec3 sum=base;
-      float weight=1.;
-      // Integrate a symmetric shutter in linear light. Reject samples
-      // belonging to another surface or separated by a depth discontinuity.
-      float scale=max(2e-6,1.-z);
-      for(int i=1;i<=9;i++){
-        if(i>taps)break;
-        float q=float(i)/float(taps);
-        float falloff=1.-.42*q*q;
-        for(int j=0;j<2;j++){
-          vec2 uv=tex+delta*((float(j)-.5)*q);
-          if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))continue;
-          vec4 tap=texture2D(linearFrame,uv);
-          float depth=texture2D(sceneDepth,uv).r;
-          float surface=1.-abs(hull-smoothstep(.52,.96,tap.a));
-          float gate=1.-smoothstep(.055,.34,abs(depth-z)/scale);
-          float w=falloff*surface*gate;
-          sum+=w*tap.rgb;weight+=w;
-        }
-      }
-      colour=mix(base,sum/weight,smoothstep(.48,1.58,span));
-    }
-  }
-  // Atmosphere stops at the opaque surface, often kilometres behind a
-  // splash. Composite foreground droplets and mist at their own distances.
-  colour=aerial(colour);
-  vec4 drops=vec4(0.);
-  if(dropsEnabled){
-    drops=texture2D(sprayDrops,tex);
-    colour=drops.rgb+(1.-drops.a)*colour;
-  }
-  if(sprayEnabled){
-    // Depth-guided upsampling keeps a background plume off foreground
-    // hull silhouettes. RGBA contains linear premultiplied light and opacity.
-    float eyeZ=1.-texture2D(sceneDepth,tex).r+nearOverRange;
-    vec2 grid=tex*spraySize-.5,cell=floor(grid),f=fract(grid);
-    vec4 mist=vec4(0.);
-    float total=0.;
-    for(int i=0;i<4;i++){
-      vec2 side=vec2(float(i%2),float(i/2));
-      vec2 uv=(cell+side+.5)/spraySize;
-      float z=1.-texture2D(sceneDepth,uv).r+nearOverRange;
-      vec2 w=mix(1.-f,f,side);
-      float delta=8.*abs(z-eyeZ)/max(z,eyeZ);
-      float weight=(w.x*w.y+.00001)/(1.+delta*delta*delta*delta);
-      total+=weight;mist+=texture2D(sprayVolume,uv)*weight;
-    }
-    mist/=max(total,.024);
-    colour=mist.rgb+(1.-mist.a)*colour;
-    // The plume and liquid overlap. Approximate a fraction of the beads
-    // on the near face by mixing the two premultiplied compositing orders.
-    // Opaque water and hull depth were already tested in both passes.
-    colour+=.32*(mist.a*drops.rgb-drops.a*mist.rgb);
-  }
-  // Integrate light before compressing highlights. The following chunk is
-  // the single conversion from linear display RGB to the output transfer.
-  vec3 display;
-  if(stock>0){
-    display=developFilm(displayColour(exposeFilm(colour)));
-    if(filmControls.x<1.)display=mix(displayColour(colour),display,filmControls.x);
-  }else display=displayColour(colour);
-  gl_FragColor=vec4(display,1.);
-  if(encodedPass)gl_FragColor=sRGBTransferOETF(gl_FragColor);
-  else {
-    #include <colorspace_fragment>
-  }
-}`;
+import {AirVolume} from './air-volume.js';
+import {mainView} from './surface-tag.js';
+import {Daylight} from './daylight.js';
+import {SunShadows} from './sun-shadow.js';
+import {SunField,sunFieldUniforms} from './sun-field.js';
+import {SolidLight} from './solid-light.js';
+import {Lens} from './lens.js';
+import {resolvePass,developPass,presentPass} from './picture.js';
+import {colourTarget,copyTarget,chooseFormat} from './targets.js';
+export {candidateFormats,colourTarget,chooseFormat} from './targets.js';
 
 // Build two transforms from this frame's homogeneous clip space to the
 // preceding exposure. Combining matrices on the CPU avoids subtracting
@@ -213,17 +25,30 @@ export class Exposure {
     this.priorVP=new T.Matrix4();this.priorHull=new T.Matrix4();
     this.world=new T.Matrix4();this.boat=new T.Matrix4();this.vertical=new T.Vector4();this.worldW=new T.Vector4();
     this.clipToWorld=new T.Matrix4();this.pose=new T.Matrix4();
+    this.min=new T.Vector3(-1e4,-1e4,-1e4);this.max=new T.Vector3(1e4,1e4,1e4);
+    // View-projections without the subpixel shift, for passes that draw their
+    // own motion.
+    this.cleanVP=new T.Matrix4();this.priorCleanVP=new T.Matrix4();this.hull=new T.Matrix4();
     this.lastRotation=new T.Quaternion();
+    const U=value=>({value});
+    // The inputs of motionGLSL. pose is this frame's clip space to the boat.
+    this.uniforms={worldMotion:U(this.world),boatMotion:U(this.boat),clipToBoat:U(this.pose),
+      verticalMotion:U(this.vertical),worldW:U(this.worldW),boatMin:U(this.min),boatMax:U(this.max),
+      crewOn:U(false),crewMotion:U(null)};
     this.reset();
   }
   reset(){this.valid=false;this.ready=false;this.shot=null;this.scale=0}
+  // Untagged parts outside these bounds stand still in the world.
+  bound(box,pad=.6){this.min.copy(box.min).addScalar(-pad);this.max.copy(box.max).addScalar(pad)}
   continuous(camera,{time,delta,mode,shot,cover,submerged,paused,inspect}){
     const step=time-this.time;
     return this.ready && !paused && !inspect && this.mode===mode && this.cover===cover &&
       this.submerged===submerged && this.shot===shot && step>=0 && step<.26 && delta>0 && delta<.25 &&
       Math.abs(camera.quaternion.dot(this.lastRotation))>.95;
   }
-  measure(camera,hull,state){
+  measure(camera,hull,state,projection=camera.projectionMatrix){
+    this.priorCleanVP.copy(this.cleanVP);this.priorHull.copy(this.hull);
+    this.cleanVP.multiplyMatrices(projection,camera.matrixWorldInverse);this.hull.copy(hull);
     const {time,delta,mode,shot,cover,submerged,paused,inspect,blur}=state;
     const valid=this.continuous(camera,state),step=time-this.time;
     this.scale=0;
@@ -240,7 +65,6 @@ export class Exposure {
       this.scale=Math.min(2.,T.MathUtils.clamp(blur,0,2)*.01/delta);
     }
     this.priorVP.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    this.priorHull.copy(hull);
     this.lastRotation.copy(camera.quaternion);
     this.time=time;this.mode=mode;this.shot=shot;this.cover=cover;this.submerged=submerged;
     this.ready=!paused&&!inspect;
@@ -248,47 +72,94 @@ export class Exposure {
   }
 }
 
+const curves={off:0,agx:1,neutral:2};
+const spot=new T.Vector3();
 export class Cinema {
   constructor(renderer){
     this.format=chooseFormat(renderer);
     this.formatLabel=this.format.label;
     const gl=renderer.getContext();
-    this.samples=multisampleCounts(gl,this.format.type===T.FloatType?gl.RGBA32F:
-      this.format.type===T.HalfFloatType?gl.RGBA16F:gl.RGBA8);
+    this.samples=multisampleCounts(gl,this.format.type===T.HalfFloatType?gl.RGBA16F:gl.RGBA8);
     this.output=new T.Vector2();
     this.spatial=new SpatialAA();
     this.taa=new TemporalAA();
     this.rayShadows=new RayShadows();
+    this.solid=new SolidLight(this.rayShadows);
     this.fidelity=new FidelityFX();
+    this.lens=new Lens();
     this.target=colourTarget(1,1,this.format,true);
     this.target.texture.name='Linear scene';
+    // The scene without water, for refraction and for occlusion.
+    this.opaque=colourTarget(1,1,this.format,true);
+    this.opaque.texture.name='Opaque scene';
+    // The finished picture in linear light.
+    this.picture=colourTarget(1,1,this.format);
+    this.picture.depthBuffer=false;
+    this.picture.texture.name='Linear picture';
+    this.clearColour=new T.Color();
     this.size=new T.Vector2();
     const m=this.motion=new Exposure();
     const U=value=>({value});
     this.film=new Film();
-    this.uniforms={...this.film.uniforms,linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
-      worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
+    const inspectView=U(false),surface=U(this.target.texture);
+    this.uniforms={...m.uniforms,linearFrame:U(this.target.texture),surface,sceneDepth:U(this.target.depthTexture),
       dropsEnabled:U(false),sprayDrops:U(null),
       sprayEnabled:U(false),sprayVolume:U(null),spraySize:U(new T.Vector2()),
       airEnabled:U(false),airVolume:U(null),airSize:U(new T.Vector2()),nearOverRange:U(0),
-      edgeFilter:U(true),encodedPass:U(false),jitterDelta:U(new T.Vector2()),
-      pixels:U(this.size),shutterScale:U(0),waterSharpness:U(0),inspectView:U(false),displayCurve:U(3),photoScale:U(1)};
+      invProject:U(new T.Matrix4()),eyeToWorld:U(new T.Matrix4()),
+      edgeFilter:U(true),jitterDelta:U(new T.Vector2()),pixels:U(this.size),shutterScale:U(0),inspectView};
+    this.finish={...this.film.uniforms,picture:U(this.picture.texture),surface,glare:U(null),exposureMap:U(null),
+      sunSpot:U(new T.Vector3()),sunTint:U(new T.Vector3()),glareShare:U(.035),sharpen:U(0),aspect:U(1),
+      inspectView,encodedPass:U(false),lensOn:U(true),displayCurve:U(3)};
     const tri=new T.BufferGeometry();
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
-    this.screen=new T.Mesh(tri,new T.ShaderMaterial({name:'Linear shutter resolve',
-      vertexShader:vertex,fragmentShader:fragment,uniforms:this.uniforms,
-      depthTest:false,depthWrite:false,toneMapped:false,blending:T.NoBlending}));
-    this.screen.frustumCulled=false;
+    const mesh=material=>Object.assign(new T.Mesh(tri,material),{frustumCulled:false});
+    this.compose=mesh(resolvePass(this.uniforms));
+    this.screen=mesh(developPass(this.finish));
+    this.copy=mesh(presentPass({imageMap:U(null)}));
     this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
-    this.copy=new T.Mesh(tri,new T.ShaderMaterial({name:'Present sRGB',vertexShader:vertex,
-      fragmentShader:'varying vec2 tex;uniform sampler2D imageMap;void main(){gl_FragColor=vec4(texture2D(imageMap,tex).rgb,1.);}',
-      uniforms:{imageMap:U(null)},depthTest:false,depthWrite:false,toneMapped:false,blending:T.NoBlending}));
-    this.copy.frustumCulled=false;
+    this.frame=-1;
   }
-  reset(){this.motion.reset();this.taa.reset()}
+  reset(){this.motion.reset();this.taa.reset();this.lens.reset()}
   supported(mode){return !mode.startsWith('msaa')||this.samples.includes(+mode.slice(4))}
+
+  // Take over the light of a sea and the moment before its surface draws. The
+  // sea draws after everything solid: copy what is already there, so the
+  // refracted hull costs no second pass over the scene.
+  attach(sea,renderer){
+    if(this.sea===sea)return;
+    this.daylight?.dispose();this.shadows?.dispose();this.air?.dispose();this.field?.dispose();
+    this.sea=sea;sea.sceneCopy=true;
+    this.daylight=new Daylight(sea,renderer);
+    this.air=new AirVolume(this.format,sea.uniforms);
+    this.field=new SunField(sea);
+    // The sea hazes its reflections with the same air.
+    for(const u of [sea.uniforms,sea.water.material.uniforms])Object.assign(u,this.air.medium,sunFieldUniforms);
+    Object.assign(this.uniforms,this.air.medium);
+    this.shadows=new SunShadows(sea.scene,sea.light,renderer);
+    sea.reflectionCam?.layers.enable(1);
+    sea.water.renderOrder=5;
+    sea.water.onBeforeRender=(renderer,scene,camera)=>{
+      if(mainView.value)this.solidsDone(renderer,camera);
+    };
+  }
+  solidsDone(renderer,camera){
+    const {sea}=this,u=sea.uniforms,scene=renderer.getRenderTarget();
+    if(sea.conditions.xray||!scene)return;
+    copyTarget(renderer,scene,this.opaque);
+    renderer.setRenderTarget(scene);
+    u.underMap.value=this.opaque.texture;
+    u.underDepth.value=this.opaque.depthTexture;
+    u.cameraRange.value.set(camera.near,camera.far);
+    u.underOn.value=true;
+    this.solid.render(renderer,camera,this.opaque,scene,this.solidState);
+  }
+
   begin(renderer,camera,state,sea){
-    if(sea)prepareReflections(sea,state.hullRoot,this.rayShadows);
+    if(sea){
+      this.attach(sea,renderer);
+      prepareReflections(sea,state.hullRoot,this.rayShadows);
+    }
     renderer.getDrawingBufferSize(this.output);
     const requested=state.antiAliasing??'edge';
     const mode=this.supported(requested)?requested:'fxaa';
@@ -297,22 +168,29 @@ export class Cinema {
     const w=Math.max(1,Math.round(this.output.x*scale)),h=Math.max(1,Math.round(this.output.y*scale));
     const key=[mode,scale,state.rayShadows,sea?.conditions.waterReflections,state.inspect,w,h].join('/');
     if(this.lastKey!==key){
+      const exposed=this.lens.cut;
       this.reset();
+      // Another size or filter is no reason to meter again.
+      if(this.lastKey)this.lens.cut=exposed;
       if(this.mode==='taa'&&mode!=='taa')this.taa.dispose();
       if(mode!=='fxaa'&&mode!=='smaa')this.spatial.dispose();
       if(this.scaled&&scale===1)this.fidelity.dispose();
       if(this.target.samples!==n){
         this.target.dispose();
         this.target=colourTarget(w,h,this.format,true);
+        this.target.texture.name='Linear scene';
         this.target.samples=n;
       }else this.target.setSize(w,h);
+      this.picture.setSize(w,h);
       this.lastKey=key;
     }
     this.size.set(w,h);this.mode=mode;this.scaled=scale<1;
+    // The driver's own head and helmet hang on layer 1.
+    if(state.mode===3)camera.layers.disable(1);else camera.layers.enable(1);
     this.temporal=mode==='taa'&&!state.paused&&!state.inspect;
     this.taa.begin(camera,w,h,this.temporal);
   }
-  end(camera){this.taa.end(camera)}
+  end(camera){this.taa.end(camera);this.field?.off()}
 
   // WebGL may discard the default framebuffer after presentation. Repeat
   // only the final full-screen pass from its retained textures, on demand.
@@ -320,30 +198,71 @@ export class Cinema {
   capture(renderer,canvas){
     if(!this.lastKey||renderer.getContext().isContextLost())throw Error('No frame');
     const scene=renderer.domElement;
-    renderer.render(this.uniforms.encodedPass.value?this.copy:this.screen,this.camera);
+    renderer.render(this.finish.encodedPass.value?this.copy:this.screen,this.camera);
     canvas.width=scene.width;canvas.height=scene.height;
     canvas.getContext('2d',{alpha:false}).drawImage(scene,0,0);
   }
+
+  // Trees, bridges and houses of the current place, looked up now and then.
+  _castsCoast(group){
+    if(this.frame%90)return this.coastCasts;
+    const find=o=>o.visible&&((o.isMesh&&o.castShadow)||o.children.some(find));
+    return this.coastCasts=this.sea.scene.children.some(o=>o!==group&&!o.isLight&&find(o));
+  }
+  // Everything that must be known before the first lit draw.
+  _light(renderer,camera,group,state,submerged){
+    const {sea}=this,direction=sea.uniforms.keyDir.value,rig=state.hullRoot?.helmRig,env=state.filmSettings??{};
+    this.daylight.render(renderer,state.paused);
+    this.air.prepare(sea,this.daylight);
+    this.field.render(renderer,camera,group.position,{cut:!this.motion.ready,paused:state.paused});
+    this.shadows.fit({boat:group,root:state.hullRoot,direction,camera,frame:this.frame,
+      helm:(rig?.near??state.mode===3)&&Array.isArray(rig?.eye)?rig.eye:null});
+    this.shadows.fitCoast(camera,direction,this._castsCoast(group));
+    this.motion.bound(this.shadows.bounds);
+    const rays=this.rayShadows.prepare(sea,camera,state.hullRoot,state.inspect||submerged?'off':(state.rayShadows??'off'));
+    this.solidState={ambient:state.inspect?0:(env.ao??1),rays,turn:this.temporal?this.frame%64:0,planes:this.rayShadows.uniforms.planes.value};
+  }
+  // The sun in the picture, for the flare.
+  _sunSpot(camera,sea){
+    const s=this.finish.sunSpot.value,sun=sea.uniforms.sun.value;
+    spot.copy(sun).transformDirection(camera.matrixWorldInverse);
+    s.z=0;
+    if(spot.z>-.02||sun.y<-.02)return;
+    const p=camera.projectionMatrix.elements;
+    s.x=.5+.5*((p[0]*spot.x+p[8]*spot.z)/-spot.z);s.y=.5+.5*((p[5]*spot.y+p[9]*spot.z)/-spot.z);
+    s.z=Math.abs(s.x-.5)<.56&&Math.abs(s.y-.5)<.56?1:0;
+    const beam=sea.uniforms.solarBeam.value;
+    this.finish.sunTint.value.copy(beam).multiplyScalar(1/Math.max(.05,beam.y));
+  }
   render(renderer,sea,camera,group,state){
+    this.frame++;
     const submerged=sea.uniforms.eyeDepth.value>0;
     const motionState={...state,submerged};
+    this._light(renderer,camera,group,state,submerged);
     const shutter=this.motion.continuous(camera,motionState)?
       .01*T.MathUtils.clamp(state.blur,0,2)*(sea.conditions.foamBlur??1):0;
     sea.uniforms.foamShutter.value=shutter;
-    const previous=renderer.getRenderTarget();
+    const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();
+    renderer.getClearColor(this.clearColour);
     try{
       renderer.setRenderTarget(this.target);
+      renderer.setClearColor(0,0);
       this.spray?.defer();
+      mainView.value=true;
       sea.render(camera,renderer);
     }finally{
+      mainView.value=false;
+      this.shadows.restore();
       this.spray?.restore();
       renderer.setRenderTarget(previous);
+      renderer.setClearColor(this.clearColour,alpha);
     }
-    const u=this.uniforms;
+    const u=this.uniforms,f=this.finish;
+    u.surface.value=this.target.texture;
     u.sceneDepth.value=submerged?sea.column.target.depthTexture:this.target.depthTexture;
     u.airEnabled.value=!state.inspect&&!submerged;
     if(u.airEnabled.value){
-      this.air??=new AirVolume(this.format,sea.uniforms);
+      u.invProject.value.copy(camera.projectionMatrixInverse);u.eyeToWorld.value.copy(camera.matrixWorld);
       this.air.render(renderer,camera,u.sceneDepth.value,this.size,sea);
       u.airVolume.value=this.air.target.texture;
       u.airSize.value.set(this.air.target.width,this.air.target.height);
@@ -361,24 +280,38 @@ export class Cinema {
       u.sprayVolume.value=this.spray.target.texture;
       u.spraySize.value.set(this.spray.target.width,this.spray.target.height);
     }
-    u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,motionState);
+    u.shutterScale.value=this.motion.measure(camera,group.matrixWorld,motionState,this.temporal?this.taa.projection:camera.projectionMatrix);
+    const crew=state.crew?.drawMotion?.(renderer,camera,this.motion,this.size)??null;
+    u.crewMotion.value=crew;u.crewOn.value=!!crew&&this.motion.valid;
     const mode=this.mode;
     if(this.temporal)u.jitterDelta.value.copy(this.taa.jitterDelta);
     else u.jitterDelta.value.set(0,0);
     u.edgeFilter.value=mode==='edge'||(mode==='taa'&&!this.temporal);
     let frame=this.target.texture;
-    frame=this.rayShadows.render(renderer,sea,camera,state.hullRoot,frame,u.sceneDepth.value,this.size,
-      state.inspect||submerged?'off':(state.rayShadows??'off'));
     if(this.temporal)frame=this.taa.resolve(renderer,frame,u.sceneDepth.value,this.motion,motionState);
     u.linearFrame.value=frame;
     u.inspectView.value=state.inspect;
-    u.waterSharpness.value=sea.profile?.sharpness??0;
-    u.displayCurve.value=state.toneMap==='off'?0:state.toneMap==='neutral'?2:state.toneMap==='agx'?1:3;
-    u.photoScale.value=2**T.MathUtils.clamp(state.exposure??0,-3,3);
-    this.film.prepare(renderer,frame,this.size,state,u.photoScale.value);
+    renderer.setRenderTarget(this.picture);
+    renderer.render(this.compose,this.camera);
+    renderer.setRenderTarget(previous);
+
+    const env=state.filmSettings??{},base=2**T.MathUtils.clamp(state.exposure??0,-3,3);
+    f.lensOn.value=!state.inspect;
+    if(!state.inspect){
+      this.lens.render(renderer,this.picture.texture,this.target.texture,this.size,{base,auto:env.autoExposure??true,
+        inside:state.mode===3,dt:state.delta,paused:state.paused});
+      f.glare.value=this.lens.glare;
+      f.exposureMap.value=this.lens.exposure;
+      f.glareShare.value=.035*(env.bloom??1);
+      this._sunSpot(camera,sea);
+    }
+    f.aspect.value=this.size.x/this.size.y;
+    f.sharpen.value=this.temporal&&!this.scaled?.55:0;
+    f.displayCurve.value=curves[state.toneMap]??3;
+    this.film.prepare(renderer,this.picture.texture,this.size,state,this.lens.exposure);
     const spatial=mode==='fxaa'||mode==='smaa';
-    u.encodedPass.value=spatial||this.scaled;
-    if(!u.encodedPass.value){
+    f.encodedPass.value=spatial||this.scaled;
+    if(!f.encodedPass.value){
       if(this.display){this.display.dispose();this.display=null}
       renderer.render(this.screen,this.camera);
       return;
@@ -398,9 +331,11 @@ export class Cinema {
     renderer.render(this.copy,this.camera);
   }
   dispose(){
-    this.spray?.dispose();this.air?.dispose();this.target.dispose();
+    this.spray?.dispose();this.air?.dispose();this.target.dispose();this.opaque.dispose();this.picture.dispose();
     this.taa.dispose();this.spatial.dispose();this.fidelity.dispose();this.rayShadows.dispose();this.film.dispose();
-    this.display?.dispose();this.copy.material.dispose();
-    this.screen.geometry.dispose();this.screen.material.dispose();
+    this.solid.dispose();this.lens.dispose();this.daylight?.dispose();this.shadows?.dispose();this.field?.dispose();
+    this.display?.dispose();
+    for(const mesh of [this.compose,this.screen,this.copy])mesh.material.dispose();
+    this.screen.geometry.dispose();
   }
 }
