@@ -85,7 +85,9 @@ try{
   assert.deepEqual(baseline.projection,paused.projection,'Paused TAA left a projection offset');
   // With both sun tracing and water shadows disabled the hull still reflects.
   await option('waterReflections','off');
-  const changes={reflections:(await frame('planar','off')).changed};
+  await frame('planar');
+  await option('waterReflections','high');
+  const changes={reflections:(await frame('traced','planar')).changed};
   assert.ok(changes.reflections>0,'Water rays had no visible effect on the paused sea');
   await option('waterReflections','medium');
   assert.equal((await frame(null,'off')).changed,0,'Medium reflections failed to restore the image');

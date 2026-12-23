@@ -137,9 +137,12 @@ vec3 skyColor(vec3 ray) {
   float phase=.07957747*(.906*.4671/pow(1.5329-1.46*mu,1.5)
                         +.094*.0975/pow(1.9025-1.90*mu,1.5));
   float noon=smoothstep(.015,.39,sun.y);
-  vec3 white=mix(vec3(1.25,1.04,1.15),vec3(.484,.786,1.21),noon);
+  // High up the sky stays blue until the sun touches the horizon: that light
+  // has been scattered more than once.
+  float high=smoothstep(.06,.62,y)*smoothstep(-.02,.09,sun.y);
+  vec3 white=mix(mix(vec3(1.25,1.04,1.15),vec3(.66,.86,1.34),high),vec3(.484,.786,1.21),noon);
   vec3 scatter=column.rgb*molecular+mie*phase;
-  vec3 horizon=mix(vec3(.46,.312,.40),vec3(.40,.66,1.04),noon);
+  vec3 horizon=mix(vec3(.46,.312,.40),vec3(.40,.66,1.04),max(noon,.72*high));
   vec3 bounce=column.a*horizon*(.25+.27*noon);
   float afterglow=smoothstep(-.18,-.045,sun.y)*(1.-smoothstep(-.015,.145,sun.y));
   vec3 twilight=vec3(.034,.068,.181)*exp(-2.8*y);

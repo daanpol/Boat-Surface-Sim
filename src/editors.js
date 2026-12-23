@@ -70,7 +70,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
       <details id="graphicsHelp"><summary>Rendering details</summary>
         <p id="aaHelp"></p>
         <p>Water mipmaps use anisotropic filtering to keep ripples and foam sharp at shallow viewing angles. 1× retains the original filtering. Higher levels can increase GPU load.</p>
-        <p>Water reflections use a planar mirror or trace rays from the wave surface to the hull. At zero roughness, Medium traces one ray and High traces three. Adding roughness spreads 5 or 13 rays across the reflected hull. This costs more GPU time. Islands and other scenery keep their planar reflections.</p>
+        <p>Water reflections use a planar mirror or trace rays from the wave surface to the hull. Medium traces one ray where the boat has a light tracing model and mirrors it otherwise. High always traces, with three rays. Adding roughness spreads 5 or 13 rays across the reflected hull. This costs more GPU time. Islands and other scenery keep their planar reflections.</p>
         <p>Ray-traced sun shadows test the hull against sunlight and add contact shadows for nearby scenery. High casts three rays per sample. X-ray and underwater views skip this pass.</p>
         <p>Enable Shadows on water for object and cloud shadows on the sea. Turning it off saves GPU time and keeps reflections and shadows on boats and islands active.</p>
         <p>FSR 1 renders at a lower resolution and sharpens the upscaled image. It works with the selected anti-aliasing mode. NVIDIA DLSS needs a native renderer and is unavailable in WebGL.</p>

@@ -247,6 +247,8 @@ export class Cinema {
     const previous=renderer.getRenderTarget(),alpha=renderer.getClearAlpha();
     renderer.getClearColor(this.clearColour);
     try{
+      // The mirror pass of this frame has already walked the scene graph.
+      sea.scene.matrixWorldAutoUpdate=!sea.uniforms.mirrorOn.value;
       renderer.setRenderTarget(this.target);
       renderer.setClearColor(0,0);
       this.spray?.defer();
@@ -254,6 +256,7 @@ export class Cinema {
       sea.render(camera,renderer);
     }finally{
       mainView.value=false;
+      sea.scene.matrixWorldAutoUpdate=true;
       this.shadows.restore();
       this.spray?.restore();
       renderer.setRenderTarget(previous);

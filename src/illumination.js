@@ -154,12 +154,13 @@ const indirect=/* glsl */`
     // up in moving bands onto the topsides.
     float h=max(.0,marineWorld.y-waterLevel);
     float facing=clamp(.5-.6*wn.y,.0,1.)*exp(-h*.55)*(1.-response.a);
-    vec2 w=marineWorld.xz+wn.xz*h;
+    // The light net comes from the small waves next to the hull, seen along
+    // the surface. Two drifting copies of the wind sea fold into caustic lines.
+    vec2 w=marineWorld.xz*vec2(1.,1.)+wn.zx*vec2(-1.,1.)*marineWorld.y*1.9;
     float t=marineTime;
-    float r=sin(dot(w,vec2(1.72,.87))-1.91*t+.8*sin(dot(w,vec2(-.9,1.7))+t))+
-            .62*sin(dot(w,vec2(-1.36,3.54))-2.12*t+1.6)+
-            .29*sin(dot(w,vec2(5.35,2.77))-4.11*t);
-    float focus=marineEnergy*2.1*pow(max(0.,1.-abs(r)),4.)+.35*(1.-marineEnergy);
+    float c0=textureLod(marineWaves,w/9.7+vec2(.021,-.013)*t,1.).b-textureLod(marineWaves,w.yx/7.1-vec2(.017,.024)*t,1.).b;
+    float c1=textureLod(marineWaves,w/3.9-vec2(.031,.027)*t,1.).b-textureLod(marineWaves,w.yx/5.3+vec2(.028,-.019)*t,1.).b;
+    float focus=marineEnergy*(1.5*pow(max(0.,1.-16.*abs(c0)),2.)+pow(max(0.,1.-18.*abs(c1)),2.))+.30;
     float bounceF=.02+.98*pow(1.-clamp(marineSun.y,0.,1.),5.);
     vec3 band=marineBeam*(sunHere*.42*bounceF*facing*focus*clamp(marineSun.y*4.,0.,1.));
     vec3 returned=hullGains.y*(3.141593*response.rgb+band);

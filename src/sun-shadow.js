@@ -230,6 +230,7 @@ export class SunShadows{
     this.bounds.getCenter(centre).applyMatrix4(boat.matrixWorld);
     this.sun.target.position.copy(centre);
     this.sun.position.copy(centre).addScaledVector(direction,80);
+    this.sun.updateMatrixWorld();this.sun.target.updateMatrixWorld();
     near.camera.near=80-radius-2;near.camera.far=80+radius+45;
     const texel=2*Math.max(this.w,this.h)/2048;
     near.normalBias=T.MathUtils.clamp(1.3*texel,.003,.02);

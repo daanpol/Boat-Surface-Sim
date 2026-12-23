@@ -50,6 +50,13 @@ test('Planar capture excludes only traced groups and restores refraction, even a
   assert.equal(sea.water.material.defines.KEEL_WATER_RAYS,undefined);
   shadows.prepare(still,camera,root,'off');
   assert.equal(shadows.tree,null);
+  // A detailed hull is mirrored at Medium and traced at High.
+  const detailed=new T.InstancedMesh(body.geometry,paint,900);
+  detailed.castShadow=true;
+  sea.conditions.waterReflections='medium';prepareReflections(sea,detailed,shadows);
+  assert.equal(sea.planarParts,null);assert.equal(sea.water.material.defines.KEEL_WATER_RAYS,undefined);
+  sea.conditions.waterReflections='high';prepareReflections(sea,detailed,shadows);
+  assert.equal(u.hullNodes.value,shadows.tree.map);
   sea.conditions.waterReflections='medium';
   const big=new T.InstancedMesh(body.geometry,paint,14000);
   big.castShadow=true;
