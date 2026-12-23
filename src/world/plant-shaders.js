@@ -10,6 +10,7 @@
 // the picture its fine detail, metres it covers.
 
 import {MIRROR} from './plant-layout.js';
+import {tags} from '../surface-tag.js';
 
 export const DRAWS=192;                       // draw ranges per call
 export const LIST=256;                        // side of the list of visible plants
@@ -86,15 +87,10 @@ uniform mat3 envTurn;
 uniform float envGain;
 uniform bool mainView;
 uniform float wet;
-#define ENVMAP_TYPE_CUBE_UV
 #include <cube_uv_reflection_fragment>
 // Sun after clouds and ridges, and after the shadow maps of boat and coast.
 float sunAt(vec3 p){
-  float s=getShadowMask();
-  #ifdef KEEL_SUN_FIELD
-    s*=sunOpen(p);
-  #endif
-  return s;
+  return getShadowMask()*sunOpen(p);
 }
 vec3 skyLight(vec3 n){
   vec3 c=envGain*textureCubeUV(envMap,envTurn*n,1.).rgb;
@@ -245,7 +241,7 @@ void main(){
   vec2 under=leafDepth(data.w);
   float rough=mix(.40,.62,smoothstep(15.,110.,far));
   gl_FragColor=vec4(leafLight(rgb,data.z*(1.-.6*vTone.z),look.a*(1.+.8*wet),mix(rough,.28,wet*.6),n,view,sunDir,directionalLights[0].color,
-    vLight.x*sunAt(vWorld)*under.x,vLight.y*under.y,1.-.75*smoothstep(25.,160.,far)),mainView?.56:1.);
+    vLight.x*sunAt(vWorld)*under.x,vLight.y*under.y,1.-.75*smoothstep(25.,160.,far)),mainView?${tags.leaf}:1.);
 }
 `;
 
@@ -266,7 +262,7 @@ void main(){
   rgb*=1.-.35*wet;
   float shade=.35+.65*data.z,gloss=max(.15,max(tide,wet));
   gl_FragColor=vec4(leafLight(rgb,0.,gloss,mix(.72,.34,max(tide,wet)),n,view,sunDir,directionalLights[0].color,
-    vLight.x*sunAt(vWorld)*shade,vLight.y*shade,1.),mainView?.5:1.);
+    vLight.x*sunAt(vWorld)*shade,vLight.y*shade,1.),mainView?${tags.land.toFixed(1)}:1.);
 }
 `;
 
@@ -425,7 +421,7 @@ void main(){
   Plant plant=Plant(vStand.w,vStand.xyz);
   vec3 view=normalize(cameraPosition-vWorld);
   vec2 reached=lightAt(light,n,vSpread.z,plant,sunDir);
-  gl_FragColor=vec4(leafLight(rgb,.62*leaf,look.a,.6,n,view,sunDir,directionalLights[0].color,reached.x*sunAt(vWorld),reached.y,.25),mainView?.56:1.);
+  gl_FragColor=vec4(leafLight(rgb,.62*leaf,look.a,.6,n,view,sunDir,directionalLights[0].color,reached.x*sunAt(vWorld),reached.y,.25),mainView?${tags.leaf}:1.);
 }
 `;
 

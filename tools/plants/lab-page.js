@@ -31,6 +31,8 @@ function sky(dir,ground){
   return t;
 }
 
+const probe=new T.PMREMGenerator(renderer);
+
 const flat='void main(){gl_Position=vec4(position.xy,0.,1.);}';
 const show=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({uniforms:{map:{value:null},gain:{value:1}},depthTest:false,vertexShader:flat,
   fragmentShader:`uniform sampler2D map;
@@ -84,7 +86,9 @@ window.lab={
     scene.add(plants.root);
     const a=az*Math.PI/180,e=el*Math.PI/180,dir=new T.Vector3(Math.sin(a)*Math.cos(e),Math.sin(e),-Math.cos(a)*Math.cos(e));
     sun.position.copy(dir).multiplyScalar(400);sun.color.setRGB(1,.94,.84);sun.intensity=3.3;
-    scene.environment?.dispose();scene.environment=sky(dir,soil.map(v=>v*.9*(.3+e)));
+    scene.environment?.dispose();
+    const map=sky(dir,soil.map(v=>v*.9*(.3+e)));
+    scene.environment=probe.fromEquirectangular(map).texture;map.dispose();
     ground.material.color.setRGB(...soil);
     const w=innerWidth,h=innerHeight;
     renderer.setPixelRatio(1);renderer.setSize(w,h,false);

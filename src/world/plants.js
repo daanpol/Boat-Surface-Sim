@@ -11,6 +11,9 @@
 // scale follow from the height. See design/log/plants.md for the rules of use.
 import * as T from 'three';
 import {assetBytes,assetJSON,assetTexture,releaseAsset} from '../assets.js';
+import {mainView} from '../surface-tag.js';
+import {probeDefines} from '../sky-probe.js';
+import {sunFieldUniforms} from '../sun-field.js';
 import {readPlant,Sink,atlasOf,expand,hasNear} from './plant-mesh.js';
 import {shaders,DRAWS,LIST,PER_ROW,AZIMUTHS,ELEVATIONS} from './plant-shaders.js';
 import {arrange,chooseVariants,surroundings,LEVELS,MIRROR} from './plant-layout.js';
@@ -307,30 +310,10 @@ export async function loadPlants(renderer,species,{tints={}}={}){
 
 // ---------------------------------------------------------------- in the scene
 
-const probes=new WeakMap();
-// The filtered environment of the scene. Older builds hand over a panorama.
-function environment(renderer,scene){
-  const map=scene.environment;
-  if(!map)return null;
-  if(map.mapping===T.CubeUVReflectionMapping)return map;
-  if(!probes.has(map)){
-    const maker=new T.PMREMGenerator(renderer);
-    probes.set(map,maker.fromEquirectangular(map).texture);
-    maker.dispose();
-  }
-  return probes.get(map);
-}
-function envDefines(texture){
-  const size=texture.image.height,top=Math.log2(size)-2;
-  return {CUBEUV_TEXEL_WIDTH:1/(3*max(2**top,7*16)),CUBEUV_TEXEL_HEIGHT:1/size,CUBEUV_MAX_MIP:top.toFixed(1)};
-}
-
 const frustum=new T.Frustum(),matrix=new T.Matrix4(),sphere=new T.Sphere(),euler=new T.Euler();
 
 export class Plants{
-  // light: {mainView, sunField} of the light pipeline, shared uniforms. Without
-  // them the plants tell the main view by themselves and see no cloud shadow.
-  constructor(kit,list,{sea=null,light={}}={}){
+  constructor(kit,list,{sea=null}={}){
     this.kit=kit;this.sea=sea;
     const {renderer}=kit,U=value=>({value});
     const chosen=chooseVariants(kit,list);
@@ -352,8 +335,7 @@ export class Plants{
     this.level=0;
     const shared=this.uniforms={instances:U(this.instances),visible:U(this.visible),kinds:U(kit.kinds),eye:U(new T.Vector3()),zoom:U(1),frame:U(0),
       hashed:U(1),breeze:U(new T.Vector4(1,0,0,0)),sunDir:U(new T.Vector3(0,1,0)),envMap:U(null),envTurn:U(new T.Matrix3()),envGain:U(1),
-      mainView:light.mainView??U(true),wet:U(0),...light.sunField};
-    this.marksView=!light.mainView;
+      mainView,wet:U(0),...sunFieldUniforms};
     const lit=(name,vertexShader,fragmentShader,uniforms)=>{
       const m=new T.ShaderMaterial({name,vertexShader,fragmentShader,lights:true,toneMapped:false,side:T.DoubleSide,
         uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),...shared,...uniforms},...multi(renderer)});
@@ -395,20 +377,14 @@ export class Plants{
     const u=material.uniforms,{sea}=this,target=renderer.getRenderTarget();
     this.mirrored=sea?.pass==='mirror'||(!!sea&&camera===sea.reflectionCam);
     this.skipped=sea?.pass==='refraction'||(!!sea?.underwater&&target===sea.underwater);
-    const env=environment(renderer,scene);
-    if(env&&u.envMap.value!==env){
-      this.uniforms.envMap.value=env;
-    }
-    if(env&&!material.defines.CUBEUV_TEXEL_WIDTH){
-      Object.assign(material.defines,envDefines(env));
-      material.needsUpdate=true;
-    }
+    const env=scene.environment;
     if(env){
+      this.uniforms.envMap.value=env;
+      if(!material.defines.CUBEUV_TEXEL_WIDTH){Object.assign(material.defines,probeDefines(env));material.needsUpdate=true}
       euler.copy(scene.environmentRotation);euler.set(-euler.x,-euler.y,-euler.z,euler.order);
       u.envTurn.value.setFromMatrix4(matrix.makeRotationFromEuler(euler));
       u.envGain.value=scene.environmentIntensity;
     }
-    if(this.marksView)u.mainView.value=!this.mirrored&&!this.skipped;
     const far=!!u.nearest;
     u.draws.value=far?this.mirrored?this.farMirror:this.farDraws:this.mirrored?this.nearMirror:this.nearDraws;
     if(far){
