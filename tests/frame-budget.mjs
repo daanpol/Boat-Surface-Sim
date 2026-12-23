@@ -16,7 +16,9 @@
 //          frames, all of them and the longest one
 //   alloc  JavaScript memory allocated per frame
 //
-// Every measurement has a browser of its own and starts from rest. On a shared
+// Every measurement has a browser of its own and starts from rest. It takes one
+// of the machine's graphics slots for itself and gives it back at once, so that
+// short jobs of others get their turn in between. On a shared
 // machine the same page can still differ from itself by a tenth. With --rounds 3
 // every file replays each view three times in turns, and each frame counts with
 // its best round ('best'). Compare builds by that number.
@@ -28,7 +30,7 @@ import path from 'node:path';
 import {gpuSlot} from '../tools/gpu-slots.mjs';
 
 const args={html:'Keel-dev.html',scenes:'hydro,keys,f1,como,islands',views:'chase,helm,helicopter',
-  seconds:6,frames:240,rounds:1,parts:0,width:1920,height:1080,pace:60,keys:'KeyW',env:'{}',json:'',against:'',exclusive:0};
+  seconds:4,frames:120,rounds:1,parts:0,width:1920,height:1080,pace:60,keys:'KeyW',env:'{}',json:'',against:'',exclusive:0};
 for(let i=2;i<process.argv.length;i+=2){
   const key=process.argv[i].slice(2);
   if(!(key in args))throw Error('Unknown option '+process.argv[i]);
@@ -92,10 +94,11 @@ function harness(){
 // One browser with one page. Drawing calls cost more with every further page
 // that holds a graphics context, open or idle.
 async function measure(file,scene,view){
-  const browser=await chromium.launch({executablePath:process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  const release=await gpuSlot({exclusive:args.exclusive==='1'});
+  let browser;
+  try{browser=await chromium.launch({executablePath:process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',
     args:['--headless=new','--use-angle=d3d11','--ignore-gpu-blocklist','--mute-audio','--enable-precise-memory-info',
       '--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--disable-renderer-backgrounding']});
-  try{
     const page=await browser.newPage({viewport:{width:+args.width,height:+args.height}}),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,300))});
@@ -122,7 +125,9 @@ async function measure(file,scene,view){
         speed:Math.hypot(body.v.x,body.v.z)*1.94384,ended:trial?.result??''};
     });
     return {...frames,...trace,...info,load,errors};
-  }finally{await browser.close()}
+  }finally{
+    try{await browser?.close()}finally{release()}
+  }
 }
 
 // Pair the marks of each frame. Collector pauses and thread time come from the
@@ -144,47 +149,45 @@ function readTrace(events){
   return {cpu,gc,longest,pauses:n};
 }
 
-const release=await gpuSlot({exclusive:args.exclusive==='1'});
+process.setMaxListeners(0); // every slot listens for the end of the process
 const results={},failed=[];
 const past=args.against?JSON.parse(await fs.readFile(args.against,'utf8')):null;
-try{
-  for(const scene of args.scenes.split(','))for(const view of args.views.split(',')){
-    const runs=files.map(()=>[]);
-    for(let round=0;round<+args.rounds;round++)for(let i=0;i<files.length;i++){
-      const j=(i+round)%files.length;
-      runs[j].push(await measure(files[j],scene,view));
+for(const scene of args.scenes.split(','))for(const view of args.views.split(',')){
+  const runs=files.map(()=>[]);
+  for(let round=0;round<+args.rounds;round++)for(let i=0;i<files.length;i++){
+    const j=(i+round)%files.length;
+    runs[j].push(await measure(files[j],scene,view));
+  }
+  for(let j=0;j<files.length;j++){
+    const all=k=>runs[j].flatMap(r=>r[k]),sum=k=>runs[j].reduce((s,r)=>s+r[k],0);
+    const key=scene+' '+view+(files.length>1?' '+path.basename(files[j]):'');
+    const wall=all('wall'),cpu=all('cpu'),heap=all('heap').filter(x=>x>=0);
+    const best=runs[j][0].wall.map((_,n)=>Math.min(...runs[j].map(r=>r.cpu.length===count?r.cpu[n]:r.wall[n])));
+    const row=results[key]={best50:at(best,.5),best95:at(best,.95),p50:at(wall,.5),p95:at(wall,.95),worst:Math.max(...wall),
+      cpu50:at(cpu,.5),cpu95:at(cpu,.95),cpuWorst:Math.max(0,...cpu),
+      gc:sum('gc'),pauses:sum('pauses'),longest:Math.max(...runs[j].map(r=>r.longest)),
+      alloc:heap.reduce((a,b)=>a+b,0)/Math.max(1,heap.length)/1024,load:at(runs[j].map(r=>r.load),.5),
+      speed:runs[j][0].speed,programs:runs[j][0].programs,textures:runs[j][0].textures,geometries:runs[j][0].geometries};
+    const old=past?.[key]??past?.[scene+' '+view];
+    const delta=k=>old?.[k]===undefined?'':` (${row[k]-old[k]>=0?'+':''}${(row[k]-old[k]).toFixed(1)})`;
+    console.log(key.padEnd(34)+
+      (+args.rounds>1?`best p50 ${row.best50.toFixed(1)}${delta('best50')}  p95 ${row.best95.toFixed(1)}${delta('best95')} · `:'')+
+      `cpu p50 ${row.cpu50.toFixed(1)}${delta('cpu50')}  p95 ${row.cpu95.toFixed(1)}${delta('cpu95')}  worst ${row.cpuWorst.toFixed(1)} ms · `+
+      `wall p50 ${row.p50.toFixed(1)}  p95 ${row.p95.toFixed(1)}  worst ${row.worst.toFixed(1)} ms · `+
+      `gc ${row.gc.toFixed(1)} ms in ${row.pauses}, longest ${row.longest.toFixed(1)} · alloc ${row.alloc.toFixed(0)} KiB · ${row.speed.toFixed(0)} kn · load ${(row.load/1000).toFixed(1)} s`);
+    if(+args.parts){
+      // The best round of each frame again, part by part.
+      const names=[...new Set(runs[j].flatMap(r=>r.parts.flatMap(Object.keys)))];
+      const part=name=>runs[j][0].parts.map((_,n)=>Math.min(...runs[j].map(r=>r.parts[n][name]??0)));
+      row.parts=Object.fromEntries(names.map(name=>[name,at(part(name),.5)]).sort((a,b)=>b[1]-a[1]));
+      console.log('    '+Object.entries(row.parts).map(([name,ms])=>name+' '+ms.toFixed(2)).join(', ')+' ms');
     }
-    for(let j=0;j<files.length;j++){
-      const all=k=>runs[j].flatMap(r=>r[k]),sum=k=>runs[j].reduce((s,r)=>s+r[k],0);
-      const key=scene+' '+view+(files.length>1?' '+path.basename(files[j]):'');
-      const wall=all('wall'),cpu=all('cpu'),heap=all('heap').filter(x=>x>=0);
-      const best=runs[j][0].wall.map((_,n)=>Math.min(...runs[j].map(r=>r.cpu.length===count?r.cpu[n]:r.wall[n])));
-      const row=results[key]={best50:at(best,.5),best95:at(best,.95),p50:at(wall,.5),p95:at(wall,.95),worst:Math.max(...wall),
-        cpu50:at(cpu,.5),cpu95:at(cpu,.95),cpuWorst:Math.max(0,...cpu),
-        gc:sum('gc'),pauses:sum('pauses'),longest:Math.max(...runs[j].map(r=>r.longest)),
-        alloc:heap.reduce((a,b)=>a+b,0)/Math.max(1,heap.length)/1024,load:at(runs[j].map(r=>r.load),.5),
-        speed:runs[j][0].speed,programs:runs[j][0].programs,textures:runs[j][0].textures,geometries:runs[j][0].geometries};
-      const old=past?.[key]??past?.[scene+' '+view];
-      const delta=k=>old?.[k]===undefined?'':` (${row[k]-old[k]>=0?'+':''}${(row[k]-old[k]).toFixed(1)})`;
-      console.log(key.padEnd(34)+
-        (+args.rounds>1?`best p50 ${row.best50.toFixed(1)}${delta('best50')}  p95 ${row.best95.toFixed(1)}${delta('best95')} · `:'')+
-        `cpu p50 ${row.cpu50.toFixed(1)}${delta('cpu50')}  p95 ${row.cpu95.toFixed(1)}${delta('cpu95')}  worst ${row.cpuWorst.toFixed(1)} ms · `+
-        `wall p50 ${row.p50.toFixed(1)}  p95 ${row.p95.toFixed(1)}  worst ${row.worst.toFixed(1)} ms · `+
-        `gc ${row.gc.toFixed(1)} ms in ${row.pauses}, longest ${row.longest.toFixed(1)} · alloc ${row.alloc.toFixed(0)} KiB · ${row.speed.toFixed(0)} kn · load ${(row.load/1000).toFixed(1)} s`);
-      if(+args.parts){
-        // The best round of each frame again, part by part.
-        const names=[...new Set(runs[j].flatMap(r=>r.parts.flatMap(Object.keys)))];
-        const part=name=>runs[j][0].parts.map((_,n)=>Math.min(...runs[j].map(r=>r.parts[n][name]??0)));
-        row.parts=Object.fromEntries(names.map(name=>[name,at(part(name),.5)]).sort((a,b)=>b[1]-a[1]));
-        console.log('    '+Object.entries(row.parts).map(([name,ms])=>name+' '+ms.toFixed(2)).join(', ')+' ms');
-      }
-      for(const r of runs[j]){
-        if(r.errors.length)failed.push(key+': '+r.errors[0]);
-        if(r.ended)failed.push(key+' ended early: '+r.ended);
-      }
+    for(const r of runs[j]){
+      if(r.errors.length)failed.push(key+': '+r.errors[0]);
+      if(r.ended)failed.push(key+' ended early: '+r.ended);
     }
   }
-}finally{release()}
+}
 if(args.json)await fs.writeFile(args.json,JSON.stringify(results,null,1));
 for(const e of failed)console.log('ERROR '+e);
 if(failed.length)process.exitCode=1;
