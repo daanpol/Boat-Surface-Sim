@@ -7,6 +7,7 @@ export const trims={
  "qc4v 0.75": {"exhaust": 0.7391,"intake": 1.052,"mech": 0.05128,"prop": 0.5743},
  "merc2100 0.05": {"exhaust": 1.481,"intake": 0.7119,"mech": 0.01856,"prop": 1.417},
  "v10r 0.8": {"exhaust": 2.595,"intake": 1.017,"mech": 0.0264,"prop": 0.4289},
+ "qc4vTurbo 0.95": {"exhaust": 0.6919,"intake": 0.8887,"mech": 0.06437,"prop": 0.3653},
  "mv10 0.8": {"exhaust": 2.71,"intake": 1.432,"mech": 0.05211,"prop": 0.5107},
  "merc500r 0.85": {"exhaust": 1.114,"intake": 0.8408,"mech": 0.02735,"prop": 0.5142},
  "merc25 0.85": {"exhaust": 1.097,"intake": 4.828,"mech": 0.02651,"prop": 0.956},

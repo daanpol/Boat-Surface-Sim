@@ -45,7 +45,8 @@ export function pistonKit(kit){
       this.whirr=new Tones([{order:142,gain:1,rich:[1,.55,.3,.12],rough:1.6,beat:[1,.2]},{order:47,gain:1,rich:[1,.4],rough:2}],noise);
       this.step=new Float64Array(BLOCK);this.white=new Float64Array(BLOCK);this.burst=new Float64Array(BLOCK);
       this.rough=new Float64Array(BLOCK);this.wild=new Float64Array(BLOCK);
-      this.slow=this.lap=this.cover=this.starter=0;
+      this.slow=this.lap=this.cover=this.starter=this.beat=0;
+      this.leak=new Svf(2400,.8);
       this.state={rpm:spec.idle,load:.15,throttle:0,boost:0,belt:0,cut:0,wet:1,way:0,map:.4,running:true,cranking:false,catching:0,cold:0,outlet:.1,glide:.02};
       this.jump();
     }
@@ -435,6 +436,15 @@ export function pistonKit(kit){
       this.tapFast=tapFast;this.tapSlow=tapSlow;
       modes.add(burst,count,out.mech,at);
       this.whines.add(v.whineTo==='intake'?out.intake:out.mech,at,count,step);
+      // Closed throttle against a spinning turbocharger: the air has nowhere
+      // to go, it stutters back through the compressor and hisses out.
+      const surge=(v.flutter??0)*this.boost*this.boost*Math.max(0,1-2.2*this.open);
+      if(surge>.004){
+        this.beat+=count*DT*(23+16*this.boost);this.beat-=Math.floor(this.beat);
+        const gust=surge*(.35+.65*Math.max(0,Math.sin(TAU*this.beat)));
+        noise.fill(burst,count);this.leak.run(burst,count);
+        for(let s=0;s<count;s++)out.intake[at+s]+=gust*(this.leak.band[s]+.3*this.leak.low[s]);
+      }
       if(this.starter>.003){
         this.whirr.gain[0]=(v.starter??1)*this.starter;this.whirr.gain[1]=.6*this.whirr.gain[0];
         this.whirr.add(out.mech,at,count,step);
