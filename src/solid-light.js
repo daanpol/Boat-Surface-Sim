@@ -47,8 +47,10 @@ void main(){
   vec3 n=normalize(cross(axis(p,uv0,vec2(texel.x,0.)),axis(p,uv0,vec2(0.,texel.y))));
   vec3 v=normalize(-p);
   float tag=textureLod(opaque,uv0,0.).a;
-  // Fittings and cockpits need a metre, houses and trees several.
-  float reach=isHull(tag)?radius:radius*mix(2.5,6.,smoothstep(20.,200.,z));
+  // Fittings and cockpits need a metre, houses and trees a few. A crown of
+  // leaves is a loose volume, not the solid wall that the depth buffer shows.
+  bool boat=isHull(tag)||isCrew(tag);
+  float reach=boat?radius:radius*mix(1.6,4.,smoothstep(20.,200.,z));
   float pixels=min(.22*height,reach*lens.y*.5*height/z);
   if(pixels<1.6)return;
   // Fixed noise in space, stepped by the frame.
@@ -86,6 +88,7 @@ void main(){
   }
   open=clamp(open/float(slices),0.,1.);
   // Fade out where the reach shrinks to a couple of pixels.
+  if(!boat)open=mix(1.,open,isLeaf(tag)?.45:.72);
   gl_FragColor=vec4(mix(1.,open,smoothstep(1.6,5.,pixels)),raw,0.,1.);
 }`;
 

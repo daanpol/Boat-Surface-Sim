@@ -3,6 +3,7 @@ import {Matrix4,Vector2,Vector3} from 'three';
 import {voxelHull} from './voxel.js';
 import {setFinish} from './marine-finish.js';
 import {sunFieldGLSL} from './sun-field.js';
+import {tagSurface,tags} from './surface-tag.js';
 
 // Sample the vessel in its own coordinate system. Positions, occupancy and
 // albedo stay fixed as the boat pitches. Sun and ocean lighting rotate relative
@@ -225,6 +226,8 @@ export class HullLighting {
         };
         mat.customProgramCacheKey=()=>prior+'-hull-voxel-v2';
         mat.needsUpdate=true;
+        // Materials that already carry a tag (crew, spinning parts) keep it.
+        if(mat.userData.surfaceTag===undefined)tagSurface(mat,tags.hull);
       }
     });
   }
