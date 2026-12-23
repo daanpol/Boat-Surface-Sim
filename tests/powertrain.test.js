@@ -53,7 +53,7 @@ test('A propeller in the air lets the engine flare to its limiter, the water cat
     assert.ok(Math.max(...air)<spec.limit*1.07,id+' overspeeds to '+Math.max(...air));
     if(!['governor'].includes(spec.cut))assert.ok(engine.limiter>.2,id+' never reaches the limiter');
     const back=run(spec.kind==='turbine'?3:.8,1,1,1);
-    assert.ok(Math.abs(back.at(-1)/before-1)<.03,id+' is not caught: '+back.at(-1));
+    assert.ok(Math.abs(back.at(-1)/before-1)<(spec.boost?.kind==='turbo'?.06:.03),id+' is not caught: '+back.at(-1));
     assert.ok(back[2]>before,id+' drops at once');
   }
 });

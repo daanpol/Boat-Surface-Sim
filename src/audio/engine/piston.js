@@ -45,7 +45,8 @@ export function pistonKit(kit){
       this.whirr=new Tones([{order:142,gain:1,rich:[1,.55,.3,.12],rough:1.6,beat:[1,.2]},{order:47,gain:1,rich:[1,.4],rough:2}],noise);
       this.step=new Float64Array(BLOCK);this.white=new Float64Array(BLOCK);this.burst=new Float64Array(BLOCK);
       this.rough=new Float64Array(BLOCK);this.wild=new Float64Array(BLOCK);
-      this.slow=this.lap=this.cover=this.starter=0;
+      this.slow=this.lap=this.cover=this.starter=this.beat=0;
+      this.leak=new Svf(2400,.8);
       this.state={rpm:spec.idle,load:.15,throttle:0,boost:0,belt:0,cut:0,wet:1,way:0,map:.4,running:true,cranking:false,catching:0,cold:0,outlet:.1,glide:.02};
       this.jump();
     }
@@ -62,7 +63,11 @@ export function pistonKit(kit){
       this.p=new Float64Array(n).fill(1);
       this.burnt=new Float64Array(n).fill(1);          // how well the present cycle burns
       this.missed=new Uint8Array(n);
-      this.level=Float64Array.from({length:n},()=>1+v.uneven*noise.normal());
+      // Cylinders are never equal. A two-plane carburettor manifold feeds every
+      // other one a little better, which beats twice per turn.
+      this.level=Float64Array.from({length:n},(_,k)=>1+v.uneven*noise.normal()+(k%2?-1:1)*(v.planes??0));
+      const gulps=this.spec.intake.planes??0;
+      this.draw=Float64Array.from({length:n},(_,k)=>1+1.5*v.uneven*noise.normal()+(k%2?-1:1)*gulps);
       this.turn=0;
       this.push=this.pushMean=this.lead=0;
     }
@@ -97,7 +102,7 @@ export function pistonKit(kit){
       this.kFar=lowCoef(e.edge??5200);
       this.exLow=this.exFar=0;
       this.deep=new Svf(e.deep??300,.7);this.deep2=new Svf((e.deep??300)*1.5,.7);
-      this.bubble=new Svf(420,1.1);
+      this.bubble=new Svf(e.gurgle??420,1.1);
       this.spray=0;
       this.at=0;
     }
@@ -184,7 +189,9 @@ export function pistonKit(kit){
       // A pipe that is closed by water throws its pulses back upright.
       this.back=-.93+(e.mouth==='line'?1.25:.35)*this.cover;
       // Cooling water shares the pipe: it sputters while the stream is weak.
-      this.choked=clamp(1-(e.water??0)*weak*(.45+.5*this.lap),.12,1.25);
+      // A slow stream leaves the pipe in lumps, which carry further than the
+      // even flow of the model.
+      this.choked=clamp(1-(e.water??0)*weak*(.45+.5*this.lap),.12,1.25)*(1+(e.idle??.8)*this.idling);
       this.wetness=(e.water??0)*(.25+.75*weak);
     }
 
@@ -234,7 +241,7 @@ export function pistonKit(kit){
     gas(at,count,out){
       const {noise,spec,n,stage,p,co,so,offset,evo,evc,ivo,ivc,swept,clear,rod,bank,runLost,sum,join,members,popping}=this;
       const {kPipe,kEcho,kHiss,hissGain,kMouth,kFar,map,cover,choked,revs,white,rough,step,rev}=this;
-      const {pieces,areas,tailLost,tailEcho,tailBefore,back}=this,jump=this.steps,groups=sum.length,{first}=this,chains=first.length,merge=chains>groups,mouth=areas[areas.length-1];
+      const {pieces,areas,tailLost,tailEcho,tailBefore,back,draw}=this,jump=this.steps,groups=sum.length,{first}=this,chains=first.length,merge=chains>groups,mouth=areas[areas.length-1];
       const ro=this.runOut.b,rb=this.runBack.b,rl=this.runOut.last,rd=this.runOut.delay,re=this.runBack.delay,rn=this.runOut.size,rm=rn-1;
       const to=this.tailOut.b,tb=this.tailBack.b,tl=this.tailOut.last,td=this.tailOut.delay,te=this.tailBack.delay,tn=this.tailOut.size,tm=tn-1;
       const ab=this.air.b,an=this.air.size,am=an-1,d1=this.inDelay,d2=this.ductDelay;
@@ -307,7 +314,7 @@ export function pistonKit(kit){
                 if(port<.1)port=.1;
                 const A=vIn*h*Math.sqrt(h),G=A*Gin,gate=G*G*shared,D=port-P,r=Math.sqrt(gate*gate+4*G*G*(D<0?-D:D));
                 const U=D<0?.5*(gate-r):.5*(r-gate);
-                pull+=U;flow-=U*port;drawing++;
+                pull+=U*draw[k];flow-=U*port;drawing++;
               }
             }
             const next=P-GAMMA/V*flow*DT;
@@ -435,6 +442,15 @@ export function pistonKit(kit){
       this.tapFast=tapFast;this.tapSlow=tapSlow;
       modes.add(burst,count,out.mech,at);
       this.whines.add(v.whineTo==='intake'?out.intake:out.mech,at,count,step);
+      // Closed throttle against a spinning turbocharger: the air has nowhere
+      // to go, it stutters back through the compressor and hisses out.
+      const surge=(v.flutter??0)*this.boost*this.boost*Math.max(0,1-2.2*this.open);
+      if(surge>.004){
+        this.beat+=count*DT*(23+16*this.boost);this.beat-=Math.floor(this.beat);
+        const gust=surge*(.35+.65*Math.max(0,Math.sin(TAU*this.beat)));
+        noise.fill(burst,count);this.leak.run(burst,count);
+        for(let s=0;s<count;s++)out.intake[at+s]+=gust*(this.leak.band[s]+.3*this.leak.low[s]);
+      }
       if(this.starter>.003){
         this.whirr.gain[0]=(v.starter??1)*this.starter;this.whirr.gain[1]=.6*this.whirr.gain[0];
         this.whirr.add(out.mech,at,count,step);

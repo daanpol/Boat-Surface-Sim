@@ -19,6 +19,7 @@ export function voiceKit(kit,{PistonEngine,TurbineEngine,Propeller,Grains}){
     }
     build(){
       const {spec,screw,seed=1,grains}=this.def;
+      this.mean={exhaust:0,intake:0,mech:0,prop:0};
       this.engine=spec.kind==='turbine'?new TurbineEngine(spec,seed):spec.kind==='electric'?null:new PistonEngine(spec,seed);
       this.screw=screw?new Propeller(screw,seed):null;
       this.grains=grains&&Grains?new Grains(grains,seed):null;
@@ -44,9 +45,11 @@ export function voiceKit(kit,{PistonEngine,TurbineEngine,Propeller,Grains}){
       this.grains?.render(WORK,this.view,shaft);
       for(let i=0;i<WORK&&this.screw;i+=32)this.screw.render(32,i,this.view.prop,shaft,state);
       for(const k of STEMS){
+        // Blows on ringing parts all push the same way: take out the constant.
         const g=def.trim?.[k]??1,b=work[k];
-        let sound=0;
-        for(let i=4;i<WORK+4;i++){b[i]*=g;sound+=b[i]}
+        let sound=0,mean=this.mean[k];
+        for(let i=4;i<WORK+4;i++){mean+=.002*(b[i]-mean);b[i]=g*(b[i]-mean);sound+=b[i]}
+        this.mean[k]=mean;
         if(!Number.isFinite(sound)){this.repair();return}
       }
     }
