@@ -509,8 +509,20 @@ def hardware():
         sun.put(W.hinge_flush.shell((.048, .044), .012, detail=d), .408 * w, z, lift=.0065)
     centre = Fittings(sun_base, lambda x, z: (x, z), flip=True)
     centre.put(W.latch_round.shell(.085, detail=d), 0, 4.483, lift=.0065)
-    # Bow eye under each tip.
-    P, n = np.array([S.TIP[0] + .10, .62, -4.86]), unit(np.array([0, -.55, -.83]))
+    # Where the rigging of each engine leaves the deck: boot of the 70 mm loom, plate of the steering lines.
+    f.put(W.hose_flange.shell(.130, .072, detail=d), 1.08 * w, 5.02)
+    f.put(W.vent_round.shell(.085, detail=d), .92 * w, 4.86)
+    # Black handle beside the tail, to climb out of the water.
+    f.put(W.grab_rail.shell(.17, .042, .0075, 'black', detail='far'), .245 * w, 5.44)
+    # Towing eye in the stem of each sponson.
+    z = -4.93
+    n = unit(np.array([0, -.02, S.keel_y(z + .01) - S.keel_y(z - .01)]))
+    stem = np.array([S.wall_x(z) + .02, S.keel_y(z), z])
+    f.at(W.u_bolt.shell(.062, .010, .042, detail=d), stem + n * .001, n, (0, 1, -.4))
+    # Screws of the joint, one every 0.2 m through the rail.
+    zs = np.arange(-4.6, 5.15, .20)
+    j = S.joint(zs)
+    f.shell.join(W.screws.shell(kf.core.to_blender(np.stack([j[:, 0] + .0092, j[:, 1] + .001, zs], 1)), kf.core.to_blender(np.tile([1., 0, 0], (len(zs), 1))), .0075, detail='far'))
     return Mesh.join([both(f.mesh(), sun.mesh()), centre.mesh()])
 
 
@@ -596,10 +608,16 @@ def build(step=.1, size=4096, samples=128):
     with hz.timer('occlusion'):
         ao = kf.bake.occlusion(paint.painted, [*paint.edges, under, ware], size=2048, samples=samples)
     colours = {k: kf.bake.average(paint.named(k), picture.colour) for k in ('deck', 'side')}
-    colours['black'] = (.05, .07, .09)
+    colours['black'] = (.004, .006, .009)
     nodes = {'hull': Mesh.join([*paint.named('deck', 'side', 'letters', 'badge', 'number'), *paint.edges, under]),
              'deckware': Mesh.join([ware, *paint.named('logo')])}
     return nodes, lamps(), (picture, ao), colours
+
+
+# Close looks, about two metres away, for facets, gaps and lettering.
+NEAR = {'near_hatch': dict(pos=(2.5, 2.1, -2.6), look=(1.0, 1.08, -1.4), fov=42), 'near_name': dict(pos=(3.0, 1.1, -3.9), look=(1.4, .85, -2.75), fov=30),
+        'near_logo': dict(pos=(3.0, 1.9, 1.2), look=(1.15, 1.2, 2.6), fov=38), 'near_stern': dict(pos=(2.5, 1.9, 6.6), look=(.9, .8, 4.5), fov=42),
+        'near_side': dict(pos=(3.6, .9, 4.2), look=(1.5, .75, 2.9), fov=45), 'near_bow': dict(pos=(1.6, 1.5, -7.4), look=(.55, .8, -4.6), fov=40)}
 
 
 def report():
@@ -607,9 +625,9 @@ def report():
     old = kf.legacy.load('cat')
     wet = Mesh.join([*side().values(), bottom()])
     for name, ref in (('KEEL 41 skin', old.skin_mesh()), ('pressure shell', kf.legacy.pressure('cat'))):
-        for part, top in (('below the joint', 9.), ('below the static waterline', .36)):
+        for part, top, fore in (('below the joint', 9., -5.), ('below the static waterline', .36, -5.), ('planing surface, aft of z -2.5', .36, -2.5)):
             hz.log(name, part)
-            kf.view.deviation(wet, ref, lambda P: (P[:, 1] < top) & (P[:, 2] > -5.0) & (P[:, 2] < 5.15))
+            kf.view.deviation(wet, ref, lambda P: (P[:, 1] < top) & (P[:, 2] > fore) & (P[:, 2] < 5.15))
 
 
 def main():
@@ -645,9 +663,10 @@ def main():
             if v.startswith('zebra'):
                 kf.view.zebra(out / f'{v}.png', objs, v[6:] or 'bow_quarter')
             elif v.startswith('cat2'):
-                kf.view.compare(out / f'{v}.png', kf.view.find_photo('cat', v), kf.view.photo('cat', v), objs)
+                # In cat2-041 the boat hangs in a lift, afloat it lies at 0.42 m.
+                kf.view.compare(out / f'{v}.png', kf.view.find_photo('cat', v), kf.view.photo('cat', v), objs, water=None if v == 'cat2-041' else .42)
             else:
-                kf.view.shot(out / f'{v}.png', objs, v)
+                kf.view.shot(out / f'{v}.png', objs, NEAR.get(v, v), water=.42)
 
 
 if __name__ == '__main__':
