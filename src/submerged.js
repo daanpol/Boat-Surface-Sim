@@ -89,7 +89,7 @@ void main(){
 export class WaterColumn{
   constructor(shared,format){
     const uniforms={};
-    for(const k of ['anchor','windDir','bandGain','bandOrigin','crossRipples','crossTurn','seaWaves','bandSpan','bandTurn','islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bedMap','bedKind','bedRect','bankDepth','waterIOR','extinction',
+    for(const k of ['anchor','windDir','bandGain','bandOrigin','crossRipples','crossTurn','seaWaves','bandSpan','bandTurn','islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bedMap','bedKind','bedMud','bedRect','bankDepth','waterIOR','extinction',
       'seaAbsorb','seaScatter','seaBody','inshoreAbsorb','inshoreScatter','inshoreBody','sunPower','skyPower','shallows','flash','overcast','foamMap','keyDir','time','day','eyeDepth','mirrorLevel'])
       uniforms[k]=shared[k];
     this.target=colourTarget(1,1,format,true);

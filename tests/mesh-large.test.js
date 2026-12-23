@@ -11,11 +11,11 @@ function patches(grid){
   return Array.from({length:grid.geometry.instanceCount},(_,i)=>({x:a[4*i],z:a[4*i+1],pitch:a[4*i+2],range:a[4*i+3],size:a[4*i+2]*segments}));
 }
 // Distance that sizes a vertex, as in gridGLSL.
-const distance=(g,eye,x,z)=>Math.min(Math.hypot(x-eye.x,eye.y,z-eye.z),
+const distance=(g,eye,x,z)=>Math.min(eye.w*Math.hypot(x-eye.x,eye.y,z-eye.z),
   Math.max(0,Math.hypot(x-g.focus.x,z-g.focus.y)-g.focus.z)+g.focus.w);
 
 test('The patches cover the whole sea once, out to a horizon beyond 20 km',()=>{
-  const g=new SeaGrid(401408),eye={x:4,y:2,z:-9};
+  const g=new SeaGrid(401408),eye={x:4,y:2,z:-9,w:1};
   g.update(eye,{x:0,z:0,radius:8},1,new Vector2());
   const all=patches(g);
   const area=all.reduce((s,p)=>s+p.size**2,0),reach=Math.max(...all.map(p=>p.x+p.size));
@@ -26,7 +26,7 @@ test('The patches cover the whole sea once, out to a horizon beyond 20 km',()=>{
 });
 
 test('Neighbours of different size meet on the same points, so the sea has no cracks',()=>{
-  for(const [triangles,eye] of [[165888,{x:1,y:1.2,z:0}],[401408,{x:30,y:6,z:14}],[2000000,{x:0,y:60,z:0}]]){
+  for(const [triangles,eye] of [[165888,{x:1,y:1.2,z:0,w:1}],[401408,{x:30,y:6,z:14,w:1}],[401408,{x:180,y:9,z:14,w:.2}],[2000000,{x:0,y:60,z:0,w:1}]]){
     const g=new SeaGrid(triangles);
     g.update(eye,{x:0,z:0,radius:8},1,new Vector2());
     const all=patches(g);
@@ -51,7 +51,7 @@ test('Triangles go where the lens looks, and the hull keeps a fine surface',()=>
   const g=new SeaGrid(401408),camera=new PerspectiveCamera(50,16/9,.05,1e5);
   camera.position.set(20,1.7,30);camera.lookAt(0,0,0);camera.updateMatrixWorld();
   const view=new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-  const eye={x:20,y:1.7,z:30},hull={x:0,z:0,radius:8};
+  const eye={x:20,y:1.7,z:30,w:1},hull={x:0,z:0,radius:8};
   g.update(eye,hull,1,new Vector2(),view);
   const seen=patches(g),count=seen.length*2*segments**2;
   g.update(eye,hull,1,new Vector2());

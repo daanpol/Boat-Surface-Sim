@@ -3,13 +3,12 @@ import {waveDefaults,waveLayers,layerKeys,seaState,resolutions} from './wave-set
 import {SeaGrid} from './water-mesh.js';
 import {fitCrests} from './crest-shape.js';
 import {applyWaterFilter} from './water-filter.js';
-import {bankTexture,bankElevation,bedTexture,bedElevation,bedShelter,regionalDepth} from './sandbanks.js';
+import {bankTexture,bankElevation,bedTexture,bedElevation,bedShelter,regionalDepth,mudColour} from './sandbanks.js';
 import {opticsDefaults,usesSandbanks} from './water-settings.js';
 import {Weather} from './weather.js';
 import {SkyRadiance,solarTransmission} from './atmosphere.js';
 import {SunMask} from './sun-mask.js';
-import {renderPlanar,mirrorScale,mirrorProjection} from './ray-reflections.js';
-import {colourTarget} from './cinema.js';
+import {SeaMirror} from './sea-mirror.js';
 import * as THREE from 'three';
 import {windSea} from './spectral.js';
 import {WaveMaps,ScreenPasses,graphicsDevice} from './gpu-water.js';
@@ -316,8 +315,8 @@ export class Ocean {
       cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),cloudEye:U(new THREE.Vector3()),
       foamMap:U(foamTexture(this.sizes.foamResolution)),waterAnisotropy:U(1),waveReach:U(1),shallows:U(0),
       bandGain:U(new THREE.Vector4()),bandOrigin:U(Array.from({length:8},()=>new THREE.Vector2())),crossTurn:U(.43),squeezeGain:U(1),
-      anchor:U(new THREE.Vector2()),gridFocus:U(this.seaGrid.focus),gridEye:U(new THREE.Vector3()),
-      bedMap:U(null),bedKind:U(null),bedRect:U(new THREE.Vector4()),lensActivity:U(0),bankDepth:U(0),
+      anchor:U(new THREE.Vector2()),gridFocus:U(this.seaGrid.focus),gridEye:U(new THREE.Vector4()),
+      bedMap:U(null),bedKind:U(null),bedMud:U(new THREE.Vector3(...mudColour)),weedOn:U(false),bedRect:U(new THREE.Vector4()),lensActivity:U(0),bankDepth:U(0),
       extinction:U(new THREE.Vector3()),seaAbsorb:U(new THREE.Vector3()),seaScatter:U(new THREE.Vector3()),seaBody:U(new THREE.Vector3()),waterIOR:U(0),
       inshoreAbsorb:U(new THREE.Vector3()),inshoreScatter:U(new THREE.Vector3()),inshoreBody:U(new THREE.Vector3()),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),
@@ -351,15 +350,8 @@ export class Ocean {
     this.water.renderOrder=5;
     this.water.frustumCulled=false;
     scene.add(this.water,this.sky);
-    this.reflectionCam=new THREE.PerspectiveCamera();
-    // Reflected spray and the stand-ins of distant coast and plants.
-    this.reflectionCam.layers.enable(3);
-    matchDepth(renderer,this.reflectionCam,this.light.shadow.camera);
-    this.plane=new THREE.Plane();
-    this.clip=new THREE.Vector4();
-    this.corner=new THREE.Vector4();
-    this.look=new THREE.Vector3();
-    this.clearColor=new THREE.Color();
+    this.mirror=new SeaMirror(this.uniforms,this.format,renderer);
+    matchDepth(renderer,this.light.shadow.camera);
     this.set({});
   }
 
@@ -387,6 +379,8 @@ export class Ocean {
     else u.bedRect.value.set(0,0,0,0);
     u.bedMap.value=map??this.demoBed??null;
     u.bedKind.value=bed?.kind??null;
+    u.bedMud.value.fromArray(bed?.mud??mudColour);
+    u.weedOn.value=!!bed?.weed;
     this.interaction.cancelWork?.();
     this.set({});
   }
@@ -461,18 +455,18 @@ export class Ocean {
       this._windSea();
     }
     this.profile=profile;
-    if(this.target&&(old.reflection!==profile.reflection||changed('reflectionWidth')||changed('refractionWidth')))this._sizeViews();
+    if(this.hardware!==undefined&&(old.reflection!==profile.reflection||changed('reflectionWidth')))this._sizeMirror();
   }
 
   // One transform serves all bands, so the largest request wins.
   _waveSize(sizes){return Math.max(sizes.swellResolution,sizes.windResolution,sizes.capillaryResolution)}
 
-  _sizeViews(){
-    const i=this.hardware?0:1;
-    const w=this.conditions.reflectionWidth||this.profile.reflection[i],r=this.conditions.refractionWidth||this.profile.refraction[i];
-    this.target.setSize(Math.ceil(w*mirrorScale),Math.ceil(w*.625*mirrorScale));
-    this.underwater?.setSize(r,Math.round(r*.6));
+  _sizeMirror(){
+    this.mirror.setWidth(this.conditions.reflectionWidth||this.profile.reflection[this.hardware?0:1]);
   }
+  // The names other parts know.
+  get reflectionCam(){return this.mirror.camera}
+  get target(){return this.mirror.target}
 
   set(settings) {
     const s=this.conditions, u=this.uniforms;
@@ -945,71 +939,15 @@ export class Ocean {
   // clipping rejects objects below the local water plane. The sky is shaded
   // separately so its radiance follows the perturbed reflection direction.
   _reflect(camera,renderer) {
-    const u=this.uniforms, scene=this.scene;
+    const u=this.uniforms;
     u.mirrorOn.value=false;
-    if(!this.sceneCopy)u.underOn.value=false;
-    if(!renderer||this.conditions.xray||!camera.isPerspectiveCamera) return;
-    if(this.hardware===undefined)this.hardware=this.mapRenderer?this.device.hardware:graphicsDevice(renderer).hardware;
-    // Match the mirror plane to the local mean at the hull. Screen-space
-    // refraction uses a separate colour and depth sample of the actual boat.
-    const level=u.mirrorLevel.value;
-    const side=u.eyeDepth.value>0?-1:1;
-    if((camera.position.y-level)*side<=.05)return;
-    if(!this.target) {
-      this.target=colourTarget(1,1,this.format);
-      u.mirrorMap.value=this.target.texture;
-      if(!this.sceneCopy){
-        this.underwater=colourTarget(1,1,this.format,true);
-        u.underMap.value=this.underwater.texture;
-        u.underDepth.value=this.underwater.depthTexture;
-      }
-      this._sizeViews();
-    }
-    const cam=this.reflectionCam;
-    cam.position.copy(camera.position); cam.position.y=2*level-camera.position.y;
-    cam.up.set(0,1,0).applyQuaternion(camera.quaternion); cam.up.y*=-1;
-    camera.getWorldDirection(this.look); this.look.y*=-1;
-    cam.lookAt(this.look.add(cam.position));
-    cam.updateMatrixWorld();
-    cam.projectionMatrix.multiplyMatrices(mirrorProjection,camera.projectionMatrix);
-    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-    u.mirrorVP.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
-    const plane=this.plane.setComponents(0,side,0,.032-side*level).applyMatrix4(cam.matrixWorldInverse);
-    const clip=this.clip.set(...plane.normal,plane.constant);
-    // The far corner opposite the plane keeps the far end of the depth range.
-    const reversed=renderer.capabilities?.reversedDepthBuffer===true;
-    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),reversed?0:1,1).applyMatrix4(cam.projectionMatrixInverse);
-    clip.multiplyScalar((reversed?-1:2)/clip.dot(far));
-    const projection=cam.projectionMatrix.elements;
-    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)+(reversed?1:-1)*projection[4*i+3];
-    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
-    const target=renderer.getRenderTarget(), automatic=renderer.shadowMap.autoUpdate;
-    const alpha=renderer.getClearAlpha(), background=scene.background;
-    renderer.getClearColor(this.clearColor);
-    this.water.visible=this.sky.visible=false;
-    renderer.shadowMap.autoUpdate=false;
-    scene.background=null;
-    try {
-      renderer.setRenderTarget(this.target); renderer.setClearColor(0,0);
-      if(!renderer.autoClear) renderer.clear();
-      this.pass='mirror';
-      renderPlanar(scene,renderer,cam,this.planarParts);
-      u.mirrorOn.value=true;
-      if(!this.sceneCopy&&Math.abs(camera.position.y-level)<95){
-        this.pass='refraction';
-        u.cameraRange.value.set(camera.near,camera.far);
-        renderer.setRenderTarget(this.underwater);
-        if(!renderer.autoClear)renderer.clear();
-        renderer.render(scene,camera);
-        u.underOn.value=true;
-      }
-    } finally {
-      this.pass='';
-      scene.background=background;
-      renderer.setRenderTarget(target); renderer.setClearColor(this.clearColor,alpha);
-      renderer.shadowMap.autoUpdate=automatic;
-      this.water.visible=this.sky.visible=true;
-    }
+    if(!renderer||this.conditions.xray||u.eyeDepth.value>0) return;
+    this.hardware??=this.mapRenderer?this.device.hardware:graphicsDevice(renderer).hardware;
+    if(!this.mirror.target)this._sizeMirror();
+    // Match the mirror plane to the local mean at the hull.
+    this.pass='mirror';
+    try{this.mirror.render(renderer,this.scene,camera,{level:u.mirrorLevel.value,hidden:[this.water,this.sky],parts:this.planarParts})}
+    finally{this.pass=''}
   }
 
   draw(camera,boatPosition,renderer,boat,visualTime=this.time) {
@@ -1079,7 +1017,8 @@ export class Ocean {
   _place(eye,hull,radius,camera){
     const u=this.uniforms,a=u.anchor.value;
     a.set(Math.round(eye.x/anchorStep)*anchorStep,Math.round(eye.z/anchorStep)*anchorStep);
-    const near=u.gridEye.value.set(eye.x-a.x,eye.y,eye.z-a.y);
+    const lens=camera?.isPerspectiveCamera?2.145*Math.tan(camera.getEffectiveFOV()*Math.PI/360):1;
+    const near=u.gridEye.value.set(eye.x-a.x,eye.y,eye.z-a.y,clamp(lens,.06,1));
     let view=null;
     if(camera?.projectionMatrix)view=(this.viewProjection??=new THREE.Matrix4())
       .multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
@@ -1110,14 +1049,13 @@ export class Ocean {
     this.waveworks?.dispose();
     this.scene.remove(this.light,this.light.target,this.skyLight,this.sky,this.water);
     if(this.scene.environment===this.probe) this.scene.environment=null;
-    this.underwater?.dispose();
     this.column?.dispose();
     this.occlusion?.dispose();this.air.dispose();this.weather.dispose();
     this.interaction.dispose();this.cutout.dispose();
     this.waves.dispose();this.swellField.dispose();this.crests.dispose();this.reflectedSky.dispose();this.passes?.dispose();
     this.uniforms.foamMap.value.dispose();
     this.demoBed?.dispose();this.bedMap?.dispose();
-    this.target?.dispose(); this.light.shadow.dispose();
+    this.mirror.dispose(); this.light.shadow.dispose();
     this.probe?.dispose(); this.uniforms.detailMap.value.dispose();
     this.setGrid(null);
     for(const o of [this.water,this.sky]) { o.geometry.dispose(); o.material.dispose(); }

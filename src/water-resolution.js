@@ -53,10 +53,10 @@ export const resolutionDefaults={
 // Overrides affect only the mesh or spectrum, leaving all other optics alone.
 export const waterProfiles={
   standard:{triangles:165888,
-    spectrum:128,cutout:384,trail:352,reflection:[896,448],refraction:[640,384],
+    spectrum:128,cutout:384,trail:352,reflection:[640,448],refraction:[640,384],
     sharpness:0,pixelRatio:1.75,pixels:[3300000,950000]},
   high:{triangles:401408,
-    spectrum:256,cutout:640,trail:528,reflection:[1344,704],refraction:[1024,576],
+    spectrum:256,cutout:640,trail:528,reflection:[960,576],refraction:[1024,576],
     sharpness:.28,pixelRatio:2,pixels:[5200000,1440000]},
   ultra:{triangles:663552,
     spectrum:512,cutout:896,trail:704,reflection:[1920,960],refraction:[1536,864],

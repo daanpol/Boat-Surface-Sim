@@ -8,6 +8,7 @@ import {skyMirrorGLSL} from './sky-mirror.js';
 import {swellFieldGLSL} from './swell-field.js';
 import {foamGLSL} from './whitecaps.js';
 import {foamLookGLSL} from './foam-look.js';
+import {seaMirrorGLSL} from './sea-mirror.js';
 import {sunFieldGLSL} from './sun-field.js';
 import {windFrameGLSL} from './water-surface.js';
 
@@ -43,9 +44,9 @@ uniform vec3 extinction,crestTint;
 uniform vec3 waveTopTint;
 uniform float waveTopThreshold;
 uniform vec2 cameraRange;
-uniform mat4 projectionMatrix,mirrorVP;
-uniform bool mirrorOn,underOn;
-uniform sampler2D mirrorMap,underMap,underDepth;
+uniform mat4 projectionMatrix;
+uniform bool underOn,weedOn;
+uniform sampler2D underMap,underDepth;
 ${opticsGLSL}
 ${skyMirrorGLSL}
 ${swellFieldGLSL}
@@ -147,18 +148,17 @@ vec4 submergedScene(vec3 through,float limit){
   float d=(sceneDistance(at)-cameraClip.w)/max(.2,-ray.z);
   return d<0.||d>limit||c.a<=0.?vec4(0.,0.,0.,-1.):vec4(c.rgb,d);
 }
-// Objects seen in the water. The mirrored camera has drawn them already. Follow
-// the reflected ray as far as a typical shore and blur along its spread.
-vec4 mirrored(vec3 ray,float rise,float turn){
-  vec4 base=reprojection;
-  if(base.w<=0.)return vec4(0.);
-  float far_=60.;
-  vec3 side=normalize(vec3(ray.z,0.,-ray.x)+vec3(1e-5,0.,0.));
-  vec4 a=base+mirrorVP*vec4(ray*far_,0.),b=a+mirrorVP*vec4(0.,rise*far_,0.,0.),c=a+mirrorVP*vec4(side*(turn*far_),0.);
-  if(min(a.w,min(b.w,c.w))<=0.)return vec4(0.);
-  vec2 uv=a.xy/a.w,up=b.xy/b.w-uv,across=c.xy/c.w-uv;
-  uv=.5+.5*uv;
-  return insideFrame(uv)*textureGrad(mirrorMap,uv,across,up);
+${seaMirrorGLSL}
+// Share of the surface under floating weed. The map gives a soft cover, its
+// rim breaks up into clumps and single leaves. A boat pushes it aside.
+float floatingWeed(vec2 p,float pixel,float opened){
+  vec2 uv=(p-bedRect.xy)*bedRect.z+.5;
+  float cover=textureLod(bedMap,uv,max(0.,log2(pixel*bedRect.z*bedRect.w))).b-opened;
+  if(cover<.02)return 0.;
+  float lod=log2(max(1e-4,pixel*512.));
+  float n=.6*textureLod(foamMap,p*.31,max(0.,lod-1.7)).r+.4*textureLod(foamMap,p.yx*2.7,max(0.,lod+1.4)).b;
+  float soft=.02+.3*smoothstep(.01,.3,pixel);
+  return smoothstep(-soft,soft,1.25*cover-n);
 }
 
 void main(){
@@ -273,7 +273,7 @@ void main(){
   if(foamScale.x>0.&&(froth>.003||bubbles>.01))
     foam=foamSurface(FoamPatch(froth,bubbles,age,clamp(wakeSlick,0.,1.),toWind(wakeFlow),q,dx,dy,pixel));
   body=mix(body,(sunIn+.93*skyIn)*crestTint*.22,foam.glow);
-  vec3 color;
+  vec3 color,above_=vec3(0.);
   if(eyeDepth>0.){
     vec3 inward=-n;
     float mu=clamp(dot(inward,eye),0.,1.),inside=waterReflectance(mu,waterIOR);
@@ -291,10 +291,11 @@ void main(){
     // Rays that start downwards meet another wave first.
     float blocked=below(-asin(clamp(reflected.y,-1.,1.))/max(.002,rise));
     vec3 light=skyPatch(reflected,rise,turn).rgb;
+    above_=light;
     light=mix(light,body+.035*skyIn,blocked);
     float covered=0.;
     if(mirrorOn){
-      vec4 m=mirrored(reflected,rise,turn);
+      vec4 m=mirrored(reprojection,reflected,rise,turn);
       light=light*(1.-m.a)+m.rgb;
       covered=m.a;
     }
@@ -311,7 +312,9 @@ void main(){
     if(shallows>0.&&beachDepth<40.){
       float reach=traceBed(world,through,60.,pixel);
       if(reach<59.){
-        vec3 bottom=bedRadiance(world+through*reach,max(.002,pixel),sunIn,.93*skyIn);
+        // Ripples too small to see blur what lies below them.
+        float soft=max(max(.002,sqrt(pixel*major)),.25*reach*sqrt(rough.x+rough.y));
+        vec3 bottom=bedRadiance(world+through*reach,soft,sunIn,.93*skyIn);
         vec3 seenThrough=exp(-dim*reach);
         up=body*(1.-seenThrough*seenThrough)+bottom*seenThrough*.54;
       }
@@ -340,6 +343,16 @@ void main(){
     float direct=clamp((dot(fn,keyDir)+.25)/1.25,0.,1.)*shade;
     vec3 lit=(sunPower*direct+skyPower*(.5+.5*fn.y)*(.65+.35*foam.depth))*.31831;
     color=mix(color,lit*(eyeDepth>0.?.4*crestTint:foam.albedo),foam.cover*min(1.,foamScale.x*1.15));
+  }
+  if(weedOn){
+    float skin=floatingWeed(world.xz,pixel,1.3*wakeFroth+wakeSlick+.8*wakeAir);
+    if(skin>0.){
+      // A single layer of wet leaves, a few millimetres each.
+      vec2 leaf=mix(vec2(.5),textureLod(foamMap,world.xz*5.3,max(0.,log2(pixel*2700.))).rb,1.-smoothstep(.002,.02,pixel));
+      vec3 green=vec3(.11,.17,.03)*(.55+.9*leaf.x)*mix(vec3(1.),vec3(1.25,1.05,.7),leaf.y);
+      vec3 lit=(sunPower*shade*max(0.,longNormal.y*keyDir.y)+skyPower)*.31831;
+      color=mix(color,green*lit+.02*above_,skin);
+    }
   }
   float shadow=shade;
   /* KEEL_WAKE_COLOUR */

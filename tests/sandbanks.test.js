@@ -110,7 +110,16 @@ test('A surveyed bed gives depth and shelter at any place, continues at its edge
   for(let i=0;i<400;i++){high.push(sea.sample(260+i*.13,-300+i*1.3,{}).h);low.push(sea.sample(-180+i*.13,-300+i*1.3,{}).h)}
   const rms=a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length);
   assert.ok(rms(low)<.33*rms(high)&&rms(low)>.1*rms(high),`${rms(low)} ${rms(high)}`);
+  // A place brings its own mud and a map of floating weed, and takes both away.
+  const plain=sea.uniforms.bedMud.value.toArray();
+  sea.setBed({...b,mud:[.04,.03,.02],weed:new Uint8Array(64*64).fill(255)});
+  assert.deepEqual(sea.uniforms.bedMud.value.toArray(),[.04,.03,.02]);
+  assert.equal(sea.uniforms.weedOn.value,true);
+  assert.equal(sea.uniforms.bedMap.value.image.data.length,4*64*64);
+  assert.throws(()=>sea.setBed({...b,weed:new Uint8Array(7)}),/Invalid sea bed/);
   sea.setBed(null);
+  assert.deepEqual(sea.uniforms.bedMud.value.toArray(),plain);
+  assert.equal(sea.uniforms.weedOn.value,false);
   assert.equal(sea.bedHeight(0,0),-Infinity);
   assert.equal(sea.sample(250,-50,{}).h,open);
   assert.throws(()=>sea.setBed({...b,heights:new Float32Array(3)}),/Invalid sea bed/);

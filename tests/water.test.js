@@ -64,15 +64,24 @@ test('Mirror keeps detail beyond all four screen edges without changing the main
   const sea=new Ocean(new Scene()),camera=new PerspectiveCamera(55,16/9,.05,8000);
   t.after(()=>sea.dispose());
   sea.hardware=true;
+  let drawn=0;
   const renderer={shadowMap:{},getRenderTarget(){},setRenderTarget(){},getClearAlpha(){return 1},
-    getClearColor(){},setClearColor(){},autoClear:true,render(){}};
-  for(const height of [-2,3])for(const pan of [-.6,0,.8]){
+    getClearColor(){},setClearColor(){},autoClear:true,render(){drawn++}};
+  // Nothing to mirror from below or from a kilometre up.
+  for(const [height,eyeDepth] of [[-2,2],[1000,0]]){
+    camera.position.set(0,height,2);
+    sea.uniforms.eyeDepth.value=eyeDepth;
+    sea._reflect(camera,renderer);
+    assert.equal(sea.uniforms.mirrorOn.value,false);assert.equal(drawn,0);
+  }
+  for(const height of [1,3,60])for(const pan of [-.6,0,.8]){
     camera.position.set(0,height,2);
     camera.lookAt(Math.sin(pan)*15,0,-Math.cos(pan)*15);
     camera.updateMatrixWorld();
     const main=camera.projectionMatrix.clone();
     sea.uniforms.eyeDepth.value=Math.max(0,-height);
     sea._reflect(camera,renderer);
+    assert.equal(sea.uniforms.mirrorOn.value,true);
     const w=sea.profile.reflection[0],mirror=sea.reflectionCam;
     assert.equal(sea.target.width,Math.ceil(w*1.1));
     assert.equal(sea.target.height,Math.ceil(w*.625*1.1));
@@ -95,7 +104,7 @@ test('The actual ocean receives wake displacement, normals and foam and releases
   assert.ok(mat.uniforms.trailMask===wake.mask);
   assert.match(mat.vertexShader,/texelFetch\(responseMap/);
   assert.equal(mat.uniforms.responseMap.value,ocean.interaction.map);
-  assert.match(mat.fragmentShader,/wakeCell/);
+  assert.match(mat.fragmentShader,/trailMask/);
   assert.equal(mat.uniforms.seaWaves.value,ocean.waves.uniforms.seaWaves.value);
   assert.equal(mat.uniforms.foamField.value,ocean.crests.read.texture);
   wake.dispose();

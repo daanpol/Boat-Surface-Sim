@@ -1,6 +1,6 @@
 import {paintIslands,decodeIsland} from './atoll.js';
 import {DataTexture,DataUtils,RepeatWrapping,ClampToEdgeWrapping,LinearMipmapLinearFilter,LinearFilter,MathUtils,
-  RGFormat,HalfFloatType} from 'three';
+  RGFormat,RGBAFormat,HalfFloatType} from 'three';
 
 // Bank relief and the island shelf occupy separate channels of the same
 // tile. Rendering, contact and wave propagation sample identical data.
@@ -109,16 +109,20 @@ export function regionalDepth(bed,reach=350){
   }
   return {size,span:side,x,z,heights:depth};
 }
+// Pale marl of the Florida flats. A place can bring its own, black muck for one.
+export const mudColour=[.33,.29,.20];
 export function bedTexture(bed){
-  const {size:n,span:side,x,z,heights,shelter}=bed;
+  const {size:n,span:side,x,z,heights,shelter,weed}=bed;
   if(!Number.isInteger(n)||n<2||heights?.length!==n*n||!(side>0)||![x,z].every(Number.isFinite)||
-     (shelter&&shelter.length!==n*n))throw Error('Invalid sea bed.');
-  const data=new Uint16Array(2*n*n),half=DataUtils.toHalfFloat;
+     (shelter&&shelter.length!==n*n)||(weed&&weed.length!==n*n))throw Error('Invalid sea bed.');
+  // Height, share of the open sea, and for a swamp the skin of floating weed.
+  const parts=weed?4:2,data=new Uint16Array(parts*n*n),half=DataUtils.toHalfFloat;
   for(let i=0;i<n*n;i++){
-    data[2*i]=half(MathUtils.clamp(heights[i],-500,500));
-    data[2*i+1]=half(shelter?shelter[i]/255:1);
+    data[parts*i]=half(MathUtils.clamp(heights[i],-500,500));
+    data[parts*i+1]=half(shelter?shelter[i]/255:1);
+    if(weed)data[parts*i+2]=half(weed[i]/255);
   }
-  const map=new DataTexture(data,n,n,RGFormat,HalfFloatType);
+  const map=new DataTexture(data,n,n,weed?RGBAFormat:RGFormat,HalfFloatType);
   map.name='Sea bed';
   map.wrapS=map.wrapT=ClampToEdgeWrapping;
   map.minFilter=LinearMipmapLinearFilter;map.magFilter=LinearFilter;map.generateMipmaps=true;
@@ -163,6 +167,7 @@ export const bankGLSL=/* glsl */`
 uniform sampler2D hullMask,bedKind;
 uniform vec4 hullRect;
 uniform float lensActivity,causticGain;
+uniform vec3 bedMud;
 uniform vec3 seaAbsorb,seaScatter,seaBody,inshoreAbsorb,inshoreScatter,inshoreBody;
 ${bedGLSL}
 // The water at the place in hand. pickWater() has to run before the rest.
@@ -225,7 +230,7 @@ float focusedLight(vec2 entry,float path,float footprint){
   float gain=causticGain*(1.-smoothstep(.05,.22,footprint))*exp(-.05*path)*smoothstep(.02,.4,path);
   if(gain<.01)return 1.;
   vec2 target=toWind(entry-anchor),q=target;
-  float blur=max(footprint,.012*path)+.006,bend=.25*path;
+  float blur=max(footprint,.03*path)+.010,bend=.25*path;
   vec2 lod=max(vec2(0.),log2(blur*float(textureSize(seaWaves,0).x)*bandSpan.yz));
   // The ray that ends here came in where its own bend leads to this spot.
   for(int i=0;i<2;i++)q=mix(q,target+bend*lensSlope(q,lod),.8);
@@ -273,8 +278,10 @@ vec3 bedRadiance(vec3 hit,float footprint,vec3 sunIn,vec3 skyIn){
   float depth=max(0.,-hit.y),level=max(0.,log2(footprint*14.));
   vec4 cover=bedCover(p,footprint,bed,depth);
   vec4 coarse=textureLod(foamMap,mat2(.76,.65,-.65,.76)*p*.021,level-1.);
-  vec4 fine=textureLod(foamMap,p*.19+.05*coarse.rb,level+2.2);
-  vec4 grain=textureLod(foamMap,p.yx*1.31+.07*fine.rb,level+5.);
+  // From the air the short repeats would show as a grid. Go to their mean.
+  float high=9.*smoothstep(.05,.30,footprint);
+  vec4 fine=textureLod(foamMap,mat2(.39,.92,-.92,.39)*p*.19+.05*coarse.rb,level+2.2+high);
+  vec4 grain=textureLod(foamMap,p.yx*1.31+.07*fine.rb,level+5.+high);
   // Sand ripples run across the stream, about a hand apart. Longer ones
   // cross the open flats.
   float bend=2.6*coarse.r+3.4*coarse.b;
@@ -286,7 +293,7 @@ vec3 bedRadiance(vec3 hit,float footprint,vec3 sunIn,vec3 skyIn){
   float clump=.55*fine.r+.45*grain.b,hole=smoothstep(.60,.72,fine.b+.3*(coarse.b-.5));
   vec3 grass=mix(vec3(.035,.055,.022)*(.35+1.3*clump),vec3(.46,.41,.30),.5*hole*sharp);
   vec3 rock=vec3(.20,.165,.10)*(.30+.9*fine.r+.5*grain.r)*(1.-.45*smoothstep(.58,.75,grain.b));
-  vec3 mud=vec3(.33,.29,.20)*(.86+.28*coarse.r);
+  vec3 mud=bedMud*(.80+.40*coarse.r);
   // Real borders are ragged, not blended.
   vec4 edge=cover*(.6+.8*vec4(1.-clump,clump,fine.b,.5));
   edge=mix(cover,edge*edge/max(1e-4,dot(edge*edge,vec4(1.))),1.-smoothstep(.3,2.,footprint));

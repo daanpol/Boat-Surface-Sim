@@ -46,13 +46,13 @@ export class SeaGrid{
   // to see the difference.
   _aim(eye,hull){
     const away=Math.hypot(eye.x-hull.x,eye.y,eye.z-hull.z);
-    this.focus.set(hull.x,hull.z,hull.radius,Math.max(.9*.08/this.ratio,.25*away));
+    this.focus.set(hull.x,hull.z,hull.radius,Math.max(.9*.08/this.ratio,.25*away*eye.w));
   }
 
   // Distance that decides the size, for the closest point of a square.
   _distance(x,z,size,eye){
     const gap=(a,c)=>Math.max(0,a-c,c-a-size);
-    const seen=Math.hypot(gap(x,eye.x),eye.y,gap(z,eye.z)),f=this.focus;
+    const seen=eye.w*Math.hypot(gap(x,eye.x),eye.y,gap(z,eye.z)),f=this.focus;
     return Math.min(seen,Math.max(0,Math.hypot(gap(x,f.x),gap(z,f.y))-f.z)+f.w);
   }
 
@@ -75,7 +75,9 @@ export class SeaGrid{
     return true;
   }
 
-  // eye and hull are relative to the anchor. high bounds the wave crests and
+  // eye and hull are relative to the anchor. eye.w is one for a normal lens and
+  // less for a long one, which shows a distant patch as large as a near one.
+  // high bounds the wave crests and
   // their sideways movement. Without a matrix all directions are drawn.
   update(eye,hull,high,anchor,viewProjection){
     this._aim(eye,hull);
@@ -116,12 +118,12 @@ export const gridGLSL=/* glsl */`
 attribute vec4 tile;
 uniform vec2 anchor;
 uniform vec4 gridFocus;
-uniform vec3 gridEye;
+uniform vec4 gridEye; // position and, for a long lens, a share below one
 varying float meshPitch;
 vec2 seaGrid(){
   if(tile.z==0.){meshPitch=position.y;return position.xz+modelMatrix[3].xz-anchor;}
   vec2 p=tile.xy+position.xz*tile.z;
-  float seen=length(vec3(p-gridEye.xz,gridEye.y));
+  float seen=gridEye.w*length(vec3(p-gridEye.xz,gridEye.y));
   float d=min(seen,max(0.,length(p-gridFocus.xy)-gridFocus.z)+gridFocus.w);
   float slide=clamp((d/tile.w-${(1-morph).toFixed(2)})/${morph.toFixed(2)},0.,1.);
   meshPitch=tile.z*(1.+slide);
