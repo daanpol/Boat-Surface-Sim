@@ -15,10 +15,10 @@ from st import Geo, chunk, unit  # noqa: E402
 
 PARTS = {}
 for _name, _colour, *_r in (
-        ('plain_ship_white', '#e6e8e4', .35), ('plain_ship_blue', '#1b2c63', .35), ('plain_ship_black', '#15171b', .45), ('plain_ship_red', '#8e2a24', .6),
+        ('plain_ship_white', '#e6e8e4', .35), ('plain_ship_blue', '#131d47', .35), ('plain_ship_black', '#15171b', .45), ('plain_ship_red', '#8e2a24', .6),
         ('plain_ship_sky', '#2c5fa8', .35), ('plain_ship_green', '#3d6246', .7), ('plain_deck', '#7b827f', .8), ('plain_deck_green', '#4c6a55', .8), ('plain_orange', '#cf4f28', .5),
-        ('plain_jackets', '#c4424a', .7), ('glass_ship', '#17252b', .07), ('metal_rail', '#c9cdcc', .4, .6), ('plain_shadow', '#1b1d20', .9), ('plain_foil', '#2f6f86', .4),
-        ('plain_mahogany', '#5f2b14', .16), ('timber_teak', '#a98a5e', .7), ('plain_seat', '#e8e2d2', .6), ('fabric_cover_tint', '#e4e2da', .8),
+        ('plain_jackets', '#bb5a62', .7), ('glass_ship', '#17252b', .07), ('metal_rail', '#c9cdcc', .4, .6), ('plain_shadow', '#1b1d20', .9), ('plain_foil', '#1d4a52', .45),
+        ('plain_mahogany', '#4b1f0f', .16), ('timber_teak', '#a98a5e', .7), ('plain_seat', '#e8e2d2', .6), ('fabric_cover_tint', '#e4e2da', .8),
         ('plain_boat_tint', '#f0efea', .3), ('plain_boat_inside', '#d8d5c9', .6), ('timber_boat', '#8a6338', .55), ('plain_motor', '#1f2226', .35), ('plain_car_a', '#8f1d1f', .25),
         ('plain_car_b', '#b9bec2', .25), ('plain_car_c', '#23364f', .25), ('plain_rubber', '#1a1a1b', .9), ('light_nav', '#fff1d6', .3), ('fabric_net', '#5f7f78', .95),
         ('fabric_flag_green_sway', '#1f7a43'), ('fabric_flag_white_sway', '#ecebe4'), ('fabric_flag_red_sway', '#c3302b')):
@@ -27,9 +27,15 @@ for _name, _colour, *_r in (
 
 def ship(name, **extras):
     def add(build):
-        PARTS[name] = lambda: made(name, build, floor=0., **{'float': True, **extras})
+        PARTS[name] = lambda: made(name, lambda p: weather(build(p), worn, 'plain_ship_white'), floor=0., **{'float': True, **extras})
         return build
     return add
+
+
+def worn(P, N):
+    """White paint in use: a little darker towards every edge near the water, slow uneven shade along the ship."""
+    slow = .97 + .03 * np.sin(P[:, 2:3] * .7 + P[:, 1:2] * 1.9)
+    return slow * (1 - .10 * np.clip(1 - (P[:, 1:2] - 1.) / 1.2, 0, 1)) * np.array([[1., .992, .975]])
 
 
 # ---- parts of ships ----------------------------------------------------------------------------------
@@ -41,12 +47,13 @@ def facing(q, n):
 
 
 def hull(stations, bands):
-    """Skin of a hull from stations [(z, [(x, y), ...])], starboard points from the keel up, bow first.
+    """Skin of a hull from stations [(z, [(x, y), ...])], starboard points from the keel up, bow first. A point may
+    carry its own shift along z (x, y, dz) for a raked stem.
     bands: [(material, first row, last row)], the colour changes sharply between them. Returns Geo and the points."""
     step = (1, 2, 4)[lv()]
     keep = list(range(0, len(stations), step))
     keep += [len(stations) - 1] if keep[-1] != len(stations) - 1 else []
-    P = np.array([[(x, y, stations[i][0]) for x, y in stations[i][1]] for i in keep], float)
+    P = np.array([[(q[0], q[1], stations[i][0] + (q[2] if len(q) > 2 else 0)) for q in stations[i][1]] for i in keep], float)
     g = Geo()
     for material, a, b in bands:
         side = patch(P[:, a:b + 1], material)
@@ -100,18 +107,13 @@ def well(P, row, y, material, inset=.12, side_mat='plain_ship_white', flare=1., 
     return f.geo()
 
 
-def _lerp(a, b, c, d, s, t):
-    a, b, c, d = (np.asarray(v, float) for v in (a, b, c, d))
-    return (a * (1 - s) + b * s) * (1 - t) + (d * (1 - s) + c * s) * t
-
-
 def tier(outline_, y0, y1, material, rake=0., panes=None, glass='glass_ship', roof_=None):
     """One storey of a superstructure on any outline. rake: metres the walls lean in per metre of height (one, or one per
     side). panes: {side: [(u0, u1, v0, v1, slant0, slant1), ...]} windows flush with the wall, v = height above the water,
     slants move their two upper corners."""
     p = ring(outline_)
-    h = y1 - y0
-    q = grow(p, -np.broadcast_to(np.asarray(rake, float), (len(p),)) * h)
+    h, lean = y1 - y0, np.broadcast_to(np.asarray(rake, float), (len(p),))
+    q = grow(p, -lean * h)
     f = Faces()
     for i in range(len(p)):
         k = (i + 1) % len(p)
@@ -121,7 +123,9 @@ def tier(outline_, y0, y1, material, rake=0., panes=None, glass='glass_ship', ro
         row = (panes or {}).get(i, ())
         for u0, u1, v0, v1, *s in _band(row) if lv() == 2 else row:
             s0, s1 = (*s, 0, 0)[:2]
-            spot = [_lerp(a, b, c, d, u / L, (v - y0) / h) + n * .012 for u, v in ((u0, v0), (u1, v0), (u1 + s1, v1), (u0 + s0, v1))]
+            e = np.subtract(b, a) / L
+            up = np.array([e[2] * lean[i], 1, -e[0] * lean[i]])     # upwards in the leaning wall
+            spot = [a + e * u + up * (v - y0) + n * .012 for u, v in ((u0, v0), (u1, v0), (u1 + s1, v1), (u0 + s0, v1))]
             f.poly(glass, spot, uv=[(0, 0), (u1 - u0, 0), (u1 - u0, v1 - v0), (0, v1 - v0)], n=n)
     return f.geo().add(_lid(q, y1, roof_ or material))
 
@@ -327,18 +331,27 @@ def _(p):
     if lv() < 2:
         for s in (-1, 1):
             g.add(rails(p, [(s * (half - .45), yb, Z(955)), (s * (half - .45), yb, Z(735)), (s * 3., yb, Z(735))], 1.0, 1.6))
-            for a, b in ((715, 205), (757, 200), (816, 210), (212, 352), (193, 378)):
-                g.add(life_ring((s * (half - (.38 if a > 300 else .02)), Y(b), Z(a))))
-            for q in (215, 488, 792, 1032):                 # blue fenders
-                f, x_ = Faces(), s * half
-                a, b, c, tip = (x_, .3, Z(q) - .28), (x_, .3, Z(q) + .28), (x_, 2.6, Z(q)), (x_ + s * .28, .5, Z(q))
-                for T, n in (((a, c, tip), (s, .2, -.6)), ((b, c, tip), (s, .2, .6))):
+            for a, b in ((715, 205), (757, 200), (816, 210)):
+                g.add(life_ring((s * (half - .38), Y(b), Z(a))))
+            for q in (215, 488, 792, 1032):                 # blue fenders: slim half cones on the rubbing strake
+                f, x_ = Faces(), s * (half - .01)
+                a, b, c, tip = (x_, .95, Z(q) - .24), (x_, .95, Z(q) + .24), (x_, 2.85, Z(q)), (x_ + s * .24, 1.05, Z(q))
+                for T, n in (((a, c, tip), (s, .1, -.8)), ((b, c, tip), (s, .1, .8)), ((a, b, tip), (0, -1, 0))):
                     f.poly('plain_ship_blue', facing(T, n))
                 g.add(f.geo())
-            n = 9 if lv() == 0 else 3                       # stairs from the saloon deck to the stern
+            n, z0, z1 = (11, 3)[lv()], Z(150), Z(238)       # stairs from the saloon deck down to the stern
             for i in range(n):
-                y, z = floor + (5.5 - floor) * (i + .5) / n, Z(150) + (Z(236) - Z(150)) * (i + .5) / n
-                g.add(box('plain_deck', s * (half - .35), y - .03, z - .16, s * (half - 1.35), y + .03, z + .16))
+                y, z = floor + (5.55 - floor) * (i + .5) / n, z0 + (z1 - z0) * (i + .5) / n
+                g.add(box('plain_deck', s * (half - .30), y - .03, z - .15, s * (half - 1.30), y + .03, z + .15))
+            for x_ in (half - .28, half - 1.32):
+                g.add(plate([(z0 + .15, floor), (z0 - .35, floor), (z1, 5.6), (z1, 5.05)], x_, 'plain_ship_white', .05, both=False) if s > 0 else plate([(z0 + .15, floor), (z0 - .35, floor), (z1, 5.6), (z1, 5.05)], x_, 'plain_ship_white', .05, both=False).mirrored())
+                g.add(rails(p, [(s * x_, floor + .2, z0), (s * x_, 5.6, z1)], 1.0, 1.4))
+            for t in (.28, .62):
+                g.add(life_ring((s * (half - .22), floor + .75 + (5.6 - floor) * t, z0 + (z1 - z0) * t)))
+            for a, b, c, d in ((1090, 1112, 2.0, 2.45), (846, 868, 1.9, 2.4), (150, 168, 1.9, 2.4)):         # freeing ports
+                f = Faces()
+                pane(f, [(Z(a), c), (Z(b), c), (Z(b), d), (Z(a), d)], s * (half - .02), s, 'plain_shadow')
+                g.add(f.geo())
             z = s * end                                     # ramp and winches of both ends (s: bow and stern here)
             g.add(box('plain_ship_green', -3.4, 1.55, z, 3.4, 2.05, z + s * .9))
             for q in (-1, 1):
@@ -370,7 +383,8 @@ def _(p):
         wl = half * .94 * (1 - (1 - min(max(u - .012, 0) / .40, 1)) ** 1.8) * (1 - .30 * aft ** 2)
         sheer = 1.95 + 1.15 * (1 - min(u / .55, 1)) ** 2 + .12 * aft
         split, keel = 1.18 + .45 * (1 - min(u / .5, 1)) ** 2, -1.4 * (1 - .75 * np.clip((u - .85) / .15, 0, 1))
-        rows.append((-end + VESSEL * u, [(0, keel), (wl * .75 + .015, keel + .12), (wl + .02, 0), (wl + (dk - wl) * .55 + .02, split), (dk + .03, sheer), (max(dk - .05, 0), sheer + .03)]))
+        rake = max(0., 1 - u / .16)
+        rows.append((-end + VESSEL * u, [(0, keel, 1.5 * rake), (wl * .75 + .015, keel + .12, 1.4 * rake), (wl + .02, 0, .8 * rake), (wl + (dk - wl) * .55 + .02, split, .32 * rake), (dk + .03, sheer), (max(dk - .05, 0), sheer + .03)]))
     g, P = hull(rows, [('plain_ship_red', 0, 1), ('plain_ship_blue', 1, 3), ('plain_ship_white', 3, 5)])
     g.add(well(P, 5, 1.7, 'plain_deck', .12))
     # saloon on the main deck
@@ -411,7 +425,7 @@ def _(p):
     g.add(rails(p, [(w - .1, y1, Z(1085)), (w - .1, y1, Z(1325)), (-w + .1, y1, Z(1325)), (-w + .1, y1, Z(1085))], 1.05, 1.6))
     for s in (-1, 1):
         for px in np.linspace(766, 1288, 13):
-            g.add(life_ring((s * (w + .02 if px > 1075 else w - .35), Y(866), Z(px))))
+            g.add(life_ring((s * (w + .05), Y(873), Z(px))))
         g.add(life_ring((s * (w + .02), Y(872), Z(527))))
         g.add(bar((s * (w - .3), 1.7, Z(1400)), (s * (w - .3), y1 - .4, Z(1400)), .09, .09, 'plain_ship_white', caps=False))
         for a, b in (((s * (u - .1), y2 - .1, Z(1080)), (s * (u - .1), y2 - .12, Z(1280))), ((s * (u - .1), y2 - .12, Z(1280)), (s * (u - .1), y1, Z(1296))), ((s * (u - .1), y2 - .1, Z(1155)), (s * (u - .1), y1, Z(1165)))):
@@ -445,7 +459,8 @@ def hydrofoil(p, lift):
         keel = -1.25 + 1.75 * (1 - np.clip(u / .14, 0, 1)) ** 1.5 + 1.05 * aft
         chy = keel + .05 + max(.35 - keel, .1) * .8
         x = lambda t: ch + (dk - ch) * t ** .8 + .02
-        rows.append((-end + FOIL * u, [(0, keel), (ch + .02, chy), (x(.12), chy + .12 * (sheer - chy)), (x(.30), chy + .30 * (sheer - chy)), (dk + .02, sheer), (max(dk - .12, 0), sheer + .04)]))
+        rk = 3.3 * max(0., 1 - u / .22) ** 1.2
+        rows.append((-end + FOIL * u, [(0, keel, rk), (ch + .02, chy, rk * .92), (x(.12), chy + .12 * (sheer - chy), rk * .8), (x(.30), chy + .30 * (sheer - chy), rk * .6), (dk + .02, sheer), (max(dk - .12, 0), sheer + .04)]))
     g, P = hull(rows, [('plain_foil', 0, 1), ('plain_ship_white', 1, 2), ('plain_ship_blue', 2, 3), ('plain_ship_white', 3, 5)])
     g.add(deck(P, 5, 'plain_deck'))
     f, n = Faces(), (21, 7, 1)[lv()]                        # low windows in the hull
@@ -489,9 +504,9 @@ def hydrofoil(p, lift):
         for s in (-1, 1):
             low, tip = np.array([s * .55, deep, z]), np.array([s * span, -.35 + (.3 if span > 5 else 0), z])
             g.add(wing(low, tip, chord)).add(wing(np.array([0, deep, z]), low, chord))
-            for t in (.30, .74):
+            for t, x in ((.38, 2.0), (.86, 2.45)):
                 q = low + (tip - low) * t
-                g.add(wing(q, np.array([s * min(abs(q[0]), 2.3), root + .3, z + .1]), chord * .55))
+                g.add(wing(q, np.array([s * x, root + (.3 if t < .5 else 1.1), z + .1]), chord * (.5 if t < .5 else .3)))
         g.add(wing(np.array([0, deep, z]), np.array([0, root, z + .1]), chord * .6))
     if lift:
         g = g.moved(move(0, lift, 0) @ rot('x', 1.2))

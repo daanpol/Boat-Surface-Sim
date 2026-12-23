@@ -142,6 +142,16 @@ def grow(p, by, closed=True):
     return np.array(out)
 
 
+def lot(a, b, depth):
+    """Site of a building from the left and right end of its front (world x, z, seen from outside) and its depth.
+    Returns (site, width): the origin is the middle of the plan, the front lies at z = -depth / 2."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = unit(b - a)
+    n = np.array([-d[1], d[0]])
+    m = (a + b) / 2 - n * depth / 2
+    return Site(m[0], m[1], math.atan2(n[0], -n[1]) % (2 * math.pi)), float(np.linalg.norm(b - a))
+
+
 class Site:
     """Place of a part in the world: origin and heading (radians, 0 = the front looks north, clockwise)."""
 
@@ -371,17 +381,31 @@ def rail_side(f, material, u, v, h, w0, w1, gap=.12, t=.018):
             f.poly(material, [(u, v, w - s * t / 2), (u, v, w + s * t / 2), (u, v + h - .03, w + s * t / 2), (u, v + h - .03, w - s * t / 2)][::s])
 
 
-def _balcony(f, o):
-    d, u0, u1, v = o.balcony, o.u - o.w / 2 - .45, o.u + o.w / 2 + .45, o.v
-    f.box('ashlar_como', u0, v - .16, 0, u1, v - .02, d, skip='b')
-    for u in (u0 + .25, u1 - .25):
-        f.poly('ashlar_como', [(u - .07, v - .5, 0), (u - .07, v - .16, d * .75), (u - .07, v - .16, 0)])
-        f.poly('ashlar_como', [(u + .07, v - .5, 0), (u + .07, v - .16, 0), (u + .07, v - .16, d * .75)])
-        f.poly('ashlar_como', [(u - .07, v - .5, 0), (u + .07, v - .5, 0), (u + .07, v - .16, d * .75), (u - .07, v - .16, d * .75)])
-    if o.rail:
-        rail_bars(f, o.rail, u0 + .03, u1 - .03, v, .98, d - .05)
+def balcony(f, u0, u1, v, depth, rail='plain_iron', slab='ashlar_como', h=.98, gap=.12):
+    """Balcony on brackets along a wall, floor at height v. rail: material of iron bars, or 'stone' for a balustrade."""
+    f.box(slab, u0, v - .16, 0, u1, v - .02, depth, skip='b')
+    if lv() == 2:
+        return
+    n = max(2, int(round((u1 - u0) / 1.6)) + 1)
+    for u in np.linspace(u0 + .25, u1 - .25, n) if lv() == 0 else ():
+        a, b, c = (v - .5, 0), (v - .16, depth * .75), (v - .16, 0)
+        f.poly(slab, [(u - .07, *a), (u - .07, *b), (u - .07, *c)], n=(-1, 0, 0)), f.poly(slab, [(u + .07, *a), (u + .07, *c), (u + .07, *b)], n=(1, 0, 0))
+        f.poly(slab, [(u - .07, *a), (u + .07, *a), (u + .07, *b), (u - .07, *b)])
+    if rail == 'stone':
+        for w0, w1, y0, y1 in ((depth - .22, depth - .02, v - .02, v + .10), (depth - .24, depth, v + h - .14, v + h)):
+            f.box(slab, u0, y0, w0, u1, y1, w1, skip='')
+        m = max(1, int((u1 - u0) / (.24 if lv() == 0 else .48)))
+        t = .055 if lv() == 0 else .09
+        for k in range(m):
+            u = u0 + (k + .5) * (u1 - u0) / m
+            f.box(slab, u - t, v + .10, depth - .12 - t, u + t, v + h - .14, depth - .12 + t, skip='td')
+    elif lv() == 0:
+        rail_bars(f, rail, u0 + .03, u1 - .03, v, h, depth - .05, gap)
         for u in (u0 + .03, u1 - .03):
-            rail_side(f, o.rail, u, v, .98, 0, d - .05)
+            rail_side(f, rail, u, v, h, 0, depth - .05, gap)
+    else:
+        f.box(rail, u0, v + h - .05, depth - .08, u1, v + h, depth - .03, skip='')
+        f.box(rail, u0, v + .3, depth - .06, u1, v + .34, depth - .05, skip='')
 
 
 def _opening(f, o, wall_mat, seed):
@@ -418,7 +442,7 @@ def _opening(f, o, wall_mat, seed):
     if o.shut:
         _shutters(f, o, seed)
     if o.balcony:
-        _balcony(f, o)
+        balcony(f, o.u - o.w / 2 - .45, o.u + o.w / 2 + .45, o.v, o.balcony, o.rail)
 
 
 def _frame(f, o, n):
@@ -557,8 +581,7 @@ def _painted(f, o):
     if o.shut == 'open':
         f.rect(o.shut_mat, o.u - o.w / 2 - leaf, o.v, o.u - o.w / 2, v1, w + .02, .92, own=True, k=3.)
     if o.balcony:
-        f.box('ashlar_como', o.u - o.w / 2 - .45, o.v - .16, 0, o.u + o.w / 2 + .45, o.v, o.balcony, skip='b')
-        f.rect(o.rail or 'plain_iron', o.u - o.w / 2 - .45, o.v + .90, o.u + o.w / 2 + .45, o.v + .96, o.balcony)
+        balcony(f, o.u - o.w / 2 - .45, o.u + o.w / 2 + .45, o.v, o.balcony, o.rail)
     if o.hood:
         f.box(o.band_mat, o.u - o.w / 2 - .2, o.v + o.h + .1, 0, o.u + o.w / 2 + .2, o.v + o.h + .28, .16, skip='b')
 

@@ -435,7 +435,7 @@ for _name, _a in (('red', 'plain_wood_red'), ('blue', 'plain_wood_blue')):
         return weather(g, waterline)
 
 
-def tube_rail(f, points, h, material='steel_grey', posts=1.6, t=.03, mid=(.5,)):
+def tube_rail(points, h, material='steel_grey', posts=1.6, t=.03, mid=(.5,)):
     """Railing of square tube along a polyline of (x, z), foot at height y of each point (x, y, z)."""
     P = np.asarray(points, float)
     g = Geo()
@@ -470,9 +470,9 @@ def _(p):
     g.add(f.geo())
     side = lambda a: [(a, deck, z), (1.1 * np.sign(a), deck, z)]
     for q in (side(-x + .1), side(x - .1), [(-x + .1, deck, z), (-x + .1, deck, -z + .3)], [(x - .1, deck, z), (x - .1, deck, -z + .3)]):
-        g.add(tube_rail(f, q, 1.05))
+        g.add(tube_rail(q, 1.05))
     for s in (-1, 1):
-        g.add(tube_rail(f, [(s * 1.0, deck + .06, z - .2), (s * 1.0, y1, g0)], 1.05))
+        g.add(tube_rail([(s * 1.0, deck + .06, z - .2), (s * 1.0, y1, g0)], 1.05))
         for zz in (-1.1, 2.9):
             g.add(white_pile(3.9 + .3 * (zz > 0), .29, 12), move(s * (x + .42), 0, zz))
         g.add(Faces().box('steel_white', -.1, 2.9, -1.1, .1, 3.35, 2.9, skip='').geo(), move(s * (x + .42), 0, 0))
@@ -505,6 +505,51 @@ def _(p):
     return g.add(top.geo()).add(low.geo())
 
 
+@kit('landing', 'como_ferry_ramp', height=10.4, lamps=[[-3.0, 8.0, .2, '#ffe2b0'], [3.0, 8.0, .2, '#ffe2b0']])
+def _(p):
+    """Berth of the car ferries (Varenna, Bellagio, Menaggio, Cadenabbia): two pale green hoist towers on piers in the
+    lake, between them the ramp. The quay edge lies at z = +12, y = 1.4; the ferry lies against z = -3."""
+    g, m = Geo(), 'concrete_ferry'
+    for s in (-1, 1):
+        x, w = s * 4.35, 1.05
+        q = box_plan(x - w, -w, x + w, w)
+        g.add(weather(slab(x - 1.35, -1.35, x + 1.35, 1.6, -2.4, 1.35, 'concrete_como', .05), waterline))
+        if lv() == 2:
+            g.add(moulding(q, [(0, 1.35), (0, 10.0)], m))
+        else:                                               # courses with a shadow joint every 1.25 m
+            prof, y = [(.04, 1.35)], 1.35
+            for k in range(6 if lv() == 0 else 0):
+                prof += [(.04, y + 1.22), (0, y + 1.23), (0, y + 1.25), (.04, y + 1.26)]
+                y += 1.25
+            g.add(moulding(q, [*prof, (.04, 10.0)], m))
+            for i in range(4):                              # glass bricks under the roof
+                g.add(Faces().rect('glass_bricks', .45, 0, 1.65, .85, .055, own=True).geo(wall_frame(q[i], q[(i + 1) % 4], 8.95)))
+        e = grow(q, .28)
+        g.add(moulding(e, [(0, 0), (0, .22), (-.15, .30)], m, 10.0))
+        f = Faces().poly(m, [(a, 10.3, b) for a, b in grow(e, -.15)], n=(0, 1, 0)).poly(m, [(a, 10.0, b) for a, b in e[::-1]], .6, n=(0, -1, 0))
+        g.add(f.geo())
+        if lv() < 2:                                        # hoist cable, bracket, lamp
+            inner = x - s * (w + .02)
+            g.add(Faces().box('steel_black', min(inner, inner - s * .5), 8.2, -.25, max(inner, inner - s * .5), 8.65, .25, skip='').geo())
+            g.add(rod((inner - s * .4, 8.3, 0), (inner - s * .4, 1.3, 0), .025, 'steel_black', 5, caps=False))
+            g.add(bar((x - s * .7, 8.9, 1.1), (x - s * 1.5, 9.1, 1.9), .06, .06, 'steel_grey')).add(Faces().box('steel_grey', x - s * 1.5 - .3, 9.0, 1.75, x - s * 1.5 + .3, 9.12, 2.05, skip='').geo())
+    deck_, f = [(-3.4, .72), (-2.4, 1.0), (.4, 1.12), (12.2, 1.42)], Faces()
+    for (z0, y0), (z1, y1) in zip(deck_, deck_[1:]):
+        for x0, x1, c in ((-2.9, -2.6, 'plain_ramp_yellow'), (-2.6, 2.6, 'metal_grating'), (2.6, 2.9, 'plain_ramp_yellow')):
+            f.poly(c, [(x1, y0, z0), (x0, y0, z0), (x0, y1, z1), (x1, y1, z1)], n=(0, 1, 0))
+        for s in (-1, 1):
+            q = [(s * 2.9, y0 - .45, z0), (s * 2.9, y0 + .06, z0), (s * 2.9, y1 + .06, z1), (s * 2.9, y1 - .45, z1)]
+            f.poly('steel_ferry', q if s < 0 else q[::-1], n=(s, 0, 0))
+    f.poly('steel_ferry', [(2.9, .30, -3.4), (-2.9, .30, -3.4), (-2.9, .74, -3.4), (2.9, .74, -3.4)], n=(0, 0, -1))
+    g.add(f.geo())
+    for s in (-1, 1):
+        g.add(tube_rail([(s * 3.0, 1.15, 1.6), (s * 3.0, 1.45, 12.)], 1.05, 'steel_ferry', 2.))
+    if lv() < 2:
+        g.add(bar((-3.2, 2.3, 11.6), (3.0, 2.3, 11.6), .09, .12, 'plain_wood_red')).add(Faces().box('plain_wood_red', -3.6, 1.4, 11.3, -3.1, 2.45, 11.9, skip='d').geo())
+    return g
+
+
+mat('concrete_ferry', '#b7cbb6', .8), mat('steel_ferry', '#5f8470', .55), mat('glass_bricks', '#8fa3a0', .2), mat('plain_ramp_yellow', '#d3a92c', .6)
 mat('glass_shelter', '#27343a', .08)
 PLACES = ['BELLAGIO', 'VARENNA', 'TREMEZZO', 'LENNO', 'VILLA CARLOTTA', 'CADENABBIA', 'MENAGGIO', 'ISOLA COMACINA', 'SAN GIOVANNI', 'BALBIANELLO']
 for _place in PLACES:
@@ -1071,6 +1116,8 @@ SCENES = {
     'landing': (1.25, [('como_landing', 0, 0, -9.5, 0), ('como_landing_shelter', -5, 1.25, 2.2, 0), ('como_sign_bellagio', 5, 1.25, 1.6, 0), ('como_wall_stone_12', 6, 0, 0, 0), ('como_wall_stone_12', 0, 0, 0, 0), ('como_wall_stone_12', -6, 0, 0, 0), ('como_wall_stone_12', 12, 0, 0, 0),
                        ('como_wall_stone_12', -12, 0, 0, 0), ('como_pole_white', 11, 0, -10, 0), ('como_pole_white', 14, 0, -9, 180), ('como_lamp_double', 1.8, 1.25, 1.5, 0), ('como_light_red', -11, 1.25, 1.5, 0), ('como_cabin', 9, 1.25, 3, 0), ('como_cabin', 10.9, 1.25, 3, 0)],
                 (-9, 2.0, -27), (0, 1.8, -5), 40),
+    'ferry': (1.4, [('como_ferry_ramp', 0, 0, -12, 0), ('como_wall_stone_12', 6, 0, 0, 0), ('como_wall_stone_12', 0, 0, 0, 0), ('como_wall_stone_12', -6, 0, 0, 0), ('como_wall_stone_12', 12, 0, 0, 0), ('como_wall_stone_12', -12, 0, 0, 0), ('como_pole_white', 9, 0, -17, 0)],
+              (-13, 2.2, -31), (0, 4.0, -8), 40),
     'roofs': (0, [('como_chimney_a', 6, .8, 0, 20), ('como_chimney_b', 3.6, .8, 0, 20), ('como_chimney_c', 1.4, .8, 0, 20), ('como_dormer', -1.2, .3, 0, 20), ('como_loggia_3', -7.5, 0, 0, 15), ('como_shutters', 8.6, .8, 0, 10), ('como_awning_4', 11.5, 0, 0, 10)],
               (2, 2.6, -19), (1.5, 1.6, 0), 48),
     'towers': (0, [('como_tower_romanesque', 11, 0, 0, 25), ('como_tower_baroque', 0, 0, 0, 25), ('como_tower_slim', -10, 0, 0, 25)], (4, 4, -52), (0.5, 15, 0), 42)}
