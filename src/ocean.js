@@ -25,6 +25,8 @@ import {spectralDomain,gridShader} from './sea-distance.js';
 import {resolutionDefaults,waterProfile,mapDefaults,mapSizes} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 import {WaveQuery,WaterPoints,SINE} from './wave-query.js';
+import {matchDepth} from './scene-depth.js';
+import {sunPosition} from './daylight.js';
 
 const TAU = Math.PI * 2;
 const G = 9.80665;
@@ -210,6 +212,9 @@ void main(){
   dir=position;
   clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
   gl_Position=clip.xyww;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    gl_Position.z=0.;
+  #endif
 }
 `;
 
@@ -587,6 +592,7 @@ export class Ocean {
     this.water.frustumCulled=false;
     scene.add(this.water,this.sky);
     this.reflectionCam=new THREE.PerspectiveCamera();
+    matchDepth(renderer,this.reflectionCam,this.light.shadow.camera);
     this.plane=new THREE.Plane();
     this.clip=new THREE.Vector4();
     this.corner=new THREE.Vector4();
@@ -1090,14 +1096,12 @@ export class Ocean {
   _sunlight() {
     const {hour,xray}=this.conditions;
     const u=this.uniforms;
-    const t=(hour-12)*Math.PI/12;
-    const elevation=.96*Math.cos(t), h=Math.sin(elevation);
+    const at=sunPosition(hour,this.sunPath),h=at.y;
     u.cloudAir.value.z=h;
     const day=u.day.value=smoothstep(h,-.21,.38);
     const dusk=u.dusk.value=1-smoothstep(Math.abs(h),.018,.366);
     const night=u.night.value=1-smoothstep(h,-.21,-.055);
-    const a=-2.24*clamp(Math.sin(t)*1.13,-1,1);
-    const sun=u.sun.value.set(Math.sin(a)*Math.cos(elevation),h,Math.cos(a)*Math.cos(elevation));
+    const sun=u.sun.value.set(at.x,h,at.z);
     const key=u.keyDir.value.copy(sun);
     if(h<0) key.y=-h;
     key.y=Math.max(.055,key.y); key.normalize();
@@ -1129,7 +1133,7 @@ export class Ocean {
     sky.intensity=this.skyBase;
     if(this.scene.environment===this.probe) {
       this.scene.environmentIntensity=xray?.12:.046+(.69-.22*cover)*day;
-      this.scene.environmentRotation.y=a;
+      this.scene.environmentRotation.y=Math.atan2(at.x,at.z);
     }
   }
 
@@ -1166,10 +1170,12 @@ export class Ocean {
     u.mirrorVP.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
     const plane=this.plane.setComponents(0,side,0,.032-side*level).applyMatrix4(cam.matrixWorldInverse);
     const clip=this.clip.set(...plane.normal,plane.constant);
-    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(cam.projectionMatrixInverse);
-    clip.multiplyScalar(2/clip.dot(far));
+    // The far corner opposite the plane keeps the far end of the depth range.
+    const reversed=renderer.capabilities?.reversedDepthBuffer===true;
+    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),reversed?0:1,1).applyMatrix4(cam.projectionMatrixInverse);
+    clip.multiplyScalar((reversed?-1:2)/clip.dot(far));
     const projection=cam.projectionMatrix.elements;
-    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)-projection[4*i+3];
+    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)+(reversed?1:-1)*projection[4*i+3];
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     const target=renderer.getRenderTarget(), automatic=renderer.shadowMap.autoUpdate;
     const alpha=renderer.getClearAlpha(), background=scene.background;
@@ -1182,7 +1188,8 @@ export class Ocean {
       if(!renderer.autoClear) renderer.clear();
       renderPlanar(scene,renderer,cam,this.planarParts);
       u.mirrorOn.value=true;
-      if(Math.abs(camera.position.y-level)<95){
+      // The display pipeline copies the solid scene before the water draws.
+      if(!this.sceneCopy&&Math.abs(camera.position.y-level)<95){
         u.cameraRange.value.set(camera.near,camera.far);
         renderer.setRenderTarget(this.underwater);
         if(!renderer.autoClear)renderer.clear();
@@ -1249,6 +1256,8 @@ export class Ocean {
     this.weather.update(this.time,this.conditions.xray);
     this.skyLight.intensity=this.skyBase+3.1*u.flash.value;
     this.light.intensity=this.directBase+1.1*u.flash.value;
+    // The display pipeline balances sun, sky and probe in one place.
+    this.relight?.();
     if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
     this._reflect(camera,renderer);
     u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);

@@ -80,13 +80,15 @@ varying vec2 tex;
 uniform sampler2D source;
 uniform float scale;
 uniform vec2 axis;
+uniform sampler2D exposureMap;
 void main(){
   vec2 pixel=1./vec2(textureSize(source,0));
   float result=0.;
   if(scale>0.){
+    float gain=texelFetch(exposureMap,ivec2(0),0).z;
     for(int y=0;y<4;y++)for(int x=0;x<4;x++){
       vec3 rgb=texture2D(source,tex+(vec2(x,y)-1.5)*pixel).rgb;
-      float intensity=dot(max(rgb,vec3(0.)),vec3(.2126,.7152,.0722))*scale;
+      float intensity=dot(max(rgb,vec3(0.)),vec3(.2126,.7152,.0722))*gain;
       result+=smoothstep(.7,3.8,intensity)/16.;
     }
   }else{
@@ -105,7 +107,7 @@ export class Film {
   constructor(){
     this.uniforms={stock:{value:0},filmControls:{value:new T.Vector4()},grainFrame:{value:0},scatteredLight:{value:null}};
   }
-  prepare(renderer,frame,size,state,exposure){
+  prepare(renderer,frame,size,state,exposureMap){
     const env=state.filmSettings??filmDefaults,u=this.uniforms;
     const id=filmStocks.findIndex(([key])=>key===env.film);
     const active=!state.inspect&&id>0&&env.filmMix>0;
@@ -122,7 +124,7 @@ export class Film {
       this.a=target();this.b=target();
       this.camera=new T.Camera();
       this.pass=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
-        uniforms:{source:{value:null},axis:{value:new T.Vector2()},scale:{value:0}},
+        uniforms:{source:{value:null},axis:{value:new T.Vector2()},scale:{value:0},exposureMap:{value:null}},
         vertexShader:'varying vec2 tex;void main(){tex=uv;gl_Position=vec4(position.xy,0.,1.);}',
         fragmentShader:scatter,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false
       }));
@@ -137,7 +139,8 @@ export class Film {
     };
     try{
       const width=Math.max(.6,h/235);
-      draw(frame,this.a,0,0,exposure);
+      uniforms.exposureMap.value=exposureMap;
+      draw(frame,this.a,0,0,1);
       draw(this.a.texture,this.b,width,0,0);
       draw(this.b.texture,this.a,0,width,0);
       u.scatteredLight.value=this.a.texture;
