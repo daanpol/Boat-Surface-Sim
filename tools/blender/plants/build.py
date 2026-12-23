@@ -133,6 +133,18 @@ def encode(plant, cols):
                 cards=[len(plant.cards[k]) for k in (0, 1, 2)], fronds=len(f), height=round(top, 2), radius=round(max(reach, 0.2), 2))
 
 
+def crown_colour(plant, spec):
+    """Mean leaf colour (linear) with the contact shadow of the twigs, for ground shaders that draw far woods."""
+    try:
+        with open(os.path.join(os.environ.get('HZ_TMP', 'C:/Claude Scratch/BoatSim/hz/tmp'), 'plants', 'atlas.json')) as f:
+            table = json.load(f)['tiles']
+    except OSError:
+        return [0.04, 0.08, 0.02]
+    names = [c['tile'] for c in plant.cards[2] or plant.cards[1]] or ['fan_leaf' if plant.fronds and plant.fronds[0]['kind'] else 'coco_side']
+    c = np.mean([table[n]['albedo'] for n in names], axis=0) * np.array(spec.get('tint', (1, 1, 1)))
+    return [round(float(v), 4) for v in c]
+
+
 def scaled(spec, k):
     """A smaller or bigger plant of the same species has fewer or more leaves, not smaller ones."""
     s = dict(spec)
@@ -165,8 +177,10 @@ def main():
             s = scaled(spec, k)
             plant = s['grow'](np.random.default_rng(seed), s)
             grow.openness(plant, s['lai'], size_of)
+            if not s.get('cards', (0,))[0]:
+                plant.cards[0] = []          # only needed for the light, see leaf_clump
             variants.append(encode(plant, cols))
-        kit[name] = dict(regions=spec['regions'], tint=spec.get('tint', [1, 1, 1]), vary=spec['vary'], gloss=spec.get('gloss', 1.0),
+        kit[name] = dict(regions=spec['regions'], crown=crown_colour(plant, spec), tint=spec.get('tint', [1, 1, 1]), vary=spec['vary'], gloss=spec.get('gloss', 1.0),
                          wet=spec.get('wet', False), low=spec['grow'] in (grow.tufts, grow.pads), variants=variants)
         v = variants[0]
         print(f"{name:18s} {len(variants)} x  h {v['height']:5.1f}  r {v['radius']:4.1f}  tubes {v['tubes']:4d}  cards {v['cards']}  fronds {v['fronds']}", flush=True)
