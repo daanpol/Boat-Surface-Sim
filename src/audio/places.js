@@ -7,9 +7,9 @@ const unit=x=>clamp(x,0,1);
 // levels at 1 m in dB for single calls and at the ear for beds. All of it is
 // quiet and rare: under way the boat covers it, at rest the place comes alive.
 //
-// A course with map data can hand over the real spots as `place`:
-//   {crowd:{x,z}, speakers:[{x,z}], bells:[[x,y,z,name],...],
-//    shore:(x,z)=>metres, forest:0..1}
+// `place` is the loaded world of a course with map data (src/world/world.js):
+// height(x,z) gives the ground for the nearest shore, lists may hold
+//   bells:[[x,y,z,name],...], crowd:[[x,z],...], speakers:[[x,z],...]
 const lives={
   keys:{calls:[
     {clips:['gull-0','gull-1','gull-2','gull-3','gull-6'],every:[6,17],level:97,range:[22,95],high:[5,26],fly:7,wet:true},
@@ -41,9 +41,22 @@ const level=db=>10**((db-120)/20);
 
 export class Places{
   constructor(){this.reset()}
-  reset(){this.luck=new Luck(41);this.calls=[];this.due=null;this.id=undefined;this.clock=0;this.caps=[0,0];this.talk=undefined}
-  // Distance to the shore of a course that is only an ellipse, and the way.
-  shore(course,x,z){
+  reset(){this.luck=new Luck(41);this.calls=[];this.due=null;this.id=undefined;this.clock=0;this.caps=[0,0];this.talk=undefined;this.bank=null}
+  // The nearest shore: from the terrain, or from the ellipse of a course that
+  // has no map. Looked up twice a second, the boat does not move far.
+  shore(course,place,x,z){
+    if(place?.height){
+      if(this.bank&&this.clock-this.bank.time<.5)return this.bank;
+      let best=null;
+      for(const r of [25,50,90,150,250,400,650,1000,1600]){
+        for(let i=0;i<20;i++){
+          const a=(i+.5*(r%4))*Math.PI/10,px=x+r*Math.cos(a),pz=z+r*Math.sin(a);
+          if(place.height(px,pz)>.4){best={x:px,z:pz,d:r};break}
+        }
+        if(best)break;
+      }
+      return this.bank={...(best??{d:2500,x:x+2500,z}),time:this.clock};
+    }
     if(!course?.shore||course.islands)return null;
     const [cx,cz,rx,rz]=course.shore,a=Math.atan2((z-cz)/rz,(x-cx)/rx),r=shoreRadius(a);
     const px=cx+rx*r*Math.cos(a),pz=cz+rz*r*Math.sin(a);
@@ -88,23 +101,24 @@ export class Places{
       const when=k==='cicada'?day:k==='frogs'||k==='peepers'?1-.6*day*smoothstep(hour,8.5,10.5):1;
       beds[k]=level(db)*when*Math.max(.1,quiet);
     }
-    const shore=place?.shore?{d:place.shore(eye.x,eye.z)}:this.shore(course,eye.x,eye.z);
+    const shore=this.shore(course,place,eye.x,eye.z),lists=place?.lists??{};
     if(shore){
       // The woods stand on the bank. Out on the water they are only a haze.
       const near=1/(1+(shore.d/70)**2);
       for(const k in beds)beds[k]*=.35+.65*Math.sqrt(near);
     }
     if(life.crowd){
-      const at=place?.crowd??{x:-60,z:260},d=Math.max(20,Math.hypot(at.x-eye.x,at.z-eye.z));
+      const nearest=(list,x,z)=>list?.length?list.reduce((a,b)=>Math.hypot(b[0]-eye.x,b.at(-1)-eye.z)<Math.hypot(a[0]-eye.x,a.at(-1)-eye.z)?b:a):[x,z];
+      const [cx,cz]=nearest(lists.crowd,-60,260),d=Math.max(20,Math.hypot(cx-eye.x,cz-eye.z));
       beds.crowd=level(96)*6/d;
-      const spot=place?.speakers?.[0]??{x:at.x-20,z:at.z-60};
+      const [sx,sz]=nearest(lists.speakers,cx-20,cz-60);
       this.talk=(this.talk??luck.span(4,10))-dt;
       if(this.talk<0){this.talk=luck.span(16,42);events.push({type:'call',slot:'speaker',clip:luck.pick(['speaker-0','speaker-1']),gain:level(112),speed:1,cut:2600})}
-      calls.push({slot:'speaker',x:spot.x,y:7,z:spot.z,gain:1});
+      calls.push({slot:'speaker',x:sx,y:7,z:sz,gain:1});
     }
     if(life.bells){
       // One tower at a time, one of the three nearest, each with its own bell.
-      const towers=place?.bells??life.bells;
+      const towers=lists.bells??life.bells;
       this.toll-=dt;
       if(this.toll<0){
         if(!this.strikes){
@@ -120,15 +134,15 @@ export class Places{
       const at=towers[this.tower]??towers[0];
       calls.push({slot:'call2',x:at[0],y:at[1],z:at[2],gain:1});
     }
-    return {events,calls,beds,echo:this.echo(life,shore,place,eye,right)};
+    return {events,calls,beds,echo:this.echo(life,shore,eye,right)};
   }
-  echo(life,shore,place,eye,right){
+  echo(life,shore,eye,right){
     const e=life.echo;
     if(!e)return null;
     const walls=[];
     if(shore){
       // One way back from the nearest bank, a weaker one from the far side.
-      const pan=shore.x===undefined?.3:clamp(((shore.x-eye.x)*right.x+(shore.z-eye.z)*right.z)/Math.max(1,shore.d),-.85,.85);
+      const pan=clamp(((shore.x-eye.x)*right.x+(shore.z-eye.z)*right.z)/Math.max(1,shore.d),-.85,.85);
       const near=e.hard*Math.min(1,30/Math.max(12,shore.d));
       walls.push([2*shore.d+6,near,clamp(3600-6*shore.d,500,3400),pan]);
       walls.push([2*shore.d+e.far*.6,near*.35,900,-pan]);

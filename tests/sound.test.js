@@ -170,6 +170,18 @@ test('Places are quiet, sparse and repeatable, each course has its own',()=>{
   assert.ok(como.log.length>4&&como.log.every(c=>c==='bell'));
 });
 
+test('A place with map data gives its own shore and bell towers',()=>{
+  const p=new Places(),course=adventures.find(c=>c.id==='como'),bells=[[500,40,0,'near'],[600,40,100,'next'],[700,40,0,'third'],[-9000,40,0,'far']];
+  const place={height:(x)=>x>300?20:-50,lists:{bells}},heard=new Set();let echo;
+  for(let i=0;i<4000;i++){
+    const s=p.step({course,place,env:course.env,eye:{x:0,y:2,z:0},right:{x:1,y:0,z:0},dt:.2});
+    if(s.events.some(e=>e.clip==='bell'))heard.add(s.calls.find(c=>c.slot==='call2').x);
+    echo=s.echo;
+  }
+  assert.ok(heard.size>1&&!heard.has(-9000));
+  assert.ok(Math.abs(echo.walls[0][0]-806)<1&&echo.walls[0][3]>.5,'400 m to the east '+echo.walls[0]);
+});
+
 test('The recordings of the build are there, and the audio thread code stands on its own',async()=>{
   const table=JSON.parse(await readFile('assets/audio/world.json','utf8')),names=Object.values(table).flatMap(Object.keys);
   for(const n of ['rush','slap-3','plunge-0','wind','cloth','turbine-a','canopy','bolt-0','gull-0','frogs','crowd','bell','breath-3'])assert.ok(names.includes(n),n);
