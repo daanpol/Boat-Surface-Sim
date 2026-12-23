@@ -6,6 +6,7 @@ tree tops worked out by the map researcher, see design/geo-keys.md).
 import json
 import numpy as np
 from rasterio.enums import Resampling
+from scipy import ndimage as ndi
 from lib import chart as C, plants as P, raster as R, shelter as S, tiles as T
 
 ID, TITLE = 'keys', 'Marathon, Florida Keys'
@@ -35,6 +36,7 @@ GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800,
 OPENING = {5: 160.0, 6: 160.0, 11: 350.7, 12: 350.7}
 JEWELS = [(-1600.0, 1136.0, 256.0)]               # Pigeon Key gets the finest tiles
 AREA = (-9536.0, -3808.0, 4928.0, 6160.0)         # where lidar and aerial photos exist
+CHAIN = (-23760.0, -24480.0, 22200.0, 21420.0)    # the skyline
 AT = {}
 
 
@@ -47,6 +49,8 @@ def prepare(raw, work):
     if not file.exists():
         np.save(file, heights(AREA, 8.0).data)
     AT['coarse'] = R.Grid(AREA[0], AREA[1], 8.0, np.load(file))
+    # The chain of keys from Big Pine to Grassy Key, bare ground on 60 m cells.
+    AT['chain'] = R.read(AT['done'] / 'height_far_60m.tif', FRAME, CHAIN, 60.0, how=Resampling.bilinear, fill=-20)
 
 
 def heights(rect, cell):
@@ -60,8 +64,26 @@ def heights(rect, cell):
         both = seen & np.isfinite(model)
         shift, near = R.blur_masked(np.where(both, z - model, 0), both, 12 / cell)
         z = np.where(seen, z, model + shift * np.clip(near * 4, 0, 1))
-        z = np.where(np.isfinite(z), z, -6)
+        px, pz = lidar.centres()
+        far = np.full(z.shape, -20.0)
+        if not np.isfinite(z).all():
+            far = AT['chain'].sample(px[None], pz[:, None]) + SEA_LEVEL
+        # Out there no single plants stand. The ground carries their crowns.
+        out = ~np.isfinite(z)
+        z = np.where(out, far + (crown_height(px[None], pz[:, None]) * R.smoothstep(far, .1, .5) if out.any() else 0), z)
     return lidar.like((z - SEA_LEVEL).astype(np.float32))
+
+
+def crown_height(x, z):
+    """The uneven top of a mangrove wood or a palm lined street, seen from miles away."""
+    rng = np.random.default_rng(3)
+    if 'crowns' not in AT:
+        a = rng.random((512, 512))
+        AT['crowns'] = .55 * ndi.gaussian_filter(a, .7, mode='wrap') / .22 + .45 * ndi.gaussian_filter(a, 5, mode='wrap') / .032
+        AT['crowns'] = (AT['crowns'] - AT['crowns'].mean()) / AT['crowns'].std()
+    r, c = np.broadcast_arrays(z / 14.0, x / 14.0)
+    bumps = ndi.map_coordinates(AT['crowns'], [r.ravel() % 512, c.ravel() % 512], order=1, mode='grid-wrap').reshape(r.shape)
+    return np.clip(6.2 + 1.7 * bumps, 2.5, 12)
 
 
 def distance(x, z, size):
@@ -73,12 +95,13 @@ def distance(x, z, size):
 
 
 def roots():
-    return [(-5696.0 + i * 8192, -2960.0, 8192.0) for i in (-1, 0, 1)]
+    return [(-5696.0 + i * 8192, -2960.0 + j * 8192, 8192.0) for i in (-3, -2, -1, 0, 1, 2, 3) for j in (-2, -1, 0, 1)]
 
 
 def split(x, z, size):
-    land = AT['coarse'].window(x, z, x + size, z + size).data
-    if land.size == 0 or not (land > .25).any():
+    dry = lambda grid, least: (grid.window(x, z, x + size, z + size).data > .25).sum() * grid.cell ** 2 > least
+    beyond = x < AREA[0] or z < AREA[1] or x + size > AREA[2] or z + size > AREA[3]
+    if not dry(AT['coarse'], 0) and not (beyond and dry(AT['chain'], 8000)):
         return 'skip'
     jewel = any(x < a + s and x + size > a and z < b + s and z + size > b for a, b, s in JEWELS)
     texel = .26 if jewel else max(.5, distance(x, z, size) / 2200)
@@ -90,7 +113,8 @@ def error(x, z, size):
 
 
 def flags(x, z, size):
-    return T.NO_SHADOW if distance(x, z, size) > 3500 else 0
+    beyond = x + size > AREA[2] or x < AREA[0] or z < AREA[1] or z + size > AREA[3]
+    return (T.NO_SHADOW if distance(x, z, size) > 3500 else 0) | (T.CANOPY | T.NO_MIRROR if beyond else 0)
 
 
 def ground(rect, cell):
@@ -103,6 +127,7 @@ def ground(rect, cell):
         photo.data[new] = p[new]
         seen |= new
     colour = np.maximum(R.to_linear(photo.data) * .62 - .02, .004)
+    colour[~seen] = (.034, .046, .021)          # mangrove from above
     return photo.like(colour), photo.like(np.zeros(photo.shape + (4,), np.float32))
 
 
@@ -169,22 +194,17 @@ def plants():
     return P.columns([-1470.], [1280.], 9, 'coconut_palm', np.random.default_rng(1))
 
 
-def surveyed(name, spare=None):
-    """A result of the map researcher, final or still in the making."""
-    for folder in (AT['done'], AT['raw'].parent / 'tmp'):
-        if (folder / name).exists():
-            return json.loads((folder / name).read_text(encoding='utf-8'))
-    return spare
+def surveyed(name):
+    """One list of the map researcher: bridges, marks, buildings, docks, walls, roads, fred ..."""
+    file = AT['done'] / 'structures.json'
+    if 'survey' not in AT:
+        AT['survey'] = json.loads(file.read_text(encoding='utf-8')) if file.exists() else {}
+    return AT['survey'].get(name)
 
 
 def lists():
-    out = {}
-    if bridges := surveyed('bridges.json'):
-        out['bridges'] = bridges
-    for name in ('buildings', 'docks', 'walls', 'roads', 'poles', 'marks'):
-        if found := surveyed(name + '.json'):
-            out[name] = found
-    return out
+    surveyed('bridges')
+    return {k: v for k, v in AT['survey'].items() if k not in ('version', 'frame', 'notes') and v}
 
 
 # Outlines of the piers: across the road and along it, metres. Taken from the lidar and the 0.3 m photo.
@@ -193,7 +213,7 @@ PIERS = {'new': (9.0, 2.4), 'old': (8.0, 3.0)}
 
 def solids(reach=420):
     """Piers, fenders and decks near the racing line, for the race and for the cameras."""
-    data, near = surveyed('bridges.json'), lambda x, z: np.hypot(AT['line'][:, 0] - x, AT['line'][:, 1] - z).min() < reach
+    data, near = surveyed('bridges'), lambda x, z: np.hypot(AT['line'][:, 0] - x, AT['line'][:, 1] - z).min() < reach
     if not data:
         return []
     out = []
@@ -216,13 +236,21 @@ def solids(reach=420):
     for p in data.get('poles', []):
         if near(p['x'], p['z']):
             out.append({'x': p['x'], 'z': p['z'], 'r': 1.9})
+    out += [{'x': m['x'], 'z': m['z'], 'r': .35, 'name': 'Hit a channel mark'} for m in surveyed('marks') or [] if near(m['x'], m['z'])]
     return [{k: round(v, 2) if isinstance(v, float) else v for k, v in o.items()} for o in out]
 
 
 def outlines():
-    data = surveyed('bridges.json')
+    data = surveyed('bridges')
     thin = lambda line: [[round(p[0]), round(p[-1])] for p in line[::12] + line[-1:]]
     return [{'kind': 'bridge', 'points': thin(data[k]['line'])} for k in ('new', 'old')] if data else []
+
+
+def buoyage(reach=1500):
+    """Channel marks near the course with their real names, for the chart in the cockpit."""
+    near = lambda m: np.hypot(AT['line'][:, 0] - m['x'], AT['line'][:, 1] - m['z']).min() < reach
+    return [{'x': round(m['x'], 1), 'z': round(m['z'], 1), 'name': m['name'], 'number': m['number'], 'colour': m['colour'],
+             'shape': m['shape'], 'kind': 'channel'} for m in surveyed('marks') or [] if near(m)]
 
 
 def chart():
@@ -236,5 +264,5 @@ def chart():
             'names': [[-1470, 1280, 'Pigeon Key', 'island'], [2000, 1000, 'Knight Key', 'island'], [-2873, 1839, 'Moser Channel', 'channel'],
                       [3700, 2300, 'Boot Key', 'island'], [500, 1700, 'Knights Key Channel', 'channel'], [4300, 200, 'Marathon', 'town'],
                       [-700, 1240, 'Seven Mile Bridge', 'bridge']],
-            'marks': [], 'solids': solids(), 'lines': outlines(), 'cameras': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
+            'marks': buoyage(), 'solids': solids(), 'lines': outlines(), 'cameras': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
             'heights': R.Grid(BED[0], BED[1], 16.0, R.shrink(bed_heights(), 4))}
