@@ -136,7 +136,7 @@ export class DriveSpray{
     const forward=1-reverse,density=this.list.density;
     const n=forward?s.wash.take(dt*parcels.wash*s.rate*forward*budget*density):0;
     const e=this._place(s,index,p.x+a.x*s.reach,w.h+.03*scale,p.z+a.z*s.reach,.42*scale,speed*lift*(.62+.38*exposure));
-    e.side0=-.27;e.side1=.27;e.run0=.60;e.run1=1;e.rise0=.03;e.rise1=.20;
+    e.side0=-.27;e.side1=.27;e.run0=.60;e.run1=1;e.rise0=.03;e.rise1=.27;
     e.slow=.62;e.core=.35;e.chaos=.022*speed+.3;e.ragged=.42;e.streaks=.55;
     e.size=.060*scale*size;e.bead=.011;e.drag=.62/root;e.aero=.05;
     this._add(s,e,n,areas.wash*power*size*scale**2*forward*dt,.55,.009);
