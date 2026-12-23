@@ -24,6 +24,9 @@ import {waterFragment} from './water-light.js';
 import {spectralDomain,gridShader} from './sea-distance.js';
 import {resolutionDefaults,waterProfile,mapDefaults,mapSizes} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
+import {WaveQuery,WaterPoints,SINE} from './wave-query.js';
+import {matchDepth} from './scene-depth.js';
+import {sunPosition} from './daylight.js';
 
 const TAU = Math.PI * 2;
 const G = 9.80665;
@@ -44,9 +47,6 @@ function waveNumber(omega,depth) {
   return x/depth;
 }
 
-// Linear interpolation of a periodic sine table keeps the inverse query
-// inexpensive on dense imported hulls (max interpolation error < 8e-8).
-const SINE = Float64Array.from({length:8193},(_,i)=>Math.sin(TAU*i/8192));
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 
 // Frequencies sample the peak and tail of the swell separately. Phase and
@@ -212,6 +212,9 @@ void main(){
   dir=position;
   clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
   gl_Position=clip.xyww;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    gl_Position.z=0.;
+  #endif
 }
 `;
 
@@ -519,6 +522,7 @@ export class Ocean {
     this.orbital=new Float32Array(2*MAX_WAVES);
     this._waveX=this._waveZ=this._waveRadius=0;
     this._waveTime=null;
+    this.query=new WaveQuery();
     this.air=new SkyRadiance();this.weather=new Weather();
     this.skyLight=new THREE.HemisphereLight(0xd9edff,0x6995b4,1.3);
     this.light=new THREE.DirectionalLight();
@@ -588,6 +592,7 @@ export class Ocean {
     this.water.frustumCulled=false;
     scene.add(this.water,this.sky);
     this.reflectionCam=new THREE.PerspectiveCamera();
+    matchDepth(renderer,this.reflectionCam,this.light.shadow.camera);
     this.plane=new THREE.Plane();
     this.clip=new THREE.Vector4();
     this.corner=new THREE.Vector4();
@@ -886,6 +891,7 @@ export class Ocean {
     this.crestPack=fit.y;
     this.crestCoupling=fit.z;
     this.crestNorm=fit.w;
+    this.lastTime=NaN; // the next query loads the new profile
   }
 
   setClouds(tex,deck=false,eagle=false) {
@@ -933,6 +939,8 @@ export class Ocean {
       c.phase=(c.initial+c.shift-c.omega*this.time)%TAU;
       this.harmonics[4*i+3]=c.phase;
     }
+    this.query.load(this.localHs>0?this.components:[],{chop:this.chop,bias:this.crestBias,scale:this.crestScale,
+      pack:this.crestPack,coupling:this.crestCoupling,norm:this.crestNorm,maxWaveK:this.uniforms.maxWaveK.value});
   }
 
   // Evaluate the Gerstner surface forward in material coordinates at
@@ -1019,63 +1027,46 @@ export class Ocean {
   }
 
   sample(x,z,out,wakeWeight=1) {
+    const p=this.query.one;
+    p.x[0]=x;p.z[0]=z;
+    this.sampleMany(p,1,wakeWeight);
+    out.h=p.h[0];out.vx=p.vx[0];out.vy=p.vy[0];out.vz=p.vz[0];
+    return out;
+  }
+
+  // Height and water velocity at the first n columns of a WaterPoints. A hull
+  // asks for all its corners in one call.
+  sampleMany(p,n=p.size,wakeWeight=1) {
     if(this.lastTime!==this.time) this._phase();
-    const g=this.grid;
+    const ww=this.waveworks?.active?this.waveworks:null;
+    this.query.solve(ww?this._undoWind(ww,p,n):p,n,p);
+    if(this.grid||ww||this.uniforms.shallows.value>0)for(let i=0;i<n;i++)this._local(p,i,ww,wakeWeight);
+    else if(wakeWeight)this.interaction.addMany(p,n,wakeWeight);
+    return p;
+  }
+
+  // The SDK applies the final lateral displacement. Undo it before
+  // solving the optional Gerstner overlays at the same material point.
+  _undoWind(ww,p,n) {
+    const q=new WaterPoints(n);
+    for(let i=0;i<n;i++){
+      const d=ww.read(this.time,p.x[i],p.z[i]);
+      q.x[i]=p.x[i]-d[0];q.z[i]=p.z[i]-d[1];
+    }
+    return q;
+  }
+
+  // Bed, beaches and an external height patch change the open sea by place.
+  _local(p,i,ww,wakeWeight) {
+    const x=p.x[i],z=p.z[i],g=this.grid,out=this._point??={};
     const blend=g?smoothstep(.5-Math.max(Math.abs(x-g.x),Math.abs(z-g.z))/g.span,0,.08):0;
     const depth=blend===1?Infinity:Math.max(0,-this.bedHeight(x,z));
-    if(!depth&&!blend){
-      out.h=out.vx=out.vy=out.vz=0;
-      return out;
-    }
-    let h=0, vx=0, vy=0, vz=0;
-    if(blend<1 && this.localHs>0) {
-      // The SDK applies the final lateral displacement. Undo it before
-      // solving the optional Gerstner overlays at the same material point.
-      const ww=this.waveworks?.active?this.waveworks:null;
-      const d=ww?.read(this.time,x,z);
-      const px=d?x-d[0]:x,pz=d?z-d[1]:z;
-      let qx=px,qz=pz;
-      const Q=this.chop,C=this.components,bias=this.crestBias,scale=this.crestScale;
-      const pack=this.crestPack,coupling=this.crestCoupling,norm=this.crestNorm;
-      let h2=0,hv=0;
-      // Keep errors in *phase* small on short, steep waves where the
-      // orbital velocity changes appreciably over a millimetre.
-      const epsilon=1.e-10/Math.max(1,this.uniforms.maxWaveK.value**2);
-      // Recover material coordinates q for the requested world point by
-      // Newton iteration, using the same Jacobian as the surface shader.
-      for(let it=0;it<8;it++) {
-        let rx=qx-px, rz=qz-pz, jxx=1, jxz=0, jzz=1;
-        h=vx=vy=vz=h2=hv=0;
-        for(let i=0;i<C.length;i++) {
-          const c=C[i], t=(c.kx*qx+c.kz*qz+c.phase)*(8192/TAU);
-          const base=Math.floor(t), f=t-base, si=base&8191, ci=(base+2048)&8191;
-          const cosine=SINE[ci]+f*(SINE[ci+1]-SINE[ci]);
-          const a=c.a*cosine,b=c.a*(SINE[si]+f*(SINE[si+1]-SINE[si]));
-          let swing=b,rate=a;
-          if(bias){
-            const inv=1/(1+bias*bias-2*bias*cosine);
-            const line=c.a*scale*inv*(cosine-bias);
-            const speed=b*c.omega*scale*scale*scale*inv*inv;
-            h+=line;vy+=speed;h2+=line*line;hv+=line*speed;
-            swing*=1+pack*(scale*inv-1);
-            rate+=pack*(c.a*scale*inv*inv*((1+bias*bias)*cosine-2*bias)-a);
-          }else{
-            h+=a;vy+=b*c.omega;
-          }
-          vx+=rate*c.omega*c.dx*c.orbit; vz+=rate*c.omega*c.dz*c.orbit;
-          const q=Q*c.orbit;
-          rx-=q*swing*c.dx; rz-=q*swing*c.dz;
-          jxx-=q*rate*c.kx*c.dx; jxz-=q*rate*c.kx*c.dz; jzz-=q*rate*c.kz*c.dz;
-        }
-        if(rx*rx+rz*rz<epsilon) break;
-        const inv=1/(jxx*jzz-jxz*jxz);
-        qx-=(jzz*rx-jxz*rz)*inv;
-        qz-=(jxx*rz-jxz*rx)*inv;
-      }
-      vy=norm*(vy+2*coupling*(h*vy-hv));
-      h=norm*(h+coupling*(h*h-h2));
-      vx*=Q; vz*=Q;
-      if(d){
+    if(!depth&&!blend){p.h[i]=p.vx[i]=p.vy[i]=p.vz[i]=0;return}
+    let h=0,vx=0,vy=0,vz=0;
+    if(blend<1&&this.localHs>0){
+      h=p.h[i];vx=p.vx[i];vy=p.vy[i];vz=p.vz[i];
+      if(ww){
+        const d=ww.read(this.time,x,z);
         h+=ww.limit*d[2];
         vx+=60*ww.limit*d[3];vz+=60*ww.limit*d[4];vy+=60*ww.limit*d[5];
       }
@@ -1099,20 +1090,18 @@ export class Ocean {
     out.h=h; out.vx=vx; out.vy=vy; out.vz=vz;
     if(wakeWeight)this.interaction.add(x,z,out,wakeWeight);
     if(depth<Infinity)out.h=lerp(clamp(out.h,-.95*depth,depth),out.h,blend);
-    return out;
+    p.h[i]=out.h;p.vx[i]=out.vx;p.vy[i]=out.vy;p.vz[i]=out.vz;
   }
 
   _sunlight() {
     const {hour,xray}=this.conditions;
     const u=this.uniforms;
-    const t=(hour-12)*Math.PI/12;
-    const elevation=.96*Math.cos(t), h=Math.sin(elevation);
+    const at=sunPosition(hour,this.sunPath),h=at.y;
     u.cloudAir.value.z=h;
     const day=u.day.value=smoothstep(h,-.21,.38);
     const dusk=u.dusk.value=1-smoothstep(Math.abs(h),.018,.366);
     const night=u.night.value=1-smoothstep(h,-.21,-.055);
-    const a=-2.24*clamp(Math.sin(t)*1.13,-1,1);
-    const sun=u.sun.value.set(Math.sin(a)*Math.cos(elevation),h,Math.cos(a)*Math.cos(elevation));
+    const sun=u.sun.value.set(at.x,h,at.z);
     const key=u.keyDir.value.copy(sun);
     if(h<0) key.y=-h;
     key.y=Math.max(.055,key.y); key.normalize();
@@ -1144,7 +1133,7 @@ export class Ocean {
     sky.intensity=this.skyBase;
     if(this.scene.environment===this.probe) {
       this.scene.environmentIntensity=xray?.12:.046+(.69-.22*cover)*day;
-      this.scene.environmentRotation.y=a;
+      this.scene.environmentRotation.y=Math.atan2(at.x,at.z);
     }
   }
 
@@ -1181,10 +1170,12 @@ export class Ocean {
     u.mirrorVP.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
     const plane=this.plane.setComponents(0,side,0,.032-side*level).applyMatrix4(cam.matrixWorldInverse);
     const clip=this.clip.set(...plane.normal,plane.constant);
-    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(cam.projectionMatrixInverse);
-    clip.multiplyScalar(2/clip.dot(far));
+    // The far corner opposite the plane keeps the far end of the depth range.
+    const reversed=renderer.capabilities?.reversedDepthBuffer===true;
+    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),reversed?0:1,1).applyMatrix4(cam.projectionMatrixInverse);
+    clip.multiplyScalar((reversed?-1:2)/clip.dot(far));
     const projection=cam.projectionMatrix.elements;
-    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)-projection[4*i+3];
+    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)+(reversed?1:-1)*projection[4*i+3];
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     const target=renderer.getRenderTarget(), automatic=renderer.shadowMap.autoUpdate;
     const alpha=renderer.getClearAlpha(), background=scene.background;
@@ -1197,7 +1188,8 @@ export class Ocean {
       if(!renderer.autoClear) renderer.clear();
       renderPlanar(scene,renderer,cam,this.planarParts);
       u.mirrorOn.value=true;
-      if(Math.abs(camera.position.y-level)<95){
+      // The display pipeline copies the solid scene before the water draws.
+      if(!this.sceneCopy&&Math.abs(camera.position.y-level)<95){
         u.cameraRange.value.set(camera.near,camera.far);
         renderer.setRenderTarget(this.underwater);
         if(!renderer.autoClear)renderer.clear();
@@ -1264,6 +1256,8 @@ export class Ocean {
     this.weather.update(this.time,this.conditions.xray);
     this.skyLight.intensity=this.skyBase+3.1*u.flash.value;
     this.light.intensity=this.directBase+1.1*u.flash.value;
+    // The display pipeline balances sun, sky and probe in one place.
+    this.relight?.();
     if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
     this._reflect(camera,renderer);
     u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);

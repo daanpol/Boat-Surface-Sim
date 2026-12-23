@@ -15,6 +15,7 @@ import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
 import {HullLighting} from './illumination.js';
 import {Cinema} from './cinema.js';
+import {matchDepth} from './scene-depth.js';
 import {Archipelago} from './islands.js';
 import {Ocean} from './ocean.js';
 import {tropicalPreset,windSeaPreset} from './water-settings.js';
@@ -23,7 +24,7 @@ import {graphicsDefaults,legacyGraphics} from './graphics.js';
 import {Drives,makeDrive,bollardThrust} from './drives.js';
 import {Wake} from './wake.js';
 import {FrameLimiter,savedFrameLimit} from './frame-limiter.js';
-import {prepareWakeStep} from './wake-worker.js';
+import {prepareWakeStep,startWakeStep} from './wake-worker.js';
 import {wakeDisplay} from './wake-display.js';
 import {MarineSound} from './sound.js';
 import {DriveSpray} from './drive-spray.js';
@@ -101,8 +102,11 @@ document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.targ
 
 const scene=new T.Scene(),group=new T.Group();scene.add(group);
 configureYard(loadFleetMesh);
-const camera=new T.PerspectiveCamera(38,1,.05,15000);
-const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false});
+// Reversed float depth holds a gauge needle and a summit at 90 km.
+const camera=new T.PerspectiveCamera(38,1,.05,200000);
+const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false,reversedDepthBuffer:true});
+if(!renderer.capabilities.reversedDepthBuffer)camera.far=15000;
+matchDepth(renderer,camera);
 $('scene').dataset.renderer='webgl';
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);
@@ -277,7 +281,8 @@ function syncHull(){
   boat.updateInstruments?.(body);
   boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3);
   if(body.foils)boat.hydroplane.setAngle(body.foils.angle);
-  boat.lightsAtDusk?.(T.MathUtils.smoothstep(Math.abs(env.hour-12),5,6.65));
+  // Ask the sun, not the clock: in June it sets after nine.
+  boat.lightsAtDusk?.(1-T.MathUtils.smoothstep(sea.uniforms.sun.value.y,-.162,.246));
   drives.group.visible=!env.xray||active==='drives';
 }
 let externalVersion=0;
@@ -719,10 +724,10 @@ function frame(now){
   // Large grids can take longer than real time. Never accumulate a backlog
   // or skip a physical step. Let the viewport continue while the FFT runs.
   if(large)acc=Math.min(acc,dt);
-  let count=0;
+  let count=0,waiting=false;
   while(((!paused&&acc+1e-9>=dt)||queued>0)&&count<(large?1:12)&&!modal.open){
     try{
-      if(!prepareWakeStep(field,body,sea,dt))break;
+      if(!prepareWakeStep(field,body,sea,dt)){waiting=true;break}
     }catch(error){
       field.cancelWork?.();paused=true;queued=0;acc=0;
       updatePlay();notify('Paused. '+error.message);break;
@@ -731,13 +736,16 @@ function frame(now){
     simulate();count++;
   }
   undrawn+=count;
+  // The solver works on the next step while this frame is drawn.
+  if(!paused&&!modal.open)startWakeStep(field,body,sea,dt);
   if(!draw){requestAnimationFrame(frame);return}
   const real=lastFrame===null?dt:Math.min(.1,(now-lastFrame)/1000);
   lastFrame=now;
-  const waiting=!!field.work?.running&&!field.work?.result;
-  $('lamp').classList.toggle('computing',waiting);
-  $('lamp').title=waiting?'Computing the next hull wave step':'';
-  $('lamp').dataset.busy=String(waiting);
+  if($('lamp').dataset.busy!==String(waiting)){
+    $('lamp').classList.toggle('computing',waiting);
+    $('lamp').title=waiting?'Computing the next hull wave step':'';
+    $('lamp').dataset.busy=String(waiting);
+  }
   if(!count){
     if(flapChanged)aero.apply(null,body,env,sea);
     drives.update(0,body,sea,pilot.input);
@@ -814,7 +822,7 @@ function frame(now){
     }
     $('soundPrompt').hidden=!['locked','suspended','interrupted'].includes(sound.state);
     tickUI?.(r);
-    const isNight=env.hour>18.3||env.hour<5.7;
+    const isNight=sea.uniforms.sun.value.y<-.075;
     if(isNight!==night){night=isNight;$('dayIcon').innerHTML=icon(night?'Moon':'Sun')}
     const warning=body.stats.overloaded?'Mass exceeds full hull displacement':boat.approximate?'Approximate hull envelope':Math.abs(r.roll_deg)>85?'Extreme heel · R to reset':'';
     $('warning').textContent=warning;$('warning').hidden=!warning;
