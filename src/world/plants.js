@@ -13,10 +13,10 @@ import * as T from 'three';
 import {assetBytes,assetJSON,assetTexture,releaseAsset} from '../assets.js';
 import {readPlant,Sink,atlasOf,expand,hasNear} from './plant-mesh.js';
 import {shaders,DRAWS,LIST,PER_ROW,AZIMUTHS,ELEVATIONS} from './plant-shaders.js';
-import {arrange,chooseVariants,surroundings} from './plant-layout.js';
+import {arrange,chooseVariants,surroundings,LEVELS,MIRROR} from './plant-layout.js';
 
 const {floor,ceil,min,max,sqrt}=Math;
-const LEVELS=3,PHOTO=128,SCRATCH=2048,ATLAS=4096;
+const PHOTO=128,SCRATCH=2048,ATLAS=4096;
 const smallest=T.NearestFilter;
 
 async function inflate(bytes){
@@ -183,8 +183,8 @@ function takePhotos(renderer,kit,textures){
   const rows=ELEVATIONS.length,{variants}=kit;
   for(const v of variants){v.photo={size:v.low||v.height<4?PHOTO/2:PHOTO};v.photo.w=AZIMUTHS*v.photo.size;v.photo.h=rows*v.photo.size}
   const height=2**ceil(Math.log2(max(64,shelves(variants.map(v=>v.photo),ATLAS))));
-  const make=(w,h,depthBuffer)=>new T.WebGLRenderTarget(w,h,{count:3,depthBuffer,generateMipmaps:false,minFilter:smallest,magFilter:smallest});
-  const atlas=make(ATLAS,height,false),scratch=make(SCRATCH,SCRATCH,true);
+  const make=(w,h,depthBuffer,minFilter,magFilter)=>new T.WebGLRenderTarget(w,h,{count:3,depthBuffer,generateMipmaps:false,minFilter,magFilter});
+  const atlas=make(ATLAS,height,false,T.LinearMipmapLinearFilter,T.LinearFilter),scratch=make(SCRATCH,SCRATCH,true,smallest,smallest);
   // Fill the scratch sheet with views until it is full, shrink it into place, go on.
   const camera=new T.Camera(),scene=new T.Scene(),old=renderer.getRenderTarget(),auto=renderer.autoClear;
   const clear=renderer.getClearColor(new T.Color()),alpha=renderer.getClearAlpha();
@@ -200,8 +200,7 @@ function takePhotos(renderer,kit,textures){
   });
   const shrink=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({glslVersion:T.GLSL3,depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false,
     uniforms:{a:{value:scratch.textures[0]},b:{value:scratch.textures[1]},c:{value:scratch.textures[2]},origin:{value:[0,0]}},
-    vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}'.replace('void','in vec3 position;void'),fragmentShader:shaders.shrinkFragment}));
-  shrink.material.vertexShader='void main(){gl_Position=vec4(position.xy,0.,1.);}';
+    vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:shaders.shrinkFragment}));
   shrink.frustumCulled=false;
   const list=jobs.image.data;
   const flush=batch=>{
@@ -234,7 +233,7 @@ function takePhotos(renderer,kit,textures){
       if(y+h>SCRATCH||parts[0].ranges.count+need>1024){flush(batch);x=y=row=0}
       batch.push({...p,sx:x,sy:y});
       for(let e=0;e<rows;e++)for(let a=0;a<AZIMUTHS;a++)for(const m of v.members){
-        const s=2*p.size/SCRATCH,cx=-1+2*x/SCRATCH+s*(a+.5),cy=-1+2*y/SCRATCH+s*(e+.5);
+        const s=4*p.size/SCRATCH,cx=-1+2*x/SCRATCH+s*(a+.5),cy=-1+2*y/SCRATCH+s*(e+.5);
         let i;
         for(const {key,ranges} of parts){const [first,length]=m.variant.levels[m.level][key];i=ranges.add(first,length,1)}
         list.set([cx,cy,s*.5,a, m.x,0,m.z,m.yaw, e,v.radius,v.middle,m.scale, ...m.stand,m.tint],16*i);
@@ -244,7 +243,7 @@ function takePhotos(renderer,kit,textures){
     flush(batch);
     // Mip levels once, after the last picture.
     atlas.viewport.set(0,0,1,1);
-    for(const t of atlas.textures){t.generateMipmaps=true;t.minFilter=T.LinearMipmapNearestFilter;t.magFilter=T.LinearFilter}
+    for(const t of atlas.textures)t.generateMipmaps=true;
     renderer.setRenderTarget(atlas);
     renderer.render(new T.Scene(),camera);
   }finally{
@@ -337,8 +336,15 @@ export class Plants{
     this.instances=dataTexture(packed,2*PER_ROW,rows);
     this.ids=new Uint32Array(LIST*LIST);
     this.visible=dataTexture(this.ids,LIST,LIST,T.RedIntegerFormat,T.UnsignedIntType,'R32UI');
-    this.nearDraws=Array.from({length:DRAWS},()=>new T.Vector4());
-    this.farDraws=Array.from({length:DRAWS},()=>new T.Vector4());
+    // Start and level of every draw range, for the main view and for the mirror.
+    this.nearDraws=new Float32Array(4*DRAWS);this.farDraws=new Float32Array(4*DRAWS);
+    this.nearMirror=new Float32Array(4*DRAWS);this.farMirror=new Float32Array(4*DRAWS);
+    this.shadeDraws=new Float32Array(4*DRAWS);
+    this.nearModel=id=>kit.variants[id].near;
+    this.seen=(x,y,z,r)=>{sphere.center.set(x,y,z);sphere.radius=r;return frustum.intersectsSphere(sphere)};
+    // The mirror sees the coast upside down and a little wider.
+    this.seenMirrored=(x,y,z,r)=>this.seen(x,2*this.level-y,z,1.05*r+.1*Math.hypot(x-this.uniforms.eye.value.x,z-this.uniforms.eye.value.z));
+    this.level=0;
     const shared=this.uniforms={instances:U(this.instances),visible:U(this.visible),kinds:U(kit.kinds),eye:U(new T.Vector3()),zoom:U(1),frame:U(0),
       hashed:U(1),breeze:U(new T.Vector4(1,0,0,0)),sunDir:U(new T.Vector3(0,1,0)),envMap:U(null),envTurn:U(new T.Matrix3()),envGain:U(1),
       mainView:U(true),wet:U(0)};
@@ -373,9 +379,9 @@ export class Plants{
     const caster=this.far.mesh;
     caster.castShadow=true;caster.userData.coast=true;
     caster.customDepthMaterial=new T.ShaderMaterial({name:'Plant shadows',vertexShader:shaders.casterVertex,fragmentShader:shaders.casterFragment,
-      uniforms:{...shared,draws:U(this.farDraws)},side:T.DoubleSide,...multi(renderer)});
+      uniforms:{...shared,draws:U(this.shadeDraws)},side:T.DoubleSide,...multi(renderer)});
     caster.onAfterShadow=r=>this.far.shade.draw(r,caster.customDepthMaterial);
-    this.stats={plants:n,near:0,cells:0};
+    this.stats={plants:n,near:0,ranges:0};
   }
 
   // Runs before each draw call of each pass.
@@ -397,8 +403,10 @@ export class Plants{
       u.envGain.value=scene.environmentIntensity;
     }
     u.mainView.value=!this.mirrored&&!this.skipped&&this.tagged!==false;
-    if(u.nearest){
-      u.nearest.value=this.mirrored?28:0;
+    const far=!!u.nearest;
+    u.draws.value=far?this.mirrored?this.farMirror:this.farDraws:this.mirrored?this.nearMirror:this.nearDraws;
+    if(far){
+      u.nearest.value=this.mirrored?MIRROR:0;
       const h=target?target.height:renderer.getDrawingBufferSize(size2).y;
       u.pixels.value=.5*h*Math.abs(camera.projectionMatrix.elements[5]);
     }
@@ -410,13 +418,14 @@ export class Plants{
     const u=this.uniforms,s=sea?.uniforms,p=camera.projectionMatrix.elements;
     u.eye.value.setFromMatrixPosition(camera.matrixWorld);
     // Distances count at the normal lens of 38 degrees. A long lens brings plants closer.
-    u.zoom.value=2.904/Math.abs(p[5]);
+    u.zoom.value=2.904/Math.abs(p[5])*(this.zoomBias??1);
     u.frame.value=(u.frame.value+1)%1024;
     u.hashed.value=Math.abs(p[8])+Math.abs(p[9])>1e-7?1:0;
     if(s){
       u.sunDir.value.copy(s.keyDir.value);
       u.breeze.value.set(s.windDir.value.x,s.windDir.value.y,min(2.2,(s.wind.value/9)**1.3),s.time.value);
       u.wet.value=min(1,(sea.conditions?.rain??0)*1.4);
+      this.level=s.mirrorLevel?.value??0;
     }
     matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(matrix);
@@ -426,29 +435,44 @@ export class Plants{
   // Choose the cells that can be seen, and for the near ones the plants of
   // every level. Writes index ranges only, no objects are created.
   collect(eye,zoom){
-    const {field,kit,leaf,bark,far,ids,nearDraws,farDraws}=this;
+    const {field,kit,leaf,bark,far,ids,nearDraws,nearMirror}=this;
     for(const r of [leaf.ranges,leaf.mirror,bark.ranges,bark.mirror,far.ranges,far.mirror,far.shade])r.count=0;
-    field.select(eye,zoom,frustum,sphere);
-    let used=0,slot=0;
-    for(let b=0;b<field.buckets&&slot<DRAWS;b++){
+    field.select(eye,zoom,this.nearModel,this.seen,this.seenMirrored);
+    let used=0;
+    const put=(draws,a,b,range,from,level)=>{
+      const o=4*a.add(range.leaf[0],range.leaf[1],used-from);
+      b.add(range.bark[0],range.bark[1],used-from);
+      draws[o]=from;draws[o+1]=level;
+    };
+    for(let b=0;b<field.buckets&&leaf.ranges.count<DRAWS;b++){
+      if(field.head[b]<0)continue;
+      const level=b%LEVELS,v=kit.variants[(b-level)/LEVELS],from=used;
+      used=field.fill(b,ids,used,eye,zoom,v.near);
+      if(used>from)put(nearDraws,leaf.ranges,bark.ranges,v.levels[level],from,level===1&&!v.near?-1:level);
+    }
+    this.stats.near=used;
+    for(let v=0;v<kit.variants.length&&leaf.mirror.count<DRAWS;v++){
       const from=used;
-      used=field.fill(b,ids,used,eye,zoom);
-      if(used===from)continue;
-      const level=b%LEVELS,v=kit.variants[(b-level)/LEVELS],range=v.levels[level]??v.levels[1];
-      nearDraws[slot].set(from,level===1&&!v.near?-1:level,0,0);
-      leaf.ranges.add(range.leaf[0],range.leaf[1],used-from);
-      bark.ranges.add(range.bark[0],range.bark[1],used-from);
-      slot++;
+      used=field.close(v,ids,used,eye,zoom);
+      if(used>from)put(nearMirror,leaf.mirror,bark.mirror,kit.variants[v].levels[1],from,4);
     }
+    leaf.mesh.userData.mirror=bark.mesh.userData.mirror=leaf.mirror.count>0;
     if(used)this.visible.needsUpdate=true;
-    slot=0;
-    for(let i=0;i<field.farRuns&&slot<DRAWS;i++){
-      farDraws[slot].set(field.farFirst[i],3,0,0);
-      const n=field.farCount[i];
-      far.ranges.add(0,6,n);far.mirror.add(0,6,n);far.shade.add(0,6,n);
-      slot++;
+    this.spans(field.far,far.ranges,this.farDraws);
+    this.spans(field.mirror,far.mirror,this.farMirror);
+    this.spans(field.shade,far.shade,this.shadeDraws);
+    this.stats.ranges=far.ranges.count;
+  }
+
+  // Stretches of blocks to draw ranges. When there are too many, the last one
+  // takes the rest of the coast.
+  spans(list,ranges,draws){
+    for(let i=0;i<list.n;i++){
+      const rest=i===DRAWS-1&&list.n>DRAWS,count=rest?list.first[list.n-1]+list.count[list.n-1]-list.first[i]:list.count[i];
+      ranges.add(0,6,count);
+      draws[4*i]=list.first[i];draws[4*i+1]=3;
+      if(rest)break;
     }
-    this.stats.near=used;this.stats.cells=field.farRuns;
   }
 
   dispose(){
