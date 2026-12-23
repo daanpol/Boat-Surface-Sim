@@ -5,7 +5,7 @@ import * as T from 'three';
 import {hasAsset} from '../assets.js';
 import {loadGLB} from '../hifi/index.js';
 import {names} from './bones.js';
-import {stationOf} from './station.js';
+import {stationOf,shrinkStation} from './station.js';
 import {BodyMotion,riseAhead} from './body.js';
 import {Helmsman} from './hands.js';
 import {Rig} from './rig.js';
@@ -194,13 +194,6 @@ export class Crew{
     this.group.removeFromParent();
     this.people=[];
   }
-}
-function shrinkStation(station,person,k){
-  const at=v=>v.clone().sub(person.hip).multiplyScalar(k).add(person.hip);
-  const mine={...person,feet:person.feet.map(at),eye:person.eye&&at(person.eye),
-    hold:person.hold?.map(h=>h&&{...h,at:at(h.at),radius:h.radius*k})};
-  const levers=station.levers.map(l=>({...l,pivot:at(l.pivot),knob:at(l.knob),radius:l.radius*k}));
-  return [{...station,wheel:null,levers,crew:[mine],sole:person.hip.y+(station.sole-person.hip.y)*k},mine];
 }
 const q0=new T.Quaternion(),up=new T.Vector3(0,1,0),forward=new T.Vector3(0,0,1);
 

@@ -122,6 +122,16 @@ export function fallbackStation(id){
   return found?parseStation(found,id):null;
 }
 
+// The boat as a taller or shorter man of the second crew meets it: everything
+// scaled around his hips, so that one body fits all.
+export function shrinkStation(station,person,k){
+  const at=v=>v.clone().sub(person.hip).multiplyScalar(k).add(person.hip);
+  const mine={...person,feet:person.feet.map(at),eye:person.eye&&at(person.eye),
+    hold:person.hold?.map(h=>h?.at?{...h,at:at(h.at),radius:h.radius*k}:h)??null};
+  const levers=station.levers.map(l=>({...l,pivot:at(l.pivot),knob:at(l.knob),radius:l.radius*k}));
+  return [{...station,wheel:null,levers,crew:[mine],sole:person.hip.y+(station.sole-person.hip.y)*k},mine];
+}
+
 // The stations of an old model: real wheel and lever positions, with the
 // people of the table placed so that they can reach them.
 export function stationOf(boat){

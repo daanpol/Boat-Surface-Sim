@@ -4,7 +4,7 @@ import {Quaternion,Vector3} from 'three';
 import {BodyMotion} from '../src/crew/body.js';
 import {Helmsman} from '../src/crew/hands.js';
 import {Rig,trunkLength} from '../src/crew/rig.js';
-import {fallbackStation,fallbackStations,parseStation,outfitFor} from '../src/crew/station.js';
+import {fallbackStation,fallbackStations,parseStation,outfitFor,shrinkStation} from '../src/crew/station.js';
 import {bones,names,eyes} from '../src/crew/bones.js';
 import {gap} from '../src/crew/grasp.js';
 
@@ -160,4 +160,19 @@ test('A station is checked where it enters',()=>{
   assert.equal(outfitFor('b24','race'),'offshore');
   assert.equal(outfitFor('aquarama','casual'),'casual-riva');
   assert.equal(outfitFor('cat','casual'),'casual-sport');
+});
+
+test('A taller second man still reaches the throttles, the rail and the sole',()=>{
+  for(const id of ['warpath','b24','offshore'])for(const build of [.965,1.025]){
+    const station=fallbackStation(id);
+    for(const person of station.crew.slice(1)){
+      const [own,mine]=shrinkStation(station,person,1/build),rig=new Rig(own,mine);
+      rig.pose(still,null,{throttle:.6});
+      assert.ok(finite(rig));
+      assert.ok(Math.max(rig.report.reach.L,rig.report.reach.R)<.005,`${id} ${person.role} ${build}`);
+      // Back at full size the feet stand where the boat has them.
+      const foot=rig.frame.foot_L.at.clone().sub(person.hip).multiplyScalar(build).add(person.hip);
+      assert.ok(foot.distanceTo(person.feet[0])<.012,`${id} ${person.role} stands beside his place`);
+    }
+  }
 });
