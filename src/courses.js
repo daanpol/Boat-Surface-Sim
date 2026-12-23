@@ -204,13 +204,14 @@ export class TimeTrial{
   // The hull is a row of circles from bow to stern. Sweep them over the whole
   // tick, so that a fast boat cannot jump a pier.
   collides(body,x,z,dx,dz){
-    if(!this.near||Math.hypot(x-this.near.x,z-this.near.z)>40)
-      this.near={x,z,list:this.solids.filter(o=>gap(o,x,z)<60+(body.length??0))};
+    const travel=Math.hypot(dx,dz);
+    if(!this.near||travel>20||Math.hypot(x-this.near.x,z-this.near.z)>40)
+      this.near={x,z,list:this.solids.filter(o=>gap(o,x,z)<60+travel+(body.length??0))};
     const {list}=this.near;
     if(!list.length)return '';
     const {q,length}=body,half=q&&length?length*.5-this.radius:0;
     const fx=q?-2*(q.x*q.z+q.w*q.y):0,fz=q?2*(q.x*q.x+q.y*q.y)-1:-1;
-    const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.7)),rings=half>0?Math.ceil(2*half/(1.6*this.radius)):0;
+    const steps=Math.max(1,Math.ceil(travel/.7)),rings=half>0?Math.ceil(2*half/(1.6*this.radius)):0;
     for(const solid of list)for(let i=1;i<=steps;i++)for(let j=0;j<=rings;j++){
       const k=i/steps-1,r=rings?half*(2*j/rings-1):0;
       if(gap(solid,x+k*dx+r*fx,z+k*dz+r*fz)<this.radius)return solid.name??'Hit a pier';
