@@ -12,5 +12,5 @@
 See tools/blender/README-kf.md. All coordinates are hull-local metres (x starboard, y up, z aft).
 """
 import hz  # noqa: F401
-from . import core, fair, legacy, skin, view  # noqa: F401
+from . import core, fair, legacy, skin, view, station, pack  # noqa: F401,E402
 from .core import Mesh, hull, material, quality, to_hull  # noqa: F401

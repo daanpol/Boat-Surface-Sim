@@ -6,7 +6,8 @@
     kf.view.helm('helm.png', station)                       from the driver's eye, 75 degree lens
     kf.view.compare('c.png', photo, camera, crop=None)      photo above, render from the same camera below
     kf.view.solve(points3d, points2d, size)                 camera from marked points (numpy, no library)
-    kf.view.photo('cat', 'cat2-041')                        the camera KEEL 41 fitted to a reference photo
+    kf.view.photo('cat', 'cat2-041')                        the camera of a reference photo
+    kf.view.triangulate('cat', {'cat2-036': (1072, 1048), ...})   a point from marks in several photos
     kf.view.deviation(mesh, reference)                      distance to another mesh in millimetres
 
 Views: bow_quarter stern_quarter side side_port top stern bow_low bow deck, or {'pos': [...], 'look': [...], 'fov': 40}
@@ -284,12 +285,22 @@ def find_photo(boat, key):
     hz.fail(f'no reference photo {key} for {boat}')
 
 
+def cameras(boat):
+    """Calibrated photo cameras of a boat (tools/blender/fleet/<boat>/cameras.json), {} when there are none."""
+    p = hz.paths.TOOLS / 'fleet' / boat / 'cameras.json'
+    return json.loads(p.read_text(encoding='utf8')) if p.exists() else {}
+
+
 def photo(boat, key):
-    """A camera dict for `compare` from the KEEL 41 fits in models/photo-checks.json (good to about 1 % of the boat)."""
+    """The camera of a reference photo, for `compare`, `ray` and `project`: calibrated when cameras.json has it, else
+    the KEEL 41 fit in models/photo-checks.json (direction good, heights and distance are not)."""
+    known = cameras(boat)
+    if key in known:
+        return known[key]
     views = json.loads((hz.paths.ROOT / 'models' / 'photo-checks.json').read_text())['views']
     v = next((v for v in views if v['boat'] == boat and v['key'] == key), None)
     if v is None:
-        hz.fail(f'no fitted camera for {key}: {[x["key"] for x in views if x["boat"] == boat]}')
+        hz.fail(f'no camera for {key}: {sorted(known) + [x["key"] for x in views if x["boat"] == boat]}')
     az, el, bank, scale, inverse, cx, cy = v['pose']
     a, e, k = np.radians([az, el, bank])
     d = np.array([math.cos(e) * math.sin(a), math.cos(e) * math.cos(a), math.sin(e)])
@@ -299,6 +310,24 @@ def photo(boat, key):
     far = 1 / max(inverse, 1e-4)
     # The fits use the photo scaled to 500 pixels wide.
     return {'R': R, 'eye': d * far, 'f': scale * far / 500, 'c': (cx / 500, cy / 500)}
+
+
+def triangulate(boat, starboard, port=None):
+    """A point from marks in two or more calibrated photos: {'cat2-036': (1072, 1048), ...} in pixels of the original
+    file. Marks of the mirrored point on the port side can be added in `port`.
+    Returns (x, y, z) of the starboard point and the error of every mark in pixels."""
+    known, A, b, marks = cameras(boat), np.zeros((3, 3)), np.zeros(3), []
+    for picks, side in ((starboard, 1), (port or {}, -1)):
+        for key, uv in picks.items():
+            e, d = ray(known[key], [uv], known[key]['size'])
+            e, d = e * [side, 1, 1], d[0] * [side, 1, 1]
+            M = (np.eye(3) - np.outer(d, d)) * (known[key]['f'] / np.linalg.norm(e)) ** 2
+            A, b = A + M, b + M @ e
+            marks.append((key, uv, side))
+    X = np.linalg.solve(A, b)
+    error = {key + ('' if s > 0 else ' port'): round(float(np.linalg.norm(project(known[key], [X * [s, 1, 1]])[0] * known[key]['size'][0] - uv)), 1)
+             for key, uv, s in marks}
+    return X, error
 
 
 def solve(points3d, points2d, size, start=None, f=None, iterations=200):
