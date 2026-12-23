@@ -132,6 +132,8 @@ FINISHES = {
     'glass': ('glass', '#dfe6e4', .03, 0.),
     'smoke': ('glass_smoke', '#4a4a44', .05, 0.),
     'lamp': ('glass_lamp', '#eef2f4', .05, 0.),
+    'glass_edge': ('plastic_gloss_glass_edge', '#7fa79a', .12, 0.),
+    'red_plastic': ('plastic_red', '#b3161c', .4, 0.),
     'mirror': ('glass_mirror', '#c9ced2', .02, 1.),
     'red_light': ('light_red', '#b3131a', .25, 0.),
     'green_light': ('light_green', '#0c7f4a', .25, 0.),
@@ -141,5 +143,7 @@ FINISHES = {
     'vinyl_white': ('leather_vinyl_white', '#e6e3da', .46, 0.),
     'vinyl_black': ('leather_vinyl_black', '#202226', .5, 0.),
     'vinyl_grey': ('leather_vinyl_grey', '#6f7276', .5, 0.),
+    'vinyl_blue': ('leather_vinyl_blue', '#2f9fee', .45, 0.),
+    'leather_twill_black': ('leather_twill_black', '#1c1e24', .55, 0.),
     'foam': ('rubber_eva_black', '#1c1f24', .85, 0.),
 }
