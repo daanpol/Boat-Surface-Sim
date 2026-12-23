@@ -29,6 +29,10 @@ mat('fabric_tent', '#eef0ee', .8)
 mat('glass_pane', '#16242c', .05)
 mat('plain_solar', '#141a26', .2)
 mat('metal_post', '#a9adae', .5)
+mat('grid_rail', '#f3f1ea', .55)
+
+
+LEVEL = [0]                                      # 0 everything, 1 windows as panes and rails as bands, 2 the bare volumes
 
 
 class Side:
@@ -46,6 +50,8 @@ class Side:
         self.g.add(chunk(m, [a, b, c, d], [self.n] * 4, [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], [[0, 1, 2], [0, 2, 3]]))
 
     def box(self, u0, v0, u1, v1, w0, w1, m, chamfer=0):
+        if LEVEL[0] and min(u1 - u0, v1 - v0) < (.13 if LEVEL[0] == 1 else .4):
+            return
         c = self.at((u0 + u1) / 2, v0, (w0 + w1) / 2)
         M = np.eye(4)
         M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = self.r, (0, 1, 0), self.n, c
@@ -54,6 +60,11 @@ class Side:
     def window(self, u, v, w=.85, h=1.4, bars=2):
         """Sash window: casing, sill, meeting rail, dark panes."""
         a, b, t = u - w / 2, u + w / 2, .11
+        if LEVEL[0]:
+            if LEVEL[0] == 1:
+                self.panel(a - t, v - .1, b + t, v + h + .13, 'plain_trim', .02)
+            self.panel(a, v, b, v + h, 'glass_pane', .035)
+            return
         self.panel(a, v, b, v + h, 'glass_pane', .012)
         for x0, x1, y0, y1 in ((a - t, a, v - .02, v + h), (b, b + t, v - .02, v + h), (a - t - .03, b + t + .03, v + h, v + h + .14)):
             self.box(x0, y0, x1, y1, 0, .045, 'plain_trim')
@@ -64,12 +75,19 @@ class Side:
             self.box(x - .015, v, x + .015, v + h, .012, .03, 'plain_trim')
 
     def door(self, u, v, w=.95, h=2.1, m='plain_green'):
+        if LEVEL[0]:
+            return self.panel(u - w / 2, v, u + w / 2, v + h, m, .03)
         self.panel(u - w / 2, v, u + w / 2, v + h, m, .01)
         self.panel(u - w * .3, v + h * .5, u + w * .3, v + h * .92, 'glass_pane', .02)
         for x0, x1, y0, y1 in ((u - w / 2 - .12, u - w / 2, v, v + h), (u + w / 2, u + w / 2 + .12, v, v + h), (u - w / 2 - .14, u + w / 2 + .14, v + h, v + h + .14)):
             self.box(x0, y0, x1, y1, 0, .05, 'plain_trim')
 
     def railing(self, u0, u1, v, w):
+        if LEVEL[0]:                                         # half open balusters: a paler band stands for them
+            if LEVEL[0] == 1:
+                for d in (0, -.02):
+                    self.panel(*((u0, v + .1, u1, v + .94) if d == 0 else (u1, v + .1, u0, v + .94)), 'grid_rail', w + d, 1 if d == 0 else -1)
+            return
         self.box(u0, v + .86, u1, v + .94, w - .05, w + .05, 'plain_trim')
         self.box(u0, v + .10, u1, v + .16, w - .03, w + .03, 'plain_trim')
         n = max(2, int(round((u1 - u0) / .19)))
@@ -79,6 +97,10 @@ class Side:
 
     def stairs(self, u, v, w, wide=1.3, m='planks_porch'):
         n = max(2, int(round(v / .19)))
+        if LEVEL[0]:
+            q = [self.at(u - wide / 2, v, w), self.at(u + wide / 2, v, w), self.at(u + wide / 2, 0, w + .27 * n), self.at(u - wide / 2, 0, w + .27 * n)]
+            self.g.add(quad(q[3], q[2], q[1], q[0], m, True))
+            return
         for i in range(n):
             y = v * (i + 1) / n
             self.box(u - wide / 2, y - .05, u + wide / 2, y, w + .27 * (n - i - 1), w + .27 * (n - i), m)
@@ -99,7 +121,9 @@ def feet(g, w, l, floor, step=2.6):
         for j in range(nz + 1):
             if 0 < i < nx and 0 < j < nz and (i + j) % 2:
                 continue
-            g.add(block(.72, floor + .5, .72, 'concrete_foot', .03, taper=.5), move(-w / 2 + .3 + (w - .6) * i / nx, -.5, -l / 2 + .3 + (l - .6) * j / nz))
+            if LEVEL[0] == 2 and 0 < i < nx:
+                continue
+            g.add(block(.72, floor + .5, .72, 'concrete_foot', 0 if LEVEL[0] else .03, taper=.5), move(-w / 2 + .3 + (w - .6) * i / nx, -.5, -l / 2 + .3 + (l - .6) * j / nz))
 
 
 def slab(g, a, b, c, d, m, thick=.10, trim='plain_trim'):
@@ -111,6 +135,8 @@ def slab(g, a, b, c, d, m, thick=.10, trim='plain_trim'):
     uv = np.stack([(P - P[0]) @ x, (P - P[0]) @ y], 1)
     F = [[0, 1, 2], [0, 2, 3]]
     g.add(chunk(m, P, [n] * 4, uv, F))
+    if LEVEL[0] == 2:
+        return
     Q = P - n * thick
     g.add(tinted(chunk('plain_trim', Q, [-n] * 4, uv, F), .8))
     for i, j in ((0, 1), (1, 2), (3, 0)):
@@ -129,7 +155,7 @@ def gable(g, w, l, y, rise, m, over=.55, gw=None, wall='siding_white', vent=True
         P = [(-s * w / 2 * -1, y, s * l / 2), (s * w / 2 * -1, y, s * l / 2), (0, y + rise, s * l / 2)]
         P = [(-w / 2, y, s * l / 2), (w / 2, y, s * l / 2), (0, y + rise, s * l / 2)]
         g.add(chunk(wall, P, [(0, 0, s)] * 3, [(-w / 2, y), (w / 2, y), (0, y + rise)], [[0, 1, 2]]))
-        if vent:
+        if vent and not LEVEL[0]:
             side = Side(g, (0, y + rise * .38, s * l / 2), (s, 0))
             side.box(-.35, 0, .35, .55, 0, .04, 'plain_trim')
             side.panel(-.27, .07, .27, .48, 'plain_dark', .045)
@@ -354,15 +380,27 @@ def ramp():
     return p
 
 
+def levels(build):
+    """The same house three times, each time with less."""
+    p = build()
+    for n in (1, 2):
+        LEVEL[0] = n
+        p.lod(n, build())
+    LEVEL[0] = 0
+    return p
+
+
 def parts():
-    return [tenders_house(), foremans_house(),
-            long_house('pk_quarters', 8.6, 15.2, 'batten_white', 'shingle_pale', stack=True),
-            long_house('pk_commissary', 9.6, 19.2, 'batten_white', 'seam_white', rise=2.0),
-            long_house('pk_dining', 9.4, 25.5, 'batten_white', 'shingle_dark', wings=((1.2, -7.6, 15.5, 6.4), (-3.4, 5.5, 8.5, 5.6)), rise=1.9),
-            long_house('pk_paint', 6.0, 10.4, 'batten_yellow', 'shingle_dark', rise=1.6),
-            long_house('pk_cottage', 5.6, 7.4, 'siding_white', 'seam_white', rise=1.5),
-            long_house('pk_shed', 4.4, 5.8, 'batten_white', 'shingle_pale', f=.3, h=2.3, rise=1.0, windows=2.6),
-            pavilion('pk_pavilion', 12.4, 6.6, 'fabric_tent'), pavilion('pk_picnic', 7.4, 13.0, 'seam_white'), solar_shed(), ramp()]
+    houses = [levels(f) for f in (tenders_house, foremans_house, *HOUSES)]
+    return houses + [pavilion('pk_pavilion', 12.4, 6.6, 'fabric_tent'), pavilion('pk_picnic', 7.4, 13.0, 'seam_white'), solar_shed(), ramp()]
+
+
+HOUSES = [lambda: long_house('pk_quarters', 8.6, 15.2, 'batten_white', 'shingle_pale', stack=True),
+          lambda: long_house('pk_commissary', 9.6, 19.2, 'batten_white', 'seam_white', rise=2.0),
+          lambda: long_house('pk_dining', 9.4, 25.5, 'batten_white', 'shingle_dark', wings=((1.2, -7.6, 15.5, 6.4), (-3.4, 5.5, 8.5, 5.6)), rise=1.9),
+          lambda: long_house('pk_paint', 6.0, 10.4, 'batten_yellow', 'shingle_dark', rise=1.6),
+          lambda: long_house('pk_cottage', 5.6, 7.4, 'siding_white', 'seam_white', rise=1.5),
+          lambda: long_house('pk_shed', 4.4, 5.8, 'batten_white', 'shingle_pale', f=.3, h=2.3, rise=1.0, windows=2.6)]
 
 
 # part, x, z, heading in degrees: read off the aerial photo.
@@ -376,7 +414,7 @@ if __name__ == '__main__':
         items = [(p, move(20 * (i % 4), 0, 24 * (i // 4))) for i, p in enumerate(q for q in parts() if q.name != 'pk_ramp')]
         shot('pigeon-parts', items, {'pos': (18, 16, -34), 'look': (30, 1, 16), 'fov': 50}, (1700, 950), on='ground', sun=(-30, 48), bake=True, samples=40)
     else:
-        export('pigeon_key', parts(), max_kb=240)
+        export('pigeon_key', parts(), max_kb=300)
         out = REPO / 'src/world/structures/pigeon-key.js'
         rows = [[n, x, z, round(math.radians(h), 3)] for n, x, z, h in PLACES] + [['pk_ramp', *RAMP_AT, 0]]
         out.write_text('// Houses of Pigeon Key: [part, x, z, heading]. Written by tools/blender/structures/pigeon_key.py.\nexport default ' + json.dumps(rows) + ';\n', encoding='utf8', newline='\n')

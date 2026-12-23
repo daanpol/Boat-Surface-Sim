@@ -73,9 +73,9 @@ export async function loadWorld(course,renderer,progress=()=>{}){
   const lists=hasAsset(at('lists.bin'))?await openPack(await assetBytes(at('lists.bin'))).json('lists'):{};
   const trees=hasAsset(at('trees.bin'))?await readTrees(await assetBytes(at('trees.bin')),(x,z)=>ground.height(x,z)):null;
   const flora=trees?.kind.length?await loadPlants(renderer,trees.species):null;
-  const kit=Object.keys(lists).length?await loadStructures(renderer,course.id):null;
   progress(1);
-  const world={kit,course,facts,renderer,bed,ground,terrain,lists,trees,flora,
+  const buildings=await loadStructures(renderer,course.id);
+  const world={course,facts,buildings,renderer,bed,ground,terrain,lists,trees,flora,
     height:(x,z)=>ground.height(x,z),
     scene:(c,ghost,context)=>new WorldScene(world,c,ghost,context),
     dispose(){terrain.dispose();flora?.dispose();bed?.kind.dispose()}};

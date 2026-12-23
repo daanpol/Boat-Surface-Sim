@@ -21,7 +21,8 @@ CREDITS = ['Terrain and land survey: Regione Lombardia, DTM 5x5 (2015) and Datab
            'Map data: OpenStreetMap contributors, ODbL']
 EXTRA = {'canopy': True, 'sun': {'lat': 45.9874, 'lon': 9.2602, 'day': '2026-06-21', 'zone': 2, 'north': -.18}}
 PLANT_Y_STEP = 10
-ORTHO_QUALITY = 72
+ORTHO_QUALITY = 74
+COVER_QUALITY = 42
 BED = (-6920.0, -5520.0, 10240.0)          # north-west corner and side of the lake bed square
 AT = {}
 
@@ -86,8 +87,8 @@ def error(x, z, size):
 
 
 def step(x, z, size):
-    """Height step in cm: a third of the triangle error, coarse enough for the 2,000 m of a far tile."""
-    return int(np.clip(round(100 * error(x, z, size) / 3), 2, 250))
+    """Height step in cm: less than the triangle error, coarse enough for the 2,000 m of a far tile."""
+    return int(np.clip(round(100 * error(x, z, size) / 1.6), 3, 400))
 
 
 def flags(x, z, size):

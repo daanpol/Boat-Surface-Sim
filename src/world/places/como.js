@@ -2,6 +2,7 @@
 // east shore in the evening.
 import {RidgeShade,ridgeField} from '../ridge-shade.js';
 import {Guide} from '../como/guide.js';
+import {Liner,evening} from '../como/traffic.js';
 
 // The mountains that can stand between the sun and the cruise. The sun sets
 // behind summits 16 km to the west.
@@ -18,4 +19,12 @@ export function dress(world,scene){
     dispose(){shade.dispose();sea.ridgeShade=null;sea.placeAir=null}
   });
   scene.add(new Guide(scene.course.chart,sea));
+  // The boats of the timetable. Which kinds exist is the business of the kit.
+  const boats=evening(world.lists.ferries??[]).map(b=>new Liner(b)),hulls=scene.structures?.vessels??[];
+  let last=null;
+  if(hulls.length)scene.add({update(trial,sea){
+    const now=sea.uniforms.time.value,dt=last===null?0:Math.min(.1,Math.max(0,now-last));
+    last=now;
+    boats.forEach((b,i)=>{b.step(dt,trial);hulls[i]?.move(b.x,b.z,b.heading,b.speed)});
+  }});
 }

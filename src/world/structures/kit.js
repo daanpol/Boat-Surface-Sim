@@ -103,6 +103,33 @@ export function addPackage(store,kit,signs){
   store.vertices+=n;store.indices+=kit.index.length;
 }
 
+// The same part in other colours, for example a repaired span with fresh asphalt.
+// paints: {material name: '#rrggbb'}. Costs memory on the card, nothing in the file.
+export function addVariant(store,kit,from,name,paints){
+  const source=kit.parts.find(p=>p.name===from),old=store.byName.get(from);
+  if(!source||!old)return null;
+  const {first}=source.levels[0],shift=store.vertices-first;
+  const all=source.levels.reduce((n,l)=>Math.max(n,l.first+l.vertices),0)-first;
+  const materials=kit.materials.map(surfaceOf),fresh=kit.materials.map(m=>paints[m.name]?linear(paints[m.name]).toArray():null);
+  store.room(all,source.levels.reduce((n,l)=>n+l.count,0));
+  for(let i=first;i<first+all;i++){
+    const j=i+shift,m=materials[kit.material[i]],c=fresh[kit.material[i]]??m.color;
+    store.position.set(kit.position.subarray(3*i,3*i+3),3*j);store.normal.set(kit.normal.subarray(2*i,2*i+2),2*j);store.uv.set(kit.uv.subarray(2*i,2*i+2),2*j);
+    for(let k=0;k<3;k++){const t=kit.colour[4*i+k]/255;store.tone[4*j+k]=Math.min(255,Math.round(255*Math.sqrt(t*t*c[k])))}
+    store.tone[4*j+3]=kit.colour[4*i+3];
+    store.kind.set([m.layer,m.rough,m.bits,m.metal],4*j);
+  }
+  const levels=source.levels.map(l=>{
+    const start=store.indices;
+    for(let i=0;i<l.count;i++)store.index[store.indices++]=kit.index[l.start+i]+shift;
+    return {start,count:l.count};
+  });
+  store.vertices+=all;
+  const part=store.part(name,levels,{centre:old.centre,radius:old.radius,extras:old.extras,holes:old.holes});
+  part.tints=old.tints;part.slots=old.slots;
+  return part;
+}
+
 // Square root coded linear colour in one float.
 export function packPaint(hex){
   const c=linear(hex),q=v=>Math.round(255*Math.sqrt(Math.min(1,v)));

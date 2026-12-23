@@ -43,7 +43,7 @@ def main():
         np.save(facts / 'tile-heights.npy', np.stack(sections))
         (facts / 'tiles.json').write_text(json.dumps(listed))
         tiles.save_webp(out / 'ortho.webp', atlas, getattr(place, 'ORTHO_QUALITY', 80))
-        tiles.save_webp(out / 'cover.webp', cover, 80, alpha_quality=80, exact=True)
+        tiles.save_webp(out / 'cover.webp', cover, getattr(place, 'COVER_QUALITY', 80), alpha_quality=getattr(place, 'COVER_QUALITY', 80), exact=True)
         say('tiles written')
 
     if 'bed' in parts:

@@ -45,7 +45,8 @@ try{
   }
   for(const shot of args.plan?JSON.parse(await fs.readFile(args.plan,'utf8')):[]){
     await page.setViewportSize({width:shot.width??+args.width,height:shot.height??+args.height});
-    const r=await page.evaluate(o=>lab.shoot(o),shot);
+    const r=await page.evaluate(o=>lab.shoot(o),shot).catch(e=>{complain(shot.name+': '+e.message);return null});
+    if(!r)continue;
     await page.screenshot({path:path.join(args.out,shot.name+'.jpg'),type:'jpeg',quality:92});
     console.log(shot.name,JSON.stringify(r));
   }

@@ -80,8 +80,8 @@ const programs={
     return Surface(.5+.4*stone-.8*crack,vec3(.86+.34*(c.z-.5)*stone+.25*(big-.5)+.12*stone)*(1.-.5*crack),1.,1.);`,
   steel:`
     // Paint with chips that let the rust through and rust that wept from them.
-    float big=fbm(p,ivec2(3),2,6),fine=fbm(p,ivec2(36),7,5),sum=.62*fine+.46*big;
-    float chip=smoothstep(.635,.665,sum),halo=smoothstep(.55,.66,sum),weep=smoothstep(.62,.8,fbm(p,ivec2(46,2),12,3));
+    float big=fbm(p,ivec2(3),2,6),fine=fbm(p,ivec2(52),7,5),sum=.62*fine+.46*big;
+    float chip=smoothstep(.665,.69,sum),halo=smoothstep(.585,.69,sum),weep=smoothstep(.62,.8,fbm(p,ivec2(46,2),12,3));
     vec3 rust=mix(vec3(.42,.17,.07),vec3(.20,.09,.05),noise(p,ivec2(90),4));
     vec3 paint=vec3(1.+.10*(big-.5)+.05*(fine-.5));
     vec3 c=mix(paint,paint*vec3(.88,.70,.52),.55*max(halo,.7*weep));
@@ -93,7 +93,7 @@ const programs={
     return Surface(.35+.35*flake+.3*fine,tint*(.8+.2*c.z+.2*flake),1.,1.);`,
   metal:`
     float big=fbm(p,ivec2(5),2,5),brush=noise(p,ivec2(8,500),7);vec3 c=cells(p,ivec2(14),9,1.);
-    return Surface(.5+.2*(brush-.5),vec3(.95+.10*(c.z-.5)+.12*(big-.5)+.05*(brush-.5)),1.+.35*(big-.5)+.15*(brush-.5),1.);`,
+    return Surface(.5+.2*(brush-.5),vec3(.96+.035*(c.z-.5)+.12*(big-.5)+.05*(brush-.5)),1.+.35*(big-.5)+.15*(brush-.5),1.);`,
   planks:`
     float x=p.x*16.,i=floor(x),f=fract(x);int k=int(mod(i,16.));
     float id=hash(ivec2(k,1),3),id2=hash(ivec2(k,2),3);
@@ -106,7 +106,7 @@ const programs={
     return Surface(mix(.72+cup+.16*(grain-.5)+.12*(id2-.5),0.,gap),mix(vec3(tone)*mix(vec3(1.),vec3(1.10,1.,.86),id2),vec3(.10),gap),1.,1.);`,
   timber:`
     float grain=fbm(p,ivec2(90,4),3,5),fine=fbm(p,ivec2(300,10),9,3),big=fbm(p,ivec2(4,3),14,4);
-    float check=line(fbm(p,ivec2(14,2),22,4)-.5,.010)*smoothstep(.45,.65,noise(p,ivec2(4,3),29));
+    float check=line(noise(p,ivec2(34,2),22)+.12*fbm(p,ivec2(60,5),23,3)-.56,.022)*smoothstep(.40,.62,noise(p,ivec2(7,3),29));
     return Surface(.6+.3*(grain-.5)-.6*check,vec3(.95+.45*(grain-.5)+.2*(fine-.5)+.25*(big-.5)-.45*check),1.,1.);`,
   siding:`
     float y=p.y*16.,f=fract(y);int k=int(mod(floor(y),16.));

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import {Store} from '../src/world/structures/batch.js';
 import {buildHouses,cleanRing,boxAround,wings,triangulate} from '../src/world/structures/houses.js';
 import {spans,quaternion,newBridge,along,nearestOn} from '../src/world/structures/bridges.js';
+import {Track,trafficOn,drive,crowd} from '../src/world/structures/life.js';
 import {decodeKit,encodeNormal,decodeNormal} from '../src/world/structures/kit-file.js';
 
 const L=[[0,0],[12,0],[12,6],[6,6],[6,14],[0,14]];
@@ -73,4 +74,18 @@ test('packed normals and packages survive the file',async()=>{
     assert.ok(kit.parts.length&&kit.index.every(i=>i<kit.vertexCount),f);
     for(const p of kit.parts)for(const l of p.levels)assert.ok(l.count%3===0,p.name);
   }
+});
+test('cars keep to their lane and to the road',()=>{
+  const line=[[0,8,0],[0,8,-1000],[700,20,-1700]],road=trafficOn(line,{perKm:10});
+  assert.ok(road.cars.length>15);
+  for(const time of [0,13,500])drive(road,time,(c,x,y,z)=>{
+    const p=nearestOn(line,x,z);
+    assert.ok(p.d<c.lane+.6&&Math.abs(y-p.y)<.2,`car ${p.d}`);
+  });
+  assert.ok(Math.abs(new Track(line).length-1000-700*Math.SQRT2)<1e-9);
+});
+test('a crowd stays inside its ring and has the wanted size',()=>{
+  const ring=[[0,0],[40,0],[40,20],[0,20]],rows=crowd({ring,count:120});
+  assert.equal(rows.length,120);
+  assert.ok(rows.every(([,x,,z])=>x>=0&&x<=40&&z>=0&&z<=20));
 });

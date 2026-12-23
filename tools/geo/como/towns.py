@@ -213,6 +213,8 @@ def lists(survey, terrain, line, raw, work):
     _, _, marks = _landmarks(work)
     made = {'palette': [_linear(c) for c in PALETTE], 'buildings': houses(survey, terrain, line, work), 'walls': quays(survey, raw, line) + walls(survey, terrain, line),
             'docks': docks(survey, line), 'lamps': lamps(survey, terrain, raw, line), 'ferries': ferries(survey), 'bells': [[x, y, z, n] for n, x, y, z in BELLS]}
+    # In the order of the services in src/world/como/traffic.js.
+    made['vessels'] = [['car_ferry', None, .2], ['car_ferry', None, .5], ['car_ferry', None, .8], ['hydrofoil', None, .4], ['passenger_boat', None, .6]]
     if marks:
         made['props'] = [[i['part'], i['x'], i['y'], i['z'], i['heading']] for i in marks.get('items', []) if i.get('part')] + marks.get('rows', [])
     return made

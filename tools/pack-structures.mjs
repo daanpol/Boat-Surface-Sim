@@ -59,10 +59,12 @@ function simplify(mesh,share){
   }
   const size=MeshoptSimplifier.getScale(positions,3)||1,turn=.05/size,paint=.12/size;
   const target=Math.max(4,Math.round(indices.length/3*share))*3;
-  const flags=share<.2?['Permissive','Prune']:['Prune'];
-  let [out]=MeshoptSimplifier.simplifyWithAttributes(indices,positions,3,attributes,7,
-    [turn,turn,turn,paint,paint,paint,paint*4],null,target,1,flags);
-  if(out.length>target*1.5)[out]=MeshoptSimplifier.simplifySloppy(indices,positions,3,null,target,1);
+  const attempt=flags=>MeshoptSimplifier.simplifyWithAttributes(indices,positions,3,attributes,7,
+    [turn,turn,turn,paint,paint,paint,paint*4],null,target,1,flags)[0];
+  let out=attempt(share<.2?['Permissive','Prune']:['Prune']);
+  // Many loose boxes, a house or a railing: let seams open before anything is thrown away.
+  if(out.length>target*1.4)out=attempt(['Permissive','Prune']);
+  if(out.length>target*(share<.2?1.8:3))[out]=MeshoptSimplifier.simplifySloppy(indices,positions,3,null,target,1);
   return [...out];
 }
 
