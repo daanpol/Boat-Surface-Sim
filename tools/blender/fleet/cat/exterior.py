@@ -614,6 +614,12 @@ def build(step=.1, size=4096, samples=128):
     return nodes, lamps(), (picture, ao), colours
 
 
+# Close looks, about two metres away, for facets, gaps and lettering.
+NEAR = {'near_hatch': dict(pos=(2.5, 2.1, -2.6), look=(1.0, 1.08, -1.4), fov=42), 'near_name': dict(pos=(3.0, 1.1, -3.9), look=(1.4, .85, -2.75), fov=30),
+        'near_logo': dict(pos=(3.0, 1.9, 1.2), look=(1.15, 1.2, 2.6), fov=38), 'near_stern': dict(pos=(2.5, 1.9, 6.6), look=(.9, .8, 4.5), fov=42),
+        'near_side': dict(pos=(3.6, .9, 4.2), look=(1.5, .75, 2.9), fov=45), 'near_bow': dict(pos=(1.6, 1.5, -7.4), look=(.55, .8, -4.6), fov=40)}
+
+
 def report():
     """Distance of the skin below the joint to the KEEL 41 hull and to the closed shell the physics uses."""
     old = kf.legacy.load('cat')
@@ -660,7 +666,7 @@ def main():
                 # In cat2-041 the boat hangs in a lift, afloat it lies at 0.42 m.
                 kf.view.compare(out / f'{v}.png', kf.view.find_photo('cat', v), kf.view.photo('cat', v), objs, water=None if v == 'cat2-041' else .42)
             else:
-                kf.view.shot(out / f'{v}.png', objs, v, water=.42)
+                kf.view.shot(out / f'{v}.png', objs, NEAR.get(v, v), water=.42)
 
 
 if __name__ == '__main__':
