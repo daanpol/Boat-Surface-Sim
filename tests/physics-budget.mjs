@@ -11,15 +11,18 @@
 // each version replays the same trial and the trajectories are compared
 // value by value: 'exact' means every recorded number has the same bits.
 //
+//   --cold 1    empty the caches before every step, as the rest of a real frame
+//               does. The number to watch for the game.
 //   --parts 1   time the parts of the step in a separate pass
 //   --cpuprofile file   write a V8 profile of the last source folder
+//   --alloc 1   list the functions that allocate memory in the last folder
 import path from 'node:path';
 import fs from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {performance,PerformanceObserver} from 'node:perf_hooks';
 import {Group,Quaternion,Scene,Vector3} from 'three';
 
-const args={src:'src',scenes:'keys,cat,hydro,f1,como,islands',steps:900,warm:300,block:30,parts:0,trace:600,cpuprofile:''};
+const args={src:'src',scenes:'keys,cat,hydro,f1,como,islands',steps:900,warm:300,block:30,parts:0,trace:600,cpuprofile:'',alloc:0,cold:0};
 for(let i=2;i<process.argv.length;i+=2)args[process.argv[i].slice(2)]=process.argv[i+1];
 const dt=1/60;
 
@@ -136,6 +139,9 @@ function compare(a,b,steps){
 }
 const at=(sorted,q)=>sorted[Math.min(sorted.length-1,Math.floor(sorted.length*q))]??0;
 
+const attic=new Float64Array(+args.cold?3<<20:1);
+function chill(){for(let i=0;i<attic.length;i+=8)attic[i]+=1}
+
 let gcMs=0,gcCount=0;
 new PerformanceObserver(list=>{for(const e of list.getEntries()){gcMs+=e.duration;gcCount++}}).observe({entryTypes:['gc']});
 
@@ -160,7 +166,7 @@ const dirs=args.src.split(',');
 const versions=[];
 for(const dir of dirs)versions.push(await load(dir));
 let session;
-if(args.cpuprofile){
+if(args.cpuprofile||+args.alloc){
   const {Session}=await import('node:inspector/promises');
   session=new Session();session.connect();
   await session.post('Profiler.enable');await session.post('Profiler.setSamplingInterval',{interval:100});
@@ -177,6 +183,7 @@ for(const name of args.scenes.split(',')){
       const j=(v+done/args.block)%trials.length,t=trials[j],out=times[j];
       const before=process.memoryUsage().heapUsed,used=process.threadCpuUsage();
       for(let i=done;i<Math.min(+args.steps,done+ +args.block);i++){
+        if(+args.cold)chill();
         const a=performance.now();
         t.simulate();
         out[i]=performance.now()-a;
@@ -190,7 +197,7 @@ for(const name of args.scenes.split(',')){
   const blocks=+args.steps/args.block;
   trials.forEach((t,j)=>{
     const s=times[j].sort();
-    console.log('  '+dirs[j].padEnd(26)+`cpu ${(cpu[j]/args.steps).toFixed(3)}  p50 ${at(s,.5).toFixed(3)}  best decile ${at(s,.1).toFixed(3)}  p95 ${at(s,.95).toFixed(3)}  worst ${s.at(-1).toFixed(2)} ms · ${(heap[j]/blocks/1024).toFixed(1)} KiB per step`);
+    console.log('  '+dirs[j].padEnd(26)+(+args.cold?'cold':`cpu ${(cpu[j]/args.steps).toFixed(3)}`)+`  p50 ${at(s,.5).toFixed(3)}  best decile ${at(s,.1).toFixed(3)}  p95 ${at(s,.95).toFixed(3)}  worst ${s.at(-1).toFixed(2)} ms · ${(heap[j]/blocks/1024).toFixed(1)} KiB per step`);
   });
   if(+args.parts)trials.forEach((t,j)=>console.log('  '+dirs[j].padEnd(26)+shares(makeTrial(versions[j],name),300)));
   if(trials.length>1){
@@ -202,7 +209,19 @@ for(const name of args.scenes.split(',')){
     const again=compare(trace(t,+args.trace),trace(t,+args.trace),+args.trace);
     if(again!=='exact')console.log('  '+dirs[j].padEnd(26)+'NOT REPEATABLE: '+again);
   });
-  if(session){
+  if(+args.alloc){
+    const t=trials.at(-1),self={},steps=600;t.reset();
+    await session.post('HeapProfiler.startSampling',{samplingInterval:2048,includeObjectsCollectedByMinorGC:true,includeObjectsCollectedByMajorGC:true});
+    for(let i=0;i<steps;i++)t.simulate();
+    const {profile}=await session.post('HeapProfiler.stopSampling');
+    const walk=n=>{
+      const k=(n.callFrame.functionName||'anonymous')+' '+path.basename(n.callFrame.url)+':'+(n.callFrame.lineNumber+1);
+      self[k]=(self[k]??0)+n.selfSize;n.children.forEach(walk);
+    };
+    walk(profile.head);
+    console.log('  allocation per step\n  '+Object.entries(self).sort((a,b)=>b[1]-a[1]).slice(0,16).map(([k,v])=>(v/steps/1024).toFixed(1).padStart(7)+' KiB '+k).join('\n  '));
+  }
+  if(args.cpuprofile){
     const t=trials.at(-1);t.reset();
     await session.post('Profiler.start');
     for(let i=0;i<1200;i++)t.simulate();
