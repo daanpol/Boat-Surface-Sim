@@ -26,9 +26,12 @@ from dataclasses import dataclass, field
 
 import bpy
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 import hz
-from . import fair
+from . import view
+from .core import tris
 
 PAD = 5         # pixels of painted margin around every chart
 
@@ -131,6 +134,120 @@ class Atlas:
                     new.append((x + a, sy, sx + sw - x - a))
             line = sorted(new + [(x, y + b, a)])
         return out
+
+
+class Skin:
+    """The painted parts of a boat, both sides, with their charts. Parts are starboard halves with uv0 = (g, z).
+
+        skin = Skin(4096)
+        skin.add('deck', deck, cut=(.4,))           charts deck_s_0, deck_s_1, deck_p_0, deck_p_1: a long part in two pieces
+        skin.add('name', name, density=3)           lettering gets three times the pixels
+        skin.add('letters', letters, across=True)   one chart across the centreline, port has negative g
+        skin.edge('deck', walls, gz)                small walls take their colour from the chart beside them, gz per vertex
+        skin.place()                                now skin.atlas can be painted
+        skin.painted, skin.edges                    lists of Mesh with uv1, for kf.bake.occlusion and Mesh.join
+    """
+
+    def __init__(self, size=4096):
+        self.atlas = Atlas(size)
+        self.parts, self.walls, self.painted, self.edges, self.of = {}, [], [], [], []
+
+    def add(self, name, mesh, density=1., cut=(), across=False):
+        ends = [-np.inf, *cut, np.inf]
+        pieces = [mesh.pick(lambda P: (P[:, 2] >= a) & (P[:, 2] < b)) for a, b in zip(ends[:-1], ends[1:])] if len(cut) else [mesh]
+        self.parts[name] = (pieces, ends, across)
+        for i, m in enumerate(pieces):
+            lo, hi = m.uv0.min(0), m.uv0.max(0)
+            if across:
+                self.atlas.chart(self._chart(name, '', i), (-hi[0], lo[1]), hi, density)
+                continue
+            for side in 'sp':
+                self.atlas.chart(self._chart(name, side, i), lo, hi, density)
+
+    def _chart(self, name, side, i):
+        return '_'.join([name] + [side] * bool(side) + [str(i)] * (len(self.parts[name][0]) > 1))
+
+    def edge(self, name, mesh, gz):
+        self.walls.append((name, mesh, np.asarray(gz, float)))
+
+    def place(self):
+        self.atlas.place()
+        for name, (pieces, _, across) in self.parts.items():
+            for i, m in enumerate(pieces):
+                for side, sign in (('s', 1), ('p', -1)):
+                    half = m.moved() if side == 's' else m.mirrored()
+                    half.uv1 = self.atlas[self._chart(name, '' if across else side, i)].uv(half.uv0 * ([sign, 1] if across else 1))
+                    self.painted.append(half)
+                    self.of.append(name)
+        for name, mesh, gz in self.walls:
+            mesh = mesh.moved()
+            mesh.uv1 = gz
+            _, ends, _ = self.parts[name]
+            for i, (a, b) in enumerate(zip(ends[:-1], ends[1:])):
+                piece = mesh.pick(lambda P: (P[:, 2] >= a) & (P[:, 2] < b))
+                for side in 'sp' if len(piece.faces) else '':
+                    c = self.atlas[self._chart(name, side, i)]
+                    half = piece.moved() if side == 's' else piece.mirrored()
+                    half.uv1 = c.uv(np.clip(piece.uv1, c.lo + .003, c.hi - .003))
+                    self.edges.append(half)
+        return self.atlas
+
+    def named(self, *names):
+        """The painted meshes of these parts."""
+        return [m for m, n in zip(self.painted, self.of) if n in names]
+
+
+# ---- art from photos -------------------------------------------------------------------------------
+
+class Trace:
+    """Photo pixels to (g, z) on the skin, so stripes and lettering are read from a photo and painted on the flat pattern.
+
+        t = Trace(kf.view.photo('cat', 'cat2-041'), side_port, stretch=(1 / .974, 1, 1))
+        art.polygon('side', t([(1518, 948), (1530, 922), ...]), '#eef1f3')
+
+    mesh     the painted skin on the side the photo shows, uv0 = (g, z)
+    stretch  factor from the model to the boat in the photos, when they differ in breadth
+    Pixels just beside the skin take the nearest point of it."""
+
+    def __init__(self, camera, mesh, stretch=(1, 1, 1)):
+        self.camera, self.mesh = camera, mesh
+        self.k = np.asarray(stretch, float)
+        self.P, self.t = mesh.P * self.k, tris(mesh)
+        self.tree = BVHTree.FromPolygons([Vector(p) for p in self.P], [tuple(int(i) for i in t) for t in self.t])
+
+    def points(self, pixels):
+        """Points (model metres) and uv0 for pixels of the photo."""
+        eye, rays = view.ray(self.camera, pixels, self.camera['size'])
+        P, UV, far = [], [], 0.
+        for d in rays:
+            at, _, i, _ = self.tree.ray_cast(Vector(eye), Vector(d))
+            if at is None:
+                along = np.linspace(-6, 6, 121) - (np.asarray(eye) - self.P.mean(0)) @ d
+                near = min((self.tree.find_nearest(Vector(eye + d * s)) for s in along), key=lambda q: q[3])
+                at, i, far = near[0], near[2], max(far, near[3])
+            a, b, c = self.P[self.t[i]]
+            u, v, w = b - a, c - a, np.array(at) - a
+            uu, vv, uv, wu, wv = u @ u, v @ v, u @ v, w @ u, w @ v
+            det = max(uu * vv - uv * uv, 1e-18)
+            s, t = (vv * wu - uv * wv) / det, (uu * wv - uv * wu) / det
+            q = self.mesh.uv0[self.t[i]]
+            UV.append(q[0] * (1 - s - t) + q[1] * s + q[2] * t)
+            P.append(np.array(at) / self.k)
+        if far > .15:
+            hz.warn(f'Trace: a pixel passes {far:.2f} m beside the skin')
+        return np.array(P), np.array(UV)
+
+    def __call__(self, pixels):
+        return self.points(pixels)[1]
+
+
+def fit(shape, target):
+    """Move clean outlines onto measured corners: the best affine map from shape to target, applied to shape.
+    Returns the moved corners and the largest distance that is left."""
+    a, b = np.asarray(shape, float), np.asarray(target, float)
+    M = np.linalg.lstsq(np.c_[a, np.ones(len(a))], b, rcond=None)[0]
+    out = np.c_[a, np.ones(len(a))] @ M
+    return out, float(np.linalg.norm(out - b, axis=1).max())
 
 
 # ---- outlines -------------------------------------------------------------------------------------
@@ -300,6 +417,21 @@ class Art:
         img.save()
         bpy.data.images.remove(img)
         return p, self.rough, self.metal
+
+
+def noise(seed, scale, octaves=3):
+    """Smooth noise f(g, z) of about -1..1 for shade(), largest features `scale` metres. g is (n, 1), z is (1, m)."""
+    rng = np.random.default_rng(seed)
+    n = 6 * octaves
+    size = 1.9 ** np.repeat(np.arange(octaves), 6)
+    k = rng.normal(size=(2, n)) * 2 * np.pi / scale * size
+    p, a = rng.random((2, n)) * 2 * np.pi, .62 ** np.repeat(np.arange(octaves), 6) / 2.2
+
+    def f(g, z):
+        # Sum of products of a row and a column function: one matrix product for the whole picture.
+        rows, columns = np.sin(np.ravel(g)[:, None] * k[0] + p[0]) * a, np.cos(np.ravel(z)[:, None] * k[1] + p[1])
+        return rows.astype(np.float32) @ columns.astype(np.float32).T
+    return f
 
 
 def _distance(loops, g, z, reach):
