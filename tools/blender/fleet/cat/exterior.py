@@ -602,15 +602,28 @@ def build(step=.1, size=4096, samples=128):
     return nodes, lamps(), (picture, ao), colours
 
 
+def report():
+    """Distance of the skin below the joint to the KEEL 41 hull and to the closed shell the physics uses."""
+    old = kf.legacy.load('cat')
+    wet = Mesh.join([*side().values(), bottom()])
+    for name, ref in (('KEEL 41 skin', old.skin_mesh()), ('pressure shell', kf.legacy.pressure('cat'))):
+        for part, top in (('below the joint', 9.), ('below the static waterline', .36)):
+            hz.log(name, part)
+            kf.view.deviation(wet, ref, lambda P: (P[:, 1] < top) & (P[:, 2] > -5.0) & (P[:, 2] < 5.15))
+
+
 def main():
     a = hz.parser('MTI 340X exterior')
     a.add_argument('--shots', default='')
     a.add_argument('--engine', default='CYCLES')
     a.add_argument('--export', action='store_true')
     a.add_argument('--draft', action='store_true', help='half the texture size')
+    a.add_argument('--report', action='store_true', help='only the distance to the old hull')
     args = a.parse()
     hz.scene.reset()
     materials()
+    if args.report:
+        return report()
     out = hz.paths.tmp('cat')
     with hz.timer('meshes'):
         nodes, lights, (picture, ao), colours = build(size=2048 if args.draft else 4096)
