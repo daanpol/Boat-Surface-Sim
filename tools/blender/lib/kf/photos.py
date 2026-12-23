@@ -70,8 +70,10 @@ def _size(boat, key):
     return tuple(img.size)
 
 
-def calibrate(boat, save=True, rounds=(60, 8, 3)):
-    """Solve cameras and points from marks.json. Returns (cameras, points, error in pixels per mark)."""
+def calibrate(boat, save=True, rounds=(60, 8, 3), prior=1.):
+    """Solve cameras and points from marks.json. Returns (cameras, points, error in pixels per mark).
+    prior: how firmly points stay at their start, in pixels per metre squared. (3 / .015) ** 2 trusts a measured
+    dossier to 15 mm against marks good to 3 pixels, the default lets the photos decide alone."""
     folder = hz.paths.TOOLS / 'fleet' / boat
     data = json.loads((folder / 'marks.json').read_text(encoding='utf8'))
     keys = list(data['photos'])
@@ -112,7 +114,8 @@ def calibrate(boat, save=True, rounds=(60, 8, 3)):
             r = (base - seen) * unit[cam][:, None]
             size_ = np.linalg.norm(r, axis=1)
             w = 1 / np.sqrt(1 + (size_ / scale) ** 2)
-            cost = (scale ** 2 * (np.sqrt(1 + (size_ / scale) ** 2) - 1)).sum() + sum(((X[i, a] - v) * 2e3) ** 2 / 2 for i, a, v in fixed)
+            cost = (scale ** 2 * (np.sqrt(1 + (size_ / scale) ** 2) - 1)).sum() + sum(((X[i, a] - v) * 2e3) ** 2 / 2 for i, a, v in fixed) \
+                + prior * ((X - X0) ** 2).sum() / 2
             if best is not None and cost >= best[0]:
                 lam *= 6
                 C, X = best[1], best[2]
@@ -143,8 +146,8 @@ def calibrate(boat, save=True, rounds=(60, 8, 3)):
                     q = nc + i * 3 + a
                     A[q, q] += 4e6
                     g[q] += (X[i, a] - v) * 4e6
-                A[np.arange(nc, n), np.arange(nc, n)] += 1.         # points hardly seen stay near their start
-                g[nc:] += (X - X0).ravel()
+                A[np.arange(nc, n), np.arange(nc, n)] += prior      # points hardly seen stay near their start
+                g[nc:] += (X - X0).ravel() * prior
             step = np.linalg.solve(A + lam * np.diag(np.diag(A)), -g)
             C, X = best[1] + step[:nc].reshape(-1, 7), best[2] + step[nc:].reshape(-1, 3)
         return best[1], best[2]
