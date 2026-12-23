@@ -278,7 +278,7 @@ function syncHull(){
   sea.interior.update(boat,group.position,group.quaternion);
   survey.sync(boat,body,env.xray,active==='vessel');
   boat.updateInstruments?.(body);
-  boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3);
+  boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3,{sea,trial});
   if(body.foils)boat.hydroplane.setAngle(body.foils.angle);
   boat.lightsAtDusk?.(T.MathUtils.smoothstep(Math.abs(env.hour-12),5,6.65));
   drives.group.visible=!env.xray||active==='drives';
@@ -763,6 +763,7 @@ function frame(now){
     camera.up.set(0,1,0);
     camera.fov=inspect.fov??50;camera.near=.02;camera.updateProjectionMatrix();camera.updateMatrixWorld();
   }
+  boat.group.helmRig?.view?.(camera);
   if(trial)markGate(trial,camera,env.xray||pilot.mode===7);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.shot,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,filmSettings:env,
