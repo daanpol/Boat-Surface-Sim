@@ -21,6 +21,8 @@ const curves={
 // Mercury QC4v 1-8-7-2-6-5-4-3, odd numbers on the port bank: this uneven
 // beat within each bank is the burble of a cross-plane V8.
 const chevrolet='01101001',qc4v='01011010';
+// Crusader 1-2-7-5-6-3-4-8, the engine that turns the other way.
+const reverse='01001011';
 
 // Ringing parts, [Hz, decay in s, gain]: an iron V8, an alloy powerhead under
 // its cowl, a diesel in an engine room (bands of recording 21).
@@ -64,15 +66,16 @@ export const engines={
     name:'7.4 L Riva Crusader V8',kind:'petrol4',
     idle:650,rated:4100,limit:4550,cut:'hard',curve:curves.petrol,watts:261000,
     inertia:.45,drag:[.09,.09],lag:.07,egt:[320,690],
-    geometry:{bore:.108,stroke:.1016,rod:.1558,compression:8.6,bank:chevrolet,
+    geometry:{bore:.108,stroke:.1016,rod:.1558,compression:8.6,bank:chevrolet,partner:reverse,
       valves:{evo:114,evc:380,ivo:344,ivc:592,out:.00078,in:.00105}},
     burn:{fill:1,cold:.93,hot:4.5},
-    // Cooled manifolds, both banks join, an in-line silencer of 0.84 x 0.19 m,
-    // one outlet at the waterline.
-    exhaust:{runner:[.62,.98,1.06,.7,1.14,.78,.86,1.2],area:.0013,tail:[[.55,.0079],[.84,.0283],[1.5,.0079]],speed:[380,470],damp:[1300,4200],edge:3600,
-      mouth:'line',under:.62,deep:330,leak:.5,bubbles:.9,relief:.12,water:.45},
+    // A cooled log manifold per bank, two pipes of unequal length join in
+    // front of a silencer of 0.84 x 0.19 m, one outlet at the waterline.
+    // Fitted by tune.mjs to an Aquarama Special under way on Lago Maggiore.
+    exhaust:{runner:[.3,.16,.26,.24,.36,.34,.44,.52],area:.00091,tail:[[.8,.00465]],skew:.54,trunk:[[.18,.0079],[.84,.0153],[1.09,.0082]],speed:[386,473],damp:[1130,7000],edge:2930,
+      mouth:'line',deep:330,leak:.5,bubbles:.9,relief:.12,water:.35},
     intake:{runner:[.28,.0019],plenum:.006,duct:[.12,.012],hiss:.012,box:4200},
-    voice:{uneven:.05,spread:.028,miss:.02,lope:.2,sway:.035,rasp:.05,jet:2,crackle:.008,pop:.25,
+    voice:{uneven:.066,spread:.028,miss:.02,lope:.2,sway:.035,rasp:.027,jet:1.65,crackle:.008,pop:.25,starter:5,
       knock:.4,valve:.2,rattle:.035,modes:block8,whines:[{order:24,gain:.012,by:'load',rough:1}]}
   },
   // Cigarette 42X. Mercury Racing 860, four valves per cylinder.
@@ -140,6 +143,23 @@ export const engines={
       // Twin screw: four lobes on the male rotor at 1.65 times crank speed.
       whines:[{order:6.6,gain:.5,by:'boost',rise:1.7,rich:[1,.7,.5,.3,.16],rough:1,beat:[1.65,.22]},{order:41,gain:.12,by:'boost',rise:1.5,rich:[1,.3],rough:.8,beat:[1.65,.25]},
         {order:14,gain:.035,by:'load',rough:1.2,rich:[1,.35]}]}
+  },
+  // Vector V40R. Ilmor MV10-725 on the 8.4 L Dodge Viper block: 90 degree
+  // banks on five common crank pins, so it fires 54 and 90 degrees apart.
+  mv10:{
+    name:'8.4 L Ilmor V10',kind:'petrol4',
+    idle:760,rated:6200,limit:6500,cut:'soft',curve:curves.race,watts:540600,
+    inertia:.38,drag:[.09,.12],lag:.055,egt:[340,780],
+    geometry:{bore:.103,stroke:.1006,rod:.158,compression:10.2,bank:'0101010101',
+      angles:[0,54,144,198,288,342,432,486,576,630],
+      valves:{evo:108,evc:392,ivo:336,ivc:604,out:.00092,in:.00125}},
+    burn:{fill:1.06,cold:.93,hot:4.7},
+    // Tuned headers, five into one per bank, dry until close to the stern.
+    exhaust:{runner:[.72,.7,.76,.78,.7,.72,.8,.76,.74,.8],area:.0016,tail:[[1.5,.0113]],far:.8,speed:[420,570],damp:[2600,9500],edge:5200,
+      mouth:'stack',water:.2},
+    intake:{runner:[.32,.0026],plenum:.012,duct:[.3,.011],hiss:.012,box:6500},
+    voice:{uneven:.045,spread:.026,miss:.03,lope:.22,sway:.03,rasp:.045,jet:5,crackle:.03,pop:.5,
+      knock:.5,valve:.45,rattle:.06,modes:block8,whines:[{order:18,gain:.03,by:'load',rough:1.1,rich:[1,.3]}]}
   },
   // Sea-Doo RXP-X 325. Rotax 1630 ACE, centrifugal blower, pump on the crank.
   rotax1630:{
@@ -230,9 +250,10 @@ export const boats={
     exhaust:[[-.26,.3,.3],[.26,.3,.3]],wet:false,intake:[[0,.5,-1.4]],block:[[0,.2,-1.3]],
     screw:{surface:.35,thump:.35,splash:.8,boil:.35,air:.04,whines:[{order:19,gain:.05,rough:1.2,rich:[1,.3]}]}},
   aquarama:{drive:'shaft',engine:'riva454',gear:1,blades:[3],diameter:.33,speed:25,climb:1.2,lift:0,
-    level:{exhaust:110,intake:106,mech:98,prop:96},
-    exhaust:[[-.06,.3,.84]],wet:false,intake:[[.09,.75,-2.1]],block:[[.09,.35,-2.1]],
-    screw:{surface:0,thump:.2,splash:.1,boil:.22,air:.02}},
+    level:{exhaust:112,intake:105,mech:97,prop:103},
+    exhaust:[[-.22,.185,.647]],wet:false,intake:[[.09,.75,-2.1]],block:[[.09,.35,-2.1]],
+    // Direct drive: the three blades beat at the third order of the crank.
+    screw:{surface:.12,thump:.6,splash:.1,boil:.3,air:.02,whines:[{order:1,gain:.2,rise:2,rough:.8},{order:2,gain:.2,rise:2,rough:1},{order:3,gain:.4,rise:2,rough:1.2}]}},
   offshore:{drive:'stern',engine:'qc4v',gear:1.4,blades:[5],diameter:.39,speed:34.5,climb:1.4,lift:.45,
     level:{exhaust:126,intake:118,mech:107,prop:113},
     exhaust:[[-.13,.6,.05],[.14,.6,.05]],wet:false,intake:[[0,.8,-1.9]],block:[[0,.3,-1.4]],
@@ -245,6 +266,16 @@ export const boats={
     level:{exhaust:109,intake:111,mech:103,prop:111},
     exhaust:[[0,-.5,.4]],wet:true,intake:[[0,.8,.1]],block:[[0,.6,.25]],
     screw:{surface:.8,thump:.4,splash:1.1,boil:.35,air:.05,whines:[{order:24,gain:.05,rough:1.2,rich:[1,.3]}]}},
+  // Vector Martini Racing, 2014. Outlets low in the notch of the transom.
+  vector:{drive:'stern',engine:'mv10',gear:1.5,blades:[6],diameter:.39,speed:46,climb:1.4,lift:.45,
+    level:{exhaust:127,intake:117,mech:108,prop:113},
+    exhaust:[[-.12,.35,.02],[.14,.35,.02]],wet:false,intake:[[0,.75,-1.7]],block:[[0,.3,-1.3]],
+    screw:{surface:.8,thump:.45,splash:1.2,boil:.4,air:.05,whines:[{order:17,gain:.06,rough:1.2,rich:[1,.3]}]}},
+  // Jackhammer #42, canopied 38 Valor. 132 mph at 6,600 rpm (boat-cat500).
+  cat500:{drive:'mercury',engine:'merc500r',gear:1.6,blades:[5],diameter:.38,speed:50,climb:1.3,lift:.45,
+    level:{exhaust:111,intake:114,mech:104,prop:113},
+    exhaust:[[0,-.5,.4]],wet:true,intake:[[0,.8,.1]],block:[[0,.6,.25]],
+    screw:{surface:.85,thump:.4,splash:1.2,boil:.35,air:.05,whines:[{order:24,gain:.05,rough:1.2,rich:[1,.3]}]}},
   f1:{drive:'mercury',engine:'merc25',gear:1.87,blades:[4],diameter:.28,speed:30,climb:.9,lift:.2,
     level:{exhaust:130,intake:120,mech:108,prop:113},
     exhaust:[[0,-.05,.4]],wet:false,intake:[[0,.5,-.35]],block:[[0,.5,.2]],
@@ -299,5 +330,6 @@ export const trimKey=fit=>fit.engine+' '+(fit.screw.pump?'pump':fit.screw.surfac
 const trimOf=fit=>trims[trimKey(fit)]??{exhaust:1,intake:.1,mech:.1,prop:.1};
 
 // What the audio thread needs to know about one engine of a boat.
-export const voiceDef=(fit,index=0)=>({spec:fit.spec,trim:trimOf(fit),seed:17+31*index,
+export const voiceDef=(fit,index=0)=>({spec:index%2&&fit.spec.geometry?.partner?
+    {...fit.spec,geometry:{...fit.spec.geometry,bank:fit.spec.geometry.partner}}:fit.spec,trim:trimOf(fit),seed:17+31*index,
   screw:fit.screw&&{...fit.screw,blades:fit.blades,gear:fit.gear,turns:fit.spec.rated/fit.gear}});

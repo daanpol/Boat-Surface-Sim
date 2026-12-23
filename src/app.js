@@ -681,7 +681,7 @@ function simulate(){
     paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
   }
   body.neck.step(dt,body,env);
-  powertrain(drives).step(dt,pilot.input,body);
+  powertrain(drives).step(dt,pilot.input,body,sea);
   if(trial){
     trial.step(dt,body,pilot.input.throttle);
     if(trial.result){paused=true;pilot.idle();acc=queued=0;updatePlay()}
