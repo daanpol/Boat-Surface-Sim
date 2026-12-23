@@ -19,6 +19,7 @@ import {waterVertex,breaker} from './water-surface.js';
 import {seaOptics} from './water-optics.js';
 import {foamTexture} from './foam.js';
 import {FoamField,breakingLimit} from './whitecaps.js';
+import {foamLook,loadFoamLook} from './foam-look.js';
 import {HullWaves} from './interaction.js';
 import {DryInterior} from './dry-interior.js';
 import {WaterCutout} from './cutout.js';
@@ -303,7 +304,7 @@ export class Ocean {
       sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
       sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),sunPower:U(new THREE.Vector3()),skyPower:U(new THREE.Vector3()),
-      foamShutter:U(0),normalFlow:U(new THREE.Vector4()),trailFoam:U(new THREE.Vector3()),
+      foamShutter:U(0),normalFlow:U(new THREE.Vector4()),...foamLook,
       causticGain:U(1),crossRipples:U(1),normalIntensity:U(1),shoreFoam:U(1),peakPeriod:U(4.7),crestBias:U(0),nearCrest:U(new THREE.Vector4()),swellDir:U(new THREE.Vector2()),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture(this.sizes.detailResolution)),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
@@ -331,6 +332,7 @@ export class Ocean {
     Object.assign(this.uniforms,this.swellField.uniforms);
     this.crests=new FoamField(this.uniforms);
     Object.assign(this.uniforms,this.crests.uniforms);
+    loadFoamLook();
     this.uniforms.skyMirror.value=this.reflectedSky.target.texture;
     this.sky=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.ShaderMaterial({
       name:'Marine sky', uniforms:this.uniforms,defines:{KEEL_SKY_VIEW:1},

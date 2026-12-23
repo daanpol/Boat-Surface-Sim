@@ -7,6 +7,7 @@ import {opticsGLSL} from './water-optics.js';
 import {skyMirrorGLSL} from './sky-mirror.js';
 import {swellFieldGLSL} from './swell-field.js';
 import {foamGLSL} from './whitecaps.js';
+import {foamLookGLSL} from './foam-look.js';
 import {sunVisibility} from './sun-mask.js';
 import {windFrameGLSL} from './water-surface.js';
 
@@ -25,14 +26,14 @@ ${dryInteriorGLSL}
 #endif
 uniform vec3 sun,keyDir,keyRGB,sunPower,skyPower;
 uniform float time,day,dusk,night,wind,rainRate,overcast,flash;
-// The wake code and the bed use the lace as their noise. Saves a sampler.
-#define foamMap foamLace
+uniform sampler2D foamMap;
 varying vec3 world;
 varying vec2 localXZ,materialXZ,rippleXZ,foamVelocity,hullSlope;
 varying vec4 resolvedSwell,reprojection,cameraClip;
 varying vec3 hullWave;
 varying float swellGain,waterSpeed;
 uniform vec4 hostRect;
+uniform vec2 anchor;
 uniform bool inspectMode,contourWake;
 uniform float waveHeight,normalIntensity,eyeDepth,squeezeGain,localHs;
 uniform float waterAnisotropy;
@@ -49,6 +50,7 @@ ${skyMirrorGLSL}
 ${swellFieldGLSL}
 ${windFrameGLSL}
 ${foamGLSL}
+${foamLookGLSL}
 ${sunVisibility}
 ${bankGLSL}
 ${rainWater}
@@ -88,12 +90,13 @@ vec4 inspection(float dist){
 vec2 windPatches(vec2 q,float width){
   float lod=log2(max(1e-3,width*2.2));
   vec2 p=q-vec2(.55*wind*time,0.);
-  float gust=.58*textureLod(foamLace,p*vec2(.0023,.0036)+foamOrigin[1],lod).a
-            +.42*textureLod(foamLace,p.yx*.0097+foamOrigin[0],lod+2.).a;
-  float lane=textureLod(foamLace,q*vec2(.0031,.031)+.2*gust,lod+2.).b;
+  // The coarse mips of the noise are smooth clouds of about an eighth tile.
+  float gust=.55*textureLod(foamMap,p*vec2(.0011,.0018),max(3.6,lod-1.)).r
+            +.45*textureLod(foamMap,p.yx*.0047+.37,max(3.,lod+1.)).b;
+  float lane=textureLod(foamMap,q*vec2(.0016,.016)+.15*gust,max(1.6,lod+2.)).b;
   float calm=1.-smoothstep(2.,5.5,wind);
-  float film=mix(.6*smoothstep(.70,.93,lane),smoothstep(.52,.72,gust),calm);
-  return vec2(1.+mix(.95,1.5,calm)*(gust-.5),film);
+  float film=mix(.6*smoothstep(.60,.74,lane),smoothstep(.52,.64,gust),calm);
+  return vec2(clamp(1.+mix(2.1,3.2,calm)*(gust-.52),.2,1.8),film);
 }
 
 // Distance along the view axis to what the opaque pass has drawn.
@@ -239,9 +242,12 @@ void main(){
   float froth=mix(min(1.2,chance),caps.x,caps.z)*trailFoam.x,age=caps.y*caps.z;
   float contact=foamScale.z*shell.g*smoothstep(.03,.41,hullWave.y+.38*max(0.,hullWave.x));
   age=(age*froth+wakeAge*wakeFroth)/max(.001,froth+wakeFroth+contact);
-  float air=clamp(1.-(1.-clamp(wakeAir,0.,1.))*(1.-.55*froth*exp(-.5*age))*(1.-.7*contact),0.,1.);
   froth+=wakeFroth+contact;
-  body=mix(body,(sunIn+.93*skyIn)*crestTint*.22,air);
+  float bubbles=clamp(1.-(1.-clamp(wakeAir,0.,1.))*(1.-.7*contact),0.,1.);
+  Foam foam=Foam(0.,0.,vec3(0.),vec2(0.),bubbles);
+  if(foamScale.x>0.&&(froth>.003||bubbles>.01))
+    foam=foamSurface(FoamPatch(froth,bubbles,age,clamp(wakeSlick,0.,1.),toWind(wakeFlow),q,dx,dy,pixel));
+  body=mix(body,(sunIn+.93*skyIn)*crestTint*.22,foam.glow);
   vec3 color;
   if(eyeDepth>0.){
     vec3 inward=-n;
@@ -302,14 +308,13 @@ void main(){
     }
     color+=sunPower*(shade*(1.-covered)*(1.-.94*overcast)*shine);
   }
-  if(froth>.003&&foamScale.x>0.){
-    Foam f=foamFilm(froth,age,q,dx,dy,pixel);
-    vec2 lean_=.55*(slope-swell.xy)+swell.xy+f.slope;
-    vec3 fn=normalize(vec3(-lean_.x,1.,-lean_.y));
-    float direct=max(0.,(dot(fn,keyDir)+.12)/1.12)*shade;
-    vec3 lit=(sunPower*direct+skyPower*(.5+.5*fn.y)*(.72+.28*f.depth))*.31831;
-    vec3 white=mix(vec3(.40,.45,.46),vec3(.90,.92,.93),f.depth)*(.80+.40*f.shine);
-    color=mix(color,eyeDepth>0.?.4*lit*crestTint:lit*white,f.cover*foamScale.x);
+  if(foam.cover>0.){
+    vec2 tilt=.6*(slope-swell.xy)+swell.xy+fromWind(foam.slope);
+    vec3 fn=normalize(vec3(-tilt.x,1.,-tilt.y));
+    // Light wanders inside a thick raft, so its shadow side is never dark.
+    float direct=clamp((dot(fn,keyDir)+.25)/1.25,0.,1.)*shade;
+    vec3 lit=(sunPower*direct+skyPower*(.5+.5*fn.y)*(.65+.35*foam.depth))*.31831;
+    color=mix(color,lit*(eyeDepth>0.?.4*crestTint:foam.albedo),foam.cover*min(1.,foamScale.x*1.15));
   }
   float shadow=shade;
   /* KEEL_WAKE_COLOUR */

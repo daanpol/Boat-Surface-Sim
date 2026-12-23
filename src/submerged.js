@@ -1,4 +1,5 @@
 import {bankGLSL} from './sandbanks.js';
+import {windFrameGLSL} from './water-surface.js';
 import {colourTarget} from './cinema.js';
 import * as T from 'three';
 
@@ -18,6 +19,8 @@ uniform sampler2D frame,depthMap,foamMap;
 uniform mat4 invProject,eyeToWorld;
 uniform vec3 sun,keyDir,sunPower,skyPower,extinction;
 uniform float time,day,eyeDepth,mirrorLevel,flash,overcast,waterIOR;
+uniform vec2 anchor;
+${windFrameGLSL}
 ${bankGLSL}
 void main(){
   float depth=texture2D(depthMap,screen).x;
@@ -84,7 +87,7 @@ void main(){
 export class WaterColumn{
   constructor(shared,format){
     const uniforms={};
-    for(const k of ['islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bedMap','bedKind','bedRect','bankDepth','waterIOR','extinction',
+    for(const k of ['anchor','windDir','bandGain','bandOrigin','crossRipples','crossTurn','seaWaves','bandSpan','bandTurn','islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bedMap','bedKind','bedRect','bankDepth','waterIOR','extinction',
       'seaAbsorb','seaScatter','seaBody','inshoreAbsorb','inshoreScatter','inshoreBody','sunPower','skyPower','shallows','flash','overcast','foamMap','keyDir','time','day','eyeDepth','mirrorLevel'])
       uniforms[k]=shared[k];
     this.target=colourTarget(1,1,format,true);
