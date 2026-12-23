@@ -20,9 +20,12 @@ def join(groups):
     return {k: np.concatenate([g[k] for g in groups]) for k in ('x', 'z', 'height', 'yaw', 'tint', 'species')}
 
 
-def write(file, plants, heights, y_step=1, seed=7):
-    """heights(rect, cell) gives the ground under the plants. y_step: centimetres per unit of y (10 for mountains)."""
+def write(file, plants, surface, y_step=1, seed=7):
+    """surface.sample(x, z) gives the ground, plants off the tiles are dropped. y_step: centimetres per unit of y."""
     rng = np.random.default_rng(seed)
+    y = surface.sample(plants['x'], plants['z'])
+    plants = {k: v[np.isfinite(y)] for k, v in plants.items()}
+    y = y[np.isfinite(y)]
     x, z = plants['x'], plants['z']
     names, kind = np.unique(plants['species'], return_inverse=True)
     cx, cz = np.floor(x / CELL).astype(int), np.floor(z / CELL).astype(int)
@@ -34,15 +37,13 @@ def write(file, plants, heights, y_step=1, seed=7):
     out['yaw'] = np.floor(plants['yaw'] / (2 * np.pi) * 256).astype(int) & 255
     out['tint'] = np.clip(plants['tint'] * 255 + .5, 0, 255)
     out['species'] = kind
+    out['y'] = np.round(y * 100 / y_step)
     out = out[order]
-    x, z, cx, cz = x[order], z[order], cx[order], cz[order]
+    cx, cz = cx[order], cz[order]
     first = np.flatnonzero(np.concatenate([[True], (np.diff(cx) != 0) | (np.diff(cz) != 0)])) if len(x) else np.zeros(0, int)
     cells = []
     for a, b in zip(first, np.concatenate([first[1:], [len(x)]])):
-        x0, z0 = cx[a] * CELL, cz[a] * CELL
-        ground = heights((x0 - 2, z0 - 2, x0 + CELL + 2, z0 + CELL + 2), 1.0)
-        out['y'][a:b] = np.round(ground.sample(x[a:b], z[a:b]) * 100 / y_step)
-        cells.append([x0, z0, int(a), int(b - a)])
+        cells.append([cx[a] * CELL, cz[a] * CELL, int(a), int(b - a)])
     # Column order compresses better than records.
     planes = np.concatenate([np.frombuffer(out[k].tobytes(), np.uint8) for k in RECORD.names[:-1]])
     pack.write_pack(file, {'trees': (planes, {'count': len(out)})}, species=[str(n) for n in names], cell=CELL, yStep=y_step, cells=cells)

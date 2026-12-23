@@ -26,10 +26,11 @@ BED = (-4608.0, -2880.0, 3584.0, 5312.0)          # the square of the sea bed, 8
 LINE = [(0, 0), (-860, 72), (-1700, 350), (-2380, 720), (-2800, 1130), (-2935, 1500), (-2921, 1707), (-2873, 1839), (-2745, 2180),
         (-2440, 2670), (-1900, 3010), (-1160, 3130), (-400, 3080), (230, 2800), (560, 2270), (604, 1743), (506.8, 1151),
         (491.4, 1056.5), (432, 680), (372, 340), (306, 130), (190, 22)]
-# x, z, half width. The heading comes from the line, except where the opening of a bridge decides.
-GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800, 1130, 70), (-2921, 1707, 25), (-2873, 1839, 13.5),
-         (-2440, 2670, 80), (-1160, 3130, 90), (230, 2800, 90), (604, 1743, 80), (506.8, 1151, 18.5), (491.4, 1056.5, 10.2),
-         (400, 500, 60), (290, 66, 42)]
+# x, z, half width that counts, half width that is really free. The heading comes from the line, except where the opening
+# of a bridge decides. At a bridge every span nearby counts, the piers are solid.
+GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800, 1130, 70), (-2921, 1707, 75, 25), (-2873, 1839, 75, 13.5),
+         (-2440, 2670, 80), (-1160, 3130, 90), (230, 2800, 90), (604, 1743, 80), (506.8, 1151, 75, 18.5), (491.4, 1056.5, 75, 10.2),
+         (400, 500, 60), (289, 57, 60)]             # the last one has the official mark T5 on its port side
 OPENING = {5: 160.0, 6: 160.0, 11: 350.7, 12: 350.7}
 JEWELS = [(-1600.0, 1136.0, 256.0)]               # Pigeon Key gets the finest tiles
 AREA = (-9536.0, -3808.0, 4928.0, 6160.0)         # where lidar and aerial photos exist
@@ -169,12 +170,13 @@ def lists():
 def chart():
     line = C.line_through(LINE, 100)
     gates = []
-    for i, (x, z, half) in enumerate(GATES):
+    for i, (x, z, half, *clear) in enumerate(GATES):
         near = np.argmin(np.hypot(line['x'] - x, line['z'] - z))
-        gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half])
+        gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half, *clear])
     return {'start': {'x': 0, 'z': 0, 'heading': gates[0][2]}, 'laps': 2, 'length': float(line['length']), 'gates': gates,
             'line': np.round(np.stack([line['x'], line['z']], 1), 1).tolist(),
-            'names': [[-1470, 1280, 'Pigeon Key'], [2000, 1000, 'Knight Key'], [-2873, 1839, 'Moser Channel'], [3700, 2300, 'Boot Key'],
-                      [500, 1700, 'Knights Key Channel'], [4300, 200, 'Marathon']],
-            'marks': [],
+            'names': [[-1470, 1280, 'Pigeon Key', 'island'], [2000, 1000, 'Knight Key', 'island'], [-2873, 1839, 'Moser Channel', 'channel'],
+                      [3700, 2300, 'Boot Key', 'island'], [500, 1700, 'Knights Key Channel', 'channel'], [4300, 200, 'Marathon', 'town'],
+                      [-700, 1240, 'Seven Mile Bridge', 'bridge']],
+            'marks': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
             'heights': R.Grid(BED[0], BED[1], 16.0, R.shrink(bed_heights(), 4))}

@@ -1,6 +1,12 @@
 // The scene of a loaded place for one trial, with the interface of CourseScene.
 import * as T from 'three';
 import {Plants} from './plants.js';
+import {RaceMarks} from './buoys.js';
+import {PaceBoat} from './pace-boat.js';
+import {dress as dressKeys} from './places/keys.js';
+
+// Gear that only one place has.
+const dressers={keys:dressKeys};
 
 export class WorldScene{
   constructor(world,course,ghost,context){
@@ -15,6 +21,9 @@ export class WorldScene{
       const plants=new Plants(flora,trees,{sea,ground:world.height});
       this.add({root:plants.root,update:(trial,s,camera)=>plants.update(camera,s),dispose:()=>plants.dispose()});
     }
+    if(course.gates.length)this.add(new RaceMarks(course));
+    if(ghost)this.add(new PaceBoat(ghost,sea));
+    dressers[course.id]?.(world,this);
   }
   // A part is {root?, update(trial,sea,camera)?, dispose()?}.
   add(part){
