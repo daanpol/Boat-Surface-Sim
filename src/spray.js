@@ -1,14 +1,8 @@
-import {sprayDrop,advanceDrop,sheetNoise} from './spray-motion.js';
-import {seaState} from './wave-settings.js';
-import * as T from 'three';
-import {makeSprayMesh,SprayFilm} from './spray-render.js';
-import {SprayMist} from './spray-mist.js';
-import {SpraySettling} from './spray-settling.js';
-import {SprayFans} from './spray-fans.js';
+import {MathUtils,Vector3} from 'three';
+import {Tally,source} from './spray/emitters.js';
 
-const { clamp, smoothstep }=T.MathUtils;
+const {clamp,lerp,smoothstep}=MathUtils;
 const g=9.80665;
-const limit=3072;
 
 // Vincent et al., Fluid dynamics of diving wedges, §4.1, Fig. 8 and
 // Eqs. 2 and 6. https://arxiv.org/html/1707.09420v2
@@ -30,208 +24,36 @@ export function splashTip(entry,deadrise,out={}){
   return out;
 }
 
-export class SprayPool{
-  constructor(scene,name,capacity,{lanes=0,rows,bow=false}={}){
-    Object.assign(this,makeSprayMesh(name,capacity,lanes>0,bow));
-    this.isBow=bow;
-    if(lanes){
-      this.film=new SprayFilm(this.mesh,lanes,rows);
-      this.settling=new SpraySettling();
-      this.fans=new SprayFans(this.mesh,this.settling,bow);
-      this.mist=new SprayMist(this.fans.mesh);
-    }
-    scene.add(this.mesh);
-    this.particles=Array.from({length:capacity},lanes?sprayDrop:()=>({}));
-    this.retired=[];
-    this.water={};
-    this.clearPool();
-  }
+// Rates at full load and High quality. Areas are the summed cross sections of
+// the drops thrown per second, so opacity does not depend on the parcel count.
+const parcels={sheet:46000,burst:98000,fin:23000};
+const sideArea=2.6;      // m² of drops per m² of water swept by the wet edge
+const burstArea=1500;    // m²/s in a hard landing of a 3.5 m wide hull
+const finArea=420;       // m²/s for a fully loaded skid fin
+const edgeLimit=14;      // emitters per side and kind
 
-  clearPool(){
-    this.packedGain=null;
-    this.film?.reset();
-    this.fans?.reset();
-    this.settling?.reset();
-    this.mist?.reset();
-    this.seed=0x5badbeef;
-    this.count=this.credit=this.emissions=0;
-    this.pulse=this.intensity=0;
-    this.mesh.geometry.instanceCount=0;
-    if(this.fines)this.fines.geometry.instanceCount=0;
-    this.mesh.visible=false;
-  }
-
-  // Local random stream keeps the same trial repeatable at different frame rates.
-  random(){
-    this.seed=(Math.imul(this.seed,1664525)+1013904223)>>>0;
-    return this.seed/4294967296;
-  }
-
-  reserve(count){
-    const excess=this.count+count-this.particles.length;
-    if(excess>0){
-      const pool=this.particles;
-      for(let i=0;i<excess;i++)this.retired[i]=pool[i];
-      pool.copyWithin(0,excess,this.count);
-      this.count-=excess;
-      for(let i=0;i<excess;i++)pool[this.count+i]=this.retired[i];
-    }
-  }
-
-  // Track the faster wind response of atomised droplets as a second
-  // trajectory alongside each liquid parcel. These share a launch point
-  // and gravity. Relative drift builds up continuously, even after a turn
-  // or a sudden change of wind. Only the parent creates re-entry foam.
-  _release(d,x,y,z){
-    d.sourceX=x;d.sourceY=y;d.sourceZ=z;
-    this.settling?.release(d,false);
-    const fine=d.fine;
-    fine.x=d.x;fine.y=d.y;fine.z=d.z;
-    fine.vx=d.vx;fine.vy=d.vy;fine.vz=d.vz;
-    fine.drag=d.drag*(d.mist?1.31:1.75+.47*d.seed);
-    fine.aero=d.aero>0?d.aero+.088+.045*d.seed:0;
-  }
-
-  _advance(dt,sea,env){
-    this.packedGain=null;
-    const height=sea.state?.wave??seaState(env).wave;
-    const angle=(env.windDirection??env.direction??0)*Math.PI/180;
-    const windX=Math.sin(angle)*(env.wind??0),windZ=-Math.cos(angle)*(env.wind??0);
-    this.mist?.advance(dt,windX,windZ);
-    this.settling?.advance(dt,sea,height,windX,windZ,advanceDrop,this.mist);
-    this.film?.advance(dt,sea,env,windX,windZ,advanceDrop);
-    this.fans?.advance(dt,sea,env,windX,windZ,advanceDrop);
-    const drops=this.particles;
-    let live=0;
-    for(let i=0;i<this.count;i++){
-      const d=drops[i];
-      d.age+=dt;
-      if(d.age>=d.life)continue;
-      advanceDrop(d,dt,windX,windZ);
-      // Retire descending drops as they hit the moving water. The sea depth
-      // buffer also hides particles overtaken by a crest during ascent.
-      if(d.vy<0 && d.y<d.waterY+.5*(height)+.04){
-        sea.sample(d.x,d.z,this.water);
-        if(d.y<=this.water.h){this.onHit?.(d);continue}
-      }
-      advanceDrop(d.fine,dt,windX,windZ);
-      if(live!==i){drops[i]=drops[live];drops[live]=d}
-      live++;
-    }
-    this.count=live;
-  }
-
-  draw(sea,height,xray,gain=1){
-    gain=clamp(gain,0,2);
-    this.mesh.visible=!xray && (this.count>0||this.fans?.count>0||this.settling?.count>0||this.mist?.count>0) && gain>0;
-    // Several display frames can share one physical step. Only vessel
-    // spray is fixed in world space. Spindrift depends on the camera.
-    const visibleGain=this.mesh.visible?gain:0;
-    const reuse=this.flight&&this.packedGain===visibleGain&&this.packedCount===this.count;
-    if(!reuse){
-      this.fans?.draw(visibleGain);
-      this.mist?.draw(visibleGain);
-      this.mesh.geometry.instanceCount=this.mesh.visible?this.count:0;
-      if(this.fines)this.fines.geometry.instanceCount=this.mesh.geometry.instanceCount;
-      this.film?.draw(visibleGain);
-      this.packedGain=visibleGain;this.packedCount=this.count;
-    }
-    if(!this.mesh.visible)return;
-    const uniforms=this.mesh.material.uniforms;
-    const {day,dusk,overcast,keyDir,keyRGB,flash}=sea.uniforms;
-    const clouds=overcast?.value??0;
-    uniforms.tint.value.set(.80,.91,1).multiplyScalar((.046+.77*day.value)*(1-.32*clouds))
-      .lerp(sunset,dusk.value*.55).addScalar(1.38*(flash?.value??0));
-    if(keyDir)uniforms.lightDir.value.copy(keyDir.value);
-    uniforms.beam.value.copy(keyRGB?.value??white).multiplyScalar(1-.90*clouds);
-    uniforms.bufferHeight.value=height;
-    if(reuse)return;
-    const out=this.buffer.array,extra=this.flight?.array,size=Math.sqrt(gain);
-    for(let j=0,i=0;j<this.count;j++,i+=10){
-      const d=this.particles[j],age=d.age/d.life;
-      out[i]=d.x;out[i+1]=d.y;out[i+2]=d.z;
-      // Blade packets leave a narrow disc and expand into a mist wall
-      // downstream. Keep the newly released cloud clear of the transom.
-      const ribbon=d.blade||d.chine;
-      const spread=ribbon&&d.mist?.32+.4*smoothstep(d.age,0,.42):.72;
-      out[i+3]=d.diameter*(d.mist ? spread+age*1.48 : d.sheet ? .75+age : 1-.34*age)*size;
-      out[i+4]=d.vx;out[i+5]=d.vy;out[i+6]=d.vz;out[i+7]=d.sheet?(ribbon?3:2):d.mist;
-      out[i+8]=gain*d.alpha*(1-smoothstep(age,d.mist ? .10 : d.sheet ? .18 : .52,1));out[i+9]=d.seed;
-      if(extra){
-        const k=8*j;
-        extra[k]=d.sourceX;extra[k+1]=d.sourceY;extra[k+2]=d.sourceZ;extra[k+3]=d.age;
-        extra[k+4]=d.fine.x-d.x;extra[k+5]=d.fine.y-d.y;extra[k+6]=d.fine.z-d.z;extra[k+7]=age;
-      }
-    }
-    if(extra){
-      this.flight.clearUpdateRanges();
-      this.flight.addUpdateRange(0,8*this.count);
-      this.flight.needsUpdate=true;
-    }
-    this.buffer.clearUpdateRanges();
-    this.buffer.addUpdateRange(0,10*this.count);
-    this.buffer.needsUpdate=true;
-  }
-
-  dispose(){
-    this.mesh.removeFromParent();
-    this.film?.dispose();
-    this.mist?.dispose();
-    this.fans?.dispose();
-    this.mesh.geometry.dispose();this.mesh.material.dispose();
-    if(this.fines){
-      this.fines.geometry.dispose();this.fines.material.dispose();
-    }
+// Sources of water thrown by the hull. Reads the contact lines of the pressure
+// solver and adds emitters. It keeps no parcels and never touches the forces.
+export class BowSpray{
+  constructor(list){
+    this.list=list;
+    this.forward=new Vector3();
+    this.edges=[];this.jet={};this.spec=source();
+    this.sheets=new Tally();this.drops=new Tally();this.mists=new Tally();this.fins=new Tally();
     this.reset();
   }
-}
 
-export class BowSpray extends SprayPool{
-  constructor(scene){
-    super(scene,'Bow spray',limit,{lanes:2,bow:true});
-    this.forward=new T.Vector3();
-    this.edges=[];
-    this.jet={};
-  }
-  reset(){this.clearPool();this.finCredit=0}
-
-  // A loaded skid fin raises a narrow fan at the port waterline. The
-  // integrated side load sets the flow rate and pressure head sets rise.
-  // Emit into the ordinary bow pool so wind, mist and re-entry are shared.
-  _fin(dt,body,fx,fz){
-    const {foils,stats:s}=body;
-    const load=Math.abs(s.finSide);
-    const strength=foils.emergence*smoothstep(load,2400,46000)*smoothstep(s.surge,5,21);
-    if(!(s.finArea>0&&strength>0)){this.finCredit=0;return}
-    const speed=Math.min(15,Math.sqrt(2*load/(s.finArea*body.rho)));
-    const total=(this.finCredit??0)+dt*strength*1800;
-    const n=Math.min(56,Math.floor(total));
-    this.finCredit=total-Math.floor(total);
-    this.reserve(n);this.emissions+=n;
-    const p=foils.spill;
-    for(let i=0;i<n;i++){
-      const d=this.particles[this.count++],seed=this.random();
-      const along=.35*(this.random()-.5),out=.09+.11*this.random();
-      d.x=p.x+fx*along+fz*out;d.z=p.z+fz*along-fx*out;
-      d.waterY=p.y;d.y=p.y+.04+.08*this.random();
-      const side=speed*(.22+.43*seed),run=(.18+.28*this.random())*s.surge;
-      d.vx=fx*run+fz*side;d.vz=fz*run-fx*side;d.vy=speed*(.27+.54*this.random());
-      const type=this.random(),size=this.random();
-      d.chine=false;d.mist=+(type<.24);d.sheet=+(type>=.24&&type<.59);d.seed=seed;
-      d.drag=d.mist?3.2:d.sheet?.87:.65-.23*size;
-      d.aero=d.mist?.125:d.sheet?.031:.06-.038*size;
-      d.diameter=d.mist?.19+.29*size:d.sheet?.072+.104*size:.012+.016*size;
-      d.alpha=d.mist?.24:d.sheet?.61:.82;
-      d.age=0;d.life=d.mist?.67:d.sheet?.20:Math.min(1.85,.29+2*d.vy/g);
-      this._release(d,body.v.x,body.v.y,body.v.z);
-    }
+  reset(){
+    this.pulse=this.intensity=this.edgeCount=this.running=0;
+    this.rest=.5;
+    for(const t of [this.sheets,this.drops,this.mists,this.fins])t.reset();
   }
 
   // Keep the full set of wet edges in the distribution even for a very
-  // detailed hull. The finite particle budget is shared among both sides.
+  // detailed hull. The parcel budget is shared among both sides.
   _sources(body,boat,fx,fz,root,front,dt){
     const end=Math.min(body.stats.contactLimit??0,front+.245*boat.length),line=body.waterline;
-    let count=0,running=0,wet=0,impulse=0,newArea=0;
+    let count=0,running=0,striking=0,wet=0,impulse=0,newArea=0;
     for(let k=0;k<body.bowCount;k++){
       const c=body.bowContacts[k],i=c.offset;
       if(Math.min(c.az,c.bz)>=end)continue;
@@ -252,129 +74,148 @@ export class BowSpray extends SprayPool{
       const advance=smoothstep(forward/root,.8,8.5);
       const squeeze=smoothstep(c.impact/root,.06,1.75);
       const slam=smoothstep(plunge/root,.30,2.4);
-      const force=.92*advance*squeeze+slam*(.31+.93*squeeze);
+      const stream=.92*advance*squeeze,strike=slam*(.31+.93*squeeze),force=stream+strike;
       const J=Math.max(0,c.slamImpulse??(c.slamN??0)*dt)*(z-a);
       const added=Math.max(0,c.entryArea??0)*(z-a);
       if(force<.003&&!J&&!added)continue;
       const e=this.edges[count++]??={};
-      e.c=c;e.a=a;e.z=z;e.dx=dx;e.dy=dy;e.dz=dz;
+      e.c=c;e.a=a;e.z=z;e.dx=dx;e.dy=dy;e.dz=dz;e.u=u;e.length=edge;
       e.forward=forward;e.entry=plunge;
       e.horizontalImpact=Math.max(0,c.impact-entry*verticalNormal);
-      e.run=weight*force;e.J=J;e.added=added;
+      e.run=weight*stream;e.J=J;e.added=added;
       e.wet=weight*(.08+.54*squeeze+.38*slam);
-      running+=e.run;wet+=e.wet;impulse+=J;newArea+=added;
+      running+=e.run;striking+=weight*strike;wet+=e.wet;impulse+=J;newArea+=added;
     }
-    this.edgeCount=count;this.running=running;this.wet=wet;
+    this.edgeCount=count;this.running=running;this.striking=striking;this.wet=wet;
     this.impulse=impulse;this.newArea=newArea;
   }
 
-  // Sample the actual forward waterline at nine stations on either side.
-  // Leave holes where a crest loses contact. The leading membrane and its
-  // free spray use the same local water, wedge and running velocities.
-  _sheet(body,front,span,fx,fz,scale,root){
-    const line=body.waterline,time=this.film.clock/root;
+  // When the bow lifts, follow the front of the wetted aft pad on each side.
+  // A dry side has no substitute emitter at the transom.
+  _aftPads(body,boat,fx,fz,root,scale){
+    const line=body.waterline;
+    let count=0,running=0;
     for(const side of [-1,1]){
-      const row=this.film.emit(side<0?0:1,(.195+.098*this.intensity)*root,scale);
-      for(let j=0;j<row.length;j++){
-        const u=(j+.21)/row.length,target=front+u*span;
-        let best=null,t=0;
-        for(let i=0;i<this.edgeCount;i++){
-          const e=this.edges[i],c=e.c;
-          if(target<Math.min(c.az,c.bz)||target>Math.max(c.az,c.bz)||c.az===c.bz)continue;
-          const along=(target-c.az)/(c.bz-c.az);
-          if(side*(c.ax+along*(c.bx-c.ax))<=0)continue;
-          if(!best||e.c.impact>best.c.impact){best=e;t=along}
-        }
-        if(!best)continue;
-        const {c,dx,dy,dz,entry,push,up,forward}=best,i=c.offset;
-        const jet=splashTip(entry,c.deadrise,this.jet),p=row[j];
-        const ripple=2*sheetNoise(u*6+side*47,time*9)-1;
-        const packet=.62+.07*ripple;
-        const spread=side*Math.min(17*root,Math.hypot((.88+.045*ripple)*push,packet*jet.lateral));
-        const rise=Math.min(14*root,Math.hypot((.77+.06*ripple)*up,packet*jet.vertical));
-        p.vx=c.wx+fx*.51*forward-fz*spread+.15*c.vx;
-        p.vz=c.wz+fz*.51*forward+fx*spread+.15*c.vz;
-        p.vy=c.wy+rise;
-        p.x=line[i]+t*dx-fz*side*.025*scale;
-        p.z=line[i+2]+t*dz+fx*side*.025*scale;
-        p.waterY=line[i+1]+t*dy;p.y=p.waterY+.012*scale;
-        p.drag=(.80+.08*ripple)/root;
-        p.aero=.018;
-        p.alpha=(.68+.21*this.intensity)*smoothstep(rise/root,.36,2.1)*(1-.7*u*u);
+      const first=count;
+      let total=0;
+      for(let i=0;i<body.aftCount;i++){
+        const c=body.aftContacts[i],k=c.offset,x=.5*side*(c.ax+c.bx);
+        const forward=c.vx*fx+c.vz*fz;
+        if(x<=0||c.normalX*side<=0||forward<5*root)continue;
+        const lead=Math.min(c.az,c.bz)/body.length;
+        const share=x/scale*smoothstep(c.impact/root,.04,1.45)*(1-smoothstep(lead,.10,.46));
+        const dx=line[k+3]-line[k],dy=line[k+4]-line[k+1],dz=line[k+5]-line[k+2];
+        const length=Math.hypot(dx,dy,dz);
+        if(share<=.01||length<1e-6)continue;
+        const e=this.edges[count++]??={};
+        e.c=c;e.a=0;e.z=1;e.dx=dx;e.dy=dy;e.dz=dz;e.length=length;
+        e.forward=forward;e.horizontalImpact=c.impact;e.entry=e.J=e.added=e.wet=0;
+        e.u=clamp((lead+.05)/.45,0,1);
+        e.run=share*length/boat.beam;
+        total+=e.run;
       }
+      if(first===count)continue;
+      // A short pad still sheds the running sheet of its whole side.
+      const target=Math.min(.62,3*total);
+      for(let i=first;i<count;i++)this.edges[i].run*=target/total;
+      running+=target;
     }
+    this.edgeCount=count;this.running=running;this.wet=this.impulse=this.newArea=0;
   }
 
-  _launch(e,n,line,fx,fz,scale,root,strength){
-    const {c,a,z,dx,dy,dz,forward,entry}=e,i=c.offset;
-    const tip=splashTip(entry,c.deadrise,this.jet);
-    // The entry term was removed from panel approach before estimating
-    // the separate running spray. Pressure changes how much of the
-    // horizontal flow turns upward. The running spray is heuristic.
-    const horizontal=e.horizontalImpact;
-    const running=root*smoothstep(forward/root,.05,1);
-    const push=(.29*forward+.87*horizontal+.48*running)*(1+.85*strength);
-    const up=(.20*forward+.77*horizontal+.37*running)*(1+1.55*strength);
-    e.push=push;e.up=up;
-    const maxSpread=Math.max(15,17*root),maxRise=Math.max(5,14*root);
-    const taper=1/(1+strength);
-    for(let j=0;j<n;j++){
-      const d=this.particles[this.count++];
-      const t=a+(z-a)*(j+this.random())/n;
-      const x=c.ax+t*(c.bx-c.ax);
-      const side=Math.sign(Math.abs(c.normalX)>.18?c.normalX:x)||(this.random()>.5?1:-1);
-      const mode=this.random();
-      const mist=mode<.29,sheet=!mist&&mode<.50;
-      // Faster, heavier drops fly past a lower fan of spray. Mist rises
-      // between the two and separates into the wind as the fan collapses.
-      // Resolve the wedge vector using the same speed fraction on both
-      // axes. Combine independent running and entry energies, then limit
-      // extreme extrapolations for imported hulls and rough water.
-      const packet=.34+.66*Math.pow(this.random(),taper);
-      const spread=Math.min(maxSpread,Math.hypot((.57+.74*this.random())*push,packet*tip.lateral));
-      const speed=(.36+.36*this.random())*forward;
-      const out=side*(.018+.09*this.random())*scale;
-      d.x=line[i]+t*dx-fz*out;d.z=line[i+2]+t*dz+fx*out;
-      d.waterY=line[i+1]+t*dy;
-      d.y=d.waterY+(.016+.065*this.random())*scale;
-      d.vx=c.wx+fx*speed-fz*side*spread+.15*c.vx;
-      d.vz=c.wz+fz*speed+fx*side*spread+.15*c.vz;
-      const rise=up*(mist ? .35+.64*this.random() : sheet ? .38+.48*this.random() : .28+.89*this.random());
-      d.vy=c.wy+Math.min(maxRise,Math.hypot(rise,packet*tip.vertical));
-      d.mist=mist?1:0;d.sheet=sheet?1:0;d.seed=this.random();
-      const size=this.random();
-      d.drag=(mist ? 2.45+1.65*d.seed : sheet ? .72+.32*d.seed : .79-.43*size)/root;
-      d.aero=mist?.155-.05*size:sheet?.038-.016*size:.064-.044*size;
-      const diameter=mist ? .23+.37*size : sheet ? .076+.118*size : .007+.017*size**2;
-      d.diameter=scale*diameter*(1+(mist ? .37 : sheet ? .42 : .12)*strength);
-      d.alpha=mist ? .16+.14*d.seed : sheet ? .52+.25*d.seed : .75+.24*d.seed;
-      const life=mist ? (.32+.31*this.random())*(1+.56*strength) : sheet ? .11+.12*this.random()+.12*strength : .27+1.8*d.vy/(g*root);
-      // Dense sheets use the same tapered, torn ribbons and narrow
-      // initial mist cone as the stern. Preserve impact-driven motion.
-      const load=smoothstep(forward/root,5,21);
-      d.chine=(mist||sheet)&&load>.08;
-      if(d.chine){
-        const bodyWidth=mist?.34+.46*d.seed:.073+.21*d.seed;
-        d.diameter+=load*(scale*bodyWidth-d.diameter);
-        d.alpha+=load*((mist?.41:.84)*(.8+.32*d.seed)-d.alpha);
-        if(sheet)d.drag+=load*((.24+.24*d.seed)/root-d.drag);
-      }
-      d.life=clamp(life*root,.08,2.5);
-      d.age=0;
-      this._release(d,c.vx+c.wx,c.vy+c.wy,c.vz+c.wz);
-    }
+  // Common part of every hull emitter. Water leaves just outboard of the edge.
+  _place(s,e,line,fx,fz,scale){
+    const {c,a,z,dx,dy,dz}=e,i=c.offset;
+    const side=Math.sign(Math.abs(c.normalX)>.18?c.normalX:c.ax+c.bx)||1,out=side*.03*scale;
+    s.originX=line[i]+a*dx-fz*out;s.originY=line[i+1]+a*dy+.012*scale;s.originZ=line[i+2]+a*dz+fx*out;
+    s.edgeX=(z-a)*dx;s.edgeY=(z-a)*dy;s.edgeZ=(z-a)*dz;
+    s.sourceX=c.vx+c.wx;s.sourceY=c.vy+c.wy;s.sourceZ=c.vz+c.wz;
+    s.baseX=c.wx;s.baseY=c.wy;s.baseZ=c.wz;
+    s.sideX=-fz*side;s.sideZ=fx*side;s.runX=fx;s.runZ=fz;
+    s.sideY=s.runY=s.riseX=s.riseZ=0;
+    s.lane=side*47+c.az;s.reach=e.length;
+    s.life=5;s.beat=s.family=s.core=0;s.bond=1;
   }
 
-  step(dt,body,sea,boat,env){
+  // The running sheet. Savitsky's whisker spray is the oncoming stream
+  // mirrored at the stagnation line, so it leaves with the speed of the boat
+  // at twice the angle between that line and the keel. The line crosses the
+  // bottom almost squarely at its front and closes with the chine further aft.
+  _sheet(e,n,line,fx,fz,scale,root,area){
+    const s=this.spec,speed=e.forward,turn=lerp(1.42,.70,smoothstep(e.u,0,.9));
+    this._place(s,e,line,fx,fz,scale);
+    s.sideX*=speed;s.sideZ*=speed;s.runX*=speed;s.runZ*=speed;
+    s.side0=.92*Math.sin(turn-.34);s.side1=.92*Math.sin(Math.min(1.5,turn+.22));
+    s.run0=1-Math.cos(turn-.34);s.run1=1-Math.cos(turn+.22);
+    // Deadrise and the chine turn part of the sideways flow upward. A hull
+    // that also pushes down on the water throws the same sheet higher.
+    const push=.20*speed+.77*e.horizontalImpact+.37*root*smoothstep(speed/root,.05,1);
+    s.riseY=Math.min(13*root,push*(1+1.2*this.intensity));s.rise0=.05;s.rise1=.62;s.slow=.34;
+    // Slow boats fold a clear, heavy sheet over. Fast ones shred it.
+    const torn=smoothstep(speed/root,4,20);
+    s.chaos=.011*speed+.2;s.ragged=.52+.30*torn;s.streaks=.45+.35*torn;
+    s.size=scale*lerp(.036,.050,torn);s.bead=lerp(.016,.013,torn);
+    s.drag=.30/root;s.aero=lerp(.055,.105,torn);
+    this._add(s,n,area,speed);
+  }
+
+  // A hard landing squeezes a second, faster jet out between hull and water.
+  // Running and entry energy are independent. Combine them as such.
+  _burst(e,n,line,fx,fz,scale,root,area,strength){
+    const s=this.spec,tip=splashTip(e.entry,e.c.deadrise,this.jet);
+    this._place(s,e,line,fx,fz,scale);
+    const running=root*smoothstep(e.forward/root,.05,1);
+    const push=(.24*e.forward+.87*e.horizontalImpact+.48*running)*(1+.5*strength);
+    const lift=(.20*e.forward+.77*e.horizontalImpact+.37*running)*(1+.9*strength);
+    const lateral=Math.min(26*root,Math.hypot(push,tip.lateral));
+    s.sideX*=lateral;s.sideZ*=lateral;s.runX*=e.forward;s.runZ*=e.forward;
+    s.riseY=Math.min(17*root,Math.hypot(.8*lift,tip.vertical));
+    s.side0=.72;s.side1=1;s.run0=.18;s.run1=.62;
+    // Along the wedge jet both parts scale together. Keep its direction.
+    s.rise0=.72;s.rise1=1;s.slow=.30;
+    s.chaos=.04*Math.hypot(lateral,s.riseY)+.2;s.ragged=.62;s.streaks=.7;
+    s.size=.054*scale;s.bead=.013;s.drag=.26/root;s.aero=.062;
+    this._add(s,n,area,Math.hypot(lateral,s.riseY));
+  }
+
+  // Only fast water is torn into droplets fine enough to hang in the air.
+  _add(s,n,area,speed,beads=.62){
+    s.area=area/n;
+    this.list.add(s,n,this.drops.take(beads*n),this.mists.take(.0005*n+.0125*n*smoothstep(speed,9,36)));
+  }
+
+  // A loaded skid fin raises a narrow fan at the port waterline. The
+  // integrated side load sets the flow rate and pressure head sets rise.
+  _fin(dt,body,fx,fz){
+    const {foils,stats}=body,load=Math.abs(stats.finSide);
+    const strength=foils.emergence*smoothstep(load,2400,46000)*smoothstep(stats.surge,5,21);
+    if(!(stats.finArea>0&&strength>0)){this.fins.reset();return}
+    const speed=Math.min(15,Math.sqrt(2*load/(stats.finArea*body.rho)));
+    const n=this.fins.take(dt*strength*parcels.fin*this.list.density);
+    if(!n)return;
+    const p=foils.spill,s=this.spec;
+    s.originX=p.x-.18*fx+.1*fz;s.originY=p.y+.03;s.originZ=p.z-.18*fz-.1*fx;
+    s.edgeX=.36*fx;s.edgeY=0;s.edgeZ=.36*fz;
+    s.sourceX=body.v.x;s.sourceY=body.v.y;s.sourceZ=body.v.z;
+    s.baseX=s.baseY=s.baseZ=0;
+    s.sideX=fz*speed;s.sideZ=-fx*speed;s.runX=fx*stats.surge;s.runZ=fz*stats.surge;
+    s.sideY=s.runY=s.riseX=s.riseZ=0;s.riseY=speed;
+    s.side0=.18;s.side1=.74;s.run0=.10;s.run1=.52;s.rise0=.16;s.rise1=1.02;s.slow=.7;
+    s.chaos=.35;s.ragged=.42;s.streaks=.34;s.size=.034;s.bead=.012;
+    s.drag=.24;s.aero=.045;s.life=5;s.lane=211;s.reach=.36;s.beat=s.family=s.bond=s.core=0;
+    this._add(s,n,finArea*strength*dt,stats.surge,1.1);
+  }
+
+  step(dt,body,sea,boat){
     if(!(dt>0))return;
-    this._advance(dt,sea,env);
     const scale=clamp(boat.beam/3.5,.13,4),root=Math.sqrt(scale);
     const stats=body.stats,front=stats.forwardContactZ;
-    const f=this.forward.set(0,0,-1).applyQuaternion(body.q);
-    const flat=Math.hypot(f.x,f.z);
-    if(body.foils&&flat>=.25)this._fin(dt,body,f.x/flat,f.z/flat);
-    const wet=front!=null&&front<(stats.contactLimit??0)&&body.bowCount&&flat>=.25;
-    if(wet)this._sources(body,boat,f.x/flat,f.z/flat,root,front,dt);
+    const f=this.forward.set(0,0,-1).applyQuaternion(body.q),flat=Math.hypot(f.x,f.z);
+    const level=flat>=.25,fx=f.x/flat,fz=f.z/flat;
+    if(body.foils&&level)this._fin(dt,body,fx,fz);
+    const wet=front!=null&&front<(stats.contactLimit??0)&&body.bowCount&&level;
+    this.edgeCount=this.running=this.striking=this.impulse=0;
+    if(wet)this._sources(body,boat,fx,fz,root,front,dt);
     // Compare the integrated bow impulse with a step of vessel weight.
     // Power distinguishes a quick re-entry from a similar, slower load.
     // A short time constant carries a hard hit across rendering frames.
@@ -385,43 +226,44 @@ export class BowSpray extends SprayPool{
     const load=Math.max(0,(.58*mean+.19*peak+.23*power)/weight);
     this.pulse+=(load-this.pulse)*(1-Math.exp(-dt/(.085*root)));
     this.intensity=1-Math.exp(-6.3*(.43*load+.57*this.pulse));
-    if(!wet||!this.edgeCount){
-      this.credit=0;
-      if(body.aftCount&&flat>=.25)this.fans.chines(body,this.edges,0,f.x/flat,f.z/flat,scale,root,this.intensity,dt);
-      return;
-    }
-
-    const severity=this.intensity;
-    // Restrict total work but protect new bursts when the pool is full.
-    // Live particles remain ordered by birth after each compaction.
-    const crowding=smoothstep(this.count/limit,.58,.96);
-    const run=Math.min(1.42,this.running)*3160*(1-.38*crowding);
-    const burst=severity*7000*(1-.23*crowding);
-    this.credit+=(run+burst)*dt/root;
-    const count=Math.min(208,Math.floor(this.credit));
-    this.credit-=Math.floor(this.credit);
-    if(!count)return;
-    this.reserve(count);
-    // Stratified sampling. Include fully wetted panel loads by spreading
-    // their burst across the active edges. Bias toward individual edges
-    // with a high local impulse or newly immersed area.
-    const phase=this.random();
-    let launched=0,acc=0;
-    for(let i=0;i<this.edgeCount;i++){
-      const e=this.edges[i];
-      const base=e.wet/this.wet;
-      const share=.48*base+.36*(this.impulse?e.J/this.impulse:base)+.16*(this.newArea?e.added/this.newArea:base);
-      const fraction=((this.running?run*e.run/this.running:0)+burst*share)/(run+burst);
-      acc+=fraction*count;
-      const target=i===this.edgeCount-1?count:Math.min(count,Math.ceil(acc-phase));
-      const n=target-launched;
-      launched=target;this.emissions+=n;
-      const strength=severity*Math.min(1.20,.62+.38*Math.sqrt(share/base));
-      this._launch(e,n,body.waterline,f.x/flat,f.z/flat,scale,root,strength);
-    }
-    this._sheet(body,front,Math.min((stats.contactLimit??0)-front,.192*boat.length),f.x/flat,f.z/flat,scale,root);
-    this.fans.chines(body,this.edges,this.edgeCount,f.x/flat,f.z/flat,scale,root,severity,dt);
+    // An edge that meets the water flat throws a burst even before the solver
+    // reports a load for it.
+    const severity=1-(1-this.intensity)*Math.exp(-.45*this.striking);
+    if(this.running<.05&&severity<.05&&body.aftCount&&level)this._aftPads(body,boat,fx,fz,root,scale);
+    if(this.edgeCount)this._emit(dt,body,boat,fx,fz,scale,root,wet&&this.wet?severity:0);
+    else this.sheets.reset();
   }
 
+  // Share the parcels of this step among the wet edges. A burst follows the
+  // local impulse and the newly immersed area as well as the wet length.
+  _emit(dt,body,boat,fx,fz,scale,root,severity){
+    const line=body.waterline,density=this.list.density/root,flow=Math.min(1.5,this.running);
+    const run=flow*parcels.sheet*density,burst=severity*parcels.burst*density;
+    const total=Math.min(9600,this.sheets.take((run+burst)*dt));
+    if(!total)return;
+    const steady=run/(run+burst);
+    // Few emitters with many parcels each. Keep the strongest edges.
+    const order=this.edges.slice(0,this.edgeCount);
+    for(const e of order){
+      e.flow=this.running?e.run/this.running:0;
+      const base=this.wet?e.wet/this.wet:e.flow;
+      e.hit=.48*base+.36*(this.impulse?e.J/this.impulse:base)+.16*(this.newArea?e.added/this.newArea:base);
+      e.rank=steady*e.flow+(1-steady)*e.hit;
+    }
+    const kept=order.sort((a,b)=>b.rank-a.rank).slice(0,2*edgeLimit);
+    let flowSum=0,hitSum=0;
+    for(const e of kept){flowSum+=e.flow;hitSum+=e.hit}
+    // A running remainder gives thin edges their turn and keeps the total.
+    const whole=x=>{const n=Math.floor(x+this.rest);this.rest+=x-n;return n};
+    for(const e of kept){
+      const sheets=flowSum?whole(total*steady*e.flow/flowSum):0;
+      const swept=e.forward*boat.beam*flow*e.flow/Math.max(1e-6,flowSum);
+      // Slow water leaves in large drops, which hide less for the same volume.
+      const fine=.30+.70*smoothstep(e.forward,8,32);
+      if(sheets)this._sheet(e,sheets,line,fx,fz,scale,root,sideArea*fine*swept*dt);
+      const share=hitSum?e.hit/hitSum:0,bursts=whole(total*(1-steady)*share);
+      if(bursts)this._burst(e,bursts,line,fx,fz,scale,root,burstArea*scale*severity*share*dt,
+        Math.min(1.2,severity*(.62+.38*Math.sqrt(share*kept.length))));
+    }
+  }
 }
-const sunset=new T.Vector3(.80,.48,.30),white=new T.Vector3(1,1,1);

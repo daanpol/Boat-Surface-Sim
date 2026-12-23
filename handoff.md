@@ -42,8 +42,7 @@ npm ci
 npm run build
 npm test
 node tests/dry-interior.mjs
-node tests/bow-render.mjs
-node tests/volumetric-spray.mjs
+node tests/spray-gpu.mjs Keel.html
 node tests/race-cameras.mjs
 node tests/fleet.mjs
 ```
@@ -109,20 +108,26 @@ For a strange crest, first isolate the three layers. The lighter wave-top colour
 **Implementation.** Keep [cutout.js](src/cutout.js) for the actual hull waterline. [dry-interior.js](src/dry-interior.js) adds a separate solid defined by ordered local stations `[z, halfWidth, soleY, topY]`. Linear interpolation between stations narrows the volume toward the ends. `syncHull()` shares one inverse rigid transform with every pass. The small uniform array uses no additional texture unit. The profiles are hand-fitted approximations. They are independent of mass, hull names and the user's chosen camera position.
 
 - Test the final displaced water point after normal derivatives. Preserve the inspection path. [Ocean.draw](src/ocean.js) checks the camera against the same sections before enabling underwater optics and the submerged sound state. If wetness appears to flash, check this flag as well as the water shader.
-- [spray-air.js](src/spray-air.js) reconstructs world coordinates from the final view-space corners. [spray-render.js](src/spray-render.js) tests interpolated fragments for liquid, sheets, beads, aerosol cards and spindrift. This includes the particle-only path and reflection proxies. Fan materials have their own copied uniforms. Bind child materials when creating the pools.
-- [spray-volume.glsl](src/spray-volume.glsl) excludes samples in the cabin during ray integration. Exterior portions of the same ray remain visible. [rain.js](src/rain.js) uses covered portions only. Open seats can receive rain. The F1, B24 and Unlimited have enclosed canopies. The Sea-Doo rider remains exposed and water still passes below the tunnel decks.
+- [The parcel step](src/spray/kernel.js) ends liquid water that enters the cabin. [The spray layers](src/spray/layers.js) also reject every fragment inside it, because a large sprite can cross an opening while its centre stays outside. Both use the same uniforms, shared by reference.
+- [rain.js](src/rain.js) uses covered portions only. Open seats can receive rain. The F1, B24 and Unlimited have enclosed canopies. The Sea-Doo rider remains exposed and water still passes below the tunnel decks.
 - For a geometry change, recheck all stations against the exported model with the driver's head moved to both limits. Leave a small overlap with the liner. Keep both the tunnel floor and the view through the windscreen. The render mask does not transfer water mass, stop a simulated parcel permanently, create splashes on glass or model flooding. Arbitrary imports use the original waterline and depth paths because their openings are unknown.
 
-**Regression checks.** [The Node test](tests/dry-interior.test.js) reads the real mesh eye locations, exercises translation and rotation, tests side and overhead clearance and switches to an import. [The browser test](tests/dry-interior.mjs) forces production sea and spray draws to the inside and outside of a section using the WebGL transform and compares occlusion queries. It also checks volume binding. This proves fragment rejection. Check the fit of each station separately in rough seas. For a visual check, try a steep head sea from the B24, roll the MTI across it, then pause and orbit around the windscreen. Look for an empty rectangle cut out of the exterior water, disappearing airborne spray, camera fog or dark flashes under the roof.
+**Regression checks.** [The Node test](tests/dry-interior.test.js) reads the real mesh eye locations, exercises translation and rotation, tests side and overhead clearance and switches to an import. [The browser test](tests/dry-interior.mjs) forces production sea and spray draws to the inside and outside of a section using the WebGL transform and compares occlusion queries. [The spray test](tests/spray-gpu.mjs) reads the parcels back from the card and expects none of them in the cabin. This proves fragment rejection. Check the fit of each station separately in rough seas. For a visual check, try a steep head sea from the B24, roll the MTI across it, then pause and orbit around the windscreen. Look for an empty rectangle cut out of the exterior water, disappearing airborne spray, camera fog or dark flashes under the roof.
 
 ## Rendering and art direction
 
-### Spray is a sequence of effects
+### Spray runs on the graphics card
 
-1. [Bow spray](src/spray.js) follows wet contacts, including the remaining aft patch when planing. [Drive spray](src/drive-spray.js) distinguishes a continuous directed jet from chopped, partially exposed propeller water. Relative air velocity, impact strength, speed, drive orientation and thrust should change the shape. Keep bow and drive intensity independently adjustable.
-2. [Fans](src/spray-fans.js) form breaking sheets with irregular edges. [Droplets](src/spray-droplets.js) add small resolved beads, shutter streaks and directional glints. [Motion](src/spray-motion.js) evolves water relative to moving air. Heavy water falls earlier. Fine spray slows and drifts downwind. Well-lit racing spray should have a white, almost opaque core and a detailed edge. Large uniform translucent blobs read as smoke.
-3. [Settling](src/spray-settling.js) returns impacts to the moving surface. [Mist](src/spray-mist.js) can live for 26–31 simulated seconds. Wind, optical depth, viewpoint and the particle budget determine how long a tail remains detectable. Wake foam fades on a separate, shorter control. [Spindrift](src/spindrift.js) creates wind-driven spray from breaking wave tops in sea coordinates.
-4. [Mist fields](src/mist-field.js) store extinction in three separate 3D grids for bow, drive and nearby crests. [Spray volume](src/spray-volume.js) integrates scattered light at a quality-dependent cost. Full-resolution droplet and film passes use scene depth. Check both Volumetric spray Off and High. Hiding a spray family, losing contact, pausing and restoring should give repeatable results without a stale volume.
+One object, [SprayField](src/spray/index.js), owns all spray of the boat and of the wave tops. Four stages follow each other.
+
+1. **Sources, once per physics step, on the processor.** [Bow spray](src/spray.js) follows wet contacts, the aft pads when planing, slams and the skid fin. [Drive spray](src/drive-spray.js) distinguishes a directed jet, the wash of a buried propeller and the fan of blades that break the surface. A source is one row of [the emitter table](src/spray/emitters.js): place, wet edge, velocities, spread, parcel size and amount of water. A new kind of spray needs a new row and nothing else.
+2. **Parcels, once per picture, on the card.** [The step shader](src/spray/kernel.js) runs every queued physics step in order. It draws new parcels from smooth noise over place along the edge and time, so neighbours fly together and form sheets, strands and folds. Then it applies gravity, drag by drop size, wind, the air dragged along by the boat, mist torn from fast drops, and contact with [a height map of the visible sea](src/spray/sea-map.js). [Rings](src/spray/parcels.js) give every birth a fixed place, so no list has to be sorted or compacted.
+3. **Light.** [Two maps](src/spray/shading.js) hold how much water lies towards the sun and towards the eye. The sun map keeps amount, mean depth and spread per ray. The slope of its sunny side lights folds even with the sun behind the camera.
+4. **Picture.** [The layers](src/spray/layers.js) add clusters and mist without an order, then draw single drops at full size. [Landing water](src/spray/foam-map.js) becomes foam in a map around the boat.
+
+Amount of water is an optical area in square metres. Quality changes how many parcels share it, never the amount. Fast water alone is torn into mist that hangs for 26 to 31 simulated seconds. A pause freezes everything, one step moves once.
+
+When spray looks wrong, find the stage first. `node tools/spray/live.mjs` keeps a browser open and swaps edited modules into the running game. `node tools/spray/replay.mjs` shows whether two equal trials part in the hull, the sources or the parcels. Large uniform translucent blobs read as smoke: use more and smaller clusters, and check that neighbours share a velocity.
 
 ### Sky, water and materials
 

@@ -11,26 +11,6 @@ const cloudPlugin={name:'cloud-transport',setup(b){
   b.onLoad({filter:/occt-import-js\.wasm$/},async({path})=>({
     contents:gzipSync(await fs.readFile(path),{level:9}),loader:'binary'
   }));
-  // Keep the vessel plume's erosion and scattering equations in sync
-  // with the vendored renderer. Fail the build if its GLSL contract changes.
-  b.onLoad({filter:/spray-volume\.glsl$/},async({path})=>{
-    const [shader,field,trace]=await Promise.all([path,'vendor/cloud-lab/volume.glsl',
-      'vendor/cloud-lab/trace.glsl'].map(f=>fs.readFile(f,'utf8')));
-    function snippet(source,from,to){
-      const start=source.indexOf(from),end=source.indexOf(to,start+1);
-      if(start<0||end<0)throw Error('Missing Cloud Lab shader block '+from);
-      return source.slice(start,end);
-    }
-    const common=[
-      snippet(field,'float textureStrength()', 'const vec3 UP'),
-      snippet(field,'vec4 noise3(', 'vec3 coord('),
-      snippet(field,'float cell(', 'float macro('),
-      snippet(trace,'float boundary(', 'vec3 scatter(')
-    ].join('\n');
-    return {contents:shader.replace('#include <cloudlab_mist>',common)
-      .replace('#include <cloudlab_phase>',snippet(trace,'float phase=.22','\n'))
-      .replace('#include <cloudlab_multiple>',snippet(trace,'float multiple=','\n')),loader:'text'};
-  });
   b.onLoad({filter:/cloud-lab[/\\]index\.mjs$/}, async ({path})=>{
     const code=(await fs.readFile(path,'utf8'))
       .replace(/const finish=header\+[\s\S]*?const shapeSize/,`

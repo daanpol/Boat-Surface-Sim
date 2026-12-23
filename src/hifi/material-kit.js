@@ -35,7 +35,8 @@ export class MaterialKit{
     const maps={};
     for(const key of ['map','normalMap','aoMap','roughnessMap','metalnessMap'])if(s[key])maps[key]=s[key];
     if(s.normalMap)maps.normalScale=s.normalScale.clone();
-    const mat=finishMaterial(name,{color:s.color.clone(),roughness:s.roughness,metalness:s.metalness,...maps,side,contact,box,weather:this.shelter});
+    // PREVIEW ONLY: some skins of the MTI cockpit still face the wrong way (kit-helm handover, step 1).
+    const mat=finishMaterial(name,{color:s.color.clone(),roughness:s.roughness,metalness:s.metalness,...maps,side:DoubleSide,contact,box,weather:this.shelter});
     // Print that lies on another surface: ink only, no depth of its own.
     if(look.ink||s.transparent)Object.assign(mat,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,...keepTag});
     return mat;

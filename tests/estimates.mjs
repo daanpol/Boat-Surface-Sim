@@ -6,10 +6,11 @@ import {WindLoad} from '../src/aero.js';
 import {Ocean} from '../src/ocean.js';
 import {Drives,makeDrive} from '../src/drives.js';
 import {splashTip,BowSpray} from '../src/spray.js';
+import {EmitterList} from '../src/spray/emitters.js';
 import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 const exportCSV=process.argv.includes('--csv');
-const csv=['Hs_m,wave_bearing_deg,time_s,speed_kn,bow_slam_N,bow_impulse_Ns,bow_power_W,spray_count'];
+const csv=['Hs_m,wave_bearing_deg,time_s,speed_kn,bow_slam_N,bow_impulse_Ns,bow_power_W,spray_parcels_per_s'];
 const boat=makeVessel(),B=boat.beam,weight=boat.mass*9.80665;
 const h=new Hydro(boat.triangles,boat),air=new WindLoad(boat),r=Math.PI/180;
 const fixed=v=>Number(v.toFixed(4));
@@ -45,7 +46,7 @@ assert.ok(rms(.70)<.025);
 
 // Matched hydrostatic launch, twin drives. Air resistance included in all
 // four runs. Discard the first ten seconds of acceleration and settling.
-const scene=new Scene(),sea=new Ocean(scene),spray=new BowSpray(scene),dt=1/60;
+const scene=new Scene(),sea=new Ocean(scene),list=new EmitterList(),spray=new BowSpray(list),dt=1/60;
 const drives=new Drives(new Group());
 for(const [wave,dir] of [[0,180],[1.25,180],[1.25,165],[1.25,195]]){
   h.reset();h.grip=1;sea.interaction.reset();sea.time=0;spray.reset();
@@ -61,19 +62,20 @@ for(const [wave,dir] of [[0,180],[1.25,180],[1.25,165],[1.25,195]]){
   let peak=0,at=0,J=0,P=0;
   for(let i=1;i<=1800;i++){
     sea.time=i*dt;const s=h.step(dt,sea,action);
-    spray.step(dt,h,sea,boat,env);
+    list.clear();spray.step(dt,h,sea,boat);
+    const born=(list.clusters+list.drops+list.mists)/dt;
     if(i<=600)continue;
     if(s.bowImpactN>peak){peak=s.bowImpactN;J=s.bowImpulse;P=s.bowImpactPower;at=sea.time}
     if(exportCSV)csv.push([wave,dir,sea.time,Math.hypot(h.v.x,h.v.z)*1.94384449,
-      s.bowImpactN,s.bowImpulse,s.bowImpactPower,spray.count].map(fixed).join(','));
+      s.bowImpactN,s.bowImpulse,s.bowImpactPower,born].map(fixed).join(','));
     peaks.push(s.bowImpactN);
-    counts.push(spray.count);
+    counts.push(born);
     speeds.push(Math.hypot(h.v.x,h.v.z)*1.94384449);
   }
   const percentile=(a,p)=>a.sort((a,b)=>a-b)[Math.floor((a.length-1)*p)];
-  console.log('Sea',wave,dir,'median kn, P95 kN, peak kN, peak time, Ns, kW, peak parcels',
+  console.log('Sea',wave,dir,'median kn, P95 kN, peak kN, peak time, Ns, kW, peak parcels per s',
     ...[percentile(speeds,.5),percentile(peaks,.95)*.001,peak*.001,at,J,P*.001,Math.max(...counts)].map(fixed));
   assert.ok(Number.isFinite(peak+at+J+P));
 }
-spray.dispose();sea.dispose();
+sea.dispose();
 if(exportCSV)await writeFile(new URL('../examples/Aster-estimates.csv',import.meta.url),csv.join('\n')+'\n');

@@ -29,11 +29,8 @@ import {FrameLimiter,savedFrameLimit} from './frame-limiter.js';
 import {prepareWakeStep,startWakeStep} from './wake-worker.js';
 import {wakeDisplay} from './wake-display.js';
 import {MarineSound} from './sound.js';
-import {DriveSpray} from './drive-spray.js';
 import {Rain} from './rain.js';
-import {Spindrift} from './spindrift.js';
-import {SprayVolume} from './spray-volume.js';
-import {BowSpray} from './spray.js';
+import {SprayField} from './spray/index.js';
 import {CloudLayer} from './clouds.js';
 import {installAnnotations} from './annotations.js';
 import {Pilot,views} from './pilot.js';
@@ -115,9 +112,8 @@ const cine=new Cinema(renderer);
 const land=new Archipelago(scene);
 const waveworks=typeof __KEEL_WAVEWORKS__==='function'?__KEEL_WAVEWORKS__(renderer):null;
 const sea=new Ocean(scene,cine.format,renderer,waveworks),clouds=new CloudLayer(sea,renderer.getContext(),notify,()=>new EagleSky(renderer,sea.uniforms)),wake=new Wake();
-const spray=new BowSpray(scene),driveSpray=new DriveSpray(scene),hullLight=new HullLighting(sea);
-const spindrift=new Spindrift(scene),rain=new Rain(scene,sea.interior.uniforms);
-cine.spray=new SprayVolume(cine.format,sea.uniforms,spray,driveSpray,spindrift,sea.interior.uniforms);
+const spray=cine.spray=new SprayField(scene,renderer,sea,cine),driveSpray=spray.drive,hullLight=new HullLighting(sea);
+const rain=new Rain(scene,sea.interior.uniforms);
 const sound=new MarineSound();
 function unlockSound(event){
   if(!event.isTrusted||navigator.userActivation?.isActive===false)return;
@@ -227,8 +223,8 @@ function reset(){
   body.neck=new PilotNeck(boat);body.neck.reset(body);
   acc=elapsed=queued=undrawn=0;sea.time=0;sea.waveClock.reset();env.hour=initialHour;
   trial?.reset();
-  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.crests.reset();sea.trails?.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
   powertrain(drives).reset();
+  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();sea.crests.reset();sea.trails?.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
   if(blowover){
     body.pos.y=body.cg.y-.096;
     body.v.z=-62;
@@ -694,8 +690,7 @@ function simulate(){
   }
   rec.pilot.add(body.neck,env);
   sound.capture(body);
-  spray.step(dt,body,sea,boat,env);
-  driveSpray.step(dt,body,sea,drives,env);
+  spray.step(dt,body,sea,boat,drives,env);
   if(elapsed+1e-6>=rec.next||body.stats.grounded!==!!rec.samples.at(-1)?.grounded)rec.add(readings(body,pilot.input,elapsed,drives,env));
 }
 const markup=installAnnotations({
@@ -785,22 +780,16 @@ function frame(now){
     courseScene?.update(trial,sea,!env.xray);
     land.temporal=false;
     clouds.update(env,elapsed,now,camera.position,displayState.paused);
-    spray.draw(sea,cine.size.y,env.xray,env.sprayGain);
-    driveSpray.draw(sea,cine.size.y,env.xray,env.driveSprayGain);
+    spray.update(camera,env);
     if(!env.xray)sea.cutout.update(body,boat);
     sea.uniforms.contourWake.value=contours&&env.interaction&&!env.xray;
     hullLight.update(env);
-    rain.mesh.visible=spindrift.mesh.visible=false;
-    // Secondary views use the original mist proxies for reflected spray.
-    spray.mesh.material.uniforms.volumeMist.value=false;
-    driveSpray.mesh.material.uniforms.volumeMist.value=false;
+    rain.mesh.visible=false;
     const waveTime=sea.waveClock.sample(elapsed,acc,env.waveFPS,displayState.paused,now);
     sea.draw(camera,body.pos,renderer,boat,waveTime);
     depth=sea.uniforms.eyeDepth.value;
-    if(depth>0)spray.mesh.visible=driveSpray.mesh.visible=spindrift.mesh.visible=false;
-    else spindrift.update(sea,camera,env,cine.size.y);
     rain.update(sea,camera,env,cine.size.y);
-    cine.spray.prepare(env.sprayVolume);
+    spray.prepare(env.sprayVolume);
     land.temporal=cine.temporal;
     cine.render(renderer,sea,camera,group,displayState);
   }finally{cine.end(camera)}
