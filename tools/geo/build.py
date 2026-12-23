@@ -56,7 +56,7 @@ def main():
         say(f'bed written, largest height error {np.abs(seen - bed["heights"]).max():.3f} m')
 
     if 'trees' in parts:
-        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), place.heights))
+        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), place.heights, getattr(place, 'PLANT_Y_STEP', 1)))
 
     if 'lists' in parts:
         lists = place.lists()
