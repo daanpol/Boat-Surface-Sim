@@ -121,6 +121,8 @@ const flash=t=>{const p=t%1.2;return p<.07||p>.2&&p<.27};
 
 export class RaceMarks{
   constructor(course){
+    // Watercraft and tunnel boats race round smaller ones than the offshore fleet.
+    const size=this.size=course.markSize??1;
     const places=this.places=markPlaces(course.gates),n=places.length;
     const designs=[],tile=places.map(({kind,index,turn})=>{
       const label=index?String(index):'S',key=kind+label+turn;
@@ -159,19 +161,19 @@ export class RaceMarks{
   update(trial,sea,camera){
     const now=sea.visualTime??sea.time,dt=this.time===null?0:Math.min(.1,Math.max(0,now-this.time));
     this.time=now;
-    const {places,state,points}=this,eye=camera.position,near=[];
+    const {places,state,points}=this,eye=camera.position,near=[],reach=1.3*this.size;
     places.forEach((p,i)=>{if(Math.hypot(p.x-eye.x,p.z-eye.z)<1600)near.push(i)});
     near.forEach((i,k)=>{
       const {x,z}=places[i];
       points.x[3*k]=x;points.z[3*k]=z;
-      points.x[3*k+1]=x+1.3;points.z[3*k+1]=z;
-      points.x[3*k+2]=x;points.z[3*k+2]=z+1.3;
+      points.x[3*k+1]=x+reach;points.z[3*k+1]=z;
+      points.x[3*k+2]=x;points.z[3*k+2]=z+reach;
     });
     if(near.length)sampleSea(sea,points,3*near.length,0);
     const wind=sea.uniforms?.wind.value??0,dir=sea.uniforms?.windDir.value,lean=.0016*wind*wind;
     near.forEach((i,k)=>{
       const s=state[i],h=points.h[3*k];
-      const sx=Math.max(-.6,Math.min(.6,(points.h[3*k+1]-h)/1.3)),sz=Math.max(-.6,Math.min(.6,(points.h[3*k+2]-h)/1.3));
+      const sx=Math.max(-.6,Math.min(.6,(points.h[3*k+1]-h)/reach)),sz=Math.max(-.6,Math.min(.6,(points.h[3*k+2]-h)/reach));
       if(!dt&&!s.set){s.y=h;s.set=true}
       // A light drum follows the water almost at once and rocks like a pendulum.
       const pull=(target,value,speed,k,c)=>speed+dt*((target-value)*k-speed*c);
@@ -181,7 +183,7 @@ export class RaceMarks{
       s.tx+=dt*s.wx;s.tz+=dt*s.wz;
       s.yaw+=dt*.05*sin(now*.21+i*1.7);
     });
-    const m=this.matrix??=new T.Matrix4(),q=this.turn??=new T.Quaternion(),e=this.euler??=new T.Euler(),one=this.one??=new T.Vector3(1,1,1),p=this.at??=new T.Vector3();
+    const m=this.matrix??=new T.Matrix4(),q=this.turn??=new T.Quaternion(),e=this.euler??=new T.Euler(),one=this.one??=new T.Vector3().setScalar(this.size),p=this.at??=new T.Vector3();
     const on=flash(now),colour=this.lamps.instanceColor.array;
     places.forEach((place,i)=>{
       const s=state[i];

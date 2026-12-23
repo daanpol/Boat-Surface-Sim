@@ -51,13 +51,18 @@ def main():
         planes, codec, seen = pack.encode_heights(bed['heights'], *getattr(place, 'BED_STEP', (6, 16)))
         np.save(facts / 'bed-heights.npy', planes)
         np.save(facts / 'bed-shelter.npy', np.clip(bed['shelter'] * 255 + .5, 0, 255).astype(np.uint8))
-        (facts / 'bed.json').write_text(json.dumps({**codec, 'shelter': len(bed['shelter']), **{k: bed[k] for k in ('x', 'z', 'span')}}))
+        (facts / 'bed.json').write_text(json.dumps({**codec, 'shelter': len(bed['shelter']), **{k: bed[k] for k in ('x', 'z', 'span', 'mud') if k in bed}}))
+        weed = facts / 'bed-weed.npy'              # floating leaves, 0 to 1 on the cells of the bed
+        weed.unlink(missing_ok=True)
+        if 'weed' in bed:
+            np.save(weed, np.clip(bed['weed'] * 255 + .5, 0, 255).astype(np.uint8))
         tiles.save_webp(out / 'bed.webp', np.clip(bed['kind'][..., :3] * 255 + .5, 0, 255).astype(np.uint8), 80)
         say(f'bed written, largest height error {np.abs(seen - bed["heights"]).max():.3f} m')
 
     if 'trees' in parts:
         surface = tiles.Surface(json.loads((facts / 'tiles.json').read_text()), np.load(facts / 'tile-heights.npy'))
-        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), surface, getattr(place, 'PLANT_Y_STEP', 1)))
+        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), surface, getattr(place, 'PLANT_Y_STEP', 1),
+                                   place.woods() if hasattr(place, 'woods') else None))
 
     if 'lists' in parts:
         lists = place.lists()
@@ -80,6 +85,8 @@ def main():
             world['bed'] = json.loads((facts / 'bed.json').read_text())
             sections['bed'] = (np.load(facts / 'bed-heights.npy'), {})
             sections['shelter'] = (np.load(facts / 'bed-shelter.npy'), {})
+            if (facts / 'bed-weed.npy').exists():
+                sections['weed'] = (np.load(facts / 'bed-weed.npy'), {})
         pack.write_pack(out / 'height.bin', sections)
         (out / 'world.json').write_text(json.dumps(world, separators=(',', ':')), encoding='utf-8')
         say('world.json and height.bin written')

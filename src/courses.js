@@ -1,6 +1,8 @@
 import {CatmullRomCurve3,Vector3,MathUtils} from 'three';
 import {openChart} from './world/chart.js';
 import keysChart from './world/keys-chart.js';
+import comoChart from './world/como-chart.js';
+import f1Chart from './world/f1-chart.js';
 import jamChart from './world/jam-chart.js';
 
 // East and south in metres. The launch faces north at the timing line.
@@ -33,8 +35,9 @@ function gates(points,width){
 function charted(table){
   const chart=openChart(table),n=table.gates.length;
   return {
-    chart,start:table.start,laps:table.laps,length:table.length,trees:[],
-    solids:table.solids?.map(([x,z,r])=>({x,z,r,name:'Tree strike'})),
+    chart,start:table.start,laps:table.laps,length:table.length,trees:[],cameras:table.cameras,
+    // A row of numbers is the trunk of a tree: x, z, radius.
+    solids:(table.solids??[]).map(s=>Array.isArray(s)?{x:s[0],z:s[1],r:s[2],name:'Tree strike'}:s),
     gates:table.gates.map(([x,z,heading,half,clear=half],i)=>{
       const [nx,nz]=table.gates[(i+1)%n];
       return {x,z,dx:Math.sin(heading),dz:-Math.cos(heading),half,clear,leg:Math.hypot(nx-x,nz-z)};
@@ -56,28 +59,24 @@ export const adventures=[
     env:{wave:2.35,period:9.6,swell:1.75,spread:.58,wind:9,direction:300,hour:14.5,waterColor:'gulfstream',choppiness:.36},
     ...charted(keysChart)
   },{
-    id:'f1',title:'F1 tunnel race',location:'Florida backwaters',region:'Florida, USA',
-    fleet:['f1'],laps:3,pace:34,
-    description:'Thread the cypress stands. Ease off before the two tight hairpins.',
-    env:{wave:.105,period:3.3,wind:2.5,direction:65,hour:16.3,waterColor:'coastal',fog:.26},
-    gates:gates([[0,0],[0,-167],[-65,-248],[-166,-203],[-165,-58],[-232,30],
-      [-341,-2],[-385,-145],[-491,-161],[-548,-41],[-500,148],[-348,209],[-191,143],[-45,167]],55),
-    shore:[-257,-12,487,394],
-    trees:[[-69,-100],[-96,-130],[-103,-49],[-58,79],[-246,-71],[-294,-95],
-      [-288,94],[-374,69],[-439,-33],[-424,20],[-78,229],[50,-92],[-227,-149]]
+    id:'f1',title:'F1 tunnel race',location:'Blue Cypress Lake',region:'Indian River County, Florida',
+    fleet:['f1'],pace:40,markSize:.72,
+    description:'Past the docks of the fish camp, then flat out between old cypresses that stand in the lake. Two hairpins before the crowd.',
+    env:{wave:.09,period:2.9,wind:2.6,direction:65,hour:16.3,waterColor:'swamp',fog:.10},
+    ...charted(f1Chart)
   },{
     id:'jam',title:'Waterscooter jam',location:'Dead Lakes',region:'Wewahitchka, Florida',
-    fleet:['pwc'],pace:14,
+    fleet:['pwc'],pace:14,markSize:.42,
     description:'Carve through the drowned cypress woods of the Dead Lakes. Trunks, knees and stumps stand on both sides of the lane.',
-    env:{wave:.045,period:2.4,wind:1.2,direction:20,hour:7.7,waterColor:'swamp',fog:.39},
+    env:{wave:.03,period:2.2,wind:.6,direction:20,hour:7.7,waterColor:'swamp',fog:.39},
     ...charted(jamChart)
   },{
     id:'como',title:'Pleasure cruise',location:'Lake Como',region:'Lombardy, Italy',
-    fleet:['aquarama'],laps:0,
-    description:'Take the Riva Aquarama past lakeside villas and mountain ridges in the evening sun.',
-    env:{wave:.14,period:4.9,wind:2,direction:48,hour:17.26,waterColor:'nordic',
-      haze:.55,fog:.018,cloudCover:.62,rays:1.5,exposure:.38},
-    gates:[],shore:[-310,-155,670,1560],trees:[]
+    fleet:['aquarama'],
+    description:'An evening on the real lake. Varenna glows in the last sun, then Bellagio, Villa Melzi, Villa Carlotta, Tremezzo and Villa del Balbianello light their lamps.',
+    env:{wave:.09,period:2.6,wind:2.2,direction:20,hour:20.45,waterColor:'nordic',
+      haze:.62,fog:.018,cloudCover:.35,rays:1.2},
+    ...charted(comoChart)
   }
 ];
 for(const course of adventures)course.length??=course.gates.reduce((sum,g)=>sum+g.leg,0);

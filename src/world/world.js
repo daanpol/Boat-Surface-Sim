@@ -46,7 +46,8 @@ export async function loadWorld(course,renderer,progress=()=>{}){
     const {n,x,z,span,shelter:m}=facts.bed;
     const heights=decodeHeights(await pack.read('bed'),facts.bed);
     bed={size:n,n,x,z,span,heights,shelter:enlarge(await pack.read('shelter'),m,n),
-      kind:await kindTexture(at('bed.webp')),inshore:facts.water?.inshore};
+      kind:await kindTexture(at('bed.webp')),inshore:facts.water?.inshore,
+      mud:facts.bed.mud,weed:pack.has('weed')?await pack.read('weed'):undefined};
   }
   progress(.15);
   const tiles=await readTiles(facts.tiles,pack,f=>progress(.15+.25*f));
@@ -54,8 +55,8 @@ export async function loadWorld(course,renderer,progress=()=>{}){
   const ground=new Ground(tiles,facts.tiles.n,bed&&((x,z)=>sampleGrid(bed,bed.heights,x,z)));
   const terrain=await Terrain.load(renderer,facts,tiles,at,f=>progress(.4+.4*f));
   const lists=hasAsset(at('lists.bin'))?await openPack(await assetBytes(at('lists.bin'))).json('lists'):{};
-  const trees=hasAsset(at('trees.bin'))?await readTrees(openPack(await assetBytes(at('trees.bin')))):null;
-  const flora=trees?.kind.length?await loadPlants(renderer,trees.species):null;
+  const trees=hasAsset(at('trees.bin'))?await readTrees(await assetBytes(at('trees.bin')),(x,z)=>ground.height(x,z)):null;
+  const flora=trees?.kind.length?await loadPlants(renderer,trees.species,{tints:facts.tints}):null;
   progress(1);
   const world={course,facts,renderer,bed,ground,terrain,lists,trees,flora,
     height:(x,z)=>ground.height(x,z),

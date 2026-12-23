@@ -20,8 +20,18 @@ def join(groups):
     return {k: np.concatenate([g[k] for g in groups]) for k in ('x', 'z', 'height', 'yaw', 'tint', 'species')}
 
 
-def write(file, plants, surface, y_step=1, seed=7):
-    """surface.sample(x, z) gives the ground, plants off the tiles are dropped. y_step: centimetres per unit of y."""
+def pack_woods(woods):
+    """woods: {grid: Grid of kind + 1 (0 = open), height: metres, cover: 0..1, kinds: [{name, spacing}]} on the same cells."""
+    grid = woods['grid']
+    rows, cols = grid.shape
+    planes = np.concatenate([np.asarray(a, np.uint8).ravel() for a in (
+        grid.data, np.clip(woods['height'] * 4 + .5, 0, 255) * (grid.data > 0), np.clip(woods['cover'] * 255 + .5, 0, 255) * (grid.data > 0))])
+    return planes, {'x': grid.x, 'z': grid.z, 'cell': grid.cell, 'cols': cols, 'rows': rows, 'kinds': woods['kinds']}
+
+
+def write(file, plants, surface, y_step=1, woods=None, seed=7):
+    """surface.sample(x, z) gives the ground, plants off the tiles are dropped. y_step: centimetres per unit of y.
+    woods: closed woods as a raster, see pack_woods."""
     rng = np.random.default_rng(seed)
     y = surface.sample(plants['x'], plants['z'])
     plants = {k: v[np.isfinite(y)] for k, v in plants.items()}
@@ -46,8 +56,13 @@ def write(file, plants, surface, y_step=1, seed=7):
         cells.append([cx[a] * CELL, cz[a] * CELL, int(a), int(b - a)])
     # Column order compresses better than records.
     planes = np.concatenate([np.frombuffer(out[k].tobytes(), np.uint8) for k in RECORD.names[:-1]])
-    pack.write_pack(file, {'trees': (planes, {'count': len(out)})}, species=[str(n) for n in names], cell=CELL, yStep=y_step, cells=cells)
-    return f'{len(out)} plants, {len(names)} species, {len(cells)} cells'
+    sections, facts, text = {'trees': (planes, {'count': len(out)})}, {}, ''
+    if woods:
+        planes, facts['woods'] = pack_woods(woods)
+        sections['woods'] = (planes, {})
+        text = f', {int((woods["grid"].data > 0).sum() * woods["grid"].cell ** 2 / 1e4)} ha of woods'
+    pack.write_pack(file, sections, species=[str(n) for n in names], cell=CELL, yStep=y_step, cells=cells, **facts)
+    return f'{len(out)} plants, {len(names)} species, {len(cells)} cells{text}'
 
 
 def scatter(rect, spacing, density, rng, jitter=.42):

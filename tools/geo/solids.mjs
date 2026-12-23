@@ -3,7 +3,6 @@
 // plants kit, so that the race logic hits exactly the wood that is drawn. Run it
 // after tools/geo/build.py and after every new build of the plants kit.
 import fs from 'node:fs/promises';
-import {openPack} from '../../src/world/pack.js';
 import {chooseVariants} from '../../src/world/plant-layout.js';
 import {readTrees} from '../../src/world/trees.js';
 
@@ -11,7 +10,7 @@ const [,,place,reach='60']=process.argv,wood=['bald_cypress','cypress_stump','cy
 const chartFile=`src/world/${place}-chart.js`;
 const {default:chart}=await import(`../../${chartFile}?`+Date.now());
 const kit=JSON.parse(await fs.readFile('assets/plants/plants.json','utf8'));
-const list=await readTrees(openPack(new Uint8Array(await fs.readFile(`assets/world/${place}/trees.bin`))));
+const list=await readTrees(new Uint8Array(await fs.readFile(`assets/world/${place}/trees.bin`)),()=>9);
 
 let id=0;
 const species=new Map(Object.entries(kit.species).map(([name,info])=>[name,{...info,

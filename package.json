@@ -3,7 +3,7 @@
   "version": "41.0.0",
   "description": "Keel 3D boat simulator with Gerstner ocean, hull pressure model and onboard design editors",
   "scripts": {
-    "test": "node --test tests/*.test.js",
+    "test": "node --test --test-concurrency=8 tests/*.test.js",
     "build": "node build.mjs",
     "clouds": "node build.mjs --cloud-cache && node bake.mjs",
     "browser": "node tests/browser.mjs"
