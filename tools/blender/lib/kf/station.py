@@ -88,11 +88,14 @@ def rim(wheel, angle):
 
 
 def knob(lever, share):
-    """Lever knob at a share of its travel: 0 neutral, 1 full ahead, negative astern. Forward turns by minus x."""
+    """Lever knob at a share of its travel: 0 neutral, 1 full ahead, negative astern. Forward turns by minus the axis:
+    x by default, `axis` for levers that work sideways ('lever': level and across the rod, ahead lifts the knob)."""
     p, k = np.array(lever['pivot'], float), np.array(lever['knob'], float) - np.array(lever['pivot'], float)
+    n = lever.get('axis', (1, 0, 0))
+    n = -np.cross(k * (1, 0, 1), (0, 1, 0)) if isinstance(n, str) else np.array(n, float)
+    n = unit(n)
     a = -lever['travel'] * share
-    c, s = math.cos(a), math.sin(a)
-    return p + [k[0], k[1] * c - k[2] * s, k[1] * s + k[2] * c]
+    return p + k * math.cos(a) + np.cross(n, k) * math.sin(a) + n * (n @ k) * (1 - math.cos(a))
 
 
 def _reach(p, hand, target):
