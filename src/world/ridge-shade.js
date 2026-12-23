@@ -4,6 +4,7 @@
 //
 // Pure apart from RidgeShade at the end, which keeps the texture up to date.
 import * as T from 'three';
+import {heightIn} from './mesher.js';
 
 const DISC=.00465;                                    // half the width of the sun, radians
 
@@ -47,6 +48,19 @@ export function* ridgeCeiling({heights,cols,rows,cell},sun){
   const blur=new Float32Array(n),spread=DISC*(1+fall*fall);
   for(let i=0;i<n;i++)blur[i]=1.5+spread*far[i];
   return {ceiling,blur};
+}
+
+// The heights of a place on one even grid. Fine tiles overwrite coarse ones,
+// ground nobody can see from the course stays at the water.
+export function ridgeField(tiles,n,{x,z,cols,rows,cell}){
+  const heights=new Float32Array(cols*rows);
+  for(const t of tiles.slice().sort((a,b)=>b.size-a.size)){
+    const c0=Math.max(0,Math.ceil((t.x-x)/cell-.5)),c1=Math.min(cols-1,Math.floor((t.x+t.size-x)/cell-.5));
+    const r0=Math.max(0,Math.ceil((t.z-z)/cell-.5)),r1=Math.min(rows-1,Math.floor((t.z+t.size-z)/cell-.5));
+    for(let r=r0;r<=r1;r++)for(let c=c0;c<=c1;c++)
+      heights[r*cols+c]=Math.max(0,heightIn(t.h,n,(x+(c+.5)*cell-t.x)/t.size,(z+(r+.5)*cell-t.z)/t.size));
+  }
+  return {heights,cols,rows,cell,x,z};
 }
 
 // Share of the sun's disc that a point at height y sees.

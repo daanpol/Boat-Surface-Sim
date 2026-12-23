@@ -115,7 +115,7 @@ class Terrain:
             out[r, c] = (w * self.hard[i]).sum(1) / w.sum(1)
         return R.smoothstep(out, .3, .7)
 
-    def heights(self, rect, cell):
+    def heights(self, rect, cell, deepest=9.0):
         ground = self.bare(rect, cell)
         s = self.offshore(rect, cell).data
         if (s < -REACH).all():
@@ -133,5 +133,5 @@ class Terrain:
         w = np.maximum(0, s)
         deep_wall = 1.5 + .22 * np.minimum(w, 7) + .5 * np.maximum(0, w - 7)
         deep_bank = .15 * np.minimum(w, 7) + .42 * np.maximum(0, w - 7)
-        water = -np.minimum(hard * deep_wall * R.smoothstep(w, 0, .4 + .5 * cell) + (1 - hard) * deep_bank, 9)
+        water = -np.minimum(hard * deep_wall * R.smoothstep(w, 0, .4 + .5 * cell) + (1 - hard) * deep_bank, deepest)
         return ground.like(np.where(s > 0, water, land).astype(np.float32))

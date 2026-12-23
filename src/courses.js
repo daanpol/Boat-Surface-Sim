@@ -1,6 +1,7 @@
 import {CatmullRomCurve3,Vector3,MathUtils} from 'three';
 import {openChart} from './world/chart.js';
 import keysChart from './world/keys-chart.js';
+import comoChart from './world/como-chart.js';
 
 // East and south in metres. The launch faces north at the timing line.
 // Two straights and two semicircles make a two-statute-mile lap.
@@ -75,11 +76,11 @@ export const adventures=[
       [102,3],[-25,-15],[75,-106],[125,59],[36,9],[7,83],[160,0]]
   },{
     id:'como',title:'Pleasure cruise',location:'Lake Como',region:'Lombardy, Italy',
-    fleet:['aquarama'],laps:0,
-    description:'Take the Riva Aquarama past lakeside villas and mountain ridges in the evening sun.',
-    env:{wave:.14,period:4.9,wind:2,direction:48,hour:17.26,waterColor:'nordic',
-      haze:.55,fog:.018,cloudCover:.62,rays:1.5,exposure:.38},
-    gates:[],shore:[-310,-155,670,1560],trees:[]
+    fleet:['aquarama'],
+    description:'An evening on the real lake. Varenna glows in the last sun, then Bellagio, Villa Melzi, Villa Carlotta, Tremezzo and Villa del Balbianello light their lamps.',
+    env:{wave:.09,period:2.6,wind:2.2,direction:20,hour:20.45,waterColor:'nordic',
+      haze:.62,fog:.018,cloudCover:.35,rays:1.2},
+    ...charted(comoChart)
   }
 ];
 for(const course of adventures)course.length??=course.gates.reduce((sum,g)=>sum+g.leg,0);

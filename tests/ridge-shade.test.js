@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Vector3} from 'three';
-import {RidgeShade,ridgeCeiling} from '../src/world/ridge-shade.js';
+import {RidgeShade,ridgeCeiling,ridgeField} from '../src/world/ridge-shade.js';
 
 const run=job=>{let s;do s=job.next();while(!s.done);return s.value};
 const sunFrom=(azimuth,elevation)=>{
@@ -45,4 +45,13 @@ test('keeps its map until the sun has moved, and tells who sees the sun',()=>{
   for(let i=0;i<4000&&shade.version<2;i++)shade.update(lower,0);
   assert.equal(shade.version,2,'a new sun gives a new map after some frames');
   assert.equal(shade.sunAt(x,800,z),0);
+});
+
+test('reads the tiles of a place, the finest one last',()=>{
+  const flat=h=>new Float32Array(25).fill(h);
+  const field=ridgeField([{x:0,z:0,size:100,h:flat(20)},{x:-200,z:-200,size:400,h:flat(7)}],5,{x:-300,z:-300,cols:12,rows:12,cell:50});
+  const at=(x,z)=>field.heights[Math.floor((z+300)/50)*12+Math.floor((x+300)/50)];
+  assert.equal(at(60,60),20);
+  assert.equal(at(-150,60),7);
+  assert.equal(at(-280,60),0,'no tile, no hill');
 });

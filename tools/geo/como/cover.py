@@ -19,7 +19,7 @@ ALBEDO = {'wood': (.060, .050, .030), 'scrub': (.074, .084, .040), 'pasture': (.
 WALL = (.235, .215, .185)
 LAKE_BED = (.115, .118, .072)
 # Crowns seen from above as the plants kit draws them, so that the relief forest meets the single trees in one colour.
-CROWNS = {'chestnut': (.036, .083, .016), 'oak': (.034, .069, .016), 'beech': (.039, .079, .018), 'fir': (.015, .034, .015)}
+CROWNS = {'chestnut': (.105, .162, .029), 'oak': (.085, .126, .026), 'beech': (.096, .159, .029), 'fir': (.055, .090, .032)}
 PAVED = {'paving', 'road', 'rail', 'building', 'yard', 'works', 'pool'}
 LOOSE = {'beach', 'track'}
 LIFT = 11.0              # height of the closed forest above the soil
