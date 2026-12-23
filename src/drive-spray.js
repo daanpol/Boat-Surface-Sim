@@ -126,7 +126,8 @@ export class DriveSpray{
   _add(s,e,n,area,drops,mists){
     if(!n)return;
     e.area=area/n;
-    this.list.add(e,n,s.drops.take(drops*n),s.mists.take(mists*n));
+    // Only fast water is torn into droplets fine enough to hang in the air.
+    this.list.add(e,n,s.drops.take(drops*n),s.mists.take(mists*n*(.05+.95*smoothstep(s.speed,9,38))));
   }
 
   // Low, broad wash behind a propeller. It stays close to the water.

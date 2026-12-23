@@ -61,16 +61,22 @@ void main(){
   float r=radiusOf(kind,c,age),unit=2.*z/(frame.y*projectionMatrix[1][1]);
   vec4 now=projectionMatrix*vec4(p,1.);
   if(any(greaterThan(abs(now.xy),vec2(now.w+3.*r*projectionMatrix[1][1]))))return;
+  // Many large, faint sprites cost much and look like few. The larger they
+  // get on the picture, the fewer carry the same water.
+  if(kind>=MIST){
+    float keep=clamp(pow(90./max(1.,r/unit),2.),.10,1.),lot=fract(seed*517.);
+    if(lot>keep)return;
+    area*=smoothstep(keep,.8*keep,lot*step(keep,.999))/(.9*keep+.1*step(.999,keep));
+  }
 
   // Fresh water follows the stream in the frame of the boat. Later, parcels
   // of one burst line up along their own path as the fast ones run ahead.
   vec3 course=mix(b.xyz-d.xyz,b.xyz,smoothstep(.03,.22,age));
-  if(kind==MIST)course*=.25;
   vec3 v=mat3(viewMatrix)*course;
   vec2 flow=v.xy-p.xy*(v.z/p.z);
   float speed=length(course);
   // Older water tumbles. It keeps no direction of its own.
-  float spread=kind==CREST?1.8:min(1.1,(.006+.024*age)*speed/r)*(1.-.8*smoothstep(.25,.9,age));
+  float spread=kind==CREST?2.6:min(1.1,(.006+.024*age)*speed/r)*(1.-.8*smoothstep(.25,.9,age));
   // On the way down large drops outrun small ones and draw out curtains.
   if(kind==CLUSTER)spread+=smoothstep(-1.,-7.,b.y)*(familyOf(c)==1?2.2:.8);
   vec2 along=flow*(spread*r/max(1.,speed));

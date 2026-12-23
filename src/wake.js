@@ -125,7 +125,7 @@ export class Wake {
     this.life=lifetime;
     this.velocity.set(0,0);
     this.rect.set(0,0,0,0);this.sprayRect.set(0,0,0,0);
-    this.previous=null;
+    this.previous=this.dropped=null;
     this.foam.reset();
   }
 
@@ -350,7 +350,25 @@ export class Wake {
       }
     }
     driveSpray?.stampWake(this);
+    this._leave(sternX,sternZ,f,b,width,power,speed,dt);
     return true;
+  }
+
+  // The transom leaves two strips of foam and a churned middle in the world.
+  // Loads are per metre travelled, so speed does not change their density.
+  _leave(x,z,f,b,width,power,speed,dt){
+    const last=this.dropped,step=.32*b,way=last?Math.hypot(x-last.x,z-last.z):Infinity;
+    if(!(way<4*b+2*speed*dt+20)){this.dropped={x,z};return}
+    const n=Math.min(40,Math.floor(way/step));
+    for(let i=1;i<=n;i++){
+      const t=i*step/way,px=last.x+(x-last.x)*t,pz=last.z+(z-last.z)*t;
+      const puff=.72+.28*Math.sin(1.7*px+2.3*pz)*Math.sin(.6*px-.9*pz);
+      for(const [side,r,froth,air] of [[0,.46,.34,.62],[-1,.30,.46,.40],[1,.30,.46,.40]]){
+        const out=side*width*b*.92;
+        this.foam.leave(px-f.z*out,pz+f.x*out,r*b,power*puff*froth,power*puff*air);
+      }
+    }
+    if(n){last.x+=(x-last.x)*n*step/way;last.z+=(z-last.z)*n*step/way}
   }
 
   dispose(){

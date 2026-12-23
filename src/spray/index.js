@@ -136,7 +136,7 @@ export class SprayField{
     colour(u.sunWhite,light.color,light.intensity);
     colour(u.skyWhite,skyLight.color,1.7*(sea.skyIrradiance??skyLight.intensity));
     // Shaded spray is lit by the blue dome alone, without the warm horizon.
-    u.skyWhite.value.multiply(this.shade??=new T.Vector3(.74,.97,1.20));
+    u.skyWhite.value.multiply(this.shade??=new T.Vector3(.80,.98,1.15));
     u.seaBody.value.copy(s.seaTint.value).multiplyScalar(.2*(.06+.94*s.day.value));
   }
 

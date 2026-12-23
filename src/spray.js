@@ -156,7 +156,7 @@ export class BowSpray{
     s.chaos=.011*speed+.2;s.ragged=.52+.30*torn;s.streaks=.45+.35*torn;
     s.size=scale*lerp(.036,.050,torn);s.bead=lerp(.016,.013,torn);
     s.drag=.30/root;s.aero=lerp(.055,.105,torn);
-    this._add(s,n,area);
+    this._add(s,n,area,speed);
   }
 
   // A hard landing squeezes a second, faster jet out between hull and water.
@@ -175,12 +175,13 @@ export class BowSpray{
     s.rise0=.72;s.rise1=1;s.slow=.30;
     s.chaos=.04*Math.hypot(lateral,s.riseY)+.2;s.ragged=.62;s.streaks=.7;
     s.size=.054*scale;s.bead=.013;s.drag=.26/root;s.aero=.062;
-    this._add(s,n,area);
+    this._add(s,n,area,Math.hypot(lateral,s.riseY));
   }
 
-  _add(s,n,area,beads=.62){
+  // Only fast water is torn into droplets fine enough to hang in the air.
+  _add(s,n,area,speed,beads=.62){
     s.area=area/n;
-    this.list.add(s,n,this.drops.take(beads*n),this.mists.take(.011*n));
+    this.list.add(s,n,this.drops.take(beads*n),this.mists.take(.0005*n+.0125*n*smoothstep(speed,9,36)));
   }
 
   // A loaded skid fin raises a narrow fan at the port waterline. The
@@ -202,7 +203,7 @@ export class BowSpray{
     s.side0=.18;s.side1=.74;s.run0=.10;s.run1=.52;s.rise0=.16;s.rise1=1.02;s.slow=.7;
     s.chaos=.35;s.ragged=.42;s.streaks=.34;s.size=.034;s.bead=.012;
     s.drag=.24;s.aero=.045;s.life=5;s.lane=211;s.reach=.36;s.beat=s.family=s.bond=s.core=0;
-    this._add(s,n,finArea*strength*dt,1.1);
+    this._add(s,n,finArea*strength*dt,stats.surge,1.1);
   }
 
   step(dt,body,sea,boat){

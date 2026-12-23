@@ -9,7 +9,7 @@ uniform vec3 familyGain;   // visibility of hull, drive and crest spray
 float radiusOf(int kind,vec4 c,float age){
   float seed=seedOf(c);
   if(kind==MIST)return c.x+.34*sqrt(age)+.034*age;
-  if(kind==CREST)return c.x+(.35+.5*seed)*age;
+  if(kind==CREST)return c.x+(.22+.42*seed)*age;
   return c.x*(.75+.75*smoothstep(0.,.07,age))+(familyOf(c)==1?.065+.10*seed:.085+.12*seed)*pow(age,.8);
 }
 // A sheet is clear water at first. Its cross section grows as it shatters.
@@ -182,6 +182,8 @@ void main(){
   vec4 a,b,c,d;int kind;
   gl_Position=offscreen;
   if(!parcelAt(gl_VertexID>>2,a,b,c,d,kind)||kind==DROP)return;
+  // Old mist and spindrift are too thin to shade anything.
+  if(kind==CREST||(kind==MIST&&a.w>2.5))return;
   float area=areaOf(kind,c,a.w);
   vec3 s=sunPlace(a.xyz);
   if(area<1e-6||any(greaterThan(abs(s.xy-.5),vec2(.55))))return;
@@ -280,6 +282,9 @@ export class PlumeLight{
       this.axis.forEach((axis,k)=>{const d=p.dot(axis);lo[k]=Math.min(lo[k],d);hi[k]=Math.max(hi[k],d)});
     }
     for(const k of [0,1]){
+      // No finer than 8 cm per texel. Small plumes would only cost more.
+      const least=.08*(k?this.sun.height:this.sun.width),more=Math.max(0,least-(hi[k]-lo[k]))/2;
+      lo[k]-=more;hi[k]+=more;
       const axis=this.axis[k],span=hi[k]-lo[k];
       own.sunAxis.value[k].set(axis.x/span,axis.y/span,axis.z/span,-lo[k]/span);
     }
