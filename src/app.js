@@ -9,7 +9,8 @@ import * as T from 'three';
 import {createElement,ShipWheel,Search,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Volume2,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2,TreePalm,Camera} from 'lucide';
 import {makeVessel} from './vessel.js';
 import {configureYard} from './shipyard.js';
-import {loadFleetMesh,prepareBoat} from './fleet-models.js';
+import {loadFleetMesh,prepareBoat as prepareMesh} from './fleet-models.js';
+import {Crew,prepareCrew} from './crew/index.js';
 import {prepareCourse} from './world/index.js';
 import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
@@ -124,7 +125,8 @@ for(const type of ['pointerdown','keydown','touchend']){
 const pilot=new Pilot($('scene'),action,modal),rec=new Recorder(),survey=new Survey(scene,group);
 const drives=new Drives(group);
 let env={...defaults},boat,body,aero,items,paused=false,rate=1,elapsed=0,acc=0,queued=0,active='',tickUI,night=false;
-let trial,courseScene,blowover=false,loading=false;
+let trial,courseScene,crew,blowover=false,loading=false;
+const prepareBoat=id=>Promise.all([prepareMesh(id),prepareCrew(id)]);
 const dt=1/60;
 const frameLimit=new FrameLimiter(savedFrameLimit());
 let contours=false,flybyReturn=null,wakeMap=false;
@@ -175,10 +177,11 @@ function install(next,config,settings){
   const sim=makeBody(next),air=new WindLoad(next);
   leaveCourse();
   hullLight.install(next.group,drives.materials);
+  crew?.dispose();
   if(boat)releaseModel(boat.group);
   boat=next;body=sim;aero=air;boat.designDraft=body.designDraft;
   setContours(false);flybyReturn=null;
-  group.add(boat.group);survey.setup(boat);
+  group.add(boat.group);survey.setup(boat);crew=new Crew(boat);
   pilot.hasFlap=!!body.foils;
   createDials(body.foils?150:boat.tunnel?120:60);
   $('flapControl').hidden=$('flapHint').hidden=!pilot.hasFlap;
@@ -226,6 +229,7 @@ function reset(){
     body.q.setFromAxisAngle(new T.Vector3(0,1,0),-pose.heading);
   }
   body.neck=new PilotNeck(boat);body.neck.reset(body);
+  body.neck=new PilotNeck(boat);body.neck.reset(body);crew?.reset(body);
   acc=elapsed=queued=undrawn=0;sea.time=0;sea.waveClock.reset();env.hour=initialHour;
   trial?.reset();
   sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();sea.crests.reset();sea.trails?.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
@@ -690,6 +694,7 @@ function simulate(){
   }
   body.neck.step(dt,body,env);
   powertrain(drives).step(dt,pilot.input,body);
+  crew?.step(dt,body,pilot.input,sea);
   if(trial){
     trial.step(dt,body,pilot.input.throttle);
     if(trial.result){paused=true;pilot.idle();acc=queued=0;updatePlay()}
@@ -773,11 +778,12 @@ function frame(now){
     camera.fov=inspect.fov??50;camera.near=inspect.world?.1:.02;camera.updateProjectionMatrix();camera.updateMatrixWorld();
   }
   boat.group.helmRig?.view?.(camera);
+  crew?.pose(1,{helm:pilot.mode===3&&!inspect,camera,env,throttle:pilot.input.throttle,visible:!env.xray});
   if(trial)markGate(trial,camera,env.xray||pilot.mode===7);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.shot,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,filmSettings:env,
     antiAliasing:env.antiAliasing,upscaler:env.upscaler,fsrSharpness:env.fsrSharpness,
-    rayShadows:env.rayShadows,hullRoot:boat.group};
+    rayShadows:env.rayShadows,hullRoot:boat.group,crew};
   let depth;
   cine.begin(renderer,camera,displayState,sea);
   try{
@@ -916,7 +922,7 @@ async function boot(){
 if(window.KEEL_DEV)window.KEEL={
   T,scene,renderer,camera,cine,sea,sound,pilot,drives,clouds,spray,driveSpray,wake,view,action,
   get body(){return body},get boat(){return boat},get env(){return env},get trial(){return trial},
-  get course(){return courseScene},get time(){return elapsed},
+  get course(){return courseScene},get crew(){return crew},get time(){return elapsed},
   set(values){Object.assign(env,values);initialHour=env.hour;environment()},
   start:(id,boatId,pace)=>startAdventure(adventures.find(c=>c.id===id)??null,boatId??adventures.find(c=>c.id===id)?.fleet[0]??'unlimited',pace),
   async boatOnly(id){await prepareBoat(id);const next=id==='aster'?null:makeDesign(id);if(next)install(next.boat,next.items,{...env});else demo();paused=false},
