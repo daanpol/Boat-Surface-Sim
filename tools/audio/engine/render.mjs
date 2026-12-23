@@ -21,11 +21,13 @@ function trace(id,name){
   const file=TRACES+id+'-'+name+'.json';
   return fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):null;
 }
+// Height of an outlet at the waterline above small harbour ripples.
+const ripple=t=>.012+.022*Math.sin(2.1*t)+.016*Math.sin(3.37*t+1)+.012*Math.sin(5.3*t+2.2);
 export function scene(id,name){
   const rows=[],hold=(seconds,f)=>{const n=Math.round(seconds*60);for(let i=0;i<n;i++)rows.push(f(i/n,i/60))};
   const fit=boats[id];
-  if(name==='idle')hold(5,()=>[0,0,1]);
-  if(name==='start')hold(6,()=>[0,0,1]);
+  if(name==='idle')hold(5,(u,t)=>[0,0,1,ripple(t)]);
+  if(name==='start')hold(12,(u,t)=>[0,0,1,ripple(t)]);
   if(name==='full')hold(5,()=>[1,1,1]);
   if(name==='mid')hold(4,()=>[.35,.62,1]);
   if(name==='sweep'){hold(1,()=>[0,0,1]);hold(12,u=>[.03+.97*u**1.6,.1+.9*u**1.1,1]);hold(1,()=>[1,1,1])}
@@ -61,9 +63,10 @@ export function play(id,rows,{index=0,count=1,cold=false,def={},voices}={}){
   }
   const voice=new Voice({...voiceDef(installation(fit.drive,boat),index),...def});
   const n=rows.length*STEP,out=Object.fromEntries(STEMS.map(k=>[k,new Float32Array(n)])),rpm=[];
-  rows.forEach(([lever,v,wet],i)=>{
+  rows.forEach(([lever,v,wet,outlet],i)=>{
     body.stats.surge=v*fit.speed;telemetry.forEach(t=>t.immersion=wet);
     train.step(1/60,{throttle:lever},body);
+    if(outlet!==undefined)engine.outlet=outlet-(index?.006:0);
     voice.set(stateOf(engine,v),i===0);
     const view={};
     for(const k of STEMS)view[k]=out[k].subarray(i*STEP,(i+1)*STEP);
@@ -73,7 +76,7 @@ export function play(id,rows,{index=0,count=1,cold=false,def={},voices}={}){
   return {out,rpm,engine};
 }
 export const stateOf=(e,way)=>({rpm:e.rpm,load:e.load,throttle:e.throttle,boost:e.boost,belt:e.belt,cut:e.cut,wet:e.wet,way:way??e.way??0,
-  map:e.map,running:e.running,glide:.016,slip:e.slip,gear:e.gear,n1:e.n1,n2:e.n2,pace:1});
+  map:e.map,running:e.running,cranking:e.cranking,catching:e.catching,cold:e.cold,outlet:e.outlet,glide:.016,slip:e.slip,gear:e.gear,n1:e.n1,n2:e.n2,pace:1});
 
 export function wav(file,channels,gain=0){
   const n=channels[0].length,c=channels.length;

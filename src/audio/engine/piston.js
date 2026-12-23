@@ -41,10 +41,12 @@ export function pistonKit(kit){
       this.kHiss=lowCoef(v.hiss??2600);this.hissGain=Math.sqrt(3*(2-this.kHiss)/this.kHiss);
       this.hiss=0;
       this.whines=new Tones(v.whines??[],noise);
+      // Starter motor: its pinion on the ring gear, and the motor itself.
+      this.whirr=new Tones([{order:142,gain:1,rich:[1,.55,.3,.12],rough:1.6,beat:[1,.2]},{order:47,gain:1,rich:[1,.4],rough:2}],noise);
       this.step=new Float64Array(BLOCK);this.white=new Float64Array(BLOCK);this.burst=new Float64Array(BLOCK);
       this.rough=new Float64Array(BLOCK);this.wild=new Float64Array(BLOCK);
-      this.slow=this.lap=this.cover=0;
-      this.state={rpm:spec.idle,load:.15,throttle:0,boost:0,belt:0,cut:0,wet:1,way:0,map:.4,running:true,glide:.02};
+      this.slow=this.lap=this.cover=this.starter=0;
+      this.state={rpm:spec.idle,load:.15,throttle:0,boost:0,belt:0,cut:0,wet:1,way:0,map:.4,running:true,cranking:false,catching:0,cold:0,outlet:.1,glide:.02};
       this.jump();
     }
     cylinders(g,v,noise){
@@ -72,14 +74,22 @@ export function pistonKit(kit){
       // mouth. A step in area reflects, so a silencer, a cone or the leg of an
       // outboard are just pieces of different width.
       this.bank=Int32Array.from(banks);
-      const groups=Math.max(...banks)+1,m=this.pieces=e.tail.length;
+      const groups=this.groups=Math.max(...banks)+1,merge=e.trunk?1:0;
       this.members=Float64Array.from({length:groups},(_,b)=>banks.filter(x=>x===b).length);
-      this.tailLength=Array.from({length:groups},(_,b)=>e.tail.map(([l])=>l*(b?1+(e.skew??.05):1))).flat();
+      // With a trunk the pipes of both banks join once more, before a common
+      // silencer and one outlet.
+      const chains=Array.from({length:groups},(_,b)=>e.tail.map(([l,a])=>[l*(b?1+(e.skew??.05):1),a]));
+      if(merge)chains.push(e.trunk);
+      const flat=chains.flat();
+      this.first=Int32Array.from(chains,(c,b)=>chains.slice(0,b).reduce((n,x)=>n+x.length,0));
+      this.pieces=Int32Array.from(chains,c=>c.length);
+      this.tailLength=flat.map(([l])=>l);this.areas=Float64Array.from(flat,([,a])=>a);
+      this.steps=Float64Array.from(flat,([,a],k)=>k+1<flat.length?(a-flat[k+1][1])/(a+flat[k+1][1]):0);
       this.tailOut=new Lines(this.tailLength,slow);this.tailBack=new Lines(this.tailLength,slow);
-      this.areas=Float64Array.from(e.tail,t=>t[1]);
-      this.steps=Float64Array.from({length:m-1},(_,i)=>(this.areas[i]-this.areas[i+1])/(this.areas[i]+this.areas[i+1]));
-      this.tailLost=new Float64Array(groups);this.tailEcho=new Float64Array(groups);this.tailBefore=new Float64Array(groups);
+      const ends=chains.length;
+      this.tailLost=new Float64Array(ends);this.tailEcho=new Float64Array(ends);this.tailBefore=new Float64Array(ends);
       this.sum=new Float64Array(groups);this.join=new Float64Array(groups);
+      const m=flat.length;
       this.radius=Math.sqrt(this.areas[m-1]/Math.PI);
       this.popping=new Float64Array(groups);
       this.fuel=0;
@@ -145,8 +155,11 @@ export function pistonKit(kit){
       this.flowOut=c*1.16;
       // Near idle little fresh charge meets much old gas and burns badly.
       this.idling=clamp((.36-this.load)/.24,0,1)*clamp((2.6-this.w/idle)/1.3,0,1);
-      this.missing=v.miss*this.idling;
-      this.spread=v.spread*(1+3*this.idling);
+      // A cold engine misses and stumbles for its first seconds.
+      const cold=clamp(s.cold,0,1);
+      this.missing=v.miss*this.idling+.22*cold*(1-.7*clamp(this.load*2-.3,0,1));
+      this.spread=v.spread*(1+3*this.idling+4*cold);
+      this.starter+=lag(.03,dt)*((s.cranking?1:0)-this.starter);
       this.swing=v.sway*Math.min(1,(idle/Math.max(1,this.w))**2)*this.w;
       this.lift=clamp((.2-this.load)/.12,0,1)*clamp((rev-.3)/.3,0,1);   // closed throttle at speed
       this.water(e,noise,dt);
@@ -166,8 +179,10 @@ export function pistonKit(kit){
       const weak=1-clamp(this.load*2.2,0,1)*clamp(this.rev*1.6,0,1);
       let d=0;
       if(e.mouth==='hub')d=clamp(e.under*this.wet*(1-.35*this.way*(e.free??0)),0,1);
-      else if(e.mouth==='line')d=clamp((e.under+.35*this.slow*.5)*(1-this.way*1.25)+.12*this.slow*.5,0,1);
-      this.cover+=lag(.03,dt)*(d-this.cover);
+      else if(e.mouth==='line')d=clamp(.5-this.state.outlet/(2.4*this.radius),0,1);
+      this.cover+=lag(.02,dt)*(d-this.cover);
+      // A pipe that is closed by water throws its pulses back upright.
+      this.back=-.93+(e.mouth==='line'?1.25:.35)*this.cover;
       // Cooling water shares the pipe: it sputters while the stream is weak.
       this.choked=clamp(1-(e.water??0)*weak*(.45+.5*this.lap),.12,1.25);
       this.wetness=(e.water??0)*(.25+.75*weak);
@@ -177,7 +192,8 @@ export function pistonKit(kit){
     fire(k){
       const {noise,spec,state:s}=this,v=spec.voice;
       let q;
-      if(!s.running||s.cut>.5&&!this.diesel)q=0;
+      if(!s.running)q=noise.unit()<s.catching*.45?.4+.8*noise.unit():0;
+      else if(s.cut>.5&&!this.diesel)q=0;
       else if(this.missed[k]){q=1.12+.1*noise.white();this.missed[k]=0}
       else if(noise.unit()<this.missing)q=.02+.35*noise.unit();
       else q=(1+this.spread*noise.normal())*(1-v.lope*this.idling*noise.unit());
@@ -218,13 +234,13 @@ export function pistonKit(kit){
     gas(at,count,out){
       const {noise,spec,n,stage,p,co,so,offset,evo,evc,ivo,ivc,swept,clear,rod,bank,runLost,sum,join,members,popping}=this;
       const {kPipe,kEcho,kHiss,hissGain,kMouth,kFar,map,cover,choked,revs,white,rough,step,rev}=this;
-      const {pieces,areas,tailLost,tailEcho,tailBefore}=this,jump=this.steps,groups=sum.length,mouth=areas[pieces-1];
+      const {pieces,areas,tailLost,tailEcho,tailBefore,back}=this,jump=this.steps,groups=sum.length,{first}=this,chains=first.length,merge=chains>groups,mouth=areas[areas.length-1];
       const ro=this.runOut.b,rb=this.runBack.b,rl=this.runOut.last,rd=this.runOut.delay,re=this.runBack.delay,rn=this.runOut.size,rm=rn-1;
       const to=this.tailOut.b,tb=this.tailBack.b,tl=this.tailOut.last,td=this.tailOut.delay,te=this.tailBack.delay,tn=this.tailOut.size,tm=tn-1;
       const ab=this.air.b,an=this.air.size,am=an-1,d1=this.inDelay,d2=this.ductDelay;
       const v=spec.voice,e=spec.exhaust,inlet=spec.intake,valves=spec.geometry.valves,vOut=valves.out,vIn=valves.in;
       const c=this.c,cycle=TAU*revs,flowOut=this.flowOut;
-      const Yrun=e.area*c/GAMMA,zRun=1/Yrun,Yt=areas[0]*c/GAMMA,Yin=inlet.runner[1]*350/AIR,zIn=1/Yin,Yduct=inlet.duct[1]*345/AIR,zDuct=1/Yduct;
+      const Yrun=e.area*c/GAMMA,zRun=1/Yrun,Yt=areas[0]*c/GAMMA,Yend=areas[pieces[0]-1],Ytrunk=merge?areas[first[groups]]:0,Yin=inlet.runner[1]*350/AIR,zIn=1/Yin,Yduct=inlet.duct[1]*345/AIR,zDuct=1/Yduct;
       const Gout=flowOut*Math.sqrt(2/GAMMA),Gin=350*Math.sqrt(2/AIR),choke=.58*flowOut;
       const Ythr=Yduct*Math.pow(this.open,1.3)*(inlet.pass??1),Ygap=2*Yduct*Ythr/(Yduct+Ythr);
       const steep=.88*(v.steep??1),kGoal=lag(.004),kFill=AIR/inlet.plenum*DT,xOut=2/(evc-evo),xIn=2/(ivc-ivo);
@@ -232,6 +248,7 @@ export function pistonKit(kit){
       const free=(1-cover)*(1-cover),relief=(e.relief??0)*(1-free),{jet,rasp}=v,far=e.far??1;
       const breath=inlet.hiss*3e3,{goal,swing,kDuctEcho,kDuctMouth,kBreath,kBox}=this,under=this.wild,open=1-this.cover>.998;
       let {w,push,pushMean,lead,turn,hiss,drawing,exLow,exFar,plenum,pullMean,ductEcho,ductBefore,inLow,inHiss,inBox}=this;
+      const labour=.34*this.starter;
       let i=this.at;
       noise.fill(white,count);
       let C=Math.cos(turn*cycle),S=Math.sin(turn*cycle);
@@ -242,7 +259,10 @@ export function pistonKit(kit){
         push*=decay;
         pushMean+=(push-pushMean)*DT*6;
         lead+=(push-pushMean)*w*DT*2.2-lead*DT*14;
-        const now=w+swing*lead,da=now*DT;
+        let now=w+swing*lead;
+        // The starter labours against every compression.
+        if(labour>.001){const x=.5+.5*Math.sin(cycle*turn*n/revs);now*=1-labour*x*x}
+        const da=now*DT;
         step[s]=da/TAU;
         turn+=da/cycle;
         if(turn>=1)turn-=1;
@@ -307,25 +327,33 @@ export function pistonKit(kit){
 
         // Collectors, tail pieces, mouths.
         let ex=0,blow=0;
-        for(let b=0,t=0;b<groups;b++){
-          let pop=0;
-          if(popping[b]>1e-4){pop=popping[b]*(.7+.6*noise.white());popping[b]*=.982}
-          let base=t*tn;
+        for(let b=0,t=0;b<chains;b++){
+          let send=0,a=0;
           q=i+tn-te[t];k0=q|0;
-          const y0=tb[base+(k0&tm)],inT=y0+(q-k0)*(tb[base+((k0+1)&tm)]-y0);
-          const joint=join[b]=2*(sum[b]*Yrun+(inT+pop)*Yt)/(members[b]*Yrun+Yt);
-          sum[b]=0;
-          let send=joint-inT,a=0;
-          for(let m=0;m<pieces;m++,t++){
-            base=t*tn;
+          const y0=tb[t*tn+(k0&tm)],inT=y0+(q-k0)*(tb[t*tn+((k0+1)&tm)]-y0);
+          if(b<groups){
+            let pop=0;
+            if(popping[b]>1e-4){pop=popping[b]*(.7+.6*noise.white());popping[b]*=.982}
+            send=(join[b]=2*(sum[b]*Yrun+(inT+pop)*Yt)/(members[b]*Yrun+Yt))-inT;
+            sum[b]=0;
+          }else{
+            // Both banks meet in front of the silencer.
+            let meet=inT*Ytrunk;
+            for(let g=0;g<groups;g++)meet+=tailLost[g]*Yend;
+            meet*=2/(groups*Yend+Ytrunk);
+            for(let g=0;g<groups;g++)tb[(first[g]+pieces[g]-1)*tn+(i&tm)]=meet-tailLost[g];
+            send=meet-inT;
+          }
+          for(let last=t+pieces[b]-1;t<=last;t++){
+            const base=t*tn;
             to[base+(i&tm)]=send;
             let fast=1+steep*tl[t];
             fast=fast<.72?.72:fast>1.5?1.5:fast;
             q=i+tn-td[t]/fast;k0=q|0;
             const o0=to[base+(k0&tm)];
             a=tl[t]=o0+(q-k0)*(to[base+((k0+1)&tm)]-o0);
-            if(m<pieces-1){
-              const r=jump[m],next=base+tn;
+            if(t<last){
+              const r=jump[t],next=base+tn;
               q=i+tn-te[t+1];k0=q|0;
               const z0=tb[next+(k0&tm)],y=z0+(q-k0)*(tb[next+((k0+1)&tm)]-z0);
               send=a*(1+r)-r*y;
@@ -333,11 +361,12 @@ export function pistonKit(kit){
             }
           }
           a=tailLost[b]+=kPipe*(a-tailLost[b]);
-          const echo=tailEcho[b]+=kEcho*(-.93*a-tailEcho[b]);
-          tb[base+(i&tm)]=echo;
+          if(merge&&b<groups)continue;
+          const echo=tailEcho[b]+=kEcho*(back*a-tailEcho[b]);
+          tb[(t-1)*tn+(i&tm)]=echo;
           const u=a-echo,M=u/GAMMA,d=u-tailBefore[b];
           tailBefore[b]=u;
-          ex+=b?d*far:d;
+          ex+=b&&!merge?d*far:d;
           blow+=M*M*(M<0?-M:M);
         }
         for(let k=0,base=0;k<n;k++,base+=rn)rb[base+(i&rm)]=join[bank[k]]-rl[k];
@@ -406,6 +435,10 @@ export function pistonKit(kit){
       this.tapFast=tapFast;this.tapSlow=tapSlow;
       modes.add(burst,count,out.mech,at);
       this.whines.add(v.whineTo==='intake'?out.intake:out.mech,at,count,step);
+      if(this.starter>.003){
+        this.whirr.gain[0]=(v.starter??1)*this.starter;this.whirr.gain[1]=.6*this.whirr.gain[0];
+        this.whirr.add(out.mech,at,count,step);
+      }
     }
   }
   return {PistonEngine};

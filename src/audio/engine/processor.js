@@ -8,7 +8,7 @@ import {propellerKit} from './propeller.js';
 import {voiceKit} from './voice.js';
 
 // Order of the numbers in a state message.
-export const FIELDS=['rpm','load','throttle','boost','belt','cut','wet','way','map','running','glide','slip','gear','n1','n2','pace'];
+export const FIELDS=['rpm','load','throttle','boost','belt','cut','wet','way','map','running','cranking','catching','cold','outlet','glide','slip','gear','n1','n2','pace'];
 
 export function makeKit(){
   const kit=dspKit();

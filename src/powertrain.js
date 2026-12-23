@@ -56,10 +56,13 @@ class Engine{
     this.cutting=false;
     this.gas=spec.kind==='turbine'?(cold?0:spec.gas.idle):0;
     this.heat=cold?0:.12;
-    this.crank=cold?1.1:0;            // seconds of starter motor left
+    // One engine is started after the other. A cold one runs rough at first.
+    this.wait=cold?.35+1.9*this.index:0;
+    this.crank=cold?1.15+.35*this.index:0; // seconds of starter motor left
+    this.cold=cold?1:0;
     Object.assign(this,{running:!cold,rpm:this.n*spec.rated,load:this.charge,throttle:0,torque:0,power:0,limiter:0,cut:0,
       wet:1,slip:0,propRpm:0,gear:spec.kind==='turbine'||this.item.type==='jet'?1:0,shift:9,boost:0,belt:0,map:.4,
-      n1:this.gas*100,n2:0,egt:spec.egt?lerp(20,spec.egt[0],cold?0:1):20,flare:0,starting:cold});
+      n1:this.gas*100,n2:0,egt:spec.egt?lerp(20,spec.egt[0],cold?0:1):20,flare:0,starting:cold,cranking:false,catching:0,way:0,outlet:.1});
   }
   // Two engines are never equal. Small steady differences and a slow wander
   // let them drift apart and beat.
@@ -68,7 +71,7 @@ class Engine{
     const t=this.clock,k=this.index*2.4;
     return .005+.005*Math.sin(TAU*.071*t+k)+.003*Math.sin(TAU*.23*t+2*k);
   }
-  step(dt,command,speed,telemetry){
+  step(dt,command,speed,telemetry,outlet){
     const {spec,fit,item}=this,h=dt/PARTS;
     this.clock+=dt;
     const lever=item.enabled===false?0:unit(Math.abs(command));
@@ -91,6 +94,10 @@ class Engine{
     this.slip=lever>0||v>.05?clamp(1-v/(1.12*Math.max(.05,this.shaft)),-.3,1):0;
     this.flare=unit((1-this.grip)*lever);
     this.shift+=dt;
+    this.way=v;
+    // Height of the exhaust lip above the water, negative when drowned.
+    this.outlet=outlet??lerp(-.03,.3,unit(v*1.4));
+    if(this.running&&!this.starting)this.cold*=Math.exp(-dt/7);
   }
   // Water holds the propeller at once less and grips again a little later,
   // because the blades drag air down with them.
@@ -170,8 +177,14 @@ class Engine{
   }
   starter(h,lever,torque,size){
     const {spec}=this,dt=h*PARTS;
+    this.wait-=dt*(1+2*lever);
+    this.cranking=false;this.catching=0;
+    if(this.wait>0){this.n=0;this.shaft=0;this.pull=this.load=0;this.map=1;return}
     this.crank-=dt*(1+lever);
     if(this.crank>0){
+      this.cranking=true;
+      // Single cylinders fire before the engine runs by itself.
+      this.catching=unit(1-this.crank/.5);
       // Slow, and slower against each compression. The voice adds the beat.
       this.n+=lag(.12,dt)*(210/spec.rated-this.n);
       this.charge=.05;
@@ -221,6 +234,17 @@ class Engine{
   }
 }
 
+const point=new Vector3(),wave={h:0,vx:0,vy:0,vz:0};
+function lip(engine,body,sea){
+  let height=Infinity;
+  for(const at of engine.places.exhaust.at){
+    point.fromArray(at).sub(body.cg).applyQuaternion(body.q).add(body.pos);
+    sea.sample(point.x,point.z,wave);
+    height=Math.min(height,point.y-wave.h);
+  }
+  return height;
+}
+
 export class Powertrain{
   constructor(drives){
     this.drives=drives;this.telemetry=drives.telemetry;
@@ -231,10 +255,12 @@ export class Powertrain{
     });
     this.steps=0;
   }
-  // Call once per physics step, after the drives have been updated.
-  step(dt,input={},body){
+  // Call once per physics step, after the drives have been updated. With the
+  // sea an exhaust at the waterline knows how deep its lip is.
+  step(dt,input={},body,sea){
     const speed=body?.stats?.surge??0;
-    for(const e of this.engines)e.step(dt,input.throttle||0,speed,this.telemetry[e.drive]??{});
+    for(const e of this.engines)e.step(dt,input.throttle||0,speed,this.telemetry[e.drive]??{},
+      sea&&body?.pos&&e.spec.exhaust?.mouth==='line'?lip(e,body,sea):undefined);
     this.steps++;
   }
   reset(cold=false){for(const e of this.engines)e.reset(cold);this.steps=0}
