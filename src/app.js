@@ -912,6 +912,7 @@ if(window.KEEL_DEV)window.KEEL={
   set(values){Object.assign(env,values);initialHour=env.hour;environment()},
   start:(id,boatId,pace)=>startAdventure(adventures.find(c=>c.id===id)??null,boatId??adventures.find(c=>c.id===id)?.fleet[0]??'unlimited',pace),
   async boatOnly(id){await prepareBoat(id);const next=id==='aster'?null:makeDesign(id);if(next)install(next.boat,next.items,{...env});else demo();paused=false},
+  plantsLab:(region,offset)=>import('./world/plants-lab.js').then(m=>m.testShore(window.KEEL,region,offset)),
   pause(on){paused=on;updatePlay()}
 };
 boot();
