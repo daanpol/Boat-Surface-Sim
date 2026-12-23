@@ -15,31 +15,35 @@ function setup(t){
   t.after(()=>wake.dispose());
   return {advance,wake,body,material};
 }
-function at(wake,x,z){
-  const {rect,field}=wake;
-  const n=wake.mask.image.width;
-  const i=Math.floor(((x-rect.x)*rect.z+.5)*n),j=Math.floor(((z-rect.y)*rect.z+.5)*n);
-  return field.subarray((i+j*n)*4,(i+j*n)*4+4);
+// Largest load of the round stamps that cover a place, channel by channel.
+function at(wake,x,z,list=wake.foam.wash){
+  const out=[0,0,0,0],a=list.data.array;
+  for(let i=0;i<7*list.count;i+=7){
+    const d=1-((x-a[i])**2+(z-a[i+1])**2)/a[i+2]**2;
+    if(d>0)for(let k=0;k<4;k++)out[k]=Math.max(out[k],a[i+3+k]*d*d*(3-2*d));
+  }
+  return out;
 }
 
 test('Hull entry produces local foam from clipped forward edges at zero throttle',t=>{
   const {advance,wake,body}=setup(t);
-  advance();assert.equal(wake.rect.z,0);
-  body.v.y=3;advance();assert.equal(wake.rect.z,0);
+  const quiet=()=>{advance();assert.equal(wake.foam.wash.count,0)};
+  quiet();
+  body.v.y=3;quiet();
   body.v.y=-3;advance();
-  assert.ok(wake.rect.z>0);
+  assert.ok(wake.foam.wash.count>0);
   const line=body.waterline;
   let struck=0;
   for(let k=0;k<body.bowCount;k++){
     const c=body.bowContacts[k],i=c.offset;
     if(c.impact>1&&Math.min(c.az,c.bz)<body.stats.forwardContactZ+2){
       const foam=at(wake,(line[i]+line[i+3])*.5,(line[i+2]+line[i+5])*.5);
-      if(foam[0]>80&&foam[2]>50)struck++;
+      if(foam[0]>.3&&foam[2]>.2)struck++;
     }
   }
   assert.ok(struck>0);
   assert.equal(wake.used,0);
-  body.pos.y=10;advance();assert.equal(wake.rect.z,0);
+  body.pos.y=10;quiet();
 });
 
 test('The wake retains old turn headings, fades at rest and does not advance on pause',t=>{
@@ -48,7 +52,7 @@ test('The wake retains old turn headings, fades at rest and does not advance on 
   for(let i=0;i<36;i++){body.pos.addScaledVector(body.v,.05);advance(.05)}
   const stern=body.cg.clone().negate().add(body.pos);stern.z+=hull.length*.46;
   const aft=at(wake,stern.x,stern.z+4);
-  assert.ok(aft[1]>90&&aft[3]>80);
+  assert.ok(aft[1]>.35&&aft[3]>.3);
   const angle=new Vector3(0,1,0);
   for(let i=0;i<26;i++){
     body.q.setFromAxisAngle(angle,-1.2*i/25);
@@ -56,48 +60,46 @@ test('The wake retains old turn headings, fades at rest and does not advance on 
     body.pos.addScaledVector(body.v,.05);
     advance(.05);
   }
-  assert.ok(at(wake,stern.x,stern.z+4)[1]>45);
+  assert.ok(at(wake,stern.x,stern.z+4)[1]>.17);
   assert.ok(wake.history.some(h=>h.dx===0)&&wake.history.some(h=>h.dx>.8));
-  assert.match(material.fragmentShader,/wakeCell/);
-  const rev=wake.mask.version;
+  assert.match(material.fragmentShader,/wakeFroth=/);
+  const {count}=wake.foam.wash,{clock}=wake;
+  advance(0);
+  assert.equal(wake.foam.wash.count,count,'a pause keeps the picture');assert.equal(wake.clock,clock);
   wake.visible=false;advance(0);assert.equal(wake.rect.z,0);
-  wake.visible=true;advance(0);assert.ok(wake.rect.z>0);
-  assert.equal(wake.mask.version,rev);
-  body.v.set(0,0,0);advance(10);assert.equal(wake.rect.z,0);
+  wake.visible=true;
+  body.v.set(0,0,0);advance(10);assert.equal(wake.foam.wash.count,0);
   wake.dispose();assert.equal(material.uniforms.trailMask,undefined);
-  assert.doesNotMatch(material.fragmentShader,/wakeCell/);
+  assert.doesNotMatch(material.fragmentShader,/wakeFroth/);
 });
 
-test('Clipped scanlines match the full circular and rotated foam kernels byte for byte',t=>{
-  const N=64,wake=new Wake(N),atlas=new Uint8Array(wake.mask.image.data.length);
-  t.after(()=>wake.dispose());
-  wake.span=16;
-  const dx=wake.cellX=.137,dz=wake.cellZ=.34,s=N/wake.span;
-  const field=atlas.subarray(0,N*N*4),fallout=atlas.subarray(N*N*4);
-  for(let n=0;n<48;n++){
-    const angle=n*Math.PI/12,fx=Math.cos(angle),fz=Math.sin(angle),stretch=1+n%9;
-    const x=5*Math.sin(2.3*n),z=8*Math.cos(1.3*n),radius=.07+(n%8)*.16;
-    const foam=(n*43)%252,air=(n*17)%90,channels=[foam,air,n*.8,n*.4];
-    wake._stamp(x,z,radius,...channels);
-    wake.deposit(x,z,radius,foam,air,{fx,fz,stretch});
-    const px=x*s+N*.5-.5,pz=z*s+N*.5-.5,r=Math.max(1.85,radius*s),scale=1/(r*r);
-    const cx=x/dx+N*.5-.5,cz=z/dz+N*.5-.5;
-    const cross=Math.max(radius,1.35*(Math.abs(fz)*dx+Math.abs(fx)*dz));
-    const along=Math.max(cross,radius*stretch,1.35*(Math.abs(fx)*dx+Math.abs(fz)*dz));
-    for(let j=1;j<N-1;j++)for(let i=1;i<N-1;i++){
-      const k=4*(j*N+i),d=1-(j-pz)*(j-pz)*scale-(i-px)*(i-px)*scale;
-      if(d>0){
-        const w=d*d*(3-2*d);
-        for(let l=0;l<4;l++)if(field[k+l]<w*channels[l])field[k+l]=w*channels[l];
-      }
-      const u=(i-cx)*dx,v=(j-cz)*dz;
-      const a=(u*fx+v*fz)/along,c=(u*fz-v*fx)/cross,h=1-a*a-c*c;
-      if(h<=0)continue;
-      const w=h*h*(3-2*h);
-      fallout[k]+=w*foam*(1-fallout[k]/255);
-      fallout[k+1]+=w*air*(1-fallout[k+1]/255);
+test('A sea that shades its own foam only gets the masks, an older one also the colour',t=>{
+  const install=fragmentShader=>{
+    const material={uniforms:{},fragmentShader},wake=new Wake();
+    t.after(()=>wake.dispose());
+    wake.update(0,{},{water:{material}},hull);
+    return material.fragmentShader;
+  };
+  const marks='/* KEEL_WAKE_NORMAL */\n/* KEEL_WAKE_COLOUR */';
+  const old=install(marks),shared=install('float wakeFroth=0.;'+marks);
+  assert.equal(old.match(/float wakeFroth/g).length,1);
+  assert.equal(shared.match(/float wakeFroth/g).length,1);
+  assert.match(old,/lightWake/);assert.doesNotMatch(shared,/lightWake/);
+  assert.match(shared,/wakeAge/);assert.match(shared,/wakeSlick/);
+});
+
+test('The foam left behind has the same density at any speed and any step',t=>{
+  const lay=(speed,dt)=>{
+    const {wake,body,advance}=setup(t);
+    body.v.set(0,0,-speed);
+    let froth=0,way=0;
+    for(let i=0;i<Math.round(4/dt);i++){
+      body.pos.addScaledVector(body.v,dt);way+=speed*dt;advance(dt);
+      const {data,count}=wake.foam.trail;
+      for(let k=0;k<count;k++)froth+=data.array[7*k+3]*data.array[7*k+2]**2;
     }
-    const mismatch=atlas.findIndex((value,i)=>value!==wake.mask.image.data[i]);
-    assert.equal(mismatch,-1,'First differing byte on stamp '+n);
-  }
+    return froth/way;
+  };
+  const slow=lay(12,1/60),fast=lay(40,1/60),coarse=lay(40,1/15);
+  assert.ok(slow>0&&Math.abs(fast/slow-1)<.08&&Math.abs(coarse/fast-1)<.05,`${slow} ${fast} ${coarse}`);
 });

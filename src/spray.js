@@ -53,7 +53,7 @@ export class BowSpray{
   // detailed hull. The parcel budget is shared among both sides.
   _sources(body,boat,fx,fz,root,front,dt){
     const end=Math.min(body.stats.contactLimit??0,front+.245*boat.length),line=body.waterline;
-    let count=0,running=0,wet=0,impulse=0,newArea=0;
+    let count=0,running=0,striking=0,wet=0,impulse=0,newArea=0;
     for(let k=0;k<body.bowCount;k++){
       const c=body.bowContacts[k],i=c.offset;
       if(Math.min(c.az,c.bz)>=end)continue;
@@ -74,7 +74,7 @@ export class BowSpray{
       const advance=smoothstep(forward/root,.8,8.5);
       const squeeze=smoothstep(c.impact/root,.06,1.75);
       const slam=smoothstep(plunge/root,.30,2.4);
-      const force=.92*advance*squeeze+slam*(.31+.93*squeeze);
+      const stream=.92*advance*squeeze,strike=slam*(.31+.93*squeeze),force=stream+strike;
       const J=Math.max(0,c.slamImpulse??(c.slamN??0)*dt)*(z-a);
       const added=Math.max(0,c.entryArea??0)*(z-a);
       if(force<.003&&!J&&!added)continue;
@@ -82,11 +82,11 @@ export class BowSpray{
       e.c=c;e.a=a;e.z=z;e.dx=dx;e.dy=dy;e.dz=dz;e.u=u;e.length=edge;
       e.forward=forward;e.entry=plunge;
       e.horizontalImpact=Math.max(0,c.impact-entry*verticalNormal);
-      e.run=weight*force;e.J=J;e.added=added;
+      e.run=weight*stream;e.J=J;e.added=added;
       e.wet=weight*(.08+.54*squeeze+.38*slam);
-      running+=e.run;wet+=e.wet;impulse+=J;newArea+=added;
+      running+=e.run;striking+=weight*strike;wet+=e.wet;impulse+=J;newArea+=added;
     }
-    this.edgeCount=count;this.running=running;this.wet=wet;
+    this.edgeCount=count;this.running=running;this.striking=striking;this.wet=wet;
     this.impulse=impulse;this.newArea=newArea;
   }
 
@@ -214,7 +214,7 @@ export class BowSpray{
     const level=flat>=.25,fx=f.x/flat,fz=f.z/flat;
     if(body.foils&&level)this._fin(dt,body,fx,fz);
     const wet=front!=null&&front<(stats.contactLimit??0)&&body.bowCount&&level;
-    this.edgeCount=this.running=this.impulse=0;
+    this.edgeCount=this.running=this.striking=this.impulse=0;
     if(wet)this._sources(body,boat,fx,fz,root,front,dt);
     // Compare the integrated bow impulse with a step of vessel weight.
     // Power distinguishes a quick re-entry from a similar, slower load.
@@ -226,8 +226,11 @@ export class BowSpray{
     const load=Math.max(0,(.58*mean+.19*peak+.23*power)/weight);
     this.pulse+=(load-this.pulse)*(1-Math.exp(-dt/(.085*root)));
     this.intensity=1-Math.exp(-6.3*(.43*load+.57*this.pulse));
-    if(this.running<.05&&body.aftCount&&level)this._aftPads(body,boat,fx,fz,root,scale);
-    if(this.edgeCount)this._emit(dt,body,boat,fx,fz,scale,root,wet&&this.wet?this.intensity:0);
+    // An edge that meets the water flat throws a burst even before the solver
+    // reports a load for it.
+    const severity=1-(1-this.intensity)*Math.exp(-.45*this.striking);
+    if(this.running<.05&&severity<.05&&body.aftCount&&level)this._aftPads(body,boat,fx,fz,root,scale);
+    if(this.edgeCount)this._emit(dt,body,boat,fx,fz,scale,root,wet&&this.wet?severity:0);
     else this.sheets.reset();
   }
 

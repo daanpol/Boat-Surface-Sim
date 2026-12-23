@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Scene,Vector3,PerspectiveCamera,Matrix4} from 'three';
 import {Ocean} from '../src/ocean.js';
 import {Wake} from '../src/wake.js';
+import {farSize} from '../src/spray/foam-map.js';
 import {CrestHistory} from '../src/foam.js';
 
 test('Breaking crests retain foam over time, pause without fading, then release on reset',t=>{
@@ -113,11 +114,11 @@ test('The actual ocean receives wake displacement, normals and foam and releases
   const {vertexShader,fragmentShader}=mat;
   const wake=new Wake();
   wake.update(0,{},ocean,{});
-  assert.equal(mat.uniforms.trailMask.value,wake.mask);
+  assert.equal(mat.uniforms.trailMask,wake.mask);
   assert.match(mat.vertexShader,/texelFetch\(responseMap/);
   assert.equal(mat.uniforms.responseMap.value,ocean.interaction.map);
-  assert.match(mat.fragmentShader,/wakeCell/);
-  assert.match(mat.fragmentShader,/whiteWake/);
+  assert.match(mat.fragmentShader,/wakeFroth/);
+  assert.match(mat.fragmentShader,/wakeAge/);
   assert.equal(mat.uniforms.swellMap.value,ocean.spectral.large);
   assert.equal(mat.uniforms.crestMap.value,ocean.crests.mask);
   wake.dispose();
@@ -173,7 +174,8 @@ test('Live resolution switches with Auto spectra preserve the horizon, pressure 
       assert.equal(u[id].value.image.width,spectrum);
     }
     assert.equal(u.hullMask.value.image.width,cut);
-    assert.equal(u.trailMask.value.image.width,trail);
+    assert.equal(wake.size,trail);
+    assert.equal(u.trailMask.value.image.width,trail+farSize);
     assert.equal(u.responseMap.value.image.data,response);
     sea.setResolution({waterResolution});
     assert.equal(geo,sea.water.geometry);
