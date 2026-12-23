@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {leafSize,row} from './ray-shadows.js';
+import {airUniforms} from './atmosphere.js';
 
 // Keep the edge fade outside the screen, with five percent of the
 // original image on each side for normal-map distortion to sample.
@@ -88,6 +89,7 @@ export function prepareReflections(sea,root,shadows){
 
 export const hullReflectionGLSL=/* glsl */`
 #ifdef KEEL_WATER_RAYS
+${airUniforms}
 uniform highp sampler2D hullNodes;
 uniform mat4 hullToLocal;
 uniform vec3 hullMin,hullMax;
@@ -150,14 +152,12 @@ vec4 hullHit(vec3 origin,vec3 reflected,bool submerged,float surfaceY){
   float side=submerged?-1.:1.;
   float clearance=max(0.,side*(surfaceY-mirrorLevel))+side*nearest*reflected.y;
   float open=smoothstep(-.19,-.015,clearance);
-  // Approximate the linear diffuse radiance from the same hemisphere
-  // and directional illumination as the opaque scene. Inverse transpose
-  // preserves triangle normals for scaled imported models.
+  // Approximate the linear diffuse radiance from the same sun, sky and sea
+  // as the opaque scene. Inverse transpose preserves triangle normals for
+  // scaled imported models.
   vec3 n=normalize(normal*mat3(hullToLocal));
-  vec3 sky=mix(vec3(.23,.36,.46),vec3(.59+.14*day,.72+.12*day,1.),.5+.5*n.y);
-  vec3 ambient=sky*((.19+1.23*day)*(1.-.36*overcast)+3.1*flash);
-  vec3 direct=keyRGB*((.46+2.06*day)*(1.-.86*overcast)+1.1*flash)/(.26+.82*day);
-  vec3 radiance=colour*(ambient+direct*max(dot(keyDir,n),0.))*.318309886;
+  vec3 ambient=mix(3.141593*airBody+.06*airSky,airSky,.5+.5*n.y);
+  vec3 radiance=colour*(ambient+airSun*max(dot(keyDir,n),0.))*.318309886;
   if(submerged){
     vec3 tr=exp(-extinction*nearest);
     return open*vec4(radiance*vec3(.39,.75,.81)*tr,max(tr.r,max(tr.g,tr.b)));
