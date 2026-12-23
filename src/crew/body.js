@@ -138,7 +138,8 @@ export class BodyMotion{
     const calm=1-smoothstep(s.brace,.1,.8);
     s.breath=calm*Math.sin(tau*this.phase);
     s.sway=calm*(Math.sin(this.time*.61+this.index)+.6*Math.sin(this.time*1.07+2*this.index));
-    const turn=clamp(1.15*(neck.look??0),-.62,.62);
+    // The neck model leads into the bend, positive to port. Eyes go further.
+    const turn=clamp(.8*(neck.look??0),-.5,.5);
     s.gazeYaw+=(turn-s.gazeYaw)*follow(dt,.12);
     if(this.time>this.nextGlance){
       this.glance=.46;
