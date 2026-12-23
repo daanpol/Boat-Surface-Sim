@@ -89,30 +89,50 @@ Guide for triangles at the nearest level: skin 20,000 to 26,000 (cells of 0.1 m)
 
 ## 5. Livery: `kf.livery`
 
-One texture of 4096 px. The skin is laid flat in charts: metres along the section and station z, exactly what `Girth` wrote into uv0. You paint in metres, on the flat pattern, so nothing smears.
+One texture of 4096 px. The skin is laid flat in charts: metres along the section and station z, exactly what `Girth` wrote into uv0. You paint in metres, on the flat pattern, so nothing smears. `Skin` keeps the charts of both sides, you give it starboard halves:
 
 ```python
-atlas = livery.Atlas(4096)
-atlas.chart('deck_s', (0, -5.2), (1.7, 5.7)); atlas.chart('deck_p', (0, -5.2), (1.7, 5.7))
-atlas.chart('name_s', (.30, 1.8), (.55, 4.4), density=3)      # lettering gets three times the pixels
-atlas.place()
-part.uv1 = atlas['deck_s'].uv(part.uv0)
+paint = kf.livery.Skin(4096)
+paint.add('deck', deck, cut=(.35,))                  # a long part in two charts, more pixels per metre
+paint.add('side', side, cut=(.35,))
+paint.add('letters', letters, 1.6, across=True)      # one chart across the centreline, port has negative g
+paint.add('name', name_field, 2.5)                   # lettering: a part of its own (splits=...) with 2.5 times the pixels
+paint.edge('deck', walls, plan_uv(walls.P))          # gap walls and rims take their colour from the chart beside them
+paint.place()
 
-art = livery.Art(atlas)
-art.fill('*', '#b9c0c8', rough=.2, metal=.6)
-art.stripe('deck', line, width, '#151b28', metal=0)           # 'deck' reaches deck_s and deck_p; width 0 = needle point
-art.text('name_s', 'VA 1128 D', (.4, 2.0), .08, along=(0, 1), up=(1, 0), colour='#f0f3fa')
-path, rough, metal = art.save(folder, 'cat')
+art = kf.livery.Art(paint.atlas)
+art.fill('*', '#b4bcc4', rough=.3, metal=.65)
+art.stripe('deck', line, width, '#0d1219', rough=.26, metal=0)         # 'deck' reaches all charts of the deck; width 0 = needle point
+art.polygon(['side', 'name'], corners, '#e9ecee')                      # paint a stripe on every part it crosses, also the lettering field
+art.text(['name_s', 'side_s'], 'VA 1128 D', (.16, -2.6), .074, along=(0, -1), up=(-1, 0), colour='#dfe5ea', edge='#141b24', edge_width=.004)
 ```
 
-Lettering reads the right way round when `along` follows the reading direction seen from outside: on starboard towards the bow (z falls), on port towards the stern (z rises). Metal in the third channel is where the engine lets paint sparkle: 0.6 for metallic paint, 0 for plain colours and lettering.
+* **Read the art from the photos**: `t = kf.livery.Trace(camera, mesh_on_that_side, stretch)`, then `t([(1518, 948), ...])` turns pixels into (g, z). Make lines fair again: `Marks.fair` in `fleet/cat/art.py`. Marks of one photo pixel become kinks otherwise.
+* `kf.livery.fit(clean_letter, traced_corners)` puts straight, clean letters on hand-read corners and tells the largest error.
+* Lettering reads the right way round when `along` follows the reading direction seen from outside: on starboard towards the bow (z falls), on port towards the stern (z rises). On a side chart with g counted downwards, `up` is (-1, 0).
+* `metal` is where the engine lets paint sparkle: .65 for metallic paint, 0 for plain colours, film and lettering.
+* `art.shade(...)` with `livery.noise(seed, metres)` gives wear. Keep the roughness change on a big deck below .02, more looks like clouds.
+* Use neutral colours: photos in the shade are blue from the sky. Take them from a photo in the sun.
 
 ## 6. Hardware, occlusion, export
 
-* Cleats, latches, hinges, lights, hoses, screws, rails: `from kf.soft import hardware as W`, picture `C:/Claude Scratch/BoatSim/shots/kit-soft/sheet/hardware.jpg`. Use `detail='mid'` outside, `W.latch_round.shell(...)` to join many into one mesh. Seats, glass, belts: `kf.soft`. Do not model them again.
-* Materials only through `kf.material(name)`; names in `design/materials.md`.
-* `kf.bake` (occlusion) and the last lines of `exterior.py` (proxy, lamps, `kf.pack.export`) follow today. Start with steps 1 to 5.
-* Budgets are checked by the packer: `kf.pack.export(objs, path, max_kb=1600, max_tris=55000)`.
+* Cleats, latches, hinges, lights, hoses, screws, rails: `from kf.soft import hardware as W`, picture `C:/Claude Scratch/BoatSim/shots/kit-soft/sheet/hardware.jpg`. Seats, glass, belts: `kf.soft`. Do not model them again.
+
+```python
+f = kf.fittings.Fittings(S.deck_surface, lambda x, z: deck_uz([(x, z)]))
+f.put(W.cleat_flush.shell(length=.215, detail='mid'), x, z)            # 'mid' for everything outside
+f.put(W.hinge_flush.shell((.055, .05), detail='mid'), x, z, forward=(1, 0, 0))
+ware = skin.both(f.mesh())
+```
+
+* Materials only through `kf.material(name)`; names in `design/materials.md`. No clear coat, sheen or transmission, the engine adds them.
+* Occlusion: `ao = kf.bake.occlusion(paint.painted, [*paint.edges, under, ware])`. Painted parts get it in the texture, all others in the alpha of the vertex colour. One call, two GPU jobs, about 20 s.
+* `rough, metal` and the picture come from `art.save(folder, id)`, then `kf.bake.textured(name, picture, kf.bake.orm(folder, id, ao, rough, metal))` makes the material.
+* Nodes: `hull`, `deckware`, `lamp_port`, `lamp_starboard`, `lamp_white`, `proxy` under `kf.pack.root(id, id=..., length=..., beam=...)`. Join everything of one node into one Mesh: one draw call per material.
+* `kf.pack.lods(hull, deckware)`, `kf.pack.export([root, *objs, proxy], 'assets/fleet/<id>.glb', max_kb=1600, max_tris=60000)`.
+* See it in the engine in seconds: `cd "C:/Claude Scratch/BoatSim/wt/fleet-runtime" && node tools/showroom.mjs --boat <id> --light sun --cam bow --assets "<your worktree>/assets" --out <dir> --name x`.
+
+The GPU is shared. Wrap a series of pictures in `with hz.gpu_slot():` so you queue once.
 
 ## Typical mistakes
 

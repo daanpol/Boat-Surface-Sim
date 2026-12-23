@@ -15,6 +15,7 @@
  *   --verbose           print everything (default hides "Fra:" render progress and blank lines)
  *   --quiet             print only [hz] lines, warnings, errors and the summary
  *   --blender <exe>     Blender executable (default $BLENDER or the 5.2 install)
+ *   --threads <n>       processor threads for Blender (default 4: many builders share this PC)
  *   --gpu-slots <n>     max concurrent GPU renders/bakes across all processes (default 3, env HZ_GPU_SLOTS)
  *   --dry-run           print the command line and exit
  *
@@ -31,6 +32,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { workSlot } from '../gpu-slots.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LIB = path.join(HERE, 'lib');
@@ -54,7 +56,7 @@ function usage(msg) {
 
 // ---- argument parsing -------------------------------------------------------------------------
 const argv = process.argv.slice(2);
-const opts = { timeout: 1200, log: null, verbose: false, quiet: false, blender: process.env.BLENDER || DEFAULT_BLENDER, dry: false, gpuSlots: null };
+const opts = { timeout: 1200, log: null, verbose: false, quiet: false, blender: process.env.BLENDER || DEFAULT_BLENDER, dry: false, gpuSlots: null, threads: '4' };
 let script = null;
 let scriptArgs = [];
 for (let i = 0; i < argv.length; i++) {
@@ -67,6 +69,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '--quiet') opts.quiet = true;
   else if (a === '--blender') opts.blender = argv[++i];
   else if (a === '--gpu-slots') opts.gpuSlots = argv[++i];
+  else if (a === '--threads') opts.threads = argv[++i];
   else if (a === '--dry-run') opts.dry = true;
   else if (a === '-h' || a === '--help') usage();
   else if (a.startsWith('--')) usage(`unknown option ${a}`);
@@ -99,7 +102,7 @@ const bootstrap = [
 ].join('; ');
 
 const blenderArgs = [
-  '--background', '--factory-startup',
+  '--background', '--factory-startup', '--threads', opts.threads,
   '--python-exit-code', '1',
   '--python-expr', bootstrap,
   '--python', scriptPath,
@@ -111,10 +114,11 @@ if (opts.dry) {
   process.exit(0);
 }
 
-const env = { ...process.env, HZ_ROOT: ROOT, HZ_TMP, HZ_LIB: LIB, HZ_LOG: logFile };
+const env = { ...process.env, HZ_ROOT: ROOT, HZ_TMP, HZ_LIB: LIB, HZ_LOG: logFile, OPENBLAS_NUM_THREADS: process.env.OPENBLAS_NUM_THREADS || '1' };
 if (opts.gpuSlots) env.HZ_GPU_SLOTS = String(opts.gpuSlots);
 
 // ---- run ----------------------------------------------------------------------------------------
+await workSlot(); // given back when this process ends
 const t0 = Date.now();
 const log = fs.createWriteStream(logFile);
 log.write(`# ${new Date().toISOString()}  ${opts.blender} ${blenderArgs.join(' ')}\n`);
@@ -167,6 +171,7 @@ function killTree() {
   else child.kill('SIGKILL');
 }
 const timer = setTimeout(() => { timedOut = true; handleLine(`[run.mjs] TIMEOUT after ${opts.timeout}s - killing Blender (pid ${child.pid})`, true); killTree(); }, opts.timeout * 1000);
+process.on('exit', () => { if (child.signalCode === null) killTree(); });
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
   try { process.on(sig, () => { killTree(); process.exit(130); }); } catch { /* signal not supported */ }
 }
