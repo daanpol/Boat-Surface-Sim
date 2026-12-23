@@ -11,8 +11,8 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from st import *  # noqa: E402,F401,F403
-import st  # noqa: E402
-from figures import FREE, HAIR, SHIRT, SHORTS, SKIN, MATERIAL, Body, Dresser, Shell, far, rgb  # noqa: E402
+from lake import pictures, rgb, save  # noqa: E402
+from figures import FREE, HAIR, SHIRT, SHORTS, SKIN, MATERIAL, Body, Dresser, Shell, far  # noqa: E402
 
 mat(MATERIAL, '#ffffff', .78, 0)
 
@@ -104,7 +104,7 @@ def tank(d, **kw):
     for s in 'rl':
         d.tube('arm', s, (.4, *d.r['arm'][1:]) if d.level == 0 else d.r['arm'][1:], SKIN, shoulder=0.)
     # Skin above the neckline: its lower edge hides under the cloth.
-    d.shirt(ease=-.004, hang=9, fold=0, flare=0, slot=SKIN, hem=.69, top=1.0)
+    d.shirt(ease=-.012, hang=9, fold=0, flare=0, slot=SKIN, hem=.80, top=1.0)
     if d.level == 0:                                                    # straps
         for s in (-1, 1):
             q = [d.section(t, 24, .007) for t in (.82, .91, .93, .91, .82)]
@@ -369,7 +369,7 @@ def look(names, seed=5, levels=(0,), out='people', view=None, spacing=.95, size=
             p.add(dressed(g, colours))
             print(f'[people] {n} level {L}: {g.tris()} triangles')
             items.append((p, move((i - (len(names) - 1) / 2) * spacing, 0, j * 1.6) @ rot('y', yaw)))
-    st.shot(f'C:/Claude Scratch/BoatSim/shots/structures-seattle/{out}.png', items, view or CLOSE, size, on='ground', sun=(38, 46), samples=samples)
+    pictures(out, items, view or CLOSE, size, samples, sun=(38, 46))
 
 
 CLOSE = {'pos': (.9, 1.62, -5.2), 'look': (0, .93, 0), 'fov': 24}
@@ -379,10 +379,10 @@ if __name__ == '__main__':
     args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
     names = list(FIGURES)
     if args and args[0] == 'look':
-        for k in args[1:] or '012':
+        for k in ''.join(args[1:]) or '012':
             look(names[int(k) * 5:int(k) * 5 + 5], out='people-' + k, seed=5 + int(k))
     elif args and args[0] == 'levels':
-        look(names, 7, (0, 1, 2), 'people-levels', {'pos': (0, 5.0, -17), 'look': (0, .9, 1.2), 'fov': 24}, 1.0, (1800, 760))
+        look(names, 7, (0, 1, 2), 'people-levels', {'pos': (0, 3.4, -17), 'look': (0, .9, 1.4), 'fov': 17}, 1.0, (1800, 560))
         look(names, 7, (0,), 'people-back', {'pos': (2, 1.8, -15), 'look': (0, .9, 0), 'fov': 20}, 1.0, (1800, 500), yaw=180)
     else:
-        print(export('people', [people_part(n) for n in names], max_kb=90))
+        print(save('people', [people_part(n) for n in names], max_kb=90, shades=14))

@@ -17,16 +17,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'crew'))
 import mh  # noqa: E402
-from kf.helm.geo import Chunk, Geo, unit  # noqa: E402
+from lake import Chunk, Geo, rgb, unit  # noqa: E402
 
 MATERIAL = 'skin_people_slots'
 FREE, SHIRT, SHORTS, SKIN, HAIR = range(5)
-
-
-def rgb(hex_colour):
-    """sRGB hex to linear factors."""
-    v = np.array([int(hex_colour.lstrip('#')[i:i + 2], 16) / 255 for i in (0, 2, 4)])
-    return np.where(v <= .04045, v / 12.92, ((v + .055) / 1.055) ** 2.4)
 
 
 # ---- the body in rest pose -----------------------------------------------------------------------
@@ -335,7 +329,7 @@ class Posed:
 # ---- clothes and skin -----------------------------------------------------------------------------
 
 RINGS = {  # per level: trunk heights (0 hip joint, 1 neck), points around; arm and leg stations (0, 1, 2 = joints), points around
-    0: dict(trunk=(-.14, .08, .30, .52, .70, .83, .91, 1.0), nt=10, sleeve=(.30, .64), arm=(.46, .98, 1.33, 1.98), na=5,
+    0: dict(trunk=(-.14, .10, .36, .62, .82, .91, 1.0), nt=10, sleeve=(.30, .64), arm=(.46, .98, 1.33, 1.98), na=5,
             short=(.10, .5, .93), leg=(.80, 1.06, 1.36, 1.94), nl=6, head=8),
     1: dict(trunk=(-.14, .30, .70, .91), nt=6, sleeve=(.62,), arm=(.55, 1.05, 1.98), na=3, short=(.10, .93), leg=(.85, 1.94), nl=4, head=5),
     2: dict(trunk=(-.16, .75, .97), nt=4, sleeve=(), arm=(), na=3, short=(), leg=(), nl=3, head=4),
@@ -400,7 +394,7 @@ class Dresser:
             if t < -.14:
                 y = self.y0 + t * (self.y1 - self.y0)
             if t < .1:                                                  # the hem goes round the thighs and their shorts
-                r = np.maximum(r, self.b.radii('low', (0, y, 0), (1, 0, 0), (0, 0, -1), np.degrees(ang)) + over)
+                r = np.maximum(r, self.b.radii('low', (0, y, 0), (1, 0, 0), (0, 0, -1), np.degrees(ang)) * 1.05 + over)
             if prev is not None and t < .8:
                 r = np.maximum(r, prev - hang * (yp - y))
                 r = r + _fold(self.seed, n, fold * (1 - max(t, 0)), t * 5)
@@ -419,14 +413,14 @@ class Dresser:
         self.out.add(s.geo())
         return rows
 
-    def pelvis(self, slot=SHORTS, colour=(1, 1, 1), ease=.004, up=.02):
+    def pelvis(self, slot=SHORTS, colour=(1, 1, 1), ease=.004):
         n, s = max(6, self.r['nt'] - 2), Shell()
         ids = []
-        ts = (-.19, -.12, up) if self.level == 0 else (-.18, up)
+        ts = (-.19, -.10)
         for t in ts:
             y, ang, r = self.section(max(t, -.13), n, ease)
             y = self.y0 + t * (self.y1 - self.y0)
-            r = r * {-.19: .60, -.12: .96, -.18: .75}.get(t, 1)
+            r = r * {-.19: .62}.get(t, 1)
             P = self.trunk_ring(y, ang, r)
             ids.append(s.points(self.posed.trunk(P), colour, 0.))
         for a, b in zip(ids, ids[1:]):
@@ -498,13 +492,11 @@ class Dresser:
         w = self.wave('arm', np.zeros((1, 3)), side)
         w = float(np.ravel(w)[0])
         if self.level == 1:
-            p = W + d * .15 * k + q * .02 * k * math.sin(math.radians(curl))
-            r = s.points([W + across * .034 * k, W + q * .02 * k, W - across * .034 * k, W - q * .016 * k], colour, w)
-            m = s.points([W + d * .09 * k + across * .04 * k, W + d * .09 * k - across * .04 * k], colour, w)
-            t = s.points([p], colour, w)[0]
-            for a, b, c in ((r[0], r[1], m[0]), (r[1], m[1], m[0]), (r[1], r[2], m[1]), (r[2], r[3], m[1]), (r[3], m[0], m[1]), (r[3], r[0], m[0]),
-                            (m[0], m[1], t), (m[1], m[0], t)):
-                s.tri(a, b, c, slot)
+            u = d * math.cos(math.radians(curl)) + q * math.sin(math.radians(curl))
+            r = s.points([W + across * .034 * k, W + q * .024 * k - across * .02 * k, W - q * .022 * k - across * .02 * k], colour, w)
+            m = s.points([W + d * .09 * k + across * .042 * k, W + d * .09 * k - across * .034 * k + q * .016 * k, W + d * .09 * k - across * .034 * k - q * .014 * k], colour, w)
+            s.strip(r, m, slot)
+            s.close(m, slot, W + d * .09 * k + u * (.05 if curl >= 60 else .095) * k, colour, w)
             self.out.add(s.geo())
             return
         rings, o, a, last = [], W - d * .014 * k, 0., 0.
@@ -549,7 +541,7 @@ class Dresser:
         #      along, half width, height of the upper, shift outwards, narrowing of the top
         cut = ((-.068, .034, .070, 0, .7), (.020, .038, .090, .001, .62), (.115, .048, .050, .006, .7), (.200, .026, .028, -.002, .6))
         if kind == 'flip':
-            cut = ((-.064, .030, .060, 0, .8), (.020, .034, .084, .001, .6), (.115, .044, .042, .006, .75), (.195, .024, .024, -.002, .7))
+            cut = ((-.064, .030, .082, 0, .8), (.020, .034, .096, .001, .6), (.115, .044, .042, .006, .75), (.195, .024, .024, -.002, .7))
         ids = []
         for u, half, h, off, top in cut:
             o = base + z * u * k + x * off * out * k
@@ -747,7 +739,8 @@ class Dresser:
         s.close(ids[-1], slot, self.posed.face(np.array([[0, crown + .035, zc]]))[0], c, w)
         self.out.add(s.geo())
         u = Shell()                                                     # underside of the brim
-        p, q = u.points(self.posed.face(base - (0, .003, 0)), c * .35, w), u.points(self.posed.face(out - (0, .003, 0)), c * .45, w)
+        # Same order as above: another diagonal in a bent quad would cut through the top.
+        p, q = u.points(self.posed.face(out - (0, .003, 0)), c * .45, w), u.points(self.posed.face(base - (0, .003, 0)), c * .35, w)
         u.strip(p, q, slot)
         g = u.geo()
         ch = g.chunks[0]
@@ -812,9 +805,11 @@ def far(body, pose, legs=SHORTS, shins=SKIN, sleeves=SHIRT, hands=SKIN, top=HAIR
     w = pose.get('wave')
     body_wave = 1. if w == 'body' else 0.
     ids = []
-    for t, k in ((hem, 1.0), (.72, 1.03), (.98, .8)):                    # trunk
-        y, ang, r = d.section(max(t, -.13), 4, .02)
-        ids.append(put(p.trunk(d.trunk_ring(d.y0 + t * (d.y1 - d.y0), ang, r * k)), chest, body_wave * np.clip(t, 0, 1)))
+    for t, k in ((hem, 1.04), (.80, 1.06), (.985, .85)):                    # trunk
+        _, _, r = d.section(max(t, -.13), 4, .02)
+        front, side, back = r[0] * .80 * k, r[1] * .93 * k, r[2] * .80 * k
+        y = d.y0 + t * (d.y1 - d.y0)
+        ids.append(put(p.trunk([(side, y, -front), (side, y, back), (-side, y, back), (-side, y, -front)]), chest, body_wave * np.clip(t, 0, 1)))
     s.strip(ids[0], ids[1], chest)
     s.strip(ids[1], ids[2], chest)
     tri = np.radians((0, 120, 240))
@@ -848,13 +843,14 @@ def far(body, pose, legs=SHORTS, shins=SKIN, sleeves=SHIRT, hands=SKIN, top=HAIR
         for i in range(3):
             s.tri(b[i], b[(i + 1) % 3], t, hands)
     crown, eye, chin, zc = d._head_frame()
-    ang = np.array((0, 90, 180, 270.))
-    ring = d.skull_ring(eye + .01, ang, .006)
-    a, b = put(p.face(ring), SKIN, body_wave), put(p.face(ring), top, body_wave)
-    lo, hi = put(p.face([[0, chin - .02, zc + .02]]), SKIN, body_wave)[0], put(p.face([[0, crown + .03, zc]]), top, body_wave)[0]
+    m = d.skull_ring(eye + .01, np.array((0, 90, 180.)), .004)
+    box = lambda y, kx, kz: np.array([(m[1, 0] * kx, y, zc + (m[0, 2] - zc) * kz), (m[1, 0] * kx, y, zc + (m[2, 2] - zc) * kz),
+                                      (-m[1, 0] * kx, y, zc + (m[2, 2] - zc) * kz), (-m[1, 0] * kx, y, zc + (m[0, 2] - zc) * kz)])
+    jaw, brow = put(p.face(box(chin - .01, .62, .70)), SKIN, body_wave), put(p.face(box(eye + .02, .90, .86)), SKIN, body_wave)
+    rim = put(p.face(box(eye + .02, 1.02, .98)), top, body_wave)
+    tip = put(p.face([[0, crown + .03, zc]]), top, body_wave)[0]
+    s.strip(jaw, brow, SKIN)
     for i in range(4):
-        j = (i + 1) % 4
-        s.tri(a[i], a[j], lo, SKIN)
-        s.tri(b[i], b[j], hi, top)
+        s.tri(rim[i], rim[(i + 1) % 4], tip, top)
     d.out.add(s.split())
     return d.out
