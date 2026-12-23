@@ -15,7 +15,9 @@ import sys
 import time
 import zlib
 
-import numpy as np
+# The arrays are small. More threads only wait for each other.
+os.environ.setdefault('OPENBLAS_NUM_THREADS', '1')
+import numpy as np  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)

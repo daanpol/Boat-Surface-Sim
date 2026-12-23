@@ -217,7 +217,7 @@ def limbs(plant, sk, bark, flutes=(0, 0.0), flare=0.35, flare_height=0.8, sway=1
         w = np.clip(far / max(1e-6, sk.span), 0, 1) * sway
         level = 0 if depth == 0 else 1 if r.max() > 0.022 else 2
         plant.tube(pts, r, bark, level, phase_of(limb), (w[0] if depth else trunk_flex * 0, w[1]), flutes if depth == 0 else (0, 0.0),
-                   last=2 if r.max() > 0.05 else 1 if r.max() > 0.028 else 0)
+                   last=2 if r.max() > 0.10 else 1 if r.max() > 0.05 else 0)
 
 
 def phase_of(limb):
@@ -372,7 +372,7 @@ def knees(plant, rng, spec, crown, sk):
         q = p * np.array([1, 0, 1]) + UP * h + rng.normal(0, 0.05, 3)
         pts = bezier(p, (p + q) / 2, q, 7)
         plant.tube(pts, w * np.array([1.8, 1.55, 1.3, 1.05, 0.85, 0.62, 0.10]), spec['bark'], 0 if k % 3 == 0 else 1, 0.0, flutes=(3, 0.10),
-                   last=2 if h > 0.55 else 1)
+                   last=2 if h > 0.6 else 1 if h > 0.3 else 0)
 
 
 def spanish_moss(plant, rng, spec, crown, sk):

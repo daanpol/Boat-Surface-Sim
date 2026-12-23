@@ -83,7 +83,7 @@ export class Sink{
 }
 
 // Every n-th ring and the number of sides by thickness, for the three levels.
-const RULES=[{stride:1,sides:[14,9,5,3]},{stride:2,sides:[8,6,4,3]},{stride:3,sides:[6,4,3,3]}];
+const RULES=[{stride:1,sides:[12,7,4,3]},{stride:2,sides:[8,5,3,3]},{stride:3,sides:[5,3,3,3]}];
 
 // ---------------------------------------------------------------- wood
 
@@ -92,7 +92,7 @@ function tube(sink,plant,t,level,barks){
   for(let i=t.from;i<end;i+=rule.stride)keep.push(i);
   keep.push(end);
   const thick=max(radius[keep[0]],radius[keep[1]]),fluted=t.lobes>0&&t.flute>.15;
-  const sides=fluted?t.lobes*[4,2,1][level]:rule.sides[thick>.16?0:thick>.07?1:thick>.03?2:3];
+  const sides=fluted?t.lobes*[3,2,1][level]:rule.sides[thick>.16?0:thick>.07?1:thick>.03?2:3];
   const inside=t.level===3?-1:1;                         // a hollow end is seen from within
   const {size}=barks[t.bark],around=max(1,round(2*PI*thick*.85/size[0]))/32,ph=1.7*t.phase*6;
   sink.room(keep.length*(sides+1),keep.length*sides*6);
