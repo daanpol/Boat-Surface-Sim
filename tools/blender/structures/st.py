@@ -6,7 +6,7 @@
     p.add(block(3.8, 5, 1.5, 'boardcon', .04))         any Geo: block bar rod lathe sheet sweep tube patch loft ...
     p.wire([(0, 2, 0), (0, 6, 0)], .012, '#222222')    a thin line the engine keeps from flickering
     p.lod(1, simpler)                                  hand made level (else the packer simplifies)
-    export('keys', [p], max_kb=600)                    -> assets/structures/keys.glb
+    export('keys', [p], max_kb=600)                    -> assets/structures/keys.bin
     shot('pier', p, view={'pos': .., 'look': .., 'fov': 40})
 
 Axes of every script: x right, y up, front at -z, metres.
@@ -358,8 +358,8 @@ def objects(p):
     return out
 
 
-def export(package, parts, max_kb=None, rays=48, bake=True, error=1.0):
-    """Occlusion, raw GLB, packing. Returns the packer's result. error: largest position error in millimetres."""
+def export(package, parts, max_kb=None, rays=48, bake=True):
+    """Occlusion, raw GLB, packing into assets/structures/<package>.bin. Returns the packer's result."""
     hz.scene.reset()
     obs = []
     for p in parts:
@@ -368,14 +368,14 @@ def export(package, parts, max_kb=None, rays=48, bake=True, error=1.0):
                 bake_part(p, rays)
         obs += objects(p)
     _plain_materials()
-    out = REPO / 'assets/structures' / f'{package}.glb'
+    out = REPO / 'assets/structures' / f'{package}.bin'
     raw = hz.paths.tmp('structures', f'{package}-raw.glb')
     hz.export.export_glb(raw, obs, tangents=False, copyright='KEEL', vertex_colors='ACTIVE')
-    args = ['node', str(REPO / 'tools/pack-glb.mjs'), str(raw), str(out), '--error', str(error)]
+    args = ['node', str(REPO / 'tools/pack-structures.mjs'), str(raw), str(out)]
     run = subprocess.run(args + (['--max-kb', str(max_kb)] if max_kb else []), capture_output=True, text=True, encoding='utf8', cwd=REPO)
     print(run.stdout, flush=True)
     if run.returncode:
-        hz.fail(f'pack-glb.mjs: {run.stderr.strip() or run.returncode}')
+        hz.fail(f'pack-structures.mjs: {run.stderr.strip() or run.returncode}')
     return json.loads(next(l for l in run.stdout.splitlines() if l.startswith('PACK_RESULT '))[12:])
 
 
