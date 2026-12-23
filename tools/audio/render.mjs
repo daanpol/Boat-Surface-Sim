@@ -9,8 +9,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {Ride,camera,dt} from './ride.mjs';
-import {powertrain} from '../../src/powertrain.js';
+import {Ride,camera,dt,scripts,follow} from './ride.mjs';
 import {Scene} from '../../src/audio/scene.js';
 import {Blows,slamEvent} from '../../src/audio/blows.js';
 import {Places} from '../../src/audio/places.js';
@@ -50,15 +49,6 @@ export async function writeWav(file,channels,rate=RATE){
   await fs.writeFile(file,b);
 }
 
-// Lever and wheel over time: [from second, throttle, steer].
-export const scripts={
-  full:[[0,0,0],[4,1,0],[24,1,.55],[29,1,0],[34,0,0]],
-  idle:[[0,0,0]],
-  cruise:[[0,0,0],[2,.55,0]],
-  jumps:[[0,1,0]],
-  turns:[[0,1,0],[8,1,.7],[13,1,-.7],[18,1,0]]
-};
-
 // A stand-in for the engine voices: firing pulses with the right level.
 class Standin{
   constructor(e){
@@ -87,8 +77,7 @@ class Standin{
 export async function renderRide({boat='cat',course='keys',view=[3],script='full',seconds=40,env={},engine='stand-in',solo,start={},onFrame}){
   const clips=await loadClips();
   const ride=new Ride({boat,course,env,...start});
-  const train=powertrain(ride.drives);
-  if(start.throttle)train.settle(ride.input,ride.body);
+  const {train}=ride;
   const voices=engine==='off'?[]:train.engines.slice(0,4).map(e=>new Standin(e));
   const blows=new Blows(),plan=scripts[script];
   const ears=view.map(mode=>{
@@ -102,10 +91,7 @@ export async function renderRide({boat='cat',course='keys',view=[3],script='full
   for(let k=0;k<total;k++){
     const now=k*BLOCK/RATE;
     if(now>=next){
-      const step=[...plan].reverse().find(p=>ride.time>=p[0])??plan[0];
-      ride.control({throttle:step[1],steer:step[2]});
-      ride.step();
-      train.step(dt,ride.input,ride.body);
+      follow(ride,plan);
       blows.step(ride.body,dt);
       const hits=blows.take();
       log.push(...hits);

@@ -1,13 +1,16 @@
 import {assetBytes,assetJSON,hasAsset,releaseAsset} from '../assets.js';
 
-// Short recordings of the build, decoded once per audio context.
+// Short recordings of the build, decoded once per audio context. keep:false
+// is for callers that copy the samples and need the buffer only once.
 const decoded=new WeakMap();
 
-export function clip(ctx,name){
+export function clip(ctx,name,{keep=true}={}){
   let known=decoded.get(ctx);
   if(!known)decoded.set(ctx,known=new Map());
-  if(!known.has(name))known.set(name,decode(ctx,'audio/'+name));
-  return known.get(name);
+  if(known.has(name))return known.get(name);
+  const work=decode(ctx,'audio/'+name);
+  if(keep)known.set(name,work);
+  return work;
 }
 async function decode(ctx,path){
   const bytes=await assetBytes(path);

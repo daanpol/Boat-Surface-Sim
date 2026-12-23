@@ -10,10 +10,11 @@ import {Pilot} from '../../src/pilot.js';
 import {makeDesign} from '../../src/fleet.js';
 import {makeVessel} from '../../src/vessel.js';
 import {adventures} from '../../src/courses.js';
-import {registerHooks} from 'node:module';
+import {powertrain} from '../../src/powertrain.js';
 
 // The trial defaults live next to file imports that only the bundler knows.
-registerHooks({load(url,context,next){
+// In a page the bundler has already dealt with them.
+if(typeof process!=='undefined')(await import('node:module')).registerHooks({load(url,context,next){
   return /\.(png|jpg|glsl|gz|dat|wasm)$/.test(url)?{format:'module',source:'export default new Uint8Array()',shortCircuit:true}:next(url,context);
 }});
 const {defaults}=await import('../../src/storage.js');
@@ -66,6 +67,8 @@ export class Ride{
     this.drives.update(0,this.body,this.sea,this.input);
     this.body.prime(this.sea);
     this.neck.reset(this.body);
+    this.train=powertrain(this.drives);
+    if(throttle)this.train.settle(this.input,this.body);
     this.time=0;this.cameras=[];
     this.place();
   }
@@ -86,6 +89,7 @@ export class Ride{
     this.neck.begin(this.body);
     this.body.step(dt,this.sea,this.loads);
     this.neck.step(dt,this.body,this.env);
+    this.train.step(dt,this.input,this.body);
     this.sea.weather?.update(this.time);
     this.place();
   }
@@ -95,4 +99,18 @@ export class Ride{
     return cam;
   }
   dispose(){this.drives.dispose();this.sea.dispose?.()}
+}
+
+// Lever and wheel over time: [from second, throttle, steer].
+export const scripts={
+  full:[[0,0,0],[4,1,0],[24,1,.55],[29,1,0],[34,0,0]],
+  idle:[[0,0,0]],
+  cruise:[[0,0,0],[2,.55,0]],
+  jumps:[[0,1,0]],
+  turns:[[0,1,0],[8,1,.7],[13,1,-.7],[18,1,0]]
+};
+export function follow(ride,plan){
+  const now=[...plan].reverse().find(p=>ride.time>=p[0])??plan[0];
+  ride.control({throttle:now[1],steer:now[2]});
+  ride.step();
 }
