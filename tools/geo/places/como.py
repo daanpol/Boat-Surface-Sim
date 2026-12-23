@@ -131,10 +131,15 @@ def bed():
     return {'x': x + span / 2, 'z': z + span / 2, 'span': span, 'heights': h, 'kind': kind, 'shelter': .45 + .55 * lee}
 
 
-NAMES = [(2250, -2960, 'Varenna', 'town'), (2600, -2690, 'Villa Monastero', 'villa'), (2495, -3024, 'Castello di Vezio', 'villa'), (860, -930, 'Punta Spartivento', 'cape'),
-         (560, -480, 'Bellagio', 'town'), (-88, 497, 'Villa Melzi', 'villa'), (-694, 934, 'San Giovanni', 'town'), (-1822, -314, 'Villa Carlotta', 'villa'), (-2008, -151, 'Grand Hotel Tremezzo', 'villa'),
-         (-2669, 160, 'Tremezzo', 'town'), (-1300, -4000, 'Menaggio', 'town'), (-1300, -900, 'Cadenabbia', 'town'), (-4350, 1150, 'Lenno', 'town'),
-         (-4008, 2062, 'Villa del Balbianello', 'villa'), (-6034, 2101, 'Isola Comacina', 'island')]
+# x, z, name, kind and one line of fact for the caption (at most 30 characters).
+NAMES = [(2250, -2960, 'Varenna', 'town', 'First mentioned in 769'), (2600, -2690, 'Villa Monastero', 'villa', 'Convent, 12th century'),
+         (2495, -3024, 'Castello di Vezio', 'villa', 'Medieval watchtower'), (860, -930, 'Punta Spartivento', 'cape', 'Where the lake divides'),
+         (560, -480, 'Bellagio', 'town', 'Between two arms of the lake'), (-88, 497, 'Villa Melzi', 'villa', 'Villa, 1810'),
+         (-694, 934, 'San Giovanni', 'town', 'Hamlet of Bellagio'), (-1822, -314, 'Villa Carlotta', 'villa', 'Villa, about 1690'),
+         (-2008, -151, 'Grand Hotel Tremezzo', 'villa', 'Hotel, 1910'), (-2669, 160, 'Tremezzo', 'town', 'Church of San Lorenzo'),
+         (-1300, -4000, 'Menaggio', 'town', 'Port on the west shore'), (-1300, -900, 'Cadenabbia', 'town', 'Car ferry to Bellagio'),
+         (-4350, 1150, 'Lenno', 'town', 'Bay of Venus'), (-4008, 2062, 'Villa del Balbianello', 'villa', 'Villa, 1787'),
+         (-6034, 2101, 'Isola Comacina', 'island', 'The only island of the lake')]
 CAMERAS = [('Varenna', 2142, -3052, 3.4, 40, 'shore'), ('Bellagio pier', 452, -436, 3.2, 42, 'pier'), ('San Giacomo', 566, -500, 41, 34, 'shore'), ('Villa del Balbianello', -3988, 2070, 17, 40, 'shore'),
            ('Punta Spartivento', 838, -968, 3.0, 45, 'shore'), ('Villa Carlotta', -1762, -262, 3.4, 42, 'shore')]
 

@@ -15,13 +15,13 @@ K = {name: i + 1 for i, name in enumerate(CLASSES)}
 # Linear albedo of the bare surface, no trees, no houses.
 ALBEDO = {'wood': (.060, .050, .030), 'scrub': (.074, .084, .040), 'pasture': (.100, .104, .048), 'meadow': (.062, .092, .030),
           'garden': (.057, .086, .028), 'orchard': (.085, .090, .045), 'olive': (.095, .095, .052), 'works': (.22, .20, .17),
-          'rock': (.340, .322, .288), 'beach': (.260, .248, .222), 'yard': (.190, .176, .150), 'track': (.215, .195, .160),
+          'rock': (.265, .255, .235), 'beach': (.260, .248, .222), 'yard': (.190, .176, .150), 'track': (.215, .195, .160),
           'paving': (.225, .212, .195), 'road': (.088, .088, .090), 'rail': (.140, .130, .118), 'building': (.180, .170, .152),
           'pool': (.050, .270, .330)}
 WALL = (.235, .215, .185)
 LAKE_BED = (.115, .118, .072)
 # Crowns seen from above as the plants kit draws them, so that the relief forest meets the single trees in one colour.
-CROWNS = {'chestnut': (.105, .162, .029), 'oak': (.085, .126, .026), 'beech': (.096, .159, .029), 'fir': (.055, .090, .032)}
+CROWNS = {'chestnut': (.080, .130, .031), 'oak': (.064, .101, .028), 'beech': (.074, .125, .031), 'fir': (.040, .068, .032)}
 PAVED = {'paving', 'road', 'rail', 'building', 'yard', 'works', 'pool'}
 LOOSE = {'beach', 'track'}
 LIFT = 11.0              # height of the closed forest above the soil
@@ -123,10 +123,12 @@ class Paint:
         kind = np.where((kind == K['garden']) & (ndvi > .78) & (s2[..., 1] < .055), K['wood'], kind).astype(np.uint8)
         slope, high = self.slope(big, cell)
         natural = np.isin(kind, [K[n] for n in ('wood', 'scrub', 'pasture', 'meadow', 'rock')])
-        # Limestone comes out where the slope is too steep for soil, in bands with bushes on every ledge.
-        ledge = .55 * noise(x + .3 * high, z + 1.1 * high, 34, 3) + .45 * noise(x, z + 2 * high, 11, 4)
-        steep = R.smoothstep(slope + .75 * (ledge - .5), 1.12, 1.42)
-        bare = np.where(natural, np.maximum(steep, (kind == K['rock']) * R.smoothstep(ledge + .5 * (slope - .9), .30, .52)), 0).astype(np.float32)
+        # Limestone comes out where the slope is too steep for soil: broken bands and patches with bushes on every ledge.
+        broad = noise(x + .4 * high, z + .7 * high, 120, 3)
+        ledge = .5 * noise(x + .3 * high, z + 1.1 * high, 38, 5) + .3 * noise(x, z + 2 * high, 13, 4) + .2 * noise(x, z + 1.7 * high, 5, 6)
+        steep = R.smoothstep(slope + .9 * (ledge - .5) + .7 * (broad - .5), 1.45, 1.75)
+        mapped = (kind == K['rock']) * R.smoothstep(ledge + .45 * (broad - .5) + .35 * (slope - 1.1), .46, .62)
+        bare = np.where(natural, np.maximum(steep, mapped), 0).astype(np.float32)
         weights = np.zeros(grid.shape + (len(CLASSES) + 1,), np.float32)
         for i in np.unique(kind):
             weights[..., i] = cv2.GaussianBlur((kind == i).astype(np.float32), (0, 0), .7)
@@ -158,6 +160,9 @@ class Paint:
         stain = noise(x, z, 17, 13)
         rock = np.array(ALBEDO['rock']) * (.62 + .62 * band)[..., None] * np.where((stain > .66)[..., None], np.array([1.02, .90, .74]), 1.0)
         rgb += w('rock')[..., None] * (rock - np.array(ALBEDO['rock']))
+        # Where a mapped cliff is not bare it carries bushes, not litter.
+        bush = w('wood') * R.smoothstep(slope, 1.05, 1.5) * .85
+        rgb += bush[..., None] * (np.array([.050, .072, .024]) * (.7 + .6 * patch)[..., None] - rgb)
 
         # Dry stone walls of the terraces: narrow from above, but the whole face of a step from the lake.
         window = shapely.box(*big)

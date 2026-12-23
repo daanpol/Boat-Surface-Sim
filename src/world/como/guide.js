@@ -41,7 +41,7 @@ export class Way{
 // Places in the order in which the cruise passes them.
 export function placesAlong(line,names){
   const way=new Way(line);
-  return names.map(([x,z,name,kind])=>{way.follow(x,z,true);return {x,z,name,kind,s:way.s,off:way.off}}).sort((a,b)=>a.s-b.s);
+  return names.map(([x,z,name,kind,note=''])=>{way.follow(x,z,true);return {x,z,name,kind,note,s:way.s,off:way.off}}).sort((a,b)=>a.s-b.s);
 }
 // The place that comes next, until the boat has passed it by.
 export const nextPlace=(places,s)=>places.find(p=>p.s>s-60)??null;

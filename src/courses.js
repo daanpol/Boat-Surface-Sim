@@ -78,8 +78,8 @@ export const adventures=[
     id:'como',title:'Pleasure cruise',location:'Lake Como',region:'Lombardy, Italy',
     fleet:['aquarama'],
     description:'An evening on the real lake. Varenna glows in the last sun, then Bellagio, Villa Melzi, Villa Carlotta, Tremezzo and Villa del Balbianello light their lamps.',
-    env:{wave:.09,period:2.6,wind:2.2,direction:20,hour:20.45,waterColor:'nordic',
-      haze:.62,fog:.018,cloudCover:.35,rays:1.2},
+    env:{wave:.09,period:2.6,wind:2.2,direction:20,hour:20.45,waterColor:'como',
+      haze:1,fog:.03,cloudCover:.42,rays:1.2},
     ...charted(comoChart)
   }
 ];

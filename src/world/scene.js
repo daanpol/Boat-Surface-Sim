@@ -4,6 +4,7 @@ import {Plants} from './plants.js';
 import {RaceMarks} from './buoys.js';
 import {PaceBoat} from './pace-boat.js';
 import {makeCanopy} from './canopy.js';
+import {Structures} from './structures.js';
 import {sunPath} from './sun-path.js';
 import {dress as dressKeys} from './places/keys.js';
 import {dress as dressComo} from './places/como.js';
@@ -27,6 +28,16 @@ export class WorldScene{
     if(flora){
       const plants=new Plants(flora,trees,{sea,ground:world.height});
       this.add({root:plants.root,update:(trial,s,camera)=>plants.update(camera,s),dispose:()=>plants.dispose()});
+    }
+    if(world.kit){
+      const built=this.built=new Structures(world.kit,world.lists,{sea,ground:world.height,course:course.chart?.line??[]});
+      let time=0,last=performance.now();
+      this.add({root:built.root,dispose:()=>built.dispose(),update:(trial,s,camera)=>{
+        const now=performance.now();time+=Math.min(.1,(now-last)/1000);last=now;
+        // Lamps ask the sun, not the clock: hours of the structures kit with dusk at 18.1 to 18.9.
+        const low=T.MathUtils.clamp((.075-s.uniforms.sun.value.y)/.11,0,1);
+        built.update(camera,s,time,{hour:18.1+.8*low});
+      }});
     }
     if(course.gates.length)this.add(new RaceMarks(course));
     if(ghost)this.add(new PaceBoat(ghost,sea));

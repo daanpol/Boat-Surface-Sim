@@ -110,14 +110,14 @@ def plants(survey, terrain, paint, line, area=(-6912., -5376., 3584., 3840.)):
     add(single, names)
 
     # Closed woods: a jittered lattice, denser and smaller at the edges.
-    gap = 7.6
+    gap = 6.6
     gx, gz = np.meshgrid(np.arange(x0, x1, gap), np.arange(z0, z1, gap))
     xy = np.stack([gx.ravel(), gz.ravel()], 1) + rng.uniform(-.42 * gap, .42 * gap, (gx.size, 2))
     d = d_line(xy)
     xy, d = xy[d < SINGLE[1]], d[d < SINGLE[1]]
     share = at(paint.wood, xy, 1)
     wood = (at(kind, xy) == K['wood']) | (share > .8)
-    ok = wood & (share > .25 + .5 * rng.random(len(xy))) & (rng.random(len(xy)) > R.smoothstep(d, *SINGLE))
+    ok = wood & (share > .12 + .4 * rng.random(len(xy))) & (rng.random(len(xy)) > R.smoothstep(d, *SINGLE))
     xy = xy[ok]
     xy = xy[~crowded(xy) & ~off(xy) & (cKDTree(np.vstack([famous, single])).query(xy)[0] > 4)]
     high = at(bare, xy, 1)
