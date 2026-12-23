@@ -70,13 +70,13 @@ def main():
     fixed = {k: to_params(ext[k]) for k in PLAN}
     marks = {k: pixels(k) for k in CROPS}
     names = sorted({n for m in marks.values() for n in m})
-    # first guess: plan position from 141 / 149 / 147 at a height of 1.72, then heights follow in the bundle
+    # first guess: plan position from 141 / 149 / 147 at a height of 1.60, then heights follow in the bundle
     guess = {}
     for k in PLAN[::-1]:
         R, eye, lf, c = fixed[k]
         for n, uv in marks[k].items():
             d = np.r_[(np.array(uv) - c) / math.exp(lf), 1] @ R
-            guess[n] = eye + d * (1.72 - eye[1]) / d[1]
+            guess[n] = eye + d * (1.60 - eye[1]) / d[1]
     P = ext['points']
     anchors = {'lockP': [-P['lock_f'][0], *P['lock_f'][1:]], 'lockS': P['lock_f'], 'bar_iP': [-P['bar_i'][0], *P['bar_i'][1:]], 'bar_iS': P['bar_i']}
     guess.update({n: np.array(v, float) for n, v in anchors.items()})
@@ -87,7 +87,7 @@ def main():
     R, eye, lf = Rotation.from_rotvec(cam['apache-147'][:3]).as_matrix(), cam['apache-147'][3:6], cam['apache-147'][6]
     for n, uv in marks['apache-147'].items():
         if n not in guess:
-            y = 1.80 if n[0] in 'gtfr' and n[:2] not in ('gs', 'g2') or n.startswith('fp') or n in ('g2',) else 1.93 if n[:2] in ('cs', 'fs') else 1.72
+            y = 1.68 if n[0] in 'gtfr' and n[:2] not in ('gs', 'g2') or n.startswith('fp') or n in ('g2',) else 1.78 if n[:2] in ('cs', 'fs') else 1.60
             d = np.r_[(np.array(uv) - np.array([W, H]) / 2) / math.exp(lf), 1] @ R
             guess[n] = eye + d * (y - eye[1]) / d[1]
     ideas = [np.array([x, y, z]) for x in (-1.4, -.5, .5, 1.4) for y in (2.1, 2.7) for z in (.6, 2.2, 3.6)]
@@ -130,8 +130,9 @@ def main():
         m = who >= 0
         R[m], eye[m], lf[m], c[m] = Rotation.from_rotvec(C[who[m], :3]).as_matrix(), C[who[m], 3:6], C[who[m], 6], np.array([W, H]) / 2
         r = (project(R, eye, lf, c, X[pt]) - uv) * weight[:, None]
-        return np.r_[r.ravel(), ((X[a_i] - a_x) / .003).ravel()]
-    J = lil_matrix((2 * len(rows) + 3 * len(a_i), len(x0)), dtype=int)
+        return np.r_[r.ravel(), ((X[a_i] - a_x) / .003).ravel(), (C[ci['apache-147'], 6] - fixed[PLAN[0]][2]) / .002]     # 147: the same drone lens
+    J = lil_matrix((2 * len(rows) + 3 * len(a_i) + 1, len(x0)), dtype=int)
+    J[-1, 7 * ci['apache-147'] + 6] = 1
     for i in range(len(rows)):
         if who[i] >= 0:
             J[2 * i:2 * i + 2, 7 * who[i]:7 * who[i] + 7] = 1
@@ -139,7 +140,15 @@ def main():
     for j, i in enumerate(a_i):
         J[2 * len(rows) + 3 * j:2 * len(rows) + 3 * j + 3, nc + 3 * i:nc + 3 * i + 3] = 1
     x = x0
-    for scale in (30, 8, 3):
+    for scale in (30, 8, 0, 8, 3):
+        if not scale:                                            # cameras that started wrong: again, from the points of the others
+            X = {n: x[nc + 3 * i:nc + 3 * i + 3] for n, i in pi.items()}
+            e = np.linalg.norm(fun(x)[:2 * len(rows)].reshape(-1, 2) / weight[:, None], axis=1)
+            for k in free:
+                if np.median(e[[i for i, r in enumerate(rows) if r[0] == k]]) > 3 or not 1500 < math.exp(x[7 * ci[k] + 6]) < 9000:
+                    x[7 * ci[k]:7 * ci[k] + 7], f = solve(X, {n: q for n, q in marks[k].items() if sum(n in m for m in marks.values()) > 2}, ideas + [np.array([2.2, y, z]) for y in (2.2, 3.) for z in (1., 3., 4.)])
+                    print('again', k, f.mean().round(1))
+            continue
         s = least_squares(fun, x, jac_sparsity=J, loss='soft_l1', f_scale=scale, x_scale='jac', max_nfev=300)
         x = s.x
     e = np.linalg.norm(fun(x)[:2 * len(rows)].reshape(-1, 2) / weight[:, None], axis=1)

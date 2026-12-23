@@ -1,0 +1,15 @@
+{
+ "eye": [-0.007, 2.24, 2.43],
+ "crew": [
+  {"role": "driver", "posture": "bolster", "outfit": "offshore", "hip": [-0.007, 1.55, 2.63], "torsoLean": 6, "yaw": 0, "feet": [[-0.17, 0.71, 2.50], [0.155, 0.71, 2.50]]},
+  {"role": "throttleman", "posture": "bolster", "outfit": "offshore", "hip": [-0.62, 1.535, 2.62], "torsoLean": -12, "yaw": 0, "feet": [[-0.78, 0.71, 2.50], [-0.46, 0.71, 2.50]],
+   "hold": [{"at": [-0.917, 1.683, 2.012], "along": [0.834, 0.076, -0.546], "radius": 0.014}, "lever"]},
+  {"role": "navigator", "posture": "bolster", "outfit": "offshore", "hip": [0.64, 1.535, 2.62], "torsoLean": -12, "yaw": 0, "feet": [[0.48, 0.71, 2.50], [0.80, 0.71, 2.50]],
+   "hold": [[0.52, 1.725, 2.066], [0.76, 1.725, 2.066]]}
+ ],
+ "wheel": {"hub": [-0.007, 1.558, 2.225], "tilt": -0.03, "radius": 0.160, "tube": 0.0165, "turns": 3.85, "type": "round"},
+ "levers": [{"name": "Throttle", "pivot": [-0.3115, 1.587, 2.230], "knob": [-0.3115, 1.761, 2.347], "travel": 0.9, "hand": "R", "crew": 1, "radius": 0.025}],
+ "pedals": [],
+ "sole": 0.61,
+ "roof": null
+}

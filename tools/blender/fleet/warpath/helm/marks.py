@@ -5,7 +5,7 @@ Names: pp cp tp = port, centre and toggle plate, their screws a(ft) f(orward) m(
 along the upper and lower edge of the gauge panel. g2 .. g19 = middle of the gauge glasses, numbered as in the dossier.
 bs = screws of the indicator box, bx = its upper aft corners, bp = aft corners of its plate. cs = screws of the middle
 compass. gs = screws of the inner foot of the long rail. fp = screws of the fuel plate. kr kb = end screw of the
-starboard red and black knob. lock_f, bar_i, bar_o are points of the exterior (fleet/warpath/cameras.json).
+starboard red and black knob, krP kbP of the port ones. lock_f, bar_i, bar_o are points of the exterior (fleet/warpath/cameras.json).
 """
 CROPS = {
     'apache-147': [
@@ -31,9 +31,9 @@ CROPS = {
                            t1=(328, 310), t2=(395, 303), t3=(887, 180), t4=(1340, 77), t5=(1772, 22), b1=(408, 720), b2=(476, 733), b3=(970, 585), b4=(1418, 475))),
         (620, 420, 2.262, dict(cpf0=(637, 1222), cpf1=(911, 1155), cpf2=(1211, 1085), cpf3=(1461, 1031), cpa0=(828, 1297), cpa1=(1106, 1225), cpa3=(1664, 1098), bsP_f=(384, 762), bsP_a=(591, 832),
                                bpP=(1163, 1050), bpS=(1644, 950), bxP=(912, 850), bxS=(1330, 775), grommet=(379, 115), g11=(932, 273), g12=(1105, 258), g13=(972, 487), g14=(1147, 476), g15=(1381, 347),
-                               g16=(1563, 340), t6=(1231, 140), b6=(1326, 567), kr=(1318, 990))),
+                               g16=(1563, 340), t6=(1231, 140), b6=(1326, 567), krP=(1318, 990))),
         (1200, 420, 2.2406, dict(tpf0=(168, 728), tpf1=(600, 675), tpm0=(481, 825), tpm1=(924, 762), tpa0=(833, 930), g17=(695, 320), g18=(951, 325), g19=(1107, 326), t7=(417, 128), t8=(478, 133), t9=(1010, 150),
-                                 t10=(1515, 170), b7=(507, 535), b8=(558, 513), b9=(1081, 505), b10=(1575, 500), gsFP=(1187, 897), gsAP=(1268, 917), gsAS=(1410, 897), kb=(1507, 803)))],
+                                 t10=(1515, 170), b7=(507, 535), b8=(558, 513), b9=(1081, 505), b10=(1575, 500), gsFP=(1187, 897), gsAP=(1268, 917), gsAS=(1410, 897), kbP=(1507, 803)))],
     'apache-355': [
         (0, 560, 2.375, dict(cpa0=(96, 943), cpa1=(125, 998), cpa2=(161, 1072), cpa3=(198, 1141), cpf0=(347, 886), cpf1=(387, 937), cpf2=(437, 1000), cpf3=(482, 1066), ppa0=(15, 745), ppa1=(28, 768), ppa2=(47, 797),
                              ppa3=(67, 828), ppf0=(223, 705), ppf1=(241, 722), ppf2=(268, 752), ppf3=(296, 780), tpa0=(518, 1328), tpa1=(672, 1594), tpm1=(1262, 1398), tpf0=(1527, 1022), tpf1=(1784, 1223),
@@ -57,7 +57,7 @@ CROPS = {
                                 t8=(1713, 385), b5=(577, 825), b6=(998, 925), b7=(1490, 1080), b8=(1560, 1070), grommet=(621, 140), tpf1=(543, 1165)))],
     'apache-351': [
         (380, 180, 1.6964, dict(cpf0=(1338, 199), cpf1=(1458, 297), cpf2=(1602, 415), cpf3=(1733, 527), cpa0=(1093, 269), cpa1=(1207, 367), cpa2=(1347, 492), cpa3=(1476, 607), ppa3=(851, 32), kr=(277, 218), kb=(1637, 1118))),
-        (1040, 160, 1.8849, dict(bxP=(1118, 268), bxS=(1405, 480), bpP=(680, 480), bpS=(990, 735), tpa0=(993, 1041), tpm0=(1521, 866), gsAP=(1043, 1347), gsAS=(1162, 1475), gsFS=(1290, 1437)))],
+        (1040, 160, 1.8849, dict(bxP=(1118, 268), bxS=(1405, 480), bpP=(680, 480), bpS=(990, 735), tpa0=(993, 1041), tpm0=(1521, 866), gsAP=(1043, 1347), gsAS=(1162, 1475)))],
     'apache-361': [
         (0, 560, 1.9, dict(cpf0=(104, 94), cpf1=(236, 242), cpf2=(394, 422), cpf3=(536, 590), cpa2=(18, 532), cpa3=(156, 706), bxP=(1140, 128), bxS=(1430, 418), bpP=(577, 385), bpS=(885, 745), tpa0=(808, 1158), tpm0=(1508, 926))),
         (780, 0, 1.4984, dict(bsS_a=(490, 1103), bsS_f=(872, 987), tpf0=(549, 1391), g3=(185, 118), g4=(320, 183), g5=(535, 158), g6=(668, 228), g7=(485, 395), g8=(610, 468), g9=(838, 444), g10=(1076, 628), g11=(1270, 663),
