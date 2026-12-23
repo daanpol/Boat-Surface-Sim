@@ -96,7 +96,7 @@ def pull_handle(width=.235, reach=.062, thick=.021, mat='alloy_polished', lock=T
     p = [(-x, .004), (x, .004), *arc(x, c, k, -90, 90, 9)[1:], (x * .4, reach + .002), (-x * .4, reach + .002), *arc(-x, c, k, 90, 270, 9)[:-1]]
     q = spline(np.array([(a, 0, b) for a, b in p]), segs(56, 16), closed=True)
     s = np.array([[1. + .35 * max(0, (z - c) / c), 1. + .18 * max(0, (z - c) / c)] for z in q[:, 2]])
-    bar = outline([(-.0068, -thick / 2, .005), (.0068, -thick / 2, .005), (.0068, thick / 2, .005), (-.0068, thick / 2, .005)], 0., 3)
+    bar = outline([(-.0068, -thick / 2, .005), (.0068, -thick / 2, .005), (.0068, thick / 2, .005), (-.0068, thick / 2, .005)], 0., 3 if near() else 1)
     g = sweep(bar, q, mat, closed=True, ups=np.broadcast_to((0, 1., 0), q.shape), size=s)
     if lock and near():
         M = frame((-x * .95, thick * .30, reach * .86), (-.25, .72, .65))

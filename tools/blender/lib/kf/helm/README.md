@@ -10,6 +10,14 @@ nice -n $((10-$(nice))) node tools/blender/run.mjs tools/blender/lib/kf/helm/loo
 
 `look.py` renders from the driver's eye (`eye`, `left`, `right`, `down`, `back`), from free points, and from the camera of a reference photo with the photo above the render. Your `helm.py` needs one function for it: `cockpit(name) -> Node`.
 
+**Two places to look, two questions.** Cycles (`look.py`) answers "is the shape right", with the photo beside it. The showroom answers "is this what the player sees": the real renderer with glass, leather, print and live screens, without a build. Judge finishes there, not in Cycles. It loads the packed GLB, so build first. Run it in a worktree that has `tools/showroom.mjs` (`wt/fleet-runtime` until it is merged):
+
+```
+node tools/showroom.mjs --boat <id> --cam helm --light sun --name <id>-helm --out "C:/Claude Scratch/BoatSim/shots/<name>" --assets "<your worktree>/assets,C:/Claude Scratch/BoatSim/wt/kit-drives/assets"
+```
+
+`--cam helm` is the driver's eye from `station.json`; `--yaw` and `--pitch` turn the head, `--light sun|dusk|overcast|night|studio`, `--control '{"throttle":1,"steer":-0.6}'` moves the parts. One graphics card slot per picture.
+
 ## The smallest cockpit
 
 ```python
@@ -179,14 +187,14 @@ Names and looks are in `design/materials.md`. The first word is the surface (`ca
 Near at most 120,000 triangles and 50 draw calls, far 20,000 and 15. One mesh per material and moving node, so few materials means few draw calls. Print the count: `node.tris()`, `node.table()`.
 
 * Stitches eat most: `plain=True` beyond 0.8 m, none in the far set (automatic).
-* Seats: `near` 25,000, `mid` 8,000, `far` 1,700. One `near` or two `mid` in view of the driver, the rest `far`.
+* Seats: `near` 25,000, `mid` 8,000, `far` 1,700. One `mid` seat in view of the driver, the rest `far`. The driver's own seat is under the driver: `far` is enough. For the far set halve `far` once more (Decimate, see `seats()` in the MTI).
 * A part that is far from the eye gets `with H.detail(.55 if H.near() else .22):`. Below .75 a part loses stitches, screws and print.
 * Occlusion is baked per vertex. A big flat sheet needs `step=.05` or it cannot show the shadow of a part standing on it.
 
 ## What cost time, so that you skip it
 
 * **A gap that shows the sky.** Neighbouring skins must overlap: let one run 3 to 20 mm under the other. Look from outside as well.
-* **A skin inside out** is black in Cycles and missing in the game: `flip=True`.
+* **A skin inside out** looks normal in Cycles and is missing in the game: you see water through the boat. Turn it with `flip`, and check in the showroom. The MTI lost its side panels this way.
 * **`spline` needs different points.** Two equal control points give "Singular matrix".
 * **Do not judge from pictures without a photo beside them.** The first MTI seats looked fine and were 0.1 m too high.
 * **Test the far set too.** An `outline` has fewer points there: pair two outlines with `resample(o, n)`, not point by point.

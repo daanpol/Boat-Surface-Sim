@@ -25,6 +25,7 @@ from .fittings import coil_cord
 from .switches import mercury_mark, printed
 
 MM = .001
+MIRROR = np.array([-1., 1, 1])
 SIDE = rot('y', 90)         # drawing plane of the levers (f, h, thickness) -> x, y, z of the hull
 
 SATIN = mats.use('alloy_anodised_silver', '#c3c5c8', .32, 1)
@@ -53,6 +54,15 @@ def plaque(shape, mat, x0, x1, bevel=.001, bseg=2, holes=()):
     return g.moved(move(x=x1) @ SIDE @ scale(1, 1, 1 if x1 > x0 else -1))
 
 
+def _tube_net(P, N, mat):
+    """Skin over rings of equal point count [ring, point]; the first point closes each ring. uv in metres."""
+    c = np.r_[0:P.shape[1], 0]
+    P, N = P[:, c], N[:, c]
+    u = lengths(P[np.argmax(np.ptp(P, axis=1).sum(1))])
+    v = np.cumsum(np.r_[0, np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1)])
+    return chunk(mat, P, N, np.stack(np.meshgrid(u, v), -1), grid_faces(len(P), len(c)))
+
+
 def stack(shape, rows, mat):
     """Casting through outlines of one family: shape(d) is the outline d inside the largest one, rows are (d, height).
     Walk up the outside and then inwards. The surface is shaded round over all rows."""
@@ -60,17 +70,16 @@ def stack(shape, rows, mat):
     P = np.stack([np.c_[p, np.full(len(p), w)] for (p, _), (_, w) in zip(L, rows)])
     T = unit(np.gradient(P, axis=0))
     n = np.stack([np.c_[q, 0 * q[:, 0]] for _, q in L])
-    N = unit(n * T[..., 2:] - np.sum(n * T, 2, keepdims=True) * (0, 0, 1))
-    c = np.r_[0:P.shape[1], 0]
-    v = np.cumsum(np.r_[0, np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1)])
-    u = lengths(P[0][c])
-    return chunk(mat, P[:, c], N[:, c], np.stack(np.meshgrid(u, v), -1), grid_faces(len(rows), len(c)))
+    return _tube_net(P, unit(n * T[..., 2:] - np.sum(n * T, 2, keepdims=True) * (0, 0, 1)), mat)
 
 
-def limb(C, A, B, mat, seg=20, e=1., tips=(0., 0.)):
+def limb(C, A, B, mat, seg=20, e=1., tips=(0., 0.), fair=0):
     """Soft shape through slices: middles C, half axis vectors A and B per slice. e below 1 makes the slices boxier.
-    tips: length of the round end at the start and at the finish, 0 leaves it open."""
+    tips: length of the round end at the start and at the finish, 0 leaves it open. fair: draw a fair curve through the
+    slices and cut it into so many."""
     C, A, B = (np.asarray(x, float) for x in (C, A, B))
+    if fair:
+        C, A, B = np.split(spline(np.c_[C, A, B], segs(fair, 6)), 3, axis=1)
     for end, tip in zip((0, -1), tips):
         if tip:
             q = np.radians((90, 60, 30) if near() else (90, 45))
@@ -83,11 +92,7 @@ def limb(C, A, B, mat, seg=20, e=1., tips=(0., 0.)):
     P = C[:, None] + c[None, :, None] * A[:, None] + s[None, :, None] * B[:, None]
     N = np.cross(np.roll(P, -1, 1) - np.roll(P, 1, 1), np.gradient(P, axis=0))
     k = len(P) // 2
-    N = unit(N * np.sign(np.sum(N[k] * (P[k] - P[k].mean(0)))))
-    r = np.r_[0:n, 0]
-    v = np.cumsum(np.r_[0, np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1)])
-    u = np.linspace(0, 1, n + 1) * np.linalg.norm(np.diff(P[k], axis=0), axis=1).sum()
-    return chunk(mat, P[:, r], N[:, r], np.stack(np.meshgrid(u, v), -1), grid_faces(len(P), n + 1))
+    return _tube_net(P, unit(N * np.sign(np.sum(N[k] * (P[k] - P[k].mean(0))))), mat)
 
 
 def lever(node, name, at, pivot, part, knob, radius, **extras):
@@ -109,17 +114,20 @@ def button(d, mat='chrome', seg=12):
     return g.add(sheet(circle(r * .34, 6), 'plastic_black', 0., 0.), move(z=r * .24))
 
 
-def port(name):
-    """Name of the same lever on the other side."""
-    return name[:-1] + 'P'
+def corner_screws(w, l, inset, d, z, mat='chrome'):
+    """Four button heads on a plate of w x l at height z, each turned a little differently."""
+    g = Geo()
+    for i, (x, y) in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        g.add(button(d, mat), move(x * (w / 2 - inset), y * (l / 2 - inset), z) @ rot('z', 17 + 41 * i))
+    return g
 
 
 # ---- mirror plate of the MTI -----------------------------------------------------------------------------------
 
-def _arch(tilt=14.8, flat=.0970, radius=.128, ease=.022, reach=.1935, n=160):
+def _arch(tilt=14.8, flat=.0970, radius=.128, ease=.022, reach=.1935, n=1000):
     """Side line of the plate: a flat that climbs to the bow and rolls over in an arch whose curvature sets in gently,
     so that reflections run through without a kink. Points (f, h) at equal steps from the stern edge."""
-    s = np.linspace(0, reach * 1.2, 1200)
+    s = np.linspace(0, reach * 1.2, 6000)
     k = np.clip((s - flat) / ease, 0, 1)
     turn = math.radians(tilt) - np.concatenate([[0], np.cumsum((k * k * (3 - 2 * k) / radius)[:-1] * np.diff(s))])
     p = np.stack([np.concatenate([[0], np.cumsum(g(turn[:-1]) * np.diff(s))]) for g in (np.cos, np.sin)], 1)
@@ -182,7 +190,7 @@ def curved_plate(line, length, width, slots, span, floor, rim=.004, mat='chrome'
             g.add(chunk(THROAT, P, np.tile(S.frame(0 * v + u, v)[3], (2, 1)), np.zeros((10, 2)), grid_faces(2, 5)))
         return g.add(_wall(shape, S, rim, floor, wall))
     face = outline([(-x, i), (x, i), (x, length - i), (-x, length - i)], .0015, 2)
-    holes = [slot((span[1] - span[0]) * k, w, 5, u, ((span[0] + span[1]) / 2 - line[0, 0]) * k, 90) for u, w in slots]
+    holes = [slot((span[1] - span[0]) * k, w, 7, u, ((span[0] + span[1]) / 2 - line[0, 0]) * k, 90) for u, w in slots]
     g = sheet(shape, mat, rim, rim, 4, surf=S, step=.022, face=False)
     g.add(sheet(face, mat, .0015, .0010, 2, holes=holes, surf=S, step=.026))
     for h in holes:
@@ -203,8 +211,8 @@ def _ovals(rows, turn, mat, seg=24, e=1.):
     """Skin over ellipses around w. rows: (half axis a, half axis b, w, lean): lean is the angle of the normal from the
     side towards +w. The same ellipse twice with two leans is an edge. turn: direction of a, degrees from u to v.
     e below 1 makes them squarer."""
-    t = np.linspace(0, 2 * math.pi, segs(seg, 8) + 1)
-    c, s, q = np.cos(t), np.sin(t), np.array([[math.cos(math.radians(turn)), math.sin(math.radians(turn))], [-math.sin(math.radians(turn)), math.cos(math.radians(turn))]])
+    t = np.linspace(0, 2 * math.pi, segs(seg, 8), endpoint=False)
+    c, s, q = np.cos(t), np.sin(t), rot('z', turn)[:2, :2].T
     P, N = [], []
     power = [np.sign(x) * np.abs(x) ** k for k in (e, 2 - e) for x in (c, s)]
     for a, b, w, lean in rows:
@@ -212,10 +220,7 @@ def _ovals(rows, turn, mat, seg=24, e=1.):
         n = unit(np.stack([power[2] / max(a, 1e-6), power[3] / max(b, 1e-6)], 1)) @ q
         P.append(np.c_[np.stack([a * power[0], b * power[1]], 1) @ q, 0 * t + w])
         N.append(np.c_[n * math.cos(l), 0 * t + math.sin(l)])
-    P = np.array(P)
-    v = np.cumsum(np.r_[0, np.linalg.norm(np.diff(P, axis=0), axis=2).mean(1)])
-    u = np.linspace(0, 1, len(t)) * np.linalg.norm(np.diff(P[0], axis=0), axis=1).sum()
-    return chunk(mat, P, np.array(N), np.stack(np.meshgrid(u, v), -1), grid_faces(len(rows), len(t)))
+    return _tube_net(np.array(P), np.array(N), mat)
 
 
 def _knurl(a, b, turn, w, mat=INLAY, size=(.0080, .0046), high=.0012):
@@ -293,14 +298,14 @@ def _throttle_arm():
 
 
 def _throttle_foot(x=.0165):
-    """Satin flange with a polished dish around the arm, block with a raised pad, chrome shoe and the bar in the slot.
+    """Satin collar that sinks towards the arm, block with a raised pad, chrome shoe and the bar in the slot.
     The half towards the twin lever is black."""
     M = move(0, .0898, -.0040) @ rot('x', -40)                    # across the arm: v points up and to the bow
 
     def cup(d=0.):
         x = .0076 if near() else .0022
         return outline([(x, -.0365 + d, .0005), (.0378 - d, -.0365 + d, .0300 - d), (.0378 - d, .0360 - d, .0150 - d), (x, .0360 - d, .0005)], 0., 7)
-    g = Geo().add(stack(cup, [(.0030, -.0065), (.0009, -.0052), (0, -.0028), (0, .0026), (.0010, .0050), (.0034, .0065), (.0062, .0062), (.0142, .0014)] if near() else [(.001, -.0065), (0, .0040), (.0030, .0065), (.0140, .0030)], SATIN), M)
+    g = Geo().add(stack(cup, [(.0030, -.0065), (.0009, -.0052), (0, -.0028), (0, .0026), (.0010, .0050), (.0034, .0065), (.0085, .0066), (.0142, .0048)] if near() else [(.001, -.0065), (0, .0040), (.0030, .0065), (.0140, .0030)], SATIN), M)
     g.add(sheet(cup(.0030), SATIN, 0., 0.), M @ move(z=-.0065) @ scale(1, 1, -1))
     block = outline([(-.0007, .0548), (.0072, .0418, .010), (.0155, .0345, .010), (.0293, .0334, .010), (.0383, .0421, .010), (.0415, .0544, .010), (.0392, .0700, .02), (.0376, .0840), (.0255, .0940), (.0100, .0850)], .004, 3)
     bar = outline([(.0360, .0290), (.0850, -.0260), (.0960, -.0180), (.0560, .0320)])
@@ -344,11 +349,9 @@ def quadrant_mercury(node, at, plate=True):
     if plate:
         node.add(plate_arched(), lay)
     throttle = _throttle_grip().add(_throttle_arm()).add(_throttle_foot())
-    flip = np.array([-1., 1, 1])
-    for name, part, pivot, knob, r in (('Throttle_S', throttle, (.0165, -.0172, -.0890), (.0215, .1795, .0598), .0190),
-                                       ('Shift_S', _shifter(), (.0445, -.0172, -.0970), (.0560, .0965, -.0840), .0190)):
-        lever(node, name, lay, pivot, part, knob, r)
-        lever(node, port(name), lay, pivot * flip, part.mirrored(), knob * flip, r)
+    for name, part, pivot, knob in (('Throttle', throttle, (.0165, -.0172, -.0890), (.0215, .1795, .0598)), ('Shift', _shifter(), (.0445, -.0172, -.0970), (.0560, .0965, -.0840))):
+        lever(node, name + '_S', lay, pivot, part, knob, .0190)
+        lever(node, name + '_P', lay, pivot * MIRROR, part.mirrored(), knob * MIRROR, .0190)
 
 
 # ---- Cigarette: polished hump with two levers -----------------------------------------------------------------------
@@ -358,14 +361,12 @@ def twin_livorsi(node, at, lean=8.):
     black knobs that touch, with trim switches. at: middle of the base, 118 x 190 mm. lean: degrees to the bow at idle.
     Nodes: Throttle_P, Throttle_S."""
     base = sheet(rect(.118, .190, .006), 'alloy_polished', .004, .0012, 2).moved(move(z=.004))
-    for x in (-1, 1):
-        for y in (-1, 1):
-            base.add(button(.0095), move(x * .049, y * .0855, .004) @ rot('z', 31 * x + 57 * y))
+    base.add(corner_screws(.118, .190, .0097, .0095, .004))
     node.add(base, at)
     lay = at @ rot('x', 90)                                       # x to starboard, y out of the console, z to the stern
     half, high = .076, .025
     R = (half * half + high * high) / (2 * high)
-    a = np.linspace(-1, 1, 120) * math.asin(half / R)
+    a = np.linspace(-1, 1, 1000) * math.asin(half / R)
     line = np.stack([R * np.sin(a), R * np.cos(a) - R + high + .004], 1)
     node.add(curved_plate(line, R * np.ptp(a), .082, [(-.0145, .0072), (.0145, .0072)], (-.060, .060), lambda z: 0 * z + .0038, .0030, wall='alloy_polished'), lay)
     part = _livorsi_lever()
@@ -406,10 +407,7 @@ def plate_slotted(w=.088, l=.195, slots=((-.013, .104), (.013, .104)), mat='allo
         g.add(sheet(slot(n + .004, .012, 4, x, -.008, 90), THROAT, 0., 0.), move(z=.0004))
         if near():
             g.add(rbox(.0050, .0150, .0125, 'plastic_satin_black', .0020, .0018, 2), move(x, -.030, .0004))
-    for x in (-1, 1):
-        for y in (-1, 1):
-            g.add(button(.0085), move(x * (w / 2 - .010), y * (l / 2 - .010), .0045) @ rot('z', 25 * x + 70 * y))
-    return g
+    return g.add(corner_screws(w, l, .010, .0085, .0045))
 
 
 # ---- Apache: bare flat bars between guide strips -------------------------------------------------------------------
@@ -522,16 +520,20 @@ def _volvo_lever(rocker):
     k = np.linspace(0, 1, len(path))
     wide, thick = np.interp(k, [0, .4, 1], [.0190, .0125, .0140]), np.interp(k, [0, .4, 1], [.0045, .0050, .0060])
     g.add(limb(path, np.outer(wide, (0, 0, 1)), out * thick[:, None], 'chrome', 18, .8))
-    x = np.linspace(-.0040, -.0545, segs(9, 4))
+    x = np.linspace(-.0040, -.0545, 7)
     k = np.linspace(0, 1, len(x))
     high = np.interp(k, [0, .35, 1], [.0635, .0690, .0675])
     deep, tall = np.interp(k, [0, .3, 1], [.0170, .0205, .0195]), np.interp(k, [0, .3, 1], [.0125, .0155, .0150])
     C = np.stack([x, high, 0 * x - .0015], 1)
-    g.add(limb(C, np.outer(deep, (0, -.10, .995)), np.outer(tall, (0, .995, .10)), 'rubber', 22, .80, (.0060, .0016)))
+    g.add(limb(C, np.outer(deep, (0, -.10, .995)), np.outer(tall, (0, .995, .10)), 'rubber', 24, .80, (.0060, .0016), 12))
     if rocker and near():
         M = move(-.0240, .0805, .0085) @ rot('x', -62)
         g.add(rbox(.0230, .0115, .0020, 'plastic_gloss_black', .0030, .0009, 1), M)
-        g.add(printed('volvo_trim', .0215, .0100, lambda c: [c.line([(x + d, 2.2), (x - d, 0), (x + d, -2.2)], .8, '#d5d9dc') for x, d in ((-5, 1.4), (5, -1.4))] and None), M @ move(z=.0021) @ scale(-1, 1, 1))
+
+        def arrows(c):
+            for x, d in ((-5, 1.4), (5, -1.4)):
+                c.line([(x + d, 2.2), (x - d, 0), (x + d, -2.2)], .8, '#d5d9dc')
+        g.add(printed('volvo_trim', .0215, .0100, arrows), M @ move(z=.0021) @ scale(-1, 1, 1))      # this lever gets mirrored
     return g
 
 
@@ -557,7 +559,7 @@ def joystick_volvo(node, at):
     z = np.array([.076, .082, .100, .126, .140])
     a, b = np.array([.0095, .0125, .0150, .0185, .0175]), np.array([.0085, .0110, .0130, .0155, .0150])
     C = np.stack([0 * z, np.linspace(0, .006, 5), z], 1)
-    g.add(limb(C, np.outer(b, (1, 0, 0)), np.outer(a, (0, 1, .1)), 'plastic_satin_black', 20, .55, (0, .0045)))
+    g.add(limb(C, np.outer(b, (1, 0, 0)), np.outer(a, (0, 1, .1)), 'plastic_satin_black', 24, .55, (0, .0045), 10))
     node.add(g, at)
 
 
@@ -590,11 +592,15 @@ def trim_tab_rockers(node, at):
             c.text(t, x * 30, 46, 2.3, '#aeb2b4', 'narrowb')
             for i in range(11):
                 c.disc(x * 32, 34 - 6.8 * i, .9, '#6b2a20' if i in (0, 10) else '#57606a')
+
+    def words(c):
+        for t, y in (('DOWN', 29), ('BOW', 0), ('UP', -29)):
+            c.text(t, 0, y, 2.7, '#dfe2e2', 'narrowb')
     g = rbox(.080, .115, .0070, 'plastic_satin_black', .009, .0028, 3)
     g.add(printed('tabs_face', .072, .107, face, False, shape=rect(.072, .107, .006)), move(z=.0071))
     for x in (-.0125, .0125):
         g.add(sheet(slot(.082, .0195, 8, x, -.004, 90), 'plastic_black', .0045, .0016, 2), move(z=.0112))
-        g.add(printed('tabs_rocker', .016, .076, lambda c: [c.text(t, 0, y, 2.7, '#dfe2e2', 'narrowb') for t, y in (('DOWN', 29), ('BOW', 0), ('UP', -29))] and None), move(x, -.004, .0114))
+        g.add(printed('tabs_rocker', .016, .076, words), move(x, -.004, .0114))
     node.add(g, at)
 
 
@@ -635,7 +641,7 @@ def _side_lever(s):
     b = np.array([.0128, .0142, .0150, .0150, .0158, .0195, .0240, .0265, .0245, .0200])
     u = np.array([0, 0, 0, 0, .001, .003, .006, .008, .008, .006]) * -s
     w = np.array([.0268, .0270, .0282, .0296, .0310, .0345, .0395, .0430, .0440, .0430])
-    g.add(limb(np.stack([u, v, w], 1), np.outer(a, (1, 0, .12 * s)), np.outer(b, (-.12 * s, 0, 1)), 'rubber', 26, .92, (0, .0110)))
+    g.add(limb(np.stack([u, v, w], 1), np.outer(a, (1, 0, .12 * s)), np.outer(b, (-.12 * s, 0, 1)), 'rubber', 30, .92, (0, .0110), 20))
     if near():                                                    # trim rocker under the thumb, neutral lock under the head
         M = move(.0060 * s, .2070, .0660) @ rot('y', 14 * s)
         g.add(rbox(.0170, .0330, .0050, 'plastic_satin_black', .0040, .0016, 2), M)
@@ -651,9 +657,7 @@ def tunnel_lever(node, at, reach=.215, lean=-6., name='Throttle'):
     lean: degrees to the bow in neutral. Node: `name`."""
     g = sheet(rect(.064, .170, .006), 'alloy_brushed', .004, .0010, 2, holes=[slot(.128, .0110, 5, 0, 0, 90)] if near() else ()).moved(move(z=.004))
     g.add(sheet(slot(.134, .020, 4, 0, 0, 90), THROAT, 0., 0.), move(z=.0005 if near() else .0043))
-    for x in (-1, 1):
-        for y in (-1, 1):
-            g.add(button(.0085), move(x * .0255, y * .0775, .004) @ rot('z', 40 * x + 15 * y))
+    g.add(corner_screws(.064, .170, .0070, .0085, .004))
     for t, y in (('F', .050), ('N', 0), ('R', -.040)):
         g.add(printed(f'tunnel_{t}', .010, .010, lambda c, t=t: c.text(t, 0, 0, 6., '#1a1b1c', 'bold')), move(.0195, y, .0041))
     node.add(g, at)
@@ -678,9 +682,7 @@ def fuel_levers(node, at, at_toggle=None):
         g.add(rbox(.0060, .0160, .0560, 'alloy_anodised_black', .0024, .0015, 2), M)
         g.add(lathe([(.0040, .0540), (.0085, .0570, .003), (.0100, .0670, .004), (.0080, .0760, .004), (0, .0775)], 'plastic_gloss_black', 20, smooth=50), M)
         g.add(printed(f'fuel_{t}', .030, .006, lambda c, t=t: c.text(t, 0, 0, 3.2, '#e2e4e4', 'narrowb')), move(x, .0595, .0031))
-    for x in (-1, 1):
-        for y in (-1, 1):
-            g.add(button(.0075, 'alloy_brushed'), move(x * .0325, y * .0690, .003))
+    g.add(corner_screws(.078, .150, .0063, .0075, .003, 'alloy_brushed'))
     node.add(g, at)
     if at_toggle is not None:
         t = lathe([(.0130, 0), (.0130, .0030, .0010), (.0095, .0040, .001), (.0090, .0080, .0015), (.0060, .0090)], 'alloy_brushed', 24)

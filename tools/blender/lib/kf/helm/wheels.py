@@ -92,8 +92,8 @@ def _skin(ring, s0, s1, mat, around=14, step=.019, seam=None, tuck=.0009, ends=T
     n = segs(math.ceil((s1 - s0) / step), 1 if s1 - s0 < .08 else 5)
     s, dip = np.linspace(s0, s1, n + 1), np.zeros(n + 1)
     if ends and near():
-        s = np.concatenate([[s0, s0 + .0006], np.linspace(s0 + .0022, s1 - .0022, n + 1), [s1 - .0006, s1]])
-        dip = np.concatenate([[tuck, tuck * .35], np.zeros(n + 1), [tuck * .35, tuck]])
+        s = np.concatenate([[s0], np.linspace(s0 + .0012, s1 - .0012, n + 1), [s1]])
+        dip = np.concatenate([[tuck], np.zeros(n + 1), [tuck]])
     q = np.linspace(0, 360, segs(around, 6) + 1)
     groove, dark = 0 * q, 1 + 0 * q
     if seam is not None and near():
@@ -311,7 +311,7 @@ def _mti(radius, tube):
             g.add(hole, frame((k['hub'] * math.cos(t), k['hub'] * math.sin(t), -.044), (math.cos(t), math.sin(t), 0), (0, 0, 1)))
     g.add(lathe([(.034, k['back']), (k['hub'], k['back']), (k['hub'], k['front'], .0008), (.0575, k['front'])], 'alloy_polished', 48, pseg=1))
     # cap: turned and black anodised, with a loose disc in a fine groove
-    g.add(lathe([(.0581, k['front'] - .003), (.0581, -.0146), (.0588, -.0140, .0004), (.0443, -.0075, .0004), (.0440, -.0092)], 'alloy_anodised_black', 48, pseg=1))
+    g.add(lathe([(.0581, k['front'] - .003), (.0581, -.0146), (.0588, -.0140, .0004), (.0443, -.0075), (.0440, -.0092)], 'alloy_anodised_black', 48, pseg=1))
     g.add(lathe([(.0434, -.0092), (.0433, -.0078, .0009), (.0405, -.0066, .003), (0, -.0062)], 'plastic_cap_black', 40, pseg=1))
     return g
 
@@ -367,7 +367,7 @@ def casting(shape, mat, half, bevel, bend, holes=(), seg=2, step=.03):
     """Plate with rounded edges on both faces, 2 x half thick, whose middle follows w = bend(u)."""
     g = Geo()
     for k, n in ((1, seg), (-1, max(1, seg - 1))):
-        side = sheet(shape, mat, half + .0002, bevel, n, holes=holes, step=step, surf=Surf(lambda u, v: np.stack([u, v, half + k * bend(u)], 1)))
+        side = sheet(shape, mat, half + .0002, bevel, n, holes=holes, step=step if near() else None, surf=Surf(lambda u, v: np.stack([u, v, half + k * bend(u)], 1)))
         g.add(side, np.diag([1., 1, k, 1]))
     return g
 
@@ -433,12 +433,14 @@ def _cigarette(radius, tube):
         for k in (-34, 34) if near() else ():                                                     # cap nuts beside the root of the spoke
             q = math.radians(a + k)
             g.add(screw(.009, 'dome', 'chrome', 8), frame((.0605 * math.cos(q), .0605 * math.sin(q), -.036), (math.cos(q), math.sin(q), 0), (0, 0, 1)))
-    g.add(lathe([(.030, -.058), (.052, -.056, .003), (.0605, -.047, .004), (.0605, -.030, .002), (.050, -.028)], 'chrome', 36, pseg=1))
-    g.add(lathe([(.060, -.028), (.0645, -.027, .0015), (.0652, -.0225, .003), (.0630, -.0130, .012), (.0530, -.0042, .003), (.0500, -.0125)], 'chrome', 48, pseg=2))
+    if near():
+        g.add(lathe([(.030, -.058), (.052, -.056, .003), (.0605, -.047, .004), (.0605, -.030, .002), (.050, -.028)], 'chrome', 36, pseg=1))
+    g.add(lathe([(.060, -.028), (.0645, -.027, .0015), (.0652, -.0225, .003), (.0630, -.0130, .012), (.0530, -.0042, .003), (.0500, -.0125)], 'chrome', 48, pseg=1))
     g.add(lathe([(.0502, -.0105), (.0490, -.0098, .001), (0, -.0090)], 'leather_hide_black', 40, pseg=1))
     e = np.linspace(0, 2 * math.pi, segs(32, 14), endpoint=False)
     oval = np.stack([.0345 * np.cos(e), .0195 * np.sin(e)], 1)
-    g.add(sheet((oval, unit(oval * (1, 3.1))), 'chrome', .0014, .0006, 1), move(z=-.0078))
+    if near():
+        g.add(sheet((oval, unit(oval * (1, 3.1))), 'chrome', .0014, .0006, 1), move(z=-.0078))
     return g.add(printed('cig_one', .0672, .0372, _one, False, shape=(oval * .973, unit(oval * (1, 3.1))), ppm=9), move(z=-.0077))
 
 
@@ -459,8 +461,10 @@ def _windy(radius, tube):
         g.add(_skin(fat, s - half, s + half, 'chrome', 16, tuck=.0006))
     # drum in two leather shells, chrome ring, padded cap with a faint name
     mat = 'leather_hide_grey'
+    if not near():
+        return g.add(lathe([(.034, -.064), (.058, -.062), (.0710, -.045), (.0710, -.014), (.0540, .0020), (.0500, .0050), (0, .0050)], mat, 30, smooth=60))
     g.add(lathe([(.034, -.064), (.058, -.062, .006), (.0690, -.048, .008), (.0712, -.0335, .0006), (.0700, -.0329)], mat, 36, pseg=1))
-    g.add(lathe([(.0700, -.0325), (.0712, -.0319, .0006), (.0712, -.0150, .010), (.0625, -.0010, .012), (.0540, .0020, .004), (.0522, .0012)], mat, 40, pseg=2))
+    g.add(lathe([(.0700, -.0325), (.0712, -.0319, .0006), (.0712, -.0150, .010), (.0625, -.0010, .012), (.0540, .0020, .004), (.0522, .0012)], mat, 40, pseg=1))
     g.add(lathe([(.0530, .0010), (.0526, .0038, .0016), (.0480, .0054, .0025), (.0435, .0040, .0014), (.0430, .0020)], 'chrome', 48, pseg=1))
     g.add(lathe([(.0431, .0022), (.0420, .0032, .001), (.025, .0048, .02), (0, .0054)], mat, 32, pseg=1, smooth=60))
     return g.add(printed('windy_name', .050, .020, lambda c: c.text('Windy', 0, 0, 9., '#4b4d4b', 'script', alpha=.4, turn=8), lift=0.), move(z=.0056))
@@ -491,7 +495,10 @@ def _searay(radius, tube):
         g.add(root(ring, a, .1325, .0140, .0072, 'rubber_soft_black', -.0010, .021, 14, 6))
     blade = outline([(.030, -.0190), (.134, -.0118), (.134, .0118), (.030, .0190)], 0., 1)
     cut = outline([(.058, -.0021, .0019), (.131, -.0036, .002), (.131, .0036, .002), (.058, .0021, .0019)], 0., 3)
-    leg = casting(blade, 'alloy_satin', .00215, .0009, lambda u: -.0156 + .0125 * np.clip((u - .036) / .095, 0, 1), [cut], 2, .05)
+    if near():
+        leg = casting(blade, 'alloy_satin', .00215, .0009, lambda u: -.0156 + .0125 * np.clip((u - .036) / .095, 0, 1), [cut], 2, .05)
+    else:
+        leg = billet(blade, .0043, 'alloy_satin', holes=[cut]).moved(move(z=-.0095))
     for a in spokes:
         g.add(leg, rot('z', a))
     g.add(lathe([(.030, -.052), (.0345, -.0505, .001), (.0350, -.020), (.0425, -.0180, .0012), (.0432, -.0165, .001), (.0436, .0010, .004), (.0405, .0052, .002), (.0382, .0040, .0008), (.0378, .0028)], 'alloy_satin', 44, pseg=1))
@@ -561,12 +568,15 @@ def quick_release(w, back, r=.029):
 def pushbutton(cap, d=.017, skirt='plastic_satin_black'):
     """Dome button in a flared black skirt, as on race wheels."""
     r = d / 2
-    g = lathe([(r * 1.62, 0), (r * 1.55, .0016, .001), (r * 1.22, .0062, .003), (r * 1.04, .0068, .0006), (r * 1.0, .0055)], skirt, 18, pseg=1)
-    return g.add(lathe([(r * .98, .005), (r * .97, .0078, .0018), (r * .6, .0102, .006), (0, .0110)], cap, 18, pseg=1, smooth=60))
+    g = lathe([(r * 1.62, 0), (r * 1.52, .0022), (r * 1.22, .0062), (r * 1.04, .0068), (r * 1.0, .0055)], skirt, 16, smooth=50)
+    return g.add(lathe([(r * .98, .005), (r * .97, .0078, .0018), (r * .6, .0102, .006), (0, .0110)], cap, 16, pseg=1, smooth=60))
 
 
 def stopwatch(node, at):
     """Yellow countdown stopwatch, face up on w = 0. Its grey window is the live page screen_stopwatch."""
+    if not near():
+        node.add(lathe([(.0335, 0), (.0335, .0110), (.0290, .0132), (0, .0128)], 'plastic_yellow_deep', 30), at)
+        return
     g = lathe([(.030, 0), (.0335, .0030, .003), (.0335, .0095, .004), (.0290, .0132, .0025), (.0268, .0126)], 'plastic_yellow_deep', 36, pseg=2)
     g.add(lathe([(.0270, .0124), (0, .0124)], 'plastic_satin_black', 32))
 
@@ -587,8 +597,6 @@ def stopwatch(node, at):
         t = math.radians(a)
         g.add(lathe([(.0036, -.002), (.0036, .0034, .0008), (0, .0038)], 'rubber', 10, pseg=1), frame((.0335 * math.cos(t), .0335 * math.sin(t), .0062), (math.cos(t), math.sin(t), 0), (0, 0, 1)))
     node.add(g, at)
-    if not near():
-        return
     w, h = .036, .018
     q = node.child('screen_stopwatch', at @ move(0, .0012, .0130), page='stopwatch', px=[256, 128], size=[w, h])
     P = np.array([(-w / 2, -h / 2, 0), (w / 2, -h / 2, 0), (w / 2, h / 2, 0), (-w / 2, h / 2, 0)])
@@ -613,7 +621,7 @@ def _u11(radius, tube, node=None):
     g.add(band(ring, -24, .026, 'fabric_webbing_black', .0014))
     if node is not None:
         stopwatch(node, where)
-    for r, cap in ((.0800, 'plastic_red'), (.0550, 'plastic_blue')):
+    for r, cap in ((.0800, 'plastic_red'), (.0550, 'plastic_blue')) if near() else ():
         q = math.radians(300)
         g.add(rbox(.022, .022, .0100, 'plastic_black', .005, .002, 2), move(r * math.cos(q), r * math.sin(q), -.0225) @ rot('z', 30))
         g.add(pushbutton(cap, .0150), move(r * math.cos(q), r * math.sin(q), -.0128))
@@ -717,8 +725,11 @@ def column_end(length, lean=0.):
 def column(name='mti', length=None, lean=0.):
     """The fixed part between dash and wheel, standing on w = 0 and reaching `length`. lean: degrees that its end is turned
     towards the ceiling; negative when the wheel stands more upright than the dash. length None: as on the real boat."""
-    build, usual = COLUMNS[name]
-    return build(length or usual, lean)
+    build, usual, outline_far, mat = COLUMNS[name]
+    length = length or usual
+    if near():
+        return build(length, lean)
+    return _bent(lathe([(r, h * length) for r, h in outline_far], mat, 34, smooth=60), length, lean)
 
 
 def helm(node, dash, name='mti', length=None, lean=0., turn=0.):
@@ -728,12 +739,12 @@ def helm(node, dash, name='mti', length=None, lean=0., turn=0.):
     return wheel(node, dash @ column_end(length, lean) @ move(z=depth(name)), name, turn)
 
 
-def _dome(p0, p1, r0, r1, mat, seg=44, lip=.0012):
+def _dome(p0, p1, r0, r1, mat, seg=32, lip=.0012):
     """One moulded step of a bellows: from radius r0 at height p0 it rises straight, turns in with a round shoulder and
     ends at radius r1 and height p1 with a turned lip."""
-    t = np.radians(np.linspace(0, 90, segs(6, 3) + 1))
+    t = np.radians(np.linspace(0, 90, 5))
     c = [(r1 + (r0 - r1) * math.cos(k) ** .9, p0 + (p1 - p0) * math.sin(k)) for k in t]
-    return lathe([(r0, p0 - .006), *c[:-1], (r1, p1, lip * .5), (r1 - lip, p1 - lip)], mat, seg, pseg=1, smooth=50)
+    return lathe([(r0, p0 - .006), *c[:-1], (r1, p1), (r1 - lip, p1 - lip)], mat, seg, smooth=60)
 
 
 def _column_mti(length, lean):
@@ -741,60 +752,56 @@ def _column_mti(length, lean):
     the real 137 mm."""
     k = length / .137
     mat = 'plastic_satin_black'
-    g = lathe([(.0785, 0), (.0785, .0036, .0014), (.0735, .0050, .0012), (.0700, .0032, .0006), (.0668, .0032)], mat, 48, pseg=1)
-    g.add(lathe([(.0672, .000), (.0688, .012 * k), (.0690, .036 * k)], mat, 40, smooth=50))
-    g.add(_dome(.0405 * k, .0640 * k, .0719, .0574, mat, 48))
-    if near():
-        g.add(lathe([(.0716, .0395 * k), (.0724, .0400 * k, .0003), (.0724, .0408 * k, .0003), (.0716, .0413 * k)], mat, 48, pseg=1))
+    g = lathe([(.0785, 0), (.0785, .0040, .0014), (.0710, .0050), (.0668, .0030)], mat, 32, pseg=1)
+    g.add(lathe([(.0672, .000), (.0690, .036 * k)], mat, 32))
+    g.add(_dome(.0405 * k, .0640 * k, .0719, .0574, mat, 36))
     g.add(_dome(.0620 * k, .0870 * k, .0562, .0440, mat))
-    g.add(lathe([(.0440, .0835 * k), (.0432, .0862 * k), (.0408, .0905 * k), (.0394, .0960 * k), (.0389, .1010 * k, .0008), (.0369, .1010 * k, .0008), (.0366, .0940 * k)], mat, 40, smooth=50, pseg=1))
+    g.add(lathe([(.0440, .0835 * k), (.0432, .0862 * k), (.0408, .0905 * k), (.0394, .0960 * k), (.0389, .1010 * k), (.0368, .1010 * k), (.0366, .0940 * k)], mat, 24, smooth=50))
     g.add(lathe([(.0350, .090 * k), (.0350, length)], 'alloy_anodised_black', 24))
     g = _bent(g, length, lean, 7.5)
-    pad = outline([(-.0155, -.0017, .0015), (.0155, -.0017, .0015), (.0155, .0017, .0015), (-.0155, .0017, .0015)], 0., 2)
-    p = spline([(0, -.050, .014), (0, -.066, .0225), (0, -.078, .0285), (0, -.0865, .0325), (0, -.0905, .0375)], segs(10, 3))
+    pad = outline([(-.0155, -.0017, .0015), (.0155, -.0017, .0015), (.0155, .0017, .0015), (-.0155, .0017, .0015)], 0., 1)
+    p = spline([(0, -.050, .014), (0, -.066, .0225), (0, -.078, .0285), (0, -.0865, .0325), (0, -.0905, .0375)], 7)
     return g.add(sweep(pad, p, mat, up=(0, 0, 1)))
 
 
 def _column_cigarette(length, lean):
     """Mirror chrome tube that comes out of a stepped collar with three cap screws."""
-    g = lathe([(.0465, 0), (.0465, .0085, .0040), (.0405, .0125, .0030), (.0345, .0135, .0010), (.0345, .0230, .0035), (.0270, .0255, .0020), (.0212, .0262, .0005)], 'chrome', 48, pseg=2)
-    for i in range(3 if near() else 0):
+    g = lathe([(.0465, 0), (.0465, .0085, .0040), (.0405, .0125, .0030), (.0345, .0135, .0010), (.0345, .0230, .0035), (.0270, .0255, .0020), (.0212, .0262)], 'chrome', 36, pseg=1)
+    for i in range(3):
         t = math.radians(30 + 120 * i)
-        g.add(screw(.0095, 'dome', 'chrome', 10), frame((.0462 * math.cos(t), .0462 * math.sin(t), .0058), (math.cos(t), math.sin(t), 0), (0, 0, 1)))
-    g.add(lathe([(.0212, .020), (.0212, length - .014), (.0290, length - .011, .002), (.0290, length, .001)], 'chrome', 36, pseg=2))
+        g.add(screw(.0095, 'dome', 'chrome', 8), frame((.0462 * math.cos(t), .0462 * math.sin(t), .0058), (math.cos(t), math.sin(t), 0), (0, 0, 1)))
+    g.add(lathe([(.0212, .020), (.0212, length - .014), (.0290, length - .011, .002), (.0290, length)], 'chrome', 28, pseg=1))
     return _bent(g, length, lean)
 
 
-def _boot(p0, p1, r0, r1, ribs, deep, mat='rubber', seg=36):
-    """Pleated rubber boot from height p0 to p1 with round ribs `deep` proud of the valleys."""
-    p = []
-    for i in range(ribs if near() else max(2, ribs // 3)):
-        n = ribs if near() else max(2, ribs // 3)
-        x0, h = p0 + (p1 - p0) * i / n, (p1 - p0) / n
-        r = r0 + (r1 - r0) * (i + .5) / n
-        p += [(r - deep, x0, deep * .3), (r, x0 + h * .28, deep * .55), (r, x0 + h * .72, deep * .55)]
-    return lathe(p + [(r1 - deep, p1)], mat, seg, pseg=1)
+def _boot(p0, p1, r0, r1, ribs, deep, mat='rubber', seg=28):
+    """Pleated rubber boot from height p0 to p1: round ribs `deep` proud of the valleys, shaded round over few rings."""
+    n = 2 * ribs + 1
+    x = np.linspace(0, 1, n)
+    r = r0 + (r1 - r0) * x - deep * (np.arange(n) % 2 == 0)
+    g = lathe(np.stack([r, p0 + (p1 - p0) * x], 1), mat, seg, smooth=179)
+    return g
 
 
 def _column_windy(length, lean):
     """Black rubber boot in three soft steps with the tilt lever below."""
     k, mat = length / .125, 'rubber'
-    g = lathe([(.0800, 0), (.0800, .0030, .0015), (.0760, .0050, .0015), (.0715, .0040)], mat, 44, pseg=1)
-    g.add(_dome(.0200 * k, .0480 * k, .0745, .0600, mat)).add(_dome(.0460 * k, .0780 * k, .0590, .0480, mat)).add(_dome(.0760 * k, .1050 * k, .0470, .0385, mat))
-    g.add(lathe([(.0370, .095 * k), (.0370, length)], 'plastic_satin_black', 28))
+    g = lathe([(.0800, 0), (.0800, .0030, .0015), (.0740, .0045), (.0715, .0040)], mat, 36, pseg=1)
+    g.add(_dome(.0200 * k, .0480 * k, .0745, .0600, mat)).add(_dome(.0460 * k, .0780 * k, .0590, .0480, mat, 28)).add(_dome(.0760 * k, .1050 * k, .0470, .0385, mat, 24))
+    g.add(lathe([(.0370, .095 * k), (.0370, length)], 'plastic_satin_black', 24))
     g = _bent(g, length, lean, 5.)
     g.add(tube([(.004, -.058, .012), (.010, -.082, .022), (.013, -.094, .030)], .0045, 'plastic_satin_black', 10))
-    return g.add(rbox(.022, .026, .010, 'plastic_satin_black', .005, .003, 3), move(.014, -.100, .029))
+    return g.add(rbox(.022, .026, .010, 'plastic_satin_black', .005, .003, 2, seg=2), move(.014, -.100, .029))
 
 
 def _column_searay(length, lean):
     """Finely ribbed cone, smooth sleeve, chrome ring on the dash, tilt tab."""
     k = length / .110
-    g = lathe([(.0560, 0), (.0560, .0040, .0018), (.0520, .0062, .0016), (.0490, .0045)], 'chrome', 44, pseg=2)
-    g.add(_boot(.0040, .0640 * k, .0510, .0415, 8, .0024, seg=32))
-    g.add(lathe([(.0385, .060 * k), (.0365, .0660 * k, .002), (.0345, length)], 'plastic_satin_black', 36, pseg=1))
+    g = lathe([(.0560, 0), (.0560, .0040, .0018), (.0520, .0062, .0016), (.0490, .0045)], 'chrome', 36, pseg=1)
+    g.add(_boot(.0040, .0640 * k, .0510, .0415, 9, .0030))
+    g.add(lathe([(.0385, .060 * k), (.0365, .0660 * k, .002), (.0345, length)], 'plastic_satin_black', 28, pseg=1))
     g = _bent(g, length, lean, 4.)
-    return g.add(rbox(.030, .020, .012, 'plastic_satin_black', .005, .003, 3), move(.004, -.060, .014))
+    return g.add(rbox(.030, .020, .012, 'plastic_satin_black', .005, .003, 2, seg=2), move(.004, -.060, .014))
 
 
 def _column_apache(length, lean):
@@ -805,24 +812,28 @@ def _column_apache(length, lean):
         g.add(lathe([(.0088, 0), (.0088, .0014, .0004), (.0070, .0014)], 'alloy_nickel', 16, pseg=1), move(0, y, .0065))
         g.add(nut(.0140, .0060, 'alloy_nickel'), move(0, y, .0078) @ rot('z', 17))
     end = length - .0250
-    g.add(lathe([(.0350, .0060), (.0350, .0110, .0010), (.0325, .0120, .0010), (.0325, end)], 'alloy_anodised_black', 40, pseg=1))
-    if near():
-        g.add(screw(.0065, 'socket', 'alloy_nickel', 10), frame((.0325 * .87, .0325 * .5, end - .010), (.87, .5, 0), (0, 0, 1)))
-    g.add(lathe([(.0300, end - .001), (.0372, end, .0050), (.0372, end + .0225, .0085), (.0280, end + .0235)], 'plastic_nylon_ivory', 44, pseg=4))
+    g.add(lathe([(.0350, .0060), (.0350, .0110, .0010), (.0325, .0120, .0010), (.0325, end)], 'alloy_anodised_black', 32, pseg=1))
+    g.add(screw(.0065, 'socket', 'alloy_nickel', 10), frame((.0325 * .87, .0325 * .5, end - .010), (.87, .5, 0), (0, 0, 1)))
+    g.add(lathe([(.0300, end - .001), (.0372, end, .0050), (.0372, end + .0225, .0085), (.0280, end + .0235)], 'plastic_nylon_ivory', 36, pseg=2))
     return _bent(g.add(lathe([(.0250, end), (.0250, length)], 'alloy_anodised_black', 24)), length, lean)
 
 
 def _column_race(length, lean, r=.0190):
     """Bare steering tube with a clamped bearing block, as in the race boats."""
-    g = lathe([(r, 0), (r, length)], 'alloy_brushed', 28)
-    g.add(lathe([(r * 1.75, 0), (r * 1.75, .0120, .0015), (r * 1.30, .0140, .0015), (r * 1.30, .0260, .0012), (r, .0262)], 'alloy_anodised_black', 32, pseg=1))
+    g = lathe([(r, 0), (r, length)], 'alloy_brushed', 24)
+    g.add(lathe([(r * 1.75, 0), (r * 1.75, .0120, .0015), (r * 1.30, .0140, .0015), (r * 1.30, .0260, .0012), (r, .0262)], 'alloy_anodised_black', 26, pseg=1))
     g.add(bolts(4, r * 1.52, .0120, .0070, 'alloy_nickel', 45))
-    return _bent(g.add(lathe([(r, length - .016), (r * 1.18, length - .0155, .0006), (r * 1.18, length, .0006)], 'alloy_polished', 28, pseg=1)), length, lean)
+    return _bent(g.add(lathe([(r, length - .016), (r * 1.18, length - .0155, .0006), (r * 1.18, length)], 'alloy_polished', 24, pseg=1)), length, lean)
 
 
-# builder and the length on the real boat
-COLUMNS.update(mti=(_column_mti, .137), cigarette=(_column_cigarette, .130), windy=(_column_windy, .125), searay=(_column_searay, .110),
-               apache=(_column_apache, .115), batboat=(_column_race, .150), u11=(_column_race, .150), dac=(_column_race, .140))
+_TUBE_FAR = [(.0330, 0), (.0330, .09), (.0190, .13), (.0190, 1)]
+# builder, length on the real boat, and for the far set the silhouette: radius and height as a share of the length
+COLUMNS.update(mti=(_column_mti, .137, [(.0785, 0), (.0785, .03), (.0700, .035), (.0719, .30), (.0670, .42), (.0560, .47), (.0540, .58), (.0440, .63), (.0389, .73), (.0350, .74), (.0350, 1)], 'plastic_satin_black'),
+               cigarette=(_column_cigarette, .130, [(.0465, 0), (.0465, .08), (.0345, .11), (.0345, .18), (.0212, .20), (.0212, 1)], 'chrome'),
+               windy=(_column_windy, .125, [(.0800, 0), (.0745, .06), (.0745, .20), (.0600, .38), (.0580, .50), (.0480, .62), (.0385, .84), (.0370, 1)], 'rubber'),
+               searay=(_column_searay, .110, [(.0560, 0), (.0560, .05), (.0500, .06), (.0410, .58), (.0360, .62), (.0345, 1)], 'plastic_satin_black'),
+               apache=(_column_apache, .115, [(.0420, 0), (.0420, .06), (.0325, .10), (.0325, .78), (.0370, .82), (.0370, .95), (.0250, 1)], 'alloy_anodised_black'),
+               batboat=(_column_race, .150, _TUBE_FAR, 'alloy_brushed'), u11=(_column_race, .150, _TUBE_FAR, 'alloy_brushed'), dac=(_column_race, .140, _TUBE_FAR, 'alloy_brushed'))
 
 
 # ---- Sea-Doo RXP-X 325 handlebar ----------------------------------------------------------------------------------

@@ -38,6 +38,11 @@ def small(build):
         return build()
 
 
+def foam(form, thick, surf, step=None):
+    """Foam pad: a chamfered edge in the near set, only its face in the far set."""
+    return sheet(form, EVA, thick, .0018, 1, surf=surf, step=step) if near() else sheet(form, EVA, 0., 0., surf=surf)
+
+
 def both(g):
     """A starboard part and its mirror image."""
     return H.Geo(g.chunks + g.mirrored().chunks)
@@ -104,7 +109,7 @@ def wing_face():
         rows.append(np.stack([p[:, 0], np.full(len(p), y), p[:, 1]], 1))
     g.add(patch(np.stack(rows, 1), CARBON))
     for i, v in enumerate(VENTS):
-        g.add(H.vent(.090, turn=11 * i), WING.at(*v))
+        g.add(H.vent(.090, turn=11 * i) if near() else small(H.vent), WING.at(*v))
     return g
 
 
@@ -158,8 +163,8 @@ def under_wing():
 
 def side_seam():
     """Shadow gap where the dash module meets the side coaming."""
-    p = curve([r[4] for r in POCKET[4:13]], 24)
-    return sweep(rect(.0045, .010, .001, 1), p + (.0032, 0, -.004), 'plastic_black_throat', ups=(0, 0, 1))
+    p = curve([r[4] for r in POCKET[4:13]] + [(.852, .955, .752)], 26)
+    return sweep(rect(.0045, .034, .001, 1), p + (.0032, 0, -.016), 'plastic_black_throat', ups=(0, 0, 1))
 
 
 def wing():
@@ -414,14 +419,14 @@ def well():
     wall = np.stack([np.stack([p[:, 0], np.full(len(p), y), p[:, 1] - (y - .60) * .06], 1) for y in np.linspace(SOLE, 1.02, 6)], 1)
     g = patch(wall, GREY, flip=True)
     g.add(sheet(plan([(.128, .545), (.900, .545), (.865, .42), (.585, .13), (.128, .15)], .02), GREY, 0., 0., surf=RAMP, step=.05))
-    foam = plan([(.150, .392), (.806, .392), (.578, .152), (.47, .150), (.44, .175), (.150, .185)], .03)
+    pad = plan([(.150, .392), (.806, .392), (.578, .152), (.47, .150), (.44, .175), (.150, .185)], .03)
     lifted = H.Surf(lambda x, v: RAMP(x, v, np.full(len(x), .006)))
-    g.add(sheet(foam, EVA, .005, .002, 1, surf=lifted, step=.05))
+    g.add(foam(pad, .005, lifted, .05))
     h = at((.386, .800, .140), tilt=3.4, yaw=-2.8)            # hatch in the bulkhead
     g.add(sheet(rect(.262, .250, .022), GREY, .016, .006, 3), h @ move(z=.004))
     g.add(sheet(rect(.234, .222, .014), EVA, .006, .002, 2), h @ move(z=.009))
     if near():
-        g.add(groove(foam, .018, lifted, .0003))
+        g.add(groove(pad, .018, lifted, .0003))
         g.add(groove(rect(.234, .222, .014), .015, H.flat, .0002), h @ move(z=.009))
     return g if not near() else g.add(small(lambda: H.speaker(.195)), at((.758, .800, .315), yaw=-46, tilt=2))
 
@@ -461,7 +466,7 @@ def sole():
     g = sheet(plan(rim + [(-x, z) for x, z in rim[::-1]], .03), GROOVE, 0., 0., surf=FLOOR).moved(move(0, -.005))
     for q in PANELS:
         p = plan(q, .012)
-        s = sheet(p, EVA, .005, .0018, 1, surf=FLOOR)
+        s = foam(p, .005, FLOOR)
         if near():
             s.add(groove(p, .016, FLOOR, .0002)).add(groove(p, .026, FLOOR, .0002, .0016))
         g.add(both(s))
@@ -563,8 +568,8 @@ def side():
     q = np.linspace(.72, 2.82, H.segs(30, 14))
     rim = np.stack([q, side_at(q, 2) - .020], 1)
     foot = np.stack([q, side_at(q, 4) + .0015], 1)
-    front = [(np.interp(y, SEAM[:, 1], SEAM[:, 0]), y) for y in np.linspace(1.045, 1.255, 6)]
-    field = outline([*map(tuple, foot[2:]), *map(tuple, rim[:2:-1]), *front[::-1]], 0., smooth=30)
+    front = [(np.interp(y, SEAM[:, 1], SEAM[:, 0]), y) for y in np.linspace(1.033, 1.268, 7)]
+    field = outline([*map(tuple, foot[foot[:, 0] > .80]), *map(tuple, rim[rim[:, 0] > .80][::-1]), *front[::-1]], 0., smooth=30)
     g.add(sheet(field, SKIN, 0., 0., holes=pockets, surf=INNER, step=.07))
     for p, form in zip(POCKETS, pockets):
         g.add(side_pocket(p, form))
@@ -591,7 +596,7 @@ def side_pocket(p, form):
     rows = [INNER.f(*m[0].T), INNER.f(*m[1].T) + (.0015, 0, 0), INNER.f(*m[2].T) * .45 + F.f(*m[2].T) * .55, F.f(*m[3].T) - (.001, 0, 0), F.f(*m[4].T)]
     s = np.stack([spline(V(r), H.segs(8, 4)) for r in np.stack(rows, 1)])
     g = patch(s, SKIN, wrap_u=False, flip=True)
-    g.add(sheet(inlay, CARBON, .003, .0015, 1, surf=H.Surf(lambda z, y: floor(z, y) - (.003, 0, 0)), step=.06))
+    g.add(sheet(inlay, CARBON, .003, .0015, 1, surf=H.Surf(lambda z, y: floor(z, y) - (.003, 0, 0)), step=.06 if near() else .3))
     if near():
         e = resample(np.concatenate([form[0], form[0][:1]]) + np.concatenate([form[1], form[1][:1]]) * .004, step=.006)
         e = e[e[:, 0] < 1.7]                                  # nobody sees the thread of the aft pocket
@@ -673,7 +678,7 @@ def windscreen(node):
 # Shorter and narrower than the kit's seat, with a clear step from the shoulder wings to the head.
 BUCKET = [(.445, .225, .195, .000, .100), (.450, .325, .228, .004, .108), (.405, .400, .243, .020, .116), (.290, .405, .250, .050, .118), (.120, .380, .252, .070, .108), (.015, .375, .250, .080, .096),
           (-.062, .440, .245, .088, .084), (-.105, .560, .245, .095, .078), (-.150, .720, .254, .100, .092), (-.185, .850, .260, .092, .112), (-.200, .910, .257, .080, .118),
-          (-.211, .955, .252, .066, .118), (-.216, .982, .222, .046, .116), (-.221, 1.005, .172, .030, .112), (-.230, 1.065, .150, .018, .105), (-.236, 1.115, .130, .006, .094), (-.238, 1.145, .104, .000, .078)]
+          (-.212, .960, .234, .054, .118), (-.221, 1.005, .194, .030, .112), (-.230, 1.065, .160, .016, .105), (-.236, 1.115, .134, .006, .094), (-.238, 1.145, .108, .000, .078)]
 SEATS = ((.395, .327, 1.11), (-.345, .327, 1.11), (-.80, .327, 1.56), (.80, .327, 1.56))          # origin of each bucket
 BENCH = (-.795, -.265, .265, .795)
 
@@ -689,18 +694,18 @@ def seats(node):
 
     def seat(level, recline=11):
         if (level, recline) not in cache:
-            o = S.bucket(style='mti', recline=recline, center=WHITE, wing=SKIN, strip=SKIN, piping=WHITE, shell='paint_metallic_silver', base=False, detail=level)
-            if not near():                                    # seen from outside only
-                o.modifiers.new('fewer', 'DECIMATE').ratio = .5
+            o = S.bucket(style='mti', recline=recline, center=WHITE, wing=SKIN, strip=SKIN, piping=WHITE, shell='paint_metallic_silver', base=False, detail='far' if level == 'thin' else level)
+            if level == 'thin':                               # behind the driver, or seen from outside
+                o.modifiers.new('fewer', 'DECIMATE').ratio = .5 if near() else .42
             cache[level, recline] = H.from_object(o)
             hz.scene.delete(o)
         return cache[level, recline]
-    for place, level in zip(SEATS, ('mid', 'mid', 'far', 'far') if near() else ('far',) * 4):
+    for place, level in zip(SEATS, ('mid', 'far', 'thin', 'thin') if near() else ('thin',) * 4):
         node.add(seat(level), move(*place))
         if near():
             node.add(lettering(seat(level)), move(*place))
     for x in BENCH:
-        node.add(seat('far', 8), move(x, .270, 2.50))
+        node.add(seat('thin', 17), move(x, .260, 2.39))
     node.add(dividers())
 
 
@@ -726,16 +731,17 @@ def lettering(seat):
 
 def dividers():
     """Three narrow armrests between the places of the bench, each with a foam pad in the shape of a drop."""
-    line = curve([(.60, 2.030), (.700, 2.045), (.765, 2.10), (.775, 2.30), (.800, 2.50), (.870, 2.60), (1.05, 2.70), (1.19, 2.775)], H.segs(18, 8))
+    line = curve([(.60, 1.960), (.700, 1.975), (.765, 2.03), (.775, 2.22), (.790, 2.38), (.860, 2.50), (1.00, 2.61), (1.18, 2.74), (1.26, 2.80)], H.segs(18, 8))
     form = outline([(-.048, -.10), (.048, -.10), (.045, .0, .022), (-.045, .0, .022)], 0., 3 if near() else 2)
     height = lambda v: np.interp(-v, line[:, 1], line[:, 0])
-    pad = outline([(0, -2.50, .014), (.026, -2.44, .03), (.028, -2.33, .02), (0, -2.27, .008), (-.028, -2.33, .02), (-.026, -2.44, .03)], 0., 4)
+    pad = outline([(0, -2.41, .014), (.026, -2.35, .03), (.028, -2.24, .02), (0, -2.18, .008), (-.028, -2.24, .02), (-.026, -2.35, .03)], 0., 4)
     g = H.Geo()
     for x in (-.530, 0., .530):
         path = np.c_[np.full(len(line), x), line]
         t = unit(np.gradient(path, axis=0))
         g.add(sweep(form, path, SKIN, ups=np.stack([0 * t[:, 0], t[:, 2], -t[:, 1]], 1)))
-        g.add(sheet(pad, EVA, .006, .002, 1, surf=H.Surf(lambda u, v: np.stack([x + u, height(v) + .005, -v], 1)), step=.05))
+        if near():
+            g.add(foam(pad, .006, H.Surf(lambda u, v: np.stack([x + u, height(v) + .005, -v], 1)), .05))
     return g
 
 
