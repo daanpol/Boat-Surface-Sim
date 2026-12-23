@@ -7,17 +7,17 @@ const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
 const smooth=(x,a,b)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 
 // Side of each tile in metres at 256 samples, its angle to the wind and its
-// random seed. The shortest wave of a tile has 3.2 samples, the longest fits
+// random seed. The shortest wave of a tile has four samples, the longest fits
 // at least six times, so no tile shows a wave that repeats on its own. Odd
 // angles keep the seams of two tiles from ever lining up.
 const tiles=[
-  {span:150,  turn: .00,seed:0x1f35a7},
-  {span:28.8, turn: .61,seed:0x58c1e3},
-  {span:5.54, turn:-.83,seed:0x2b9d47},
-  {span:1.066,turn: 1.17,seed:0x73f009}
+  {span:150, turn: .00,seed:0x1f35a7},
+  {span:26.3,turn: .61,seed:0x58c1e3},
+  {span:4.57,turn:-.83,seed:0x2b9d47},
+  {span:.79, turn: 1.17,seed:0x73f009}
 ];
 export const cascadeCount=tiles.length;
-const samplesPerWave=3.2;
+const samplesPerWave=4;
 export function cascadeLayout(size=256){
   const scale=size/256;
   return tiles.map((t,i)=>({

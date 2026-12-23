@@ -193,27 +193,28 @@ float traceBed(vec3 start,vec3 ray,float limit,float width){
   return limit;
 }
 
-// Follow the refracted sun to the entry point on the mean free surface.
-// The world-space projection automatically bends over banks and shelves.
-// Two differently oriented moving copies of the ray-density bake distort
-// independently. Coarse mip levels approach unit irradiance without shimmer.
-float focusedLight(vec2 entry,float sunPath,float footprint){
-  float gain=causticGain*lensActivity*smoothstep(.06,1.18,sunPath)*exp(-.11*sunPath)
-            *(1.-smoothstep(.09,.32,footprint));
-  if(gain<.001)return 1.;
-  vec2 q=mat2(.8,.6,-.6,.8)*entry;
-  float level=max(0.,log2(max(.001,footprint)*28.44));
-  vec2 flow=textureLod(foamMap,q*.039+vec2(-.008,.007)*time,level).rb-.53;
-  vec2 drift=textureLod(foamMap,q.yx*.067+vec2(.019,-.012)*time,level+.25).br-.53;
-  vec2 uv=q/9.+flow*.063+drift*.025+time*vec2(-.021,.009);
-  vec2 uv2=mat2(.932,-.362,.362,.932)*q*.173+drift*.056-flow.yx*.068-time*vec2(.007,.027);
-  // The lens tile occupies half the width of the shared foam map.
-  float a=textureLod(foamMap,.5*uv,level).a;
-  float b=textureLod(foamMap,.5*uv2,level+.64).a;
-  float density=(255./32.)*mix(a,b,.38);
-  // Only redistribute the direct beam. Both peaks and troughs are
-  // attenuated by depth, cloud cover, hull shadow and the local normal.
-  return max(.10,1.+.78*gain*(density-1.));
+// Waves are lenses. Follow the refracted sun back to the place where it entered
+// and take the curvature of the real ripples there: a crest gathers the light at
+// some depth, a trough spreads it. Deeper down the wide sun and the haze of the
+// water blur the net of lines until nothing is left.
+vec2 lensSlope(vec2 p,vec2 lod){
+  mat2 a=turnAway(bandTurn.y),b=turnAway(bandTurn.z);
+  return bandGain.y*textureLod(seaWaves,vec3(a*p*bandSpan.y+bandOrigin[1],1.),lod.x).xy*a
+        +bandGain.z*textureLod(seaWaves,vec3(b*p*bandSpan.z+bandOrigin[2],2.),lod.y).xy*b;
+}
+float focusedLight(vec2 entry,float path,float footprint){
+  float gain=causticGain*(1.-smoothstep(.05,.22,footprint))*exp(-.05*path)*smoothstep(.02,.4,path);
+  if(gain<.01)return 1.;
+  vec2 target=toWind(entry-anchor),q=target;
+  float blur=max(footprint,.012*path)+.006,bend=.25*path;
+  vec2 lod=max(vec2(0.),log2(blur*float(textureSize(seaWaves,0).x)*bandSpan.yz));
+  // The ray that ends here came in where its own bend leads to this spot.
+  for(int i=0;i<2;i++)q=mix(q,target+bend*lensSlope(q,lod),.8);
+  vec2 s=lensSlope(q,lod);
+  float h=1.3*blur;
+  vec2 x=vec2(1.,0.)-bend*(lensSlope(q+vec2(h,0.),lod)-s)/h;
+  vec2 y=vec2(0.,1.)-bend*(lensSlope(q+vec2(0.,h),lod)-s)/h;
+  return mix(1.,min(5.,1./(abs(x.x*y.y-x.y*y.x)+.09)),min(1.,.8*gain));
 }
 // Project the current waterline silhouette onto the banks along the
 // refracted sun. Widen the penumbra as the sand falls away.
@@ -233,6 +234,9 @@ vec4 bedCover(vec2 p,float footprint,vec4 bed,float depth){
     vec2 uv=(p-bedRect.xy)*bedRect.z+.5;
     float lod=log2(max(1e-4,footprint*bedRect.z*float(textureSize(bedKind,0).x)));
     vec4 k=textureLod(bedKind,uv,max(0.,lod));
+    // The survey saw every patch through waves and haze, which mixes
+    // neighbours. Favour the stronger kind to undo a part of that.
+    k*=sqrt(k);
     return k/max(.01,dot(k,vec4(1.)));
   }
   float level=max(0.,log2(footprint*14.));
