@@ -205,26 +205,36 @@ def _running(share, sink, flat=0.):
     return line
 
 
-def _chine_line(z):
-    c = chine(z)
-    return c[..., 0], c[..., 1] + step_lift(1, z)
-
-
 def _side(share, belly):
     """Topside between chine and rail, very slightly round, hollow in the flare of the bow."""
     def line(z):
         c, r = chine(z), rail(z)
         b = belly * (fade(-4.2, -1.5, z) * 1.6 - .6)
-        x = c[..., 0] + (r[..., 0] - c[..., 0]) * share + b * 4 * share * (1 - share)
-        return x, c[..., 1] + (r[..., 1] - c[..., 1]) * share + step_lift(1, z) * (1 - share)
+        return c[..., 0] + (r[..., 0] - c[..., 0]) * share + b * 4 * share * (1 - share), c[..., 1] + (r[..., 1] - c[..., 1]) * share
     return line
 
 
-# Keel, inner strake, outer strake, chine flat, topside, rail.
-HULL = Section([Knot(_running(0, 0)), Knot(_running(.315, 0), round=.003), Knot(_running(.352, .030), round=.005),
-                Knot(_running(.640, 0), round=.003), Knot(_running(.680, .034), round=.005),
-                Knot(_running(.900, -.002), round=.004), Knot(_chine_line, round=.006, name='chine'),
-                Knot(_side(.5, .016), smooth=True), Knot(lambda z: rail(z), name='rail')], BOW, STERN)
+# Topside from the chine to the rail. The side inlets of the steps are cut out of it, so it never bends there.
+SIDE = Section([Knot(lambda z: chine(z)), Knot(_side(.5, .016), smooth=True), Knot(lambda z: rail(z))], BOW, STERN)
+
+
+def inlet_uz(z):
+    """Lower edge of the topside in surface coordinates of SIDE, raised at the steps."""
+    z = np.asarray(z, float)
+    return np.stack([fair.locate(SIDE, chine(z)[..., 1] + step_lift(1, z), 1, z, 0, SIDE.at[-1]), z], -1)
+
+
+def _chine_line(z):
+    z = np.atleast_1d(np.asarray(z, float))
+    q = inlet_uz(z)
+    p = SIDE(q[:, 0], q[:, 1])
+    return p[:, 0], p[:, 1]
+
+
+# Bottom: keel, inner strake, outer strake, chine flat, chine.
+BOTTOM = Section([Knot(_running(0, 0)), Knot(_running(.315, 0), round=.003), Knot(_running(.352, .030), round=.005),
+                  Knot(_running(.640, 0), round=.003), Knot(_running(.680, .034), round=.005),
+                  Knot(_running(.900, -.002), round=.004), Knot(_chine_line)], BOW, STERN)
 
 
 # ---- deck: lines along the boat -------------------------------------------------------------------
@@ -356,7 +366,8 @@ _soft = lambda z: .10 - .086 * fade(-1.3, -.2, z)
 # From the rail up over the groove and the crease to the centreline. The mirrored knots keep it level at x = 0.
 DECK = Section([Knot(_low), Knot(_under, round=.004), Knot(groove, round=.004, name='groove'), Knot(edge, round=_soft, name='edge'),
                 Knot(_inner(.75), smooth=True), Knot(_inner(.45), smooth=True), Knot(_inner(0), smooth=True, name='centre'),
-                Knot(_mirror(_inner(.45)), smooth=True), Knot(_mirror(_inner(.75)), smooth=True), Knot(_mirror(edge))], BOW, STERN)
+                Knot(_mirror(_inner(.45)), smooth=True), Knot(_mirror(_inner(.75)), smooth=True), Knot(_mirror(edge), round=_soft),
+                Knot(_mirror(groove))], BOW, STERN)
 
 
 def deck_uz(plan):
@@ -435,7 +446,7 @@ HATCH = Section([Knot(lambda z: (SEAM_X - .003 + 0 * z, _edge_height(z) + .001))
                  Knot(lambda z: (.934 + .012 * (1 - np.clip(_open(z) / .02, 0, 1)), _lip(z) + _open(z)), round=.005, name='slot_high'),
                  Knot(lambda z: (.905 + 0 * z, _crest(z) - .012), smooth=True), Knot(lambda z: (.872 + 0 * z, _crest(z)), smooth=True),
                  Knot(_trough, smooth=True), Knot(_top(1), round=.012, name='rim'), Knot(_top(.5), smooth=True), Knot(_top(0), smooth=True, name='centre'),
-                 Knot(_mirror(_top(.5)), smooth=True), Knot(_mirror(_top(1)))], HATCH_FRONT, HINGE)
+                 Knot(_mirror(_top(.5)), smooth=True), Knot(_mirror(_top(1)), round=.012), Knot(_mirror(_trough))], HATCH_FRONT, HINGE)
 
 
 def hatch_uz(plan):
@@ -444,15 +455,61 @@ def hatch_uz(plan):
     return np.stack([fair.locate(HATCH, p[:, 0], 0, p[:, 1], HATCH.u_of('rim') + .013, HATCH.u_of('centre') + .02), p[:, 1]], 1)
 
 
+def hatch_top(x, z):
+    """The flat middle of the hatch as a plan surface over both sides."""
+    x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
+    return np.stack([x, plateau(z) + .008 * (1 - np.clip(x / _rim_x(z), -1.2, 1.2) ** 2), z], -1)
+
+
 # Outlines on the hatch in plan, starboard half, from the centreline outwards (off_plan and 064).
 PAD = np.array([(0, 4.300), (.580, 4.300), (.570, 5.790), (0, 5.872)])
-RECESS = np.array([(0, 6.050), (.500, 5.965), (.505, HINGE)])          # stepped panel in the aft slope, open at the hinge
+RECESS = np.array([(0, 6.045), (.500, 5.962), (.505, HINGE + .02)])     # stepped panel in the aft slope, open at the hinge
+RECESS_DEEP = .030
 WELL = 4.215            # the vents stand here, in front of it lies the headrest roll
-ROLL = np.array([(0, 3.965), (.640, 3.965), (.600, 4.125), (0, 4.125)])
 
-# Swim platform in plan (002 and 063, measured with 1 cm of play): half outline from the hull outwards and round.
-PLATFORM_Y = 1.150
-PLATFORM = np.array([(0, 6.372), (1.045, 6.372), (1.105, 6.440), (1.080, 6.560), (.720, 6.905), (.640, 6.940), (0, 6.940)])
+
+def rim_line(z):
+    """Edge of the flat middle: inner edge of the trough, and in front the top of the cheeks beside the headrest."""
+    return _rim_x(z)
+
+
+def well(x, z):
+    """Floor in front of the vents, over both sides."""
+    x, z = np.broadcast_arrays(np.asarray(x, float), np.asarray(z, float))
+    return np.stack([x, 1.752 + .010 * (1 - (x / .66) ** 2), z], -1)
+
+
+# ---- stern ----------------------------------------------------------------------------------------
+
+RAKE = np.tan(np.radians(16.))          # the transom leans: its foot stands further forward (side views)
+
+
+def rake(y):
+    """Station of the transom at a height."""
+    return STERN - (1.226 - np.asarray(y, float)) * RAKE
+
+
+def raked(S):
+    """The same surface with its last metre of stations drawn onto the leaning transom."""
+    def at(u, z):
+        u, z = np.broadcast_arrays(np.asarray(u, float), np.asarray(z, float))
+        t = np.clip((z - 5.3) / (STERN - 5.3), 0, 1)
+        return S(u, z - t * (STERN - rake(S(u, z)[..., 1])))
+    return at
+
+
+def transom_top(x):
+    """Upper edge of the black transom: the joint, a little higher in the middle."""
+    return 1.226 + .045 * (1 - np.clip(np.asarray(x, float) / 1.188, 0, 1) ** 2)
+
+
+# Swim platform (001, 002 and 000 agree at this height within 3 cm): half outline from the hull outwards and round.
+PLATFORM_Y = 1.250
+PLATFORM = np.array([(0, 6.418), (1.030, 6.418), (1.078, 6.455), (1.125, 6.720), (.700, 7.060), (.610, 7.085), (0, 7.085)])
+# Slots: centre lines and width. Those off the centreline are there twice.
+SLOTS = [([(-.95, 6.462), (.95, 6.462)], .022), ([(.27, 6.562), (1.01, 6.562)], .024), ([(.34, 6.665), (.96, 6.665)], .024),
+         ([(.35, 6.770), (.82, 6.770)], .024), ([(.27, 6.868), (.68, 6.868)], .024), ([(1.035, 6.760), (.785, 6.955)], .036),
+         ([(.735, 6.985), (.640, 7.035), (.315, 7.035)], .036), ([(-.245, 7.035), (.245, 7.035)], .036)]
 
 
 # ---- artwork lines --------------------------------------------------------------------------------
@@ -487,4 +544,4 @@ SPEAR_IN = pchip([-5.55, -5.06, -4.61, -4.0, -3.39, -2.86, -2.33, -1.80, -1.27, 
 
 
 if __name__ == '__main__':
-    print('deck knots', DECK.at.round(3), 'hull', HULL.at.round(3), 'hatch', HATCH.at.round(3))
+    print('deck', DECK.at.round(3), 'side', SIDE.at.round(3), 'bottom', BOTTOM.at.round(3), 'hatch', HATCH.at.round(3))
