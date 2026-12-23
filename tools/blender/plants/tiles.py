@@ -74,7 +74,7 @@ DUNEGRASS = Look((0.130, 0.160, 0.070), (0.140, 0.170, 0.080), spread=0.16, hue=
                  old_color=(0.42, 0.33, 0.18), rough=0.5)
 LAWN = Look((0.070, 0.130, 0.028), (0.080, 0.145, 0.036), spread=0.18, hue=0.10, old=0.14,
             old_color=(0.30, 0.24, 0.10), rough=0.5)
-MOSS = (0.160, 0.170, 0.130)
+MOSS = (0.082, 0.098, 0.078)
 
 
 # ------------------------------------------------------------------------------------------------ helpers
@@ -572,15 +572,18 @@ from_twigs('swamp', swamp_twig, 0.62, 1.5, (131, 132, 133), 14, 0.86, dome=0.45,
 
 @tile('moss', 1, 2, 0.55)
 def _(rng, H=1.10):
+    # Curly grey-green threads in a few long tails, thick at the branch and nearly nothing at the end.
     s = Soup()
-    for _ in range(260):
-        x = rng.normal(0, 0.085)
-        L = H * rng.uniform(0.25, 0.95) * math.exp(-(x / 0.16) ** 2)
-        c = curve((x, -0.49 * H, rng.normal(0, 0.05)), unit(Y + X * rng.normal(0, 0.10)), L, (rng.normal(0, 0.35), 0, 0), 12, 1.9, rng)
+    tails = [(rng.normal(0, 0.055), rng.uniform(0.45, 0.97)) for _ in range(7)]
+    for i in range(210):
+        x0, reach = tails[i % len(tails)]
+        x = x0 + rng.normal(0, 0.022)
+        L = H * reach * rng.uniform(0.25, 1.0) ** 0.7
+        c = curve((x, -0.49 * H, rng.normal(0, 0.05)), unit(Y + X * rng.normal(0, 0.12)), L, (rng.normal(0, 0.25), 0, 0), 14, 2.6, rng)
         q = np.cross(np.gradient(c, axis=0), Z)
         q /= np.maximum(np.linalg.norm(q, axis=1, keepdims=True), 1e-9)
-        k = rng.uniform(0.0022, 0.0045) * (1 - np.linspace(0, 1, len(c)) ** 3)[:, None]
-        tone = np.array(MOSS) * rng.uniform(0.6, 1.25)
+        k = rng.uniform(0.0018, 0.0034) * (1 - 0.8 * np.linspace(0, 1, len(c)))[:, None]
+        tone = np.array(MOSS) * rng.uniform(0.6, 1.3)
         s.add(np.stack([c - q * k, c + q * k], axis=1).reshape(-1, 3), lk.grid_quads(len(c), 2), tone, tone, (0.45, 0.8, 0))
     return s
 

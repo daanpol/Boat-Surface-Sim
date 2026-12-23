@@ -257,12 +257,13 @@ def leaf_clump(plant, rng, crown, c, r, spec, sway, phase):
     n0, n1, n2 = spec['cards']
     s0, s1, s2 = spec['card_size']
     squash = np.array([1, spec.get('clump_flat', 0.8), 1])
-    lift = spec.get('leaf_up', 0.25)
-    tone = rng.normal(0, 0.35)
+    lift, lay = spec.get('leaf_up', 0.25), spec.get('lay', 0.0)
+    tone = rng.normal(0, 0.30)
 
     def place(lod, d, depth, size, tile, stick, push=0.0):
         p = c + d * r * depth * squash
         o = unit(d * 0.75 + crown.out(p) * 0.65)
+        o = unit(o * (1 - lay) + UP * lay)          # flat tiers turn their leaves to the sky
         if stick:
             axis = unit(d + UP * lift + rng.normal(0, 0.25, 3))
             front = turn(side_of(axis), axis, rng.uniform(0, 2 * math.pi))
@@ -405,6 +406,8 @@ def conifer(rng, spec):
     plant.tube(np.concatenate([[trunk[0] - UP], trunk]), np.concatenate([[radius[0]], radius]), spec['bark'], 0, 0, (0, 0))
     base = spec['base'] * H
     crown = Crown(rng, base, H, R, spec['shape'], spec.get('bumps', 0.14))
+    if spec.get('hanging', True):
+        core(plant, crown, fill=0.26, foot=base + 0.04 * H)
     y, k = base, 0
     gap = spec['gap']
     while y < H * 0.985:
@@ -414,8 +417,8 @@ def conifer(rng, spec):
             az = k * 1.1 + 2 * math.pi * i / count + rng.normal(0, 0.25)
             if rng.random() < spec.get('gaps', 0.10) * (1.4 - h):
                 continue
-            L = max(0.35, crown.reach(h, az) * rng.uniform(0.72, 1.10))
-            y1 = y + rng.normal(0, gap * 0.35)
+            L = max(0.35, crown.reach(h, az) * rng.choice([rng.uniform(0.45, 0.8), rng.uniform(0.8, 1.15)], p=[0.35, 0.65]))
+            y1 = y + rng.uniform(-0.75, 0.75) * gap
             c = trunk[min(n - 1, int(y1 / H * (n - 1)))]
             a = np.array([c[0], y1, c[2]])
             d = np.array([math.cos(az), 0, math.sin(az)])
@@ -462,7 +465,7 @@ def boughs(plant, rng, spec, crown, pts, L, ph, index):
         put(1, lying, (0.45, -0.5)[index % 2], long * 0.95)
         if L > 0.55 * spec['radius']:
             put(1, lying, (-0.7, 0.75)[index % 2], long * 0.72, 0.68)
-        put(2, hanging if index % 3 else lying, half if index % 3 else 0.5, max(1.3, long * 1.15), drop=0.08)
+        put(2, hanging if index % 3 else lying, half if index % 3 else 0.5, max(1.5, long * 1.22), 0.50, drop=0.06)
     else:
         for k, roll in enumerate((0.3, -0.9, 1.3)[:2 + (L > 0.6 * spec['radius'])]):
             put(1, lying, roll + rng.normal(0, 0.2), long * (1 - 0.15 * k), 0.55 + 0.12 * k)
@@ -581,7 +584,7 @@ def palm(rng, spec):
         L = spec['length'] * (0.72 + 0.28 * math.sin(math.pi * min(1, 0.25 + 0.6 * f))) * rng.uniform(0.9, 1.08)
         plant.frond(top + dd * spec['trunk'] * 0.6 - axis * 0.25 * f, dd, L, spec['bend'] * (0.65 + 0.7 * f) * rng.uniform(0.85, 1.15), 0.55,
                     rng.random(), max(0.0, (f - 0.72) / 0.28) if rng.random() < spec.get('old', 0.4) else 0.0, spec.get('width', 1.0),
-                    spec['kind'], rng.normal(0, 0.35))
+                    spec['kind'], rng.normal(0, 0.75 if spec['kind'] else 0.35))
     for i in range(spec.get('nuts', 0)):
         a = rng.uniform(0, 2 * math.pi)
         p = top + turn(side, axis, a) * rng.uniform(0.16, 0.30) - axis * rng.uniform(0.05, 0.40)

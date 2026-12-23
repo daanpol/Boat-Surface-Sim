@@ -8,32 +8,33 @@ wet plants may stand in water, their origin is the waterline. Every variant is (
 import grow
 
 # The tiles hold the colour of a leaf in soft light. In the sun a leaf is read brighter and more yellow, because light
-# bounces between the leaves several times. Measured against photographs of sunlit crowns next to white sand and concrete.
-SUNLIT = (1.62, 1.40, 1.20)
-SUNLIT_NEEDLES = (1.45, 1.35, 1.15)
+# bounces between the leaves several times, and its wax reflects 4 to 5 percent in the blue as well. Set against
+# photographs of sunlit crowns next to white sand and concrete.
+SUNLIT = (1.50, 1.28, 2.05)
+SUNLIT_NEEDLES = (1.45, 1.30, 1.55)
 
 SPECIES = {
     # ---------------------------------------------------------------- Florida Keys
     'red_mangrove': dict(
         regions='K', wet=True, grow=grow.broadleaf, height=5.6, radius=3.2, base=0.12, shape='dome', trunk=0.085, bark='grey', root_bark='root',
         stems=3, stem_spread=0.22, stem_gap=0.25, fork=0.42, clumps=62, clump_size=0.92, tiles=('mangrove_twig', 'mangrove_bough'),
-        cards=(16, 5, 2), card_size=(0.66, 1.25, 1.95), leaf_up=0.35, lai=5.0, shell=0.40, extras=(grow.prop_roots,), foot=1.7, flare=0.0,
+        cards=(17, 8, 3), card_size=(0.82, 1.02, 1.68), twigs=2, leaf_up=0.35, lai=5.0, shell=0.40, extras=(grow.prop_roots,), foot=1.7, flare=0.0,
         rise=0.35, bumps=0.12, gloss=1.25, vary=0.10, variants=((11, 1.0), (12, 0.74), (13, 1.32), (14, 1.0))),
     'black_mangrove': dict(
         regions='K', grow=grow.broadleaf, height=8.2, radius=3.1, base=0.24, shape='oval', shell=0.38, trunk=0.14, bark='furrowed', stems=2,
-        stem_spread=0.2, stem_gap=0.2, clumps=50, clump_size=0.95, tiles=('lance_twig', 'lance_bough'), cards=(0, 6, 2),
-        card_size=(0.5, 1.25, 1.9), lai=5.0, foot=1.5, vary=0.09, variants=((21, 1.0), (22, 0.78))),
+        stem_spread=0.2, stem_gap=0.2, clumps=50, clump_size=0.95, tiles=('lance_twig', 'lance_bough'), cards=(0, 9, 3),
+        card_size=(0.50, 1.02, 1.63), lai=5.0, foot=1.5, vary=0.09, variants=((21, 1.0), (22, 0.78))),
     'gumbo_limbo': dict(
         regions='K', grow=grow.broadleaf, height=10.0, radius=4.9, base=0.32, shape='spreading', shell=0.38, trunk=0.30, bark='copper', clumps=50,
-        clump_size=1.15, tiles=('tropic_twig', 'tropic_bough'), cards=(0, 5, 2), card_size=(0.7, 1.55, 2.4), lai=3.6, bumps=0.24, fork=0.3,
+        clump_size=1.15, tiles=('tropic_twig', 'tropic_bough'), cards=(0, 8, 3), card_size=(0.70, 1.27, 2.06), lai=3.6, bumps=0.24, fork=0.3,
         rise=0.2, vary=0.11, variants=((31, 1.0), (32, 0.8))),
     'sea_grape': dict(
         regions='K', grow=grow.broadleaf, height=4.3, radius=3.1, base=0.06, shape='mound', shell=0.38, trunk=0.10, bark='grey', stems=4, stem_spread=0.35,
-        stem_gap=0.3, clumps=46, clump_size=0.95, tiles=('seagrape_twig', 'seagrape_bough'), cards=(0, 5, 2), card_size=(0.8, 1.45, 2.0),
+        stem_gap=0.3, clumps=46, clump_size=0.95, tiles=('seagrape_twig', 'seagrape_bough'), cards=(0, 8, 3), card_size=(0.80, 1.19, 1.72),
         lai=5.5, gloss=1.1, vary=0.10, variants=((41, 1.0), (42, 0.66))),
     'casuarina': dict(
-        regions='K', grow=grow.conifer, height=17.0, radius=3.6, base=0.10, shape='oval', trunk=0.20, bark='furrowed', whorl=6, gap=0.62,
-        droop=0.02, rise=0.55, hang=-0.25, gaps=0.08, bumps=0.3, tiles=('casuarina', 'casuarina'), hanging=False, stretch=1.35, lai=3.4,
+        regions='K', grow=grow.conifer, tint=(0.80, 0.98, 0.95), height=17.0, radius=3.6, base=0.10, shape='oval', trunk=0.20, bark='furrowed', whorl=6, gap=0.62,
+        droop=0.02, rise=0.55, hang=-0.25, gaps=0.08, bumps=0.3, tiles=('casuarina', 'casuarina'), hanging=False, stretch=1.22, lai=3.4,
         gloss=0.5, vary=0.09, variants=((51, 1.0), (52, 0.72), (53, 0.88))),
     'coconut_palm': dict(
         regions='K', grow=grow.palm, height=10.5, trunk=0.145, taper=0.28, bulb=0.95, lean=0.17, bark='palm', fronds=30, length=4.6, bend=1.05,
@@ -57,7 +58,7 @@ SPECIES = {
     # ---------------------------------------------------------------- Seattle
     'red_alder': dict(
         regions='S', grow=grow.broadleaf, height=15.5, radius=4.2, base=0.22, shape='oval', shell=0.38, trunk=0.22, bark='plane', clumps=59, clump_size=1.3,
-        tiles=('poplar_twig', 'poplar_bough'), cards=(0, 5, 2), card_size=(0.6, 1.75, 2.8), lai=4.6, fork=0.75, first_limb=0.35, rise=0.35,
+        tiles=('poplar_twig', 'poplar_bough'), cards=(0, 8, 3), card_size=(0.60, 1.43, 2.41), lai=4.6, fork=0.75, first_limb=0.35, rise=0.35,
         tint=(0.80, 0.86, 0.90), bumps=0.22, vary=0.09, variants=((191, 1.0), (192, 0.74))),
     'douglas_fir': dict(
         regions='S', grow=grow.conifer, height=37.0, radius=5.4, base=0.10, shape='cone', trunk=0.46, bark='fir', whorl=5, gap=0.92, droop=0.36,
@@ -69,11 +70,11 @@ SPECIES = {
         variants=((211, 1.0), (212, 0.7))),
     'bigleaf_maple': dict(
         regions='S', grow=grow.broadleaf, height=18.5, radius=7.4, base=0.18, shape='round', shell=0.38, trunk=0.42, bark='furrowed', clumps=71, clump_size=1.85,
-        tiles=('maple_twig', 'maple_bough'), cards=(0, 6, 2), card_size=(0.9, 2.35, 3.7), lai=5.5, fork=0.28, bumps=0.2, vary=0.16,
+        tiles=('maple_twig', 'maple_bough'), cards=(0, 9, 3), card_size=(0.90, 1.93, 3.18), lai=5.5, fork=0.28, bumps=0.2, vary=0.16,
         variants=((221, 1.0), (222, 0.76), (223, 1.12))),
     'madrona': dict(
         regions='S', grow=grow.broadleaf, height=12.5, radius=4.8, base=0.30, shape='vase', shell=0.38, trunk=0.24, bark='copper', stems=2, stem_spread=0.3,
-        stem_gap=0.25, clumps=43, clump_size=1.3, tiles=('leather_twig', 'leather_bough'), cards=(0, 5, 2), card_size=(0.7, 1.7, 2.6), lai=3.6,
+        stem_gap=0.25, clumps=43, clump_size=1.3, tiles=('leather_twig', 'leather_bough'), cards=(0, 8, 3), card_size=(0.70, 1.39, 2.24), lai=3.6,
         bumps=0.28, wobble=0.12, gloss=1.2, vary=0.10, variants=((231, 1.0), (232, 0.75))),
     'lombardy_poplar': dict(
         regions='SC', grow=grow.shingled, height=24.0, radius=1.9, base=0.05, shape='column', trunk=0.34, bark='furrowed', leaf_up=1.0,
@@ -88,7 +89,7 @@ SPECIES = {
         cards=(0, 160, 56), card_size=(0.7, 1.0, 1.6), core=0.66, lai=6.0, bumps=0.26, gloss=1.1, vary=0.16, variants=((261, 1.0), (262, 0.62))),
     'bank_shrub': dict(
         regions='SCF', grow=grow.broadleaf, height=3.6, radius=2.4, base=0.03, shape='mound', shell=0.38, trunk=0.05, bark='grey', stems=5, stem_spread=0.3,
-        stem_gap=0.2, clumps=34, clump_size=0.85, tiles=('poplar_twig', 'poplar_bough'), cards=(0, 5, 2), card_size=(0.6, 1.25, 1.9), lai=4.5,
+        stem_gap=0.2, clumps=34, clump_size=0.85, tiles=('poplar_twig', 'poplar_bough'), cards=(0, 8, 3), card_size=(0.60, 1.02, 1.63), lai=4.5,
         bumps=0.3, vary=0.20, variants=((271, 1.0), (272, 0.7))),
     'lawn_edge': dict(
         regions='SCKF', grow=grow.tufts, height=0.42, radius=0.55, tiles=('lawn',), aspect=1.0, cards=(0, 5, 2), lai=1.5, splay=0.2, sink=0.30,
@@ -103,43 +104,43 @@ SPECIES = {
         vary=0.06, variants=((301, 1.0), (302, 0.7), (303, 1.2))),
     'stone_pine': dict(
         regions='C', grow=grow.broadleaf, height=16.5, radius=6.4, base=0.66, shape='umbrella', shell=0.38, trunk=0.33, bark='pine', clumps=62, clump_size=1.5,
-        clump_flat=0.62, tiles=('pine_twig', 'pine_bough'), cards=(0, 5, 2), card_size=(0.7, 1.75, 2.8), lai=4.0, fork=0.05, first_limb=0.85,
+        clump_flat=0.55, lay=0.45, tiles=('pine_twig', 'pine_bough'), cards=(0, 8, 3), card_size=(0.70, 1.43, 2.41), lai=4.0, fork=0.05, first_limb=0.85,
         rise=0.55, leaf_up=0.6, bumps=0.16, gloss=0.6, vary=0.07, variants=((311, 1.0), (312, 0.78))),
     'olive': dict(
         regions='C', grow=grow.broadleaf, height=6.2, radius=3.3, base=0.26, shape='round', shell=0.38, trunk=0.26, bark='furrowed', stems=2, stem_spread=0.28,
-        stem_gap=0.15, clumps=43, clump_size=0.95, tiles=('olive_twig', 'olive_bough'), cards=(0, 5, 2), card_size=(0.46, 1.2, 1.85), lai=3.6,
+        stem_gap=0.15, clumps=43, clump_size=0.95, tiles=('olive_twig', 'olive_bough'), cards=(0, 8, 3), card_size=(0.46, 0.98, 1.59), lai=3.6,
         bumps=0.28, wobble=0.14, gloss=0.8, vary=0.08, variants=((321, 1.0), (322, 0.8))),
     'chestnut': dict(
         regions='C', grow=grow.broadleaf, height=18.0, radius=6.6, base=0.18, shape='round', shell=0.38, trunk=0.45, bark='furrowed', clumps=68, clump_size=1.7,
-        tiles=('chestnut_twig', 'chestnut_bough'), cards=(0, 6, 2), card_size=(0.85, 2.15, 3.4), lai=5.5, fork=0.3, bumps=0.2, vary=0.13,
+        tiles=('chestnut_twig', 'chestnut_bough'), cards=(0, 9, 3), card_size=(0.85, 1.76, 2.92), lai=5.5, fork=0.3, bumps=0.2, vary=0.13,
         variants=((331, 1.0), (332, 0.78))),
     'oak': dict(
         regions='CS', grow=grow.broadleaf, height=16.5, radius=6.9, base=0.20, shape='round', shell=0.38, trunk=0.45, bark='furrowed', clumps=71, clump_size=1.65,
-        tiles=('oak_twig', 'oak_bough'), cards=(0, 6, 2), card_size=(0.6, 2.05, 3.3), lai=5.2, fork=0.26, bumps=0.24, wobble=0.12, vary=0.14,
+        tiles=('oak_twig', 'oak_bough'), cards=(0, 9, 3), card_size=(0.60, 1.68, 2.84), lai=5.2, fork=0.26, bumps=0.24, wobble=0.12, vary=0.14,
         variants=((341, 1.0), (342, 0.75), (343, 1.1))),
     'beech': dict(
         regions='C', grow=grow.broadleaf, height=20.0, radius=6.2, base=0.20, shape='oval', shell=0.38, trunk=0.40, bark='grey', clumps=74, clump_size=1.55,
-        tiles=('tropic_twig', 'tropic_bough'), cards=(0, 6, 2), card_size=(0.7, 2.0, 3.2), lai=6.0, fork=0.45, bumps=0.16, tint=(0.96, 0.98, 1.0),
+        tiles=('tropic_twig', 'tropic_bough'), cards=(0, 9, 3), card_size=(0.70, 1.64, 2.75), lai=6.0, fork=0.45, bumps=0.16, tint=(0.96, 0.98, 1.0),
         vary=0.11, variants=((347, 1.0), (348, 0.75))),
     'plane_pollard': dict(
         regions='C', grow=grow.broadleaf, height=6.8, radius=3.1, base=0.42, shape='round', shell=0.38, trunk=0.24, bark='plane', clumps=40, clump_size=1.05,
-        tiles=('maple_twig', 'maple_bough'), cards=(0, 5, 2), card_size=(0.8, 1.35, 2.1), lai=5.0, fork=0.02, first_limb=0.92, rise=0.5,
+        tiles=('maple_twig', 'maple_bough'), cards=(0, 8, 3), card_size=(0.80, 1.11, 1.81), lai=5.0, fork=0.02, first_limb=0.92, rise=0.5,
         tint=(1.12, 1.08, 1.0), bumps=0.10, vary=0.08, variants=((349, 1.0), (350, 0.85))),
     'lebanon_cedar': dict(
         regions='C', grow=grow.broadleaf, height=21.0, radius=9.0, base=0.12, shape='spreading', shell=0.30, trunk=0.70, bark='fir', clumps=70,
-        clump_size=2.1, clump_flat=0.30, tiles=('pine_twig', 'pine_bough'), cards=(0, 6, 2), card_size=(0.8, 2.3, 3.6), lai=4.5, fork=0.92,
+        clump_size=2.2, clump_flat=0.26, lay=0.75, tiles=('pine_twig', 'pine_bough'), cards=(0, 9, 3), card_size=(0.80, 1.89, 3.10), lai=4.5, fork=0.92,
         first_limb=0.18, rise=0.12, angle=0.7, leaf_up=0.5, tint=(0.80, 0.92, 1.35), gloss=0.6, vary=0.06, variants=((353, 1.0), (354, 0.75))),
     'holm_oak': dict(
         regions='C', grow=grow.broadleaf, height=12.0, radius=5.2, base=0.16, shape='round', shell=0.38, trunk=0.36, bark='furrowed', clumps=68, clump_size=1.35,
-        tiles=('liveoak_twig', 'liveoak_bough'), cards=(0, 6, 2), card_size=(0.55, 1.7, 2.7), lai=6.5, fork=0.25, bumps=0.18, vary=0.08,
+        tiles=('liveoak_twig', 'liveoak_bough'), cards=(0, 9, 3), card_size=(0.55, 1.39, 2.32), lai=6.5, fork=0.25, bumps=0.18, vary=0.08,
         variants=((345, 1.0), (346, 0.7))),
     'plane_tree': dict(
         regions='C', grow=grow.broadleaf, height=20.0, radius=7.4, base=0.26, shape='oval', shell=0.38, trunk=0.45, bark='plane', clumps=68, clump_size=1.8,
-        tiles=('maple_twig', 'maple_bough'), cards=(0, 6, 2), card_size=(0.9, 2.3, 3.6), lai=4.8, tint=(1.12, 1.08, 1.0), bumps=0.18, vary=0.10,
+        tiles=('maple_twig', 'maple_bough'), cards=(0, 9, 3), card_size=(0.90, 1.89, 3.10), lai=4.8, tint=(1.12, 1.08, 1.0), bumps=0.18, vary=0.10,
         variants=((351, 1.0), (352, 0.5))),
     'magnolia': dict(
         regions='C', grow=grow.broadleaf, height=13.0, radius=4.4, base=0.05, shape='oval', shell=0.38, trunk=0.30, bark='grey', clumps=65, clump_size=1.25,
-        tiles=('leather_twig', 'leather_bough'), cards=(0, 6, 2), card_size=(0.7, 1.65, 2.5), lai=6.5, gloss=1.4, vary=0.07,
+        tiles=('leather_twig', 'leather_bough'), cards=(0, 9, 3), card_size=(0.70, 1.35, 2.15), lai=6.5, gloss=1.4, vary=0.07,
         variants=((361, 1.0), (362, 0.72))),
     'laurel_hedge': dict(
         regions='CSK', grow=grow.shingled, height=2.1, radius=1.0, base=0.0, shape='box', tiles=('hedge', 'hedge'), leaf_up=0.4,
@@ -150,16 +151,16 @@ SPECIES = {
     # ---------------------------------------------------------------- Florida fresh water
     'bald_cypress': dict(
         regions='F', wet=True, grow=grow.broadleaf, height=17.5, radius=5.2, base=0.36, shape='spreading', shell=0.38, trunk=0.40, bark='fibre', clumps=62, clump_size=1.25,
-        clump_flat=0.62, tiles=('swamp_twig', 'swamp_bough'), cards=(17, 5, 2), card_size=(0.8, 1.65, 2.5), lai=3.6, fork=0.86, first_limb=0.38,
+        clump_flat=0.55, lay=0.35, tiles=('swamp_twig', 'swamp_bough'), cards=(20, 8, 3), card_size=(1.02, 1.35, 2.15), twigs=2, lai=3.6, fork=0.86, first_limb=0.38,
         rise=0.10, angle=0.7, leaf_up=0.15, flutes=(7, 0.30), flare=1.55, flare_height=1.35, foot=2.4, bumps=0.26, knees=16, moss=70,
         extras=(grow.knees, grow.spanish_moss), gloss=0.5, vary=0.12, variants=((401, 1.0), (402, 0.76), (403, 1.18), (404, 0.9))),
     'slash_pine': dict(
         regions='F', grow=grow.broadleaf, height=20.0, radius=4.0, base=0.62, shape='round', shell=0.38, trunk=0.24, bark='pine', clumps=40, clump_size=1.15,
-        clump_flat=0.75, tiles=('pine_twig', 'pine_bough'), cards=(0, 5, 2), card_size=(0.7, 1.6, 2.5), lai=2.4, fork=0.9, first_limb=0.7,
+        clump_flat=0.75, tiles=('pine_twig', 'pine_bough'), cards=(0, 8, 3), card_size=(0.70, 1.31, 2.15), lai=2.4, fork=0.9, first_limb=0.7,
         rise=0.25, leaf_up=0.6, bumps=0.3, tint=(1.12, 1.12, 1.0), gloss=0.7, vary=0.07, variants=((405, 1.0), (406, 0.75))),
     'live_oak': dict(
         regions='F', grow=grow.broadleaf, height=12.5, radius=9.2, base=0.16, shape='spreading', shell=0.38, trunk=0.62, bark='furrowed', clumps=99, clump_size=1.6,
-        tiles=('liveoak_twig', 'liveoak_bough'), cards=(0, 5, 2), card_size=(0.55, 1.9, 3.0), lai=5.0, fork=0.14, rise=0.12, angle=0.8, bumps=0.2,
+        tiles=('liveoak_twig', 'liveoak_bough'), cards=(0, 8, 3), card_size=(0.55, 1.56, 2.58), lai=5.0, fork=0.14, rise=0.12, angle=0.8, bumps=0.2,
         wobble=0.13, moss=110, moss_size=1.2, extras=(grow.spanish_moss,), gloss=0.9, vary=0.08, variants=((411, 1.0), (412, 0.72))),
     'water_lily': dict(
         regions='FC', wet=True, grow=grow.pads, height=0.05, radius=1.7, cards=(0, 5, 2), card_size=(0, 1.5, 2.6), lai=1.0, gloss=1.6, vary=0.08,

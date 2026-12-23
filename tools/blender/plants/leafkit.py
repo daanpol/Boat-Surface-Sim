@@ -320,25 +320,35 @@ def blob(rng, wobble=0.16, power=2.4):
 
 
 def bough(rng, twigs, count, size, twig_scale=1.0, dome=0.45, lean=0.75, up=0.25, radial=0.8, wood=WOOD, spread=0.12,
-          inside=None, stems=True, layers=(0.0, -0.22), aspect=1.0):
-    """Twigs on a dome that faces the viewer. Two layers give the holes in the front one a dark background."""
+          inside=None, stems=True, layers=(0.0, -0.22), aspect=1.0, stray=0.5):
+    """Twigs on a dome that faces the viewer. Two layers give the holes in the front one a dark background.
+
+    stray: share of extra shoots that leave the outline. Without them a card has a round edge, and a crown made of
+    such cards looks like a heap of cabbages."""
     out = Soup()
-    inside = inside or blob(rng)
+    inside = inside or blob(rng, 0.30)
     foot = np.array([0, -0.46 * size, -0.35 * dome * size])
+
+    def put(q, h, tint, scale, outward):
+        p = np.array([q[0] * 0.40 * size * aspect, q[1] * 0.40 * size, h])
+        away = np.array([q[0], q[1], 0])
+        out_dir = unit(away * radial * outward + Y * up + Z * lean * 0.6 / outward + rng.normal(0, 0.22, 3))
+        face = unit(Z + away * 0.5 + rng.normal(0, 0.2, 3))
+        tint *= math.exp(rng.normal(0, spread))
+        out.merge(twigs[int(rng.integers(len(twigs)))], p, frame(out_dir, face), twig_scale * scale * rng.uniform(0.8, 1.12), (tint,) * 3)
+        return p
     for k, depth in enumerate(layers):
-        pts = poisson(rng, count if k == 0 else int(count * 0.7), inside)
-        for q in pts:
+        for q in poisson(rng, count if k == 0 else int(count * 0.7), inside):
             r = float(np.hypot(*q))
             h = dome * size * 0.5 * (math.sqrt(max(0.0, 1 - 0.8 * r * r)) - 0.6) + depth * size
-            p = np.array([q[0] * 0.40 * size * aspect, q[1] * 0.40 * size, h])
-            out_dir = unit(np.array([q[0], q[1], 0]) * radial + Y * up + Z * lean * 0.6 + rng.normal(0, 0.22, 3))
-            face = unit(Z + np.array([q[0], q[1], 0]) * 0.5 + rng.normal(0, 0.2, 3))
-            tint = math.exp(rng.normal(0, spread)) * (1.0 if k == 0 else 0.72)
-            tw = twigs[int(rng.integers(len(twigs)))]
-            s = twig_scale * rng.uniform(0.85, 1.12)
-            out.merge(tw, p, frame(out_dir, face), s, (tint, tint, tint))
+            p = put(q, h, 1.0 if k == 0 else 0.74, 1.0, 1.0)
             if stems and k == 0:
                 mid = (foot + p) * 0.5 + np.array([0, 0, -0.1 * size])
                 t = np.linspace(0, 1, 7)[:, None]
                 stem(out, (1 - t) ** 2 * foot + 2 * t * (1 - t) * mid + t * t * p, 0.007 * size, 0.0025 * size, wood, sides=5)
+    for _ in range(int(count * stray)):
+        az = rng.uniform(-0.35 * math.pi, 1.35 * math.pi)          # few of them point back to the branch
+        r = next((x for x in np.linspace(1.3, 0.2, 40) if inside((x * math.cos(az), x * math.sin(az)))), 0.6)
+        r *= rng.uniform(0.92, 1.18)
+        put(np.array([r * math.cos(az), r * math.sin(az)]), -0.05 * size, 0.92, 0.72, 2.2)
     return out

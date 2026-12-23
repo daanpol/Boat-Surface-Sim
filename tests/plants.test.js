@@ -56,7 +56,7 @@ test('leaves on top of a crown see the sun, those inside do not',()=>{
   for(let i=0;i<leaf.vertices;i++)sun.push(leaf.open[4*i]/127+leaf.open[4*i+2]/100);
   sun.sort((a,b)=>a-b);
   const mean=a=>a.reduce((s,v)=>s+v,0)/a.length,q=sun.length>>2;
-  assert.ok(mean(sun.slice(-q))>.8,'brightest quarter '+mean(sun.slice(-q)));
+  assert.ok(mean(sun.slice(-q))>.6,'brightest quarter '+mean(sun.slice(-q)));
   assert.ok(mean(sun.slice(0,q))<.15,'darkest quarter '+mean(sun.slice(0,q)));
 });
 

@@ -376,6 +376,8 @@ void main(){
     // One step along the ray to the depth stored in the picture.
     vec2 st=clamp(q.xy*.5+.5,.004,.996);
     vec4 s=textureLod(photoShape,corner+st*cell,vSpread.y);
+    // Beside a thin stem there is no depth. Take that of the surroundings.
+    if(s.a<.3)s=textureLod(photoShape,corner+st*cell,vSpread.y+2.5);
     float z=s.a>.02?s.z/s.a*2.-1.:0.;
     st=q.xy+q.zw*z;
     if(max(abs(st.x),abs(st.y))>.99)continue;

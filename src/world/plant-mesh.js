@@ -83,7 +83,7 @@ export class Sink{
 }
 
 // Every n-th ring and the number of sides by thickness, for the three levels.
-const RULES=[{stride:1,sides:[14,9,6,3]},{stride:2,sides:[8,6,4,3]},{stride:3,sides:[6,4,3,3]}];
+const RULES=[{stride:1,sides:[14,9,5,3]},{stride:2,sides:[8,6,4,3]},{stride:3,sides:[6,4,3,3]}];
 
 // ---------------------------------------------------------------- wood
 
@@ -92,7 +92,7 @@ function tube(sink,plant,t,level,barks){
   for(let i=t.from;i<end;i+=rule.stride)keep.push(i);
   keep.push(end);
   const thick=max(radius[keep[0]],radius[keep[1]]),fluted=t.lobes>0&&t.flute>.15;
-  const sides=fluted?t.lobes*[4,2,1][level]:rule.sides[thick>.16?0:thick>.07?1:thick>.025?2:3];
+  const sides=fluted?t.lobes*[4,2,1][level]:rule.sides[thick>.16?0:thick>.07?1:thick>.03?2:3];
   const {size}=barks[t.bark],around=max(1,round(2*PI*thick*.85/size[0]))/32,ph=1.7*t.phase*6;
   sink.room(keep.length*(sides+1),keep.length*sides*6);
   let bx=0,by=0,bz=0,way=0;
@@ -146,13 +146,13 @@ function cards(sink,plant,level,atlas){
     // u, v from -1 to 1 across the card, lift out of its plane. The normal opens
     // towards the rim, so that a card shades like a rounded bough.
     const put=(u,v,lift,flutter)=>{
-      const x=u*w/2,y=v*h/2,z=lift*h,X=m[0]*x+m[3]*y+m[6]*z,Y=m[1]*x+m[4]*y+m[7]*z,Z=m[2]*x+m[5]*y+m[8]*z,k=.55/h;
+      const x=u*w/2,y=v*h/2,z=lift*h,X=m[0]*x+m[3]*y+m[6]*z,Y=m[1]*x+m[4]*y+m[7]*z,Z=m[2]*x+m[5]*y+m[8]*z,k=.30/h;
       return sink.vertex(c.xyz[i]+X,c.xyz[i+n]+Y,c.xyz[i+2*n]+Z,m[6]*(1-b)+o[0]*b+k*X,m[7]*(1-b)+o[1]*b+k*Y,m[8]*(1-b)+o[2]*b+k*Z,0,
         t.u0+(t.u1-t.u0)*(u+1)/2,t.v0+(t.v1-t.v0)*(v+1)/2,c.sway[i],c.phase[i],flutter,.5+.18*c.tone[i],...light);
     };
-    if(level===2)sink.quad(put(-1,-1,0,.2),put(1,-1,0,.2),put(1,1,0,1),put(-1,1,0,1));
+    if(level)sink.quad(put(-1,-1,0,.2),put(1,-1,0,.2),put(1,1,0,1),put(-1,1,0,1));
     else{
-      // Domed: the middle stands out, the corners fall back.
+      // Close by a card is domed: the middle stands out, the corners fall back.
       const a=put(-1,-1,-.10,.2),b1=put(1,-1,-.10,.2),c1=put(1,1,-.12,1),d=put(-1,1,-.12,1),k=put(0,0,.09,.5);
       sink.tri(a,b1,k);sink.tri(b1,c1,k);sink.tri(c1,d,k);sink.tri(d,a,k);
     }
