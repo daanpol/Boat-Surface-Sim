@@ -10,7 +10,7 @@ for(const id of (process.argv[2]??Object.keys(top).join(',')).split(','))for(con
   if(!throttle)for(let i=0;i<120;i++)r.step();
   const e=r.train.engines[0],v=engineVoice(e,0),sum=[0,0,0,0];let n=0;
   for(let k=0;k<2.5*RATE/BLOCK;k++){
-    if(k%6===0){r.train.step(1/60,r.input,r.body);v.update(r.body.stats.surge/v.speed)}
+    if(k%6===0){r.train.step(1/60,r.input,r.body,r.sea);v.update()}
     const x=v.render();
     if(k*BLOCK/RATE>.8){n+=BLOCK;x.forEach((b,i)=>{for(let j=0;j<BLOCK;j++)sum[i]+=b[j]*b[j]})}
   }

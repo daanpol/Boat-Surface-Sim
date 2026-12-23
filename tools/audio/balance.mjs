@@ -23,7 +23,7 @@ for(const id of ids.split(',')){
   for(let k=0;k<5*RATE/BLOCK;k++){
     const now=k*BLOCK/RATE;
     if(now>=next){
-      ride.step();for(const v of voices)v.update(ride.body.stats.surge/v.speed);blows.step(ride.body,dt);const hits=blows.take();next+=dt;
+      ride.step();for(const v of voices)v.update();blows.step(ride.body,dt);const hits=blows.take();next+=dt;
       for(const e of ears){
         ride.aim(e.cam);
         e.world.message({frame:e.scene.frame({body:ride.body,boat:ride.boat,drives:ride.drives,sea:ride.sea,env:ride.env,camera:e.cam.lens,pilot:e.cam.pilot,powertrain:ride.train,

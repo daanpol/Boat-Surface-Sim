@@ -11,7 +11,7 @@ import {Mask} from './audio/mask.js';
 import {hullSound} from './audio/boats.js';
 import {WorldNode,always} from './audio/node.js';
 import {parts} from './audio/slots.js';
-import {createEngine} from './audio/engines-today.js';
+import {createEngine} from './audio/engine/index.js';
 export {driveMix} from './powertrain.js';
 
 const STEP=1/60,QUICKEST=1/125;      // physics step, shortest time between two frames
@@ -94,8 +94,7 @@ export class MarineSound{
     const {ctx,node}=this;
     this.voices=engines.map((engine,i)=>{
       const v={engine,clips,voice:null};
-      const type=engine.item.type;
-      createEngine(ctx,boat.isAster?'aster':boat.fleetId,engine.spec,i,{clips,boat,type}).then(voice=>{
+      createEngine(ctx,boat.isAster?'aster':boat.fleetId,engine.fit,i,{clips}).then(voice=>{
         if(v.gone||this.node!==node){voice.dispose();return}
         v.voice=voice;
         parts.forEach((part,j)=>voice.outputs[part]?.connect(node.node,0,i*parts.length+j));

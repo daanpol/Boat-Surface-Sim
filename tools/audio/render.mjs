@@ -16,7 +16,7 @@ import {Places} from '../../src/audio/places.js';
 import {Mask} from '../../src/audio/mask.js';
 import {hullSound} from '../../src/audio/boats.js';
 import {makeWorld} from '../../src/audio/dsp/index.js';
-import {makeKit} from '../../src/audio/engine/processor.js';
+import {FIELDS,makeKit} from '../../src/audio/engine/processor.js';
 import {voiceDef} from '../../src/audio/engine/engines.js';
 
 export const RATE=48000,BLOCK=128;
@@ -58,10 +58,8 @@ export function engineVoice(e,index){
   const voice=new kit.Voice(voiceDef(e.fit,index)),out=Object.fromEntries(STEMS.map(k=>[k,new Float32Array(BLOCK)])),list=Object.values(out);
   let first=true;
   return {
-    speed:e.fit.speed,
-    update(way=0){
-      voice.set({rpm:e.rpm,load:e.load,throttle:e.throttle,boost:e.boost,belt:e.belt,cut:e.cut,wet:e.wet,way:e.way??way,map:e.map,
-        running:e.running,glide:.016,slip:e.slip,gear:e.gear,n1:e.n1,n2:e.n2,pace:1},first);
+    update(){
+      voice.set(Object.fromEntries(FIELDS.map(k=>[k,k==='glide'?.016:k==='pace'?1:k==='map'?e.map??1:+(e[k]??0)])),first);
       first=false;
     },
     render(){voice.render(BLOCK,out);return list}
@@ -105,7 +103,7 @@ export async function renderRide({boat='cat',course='keys',view=[3],script='full
         onFrame?.(e,frame,ride,train);
       }
       front+=performance.now()-a;
-      for(const v of voices)v.update(Math.max(0,ride.body.stats.surge||0)/v.speed);
+      for(const v of voices)v.update();
       next+=dt;frames++;
     }
     const inputs=[];
