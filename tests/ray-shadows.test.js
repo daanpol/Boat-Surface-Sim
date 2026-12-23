@@ -91,8 +91,15 @@ test('Sun rays rest at night, under water and in the inspection view, and releas
   assert.equal(run('medium'),0);
   sea.uniforms.eyeDepth.value=0;sea.uniforms.overcast.value=1;
   assert.ok(run('medium')<.2,'A closed layer has no beam to block');
-  assert.ok(ray.prepare(sea,camera,new T.Group(),'medium')<.2);
+  assert.ok(ray.prepare(sea,camera,new T.Group(),'high')<.2);
   assert.equal(disposed,1);assert.equal(ray.depthOnly,true);
+  // Medium leaves a detailed hull to the shadow map, High traces it.
+  sea.uniforms.overcast.value=0;
+  const detailed=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),900);
+  detailed.castShadow=true;
+  assert.equal(ray.prepare(sea,camera,detailed,'medium'),1);
+  assert.equal(ray.uniforms.nodeEnd.value,0);assert.equal(ray.depthOnly,false);
+  ray.prepare(sea,camera,detailed,'high');assert.ok(ray.uniforms.nodeEnd.value>0);
   ray.dispose();
 });
 

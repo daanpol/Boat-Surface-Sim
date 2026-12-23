@@ -109,7 +109,7 @@ try {
   assert.ok(strong.changed>strong.pixels*.001,'Motion blur should visibly modify moving water');
   await click('#blurPresets button:first-child');await check(0);
   assert.equal((await frame()).scale,0,'Off must disable motion blur immediately');
-  await click('#blurPresets button:nth-child(2)');await check(.75);
+  await click('#blurPresets button:nth-child(2)');await check(.2);
   await click('#blurPresets button:last-child');await check(1.5);
   await click('#close');await frame();await frame();
   await click('#flyby');

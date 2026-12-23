@@ -57,7 +57,6 @@ test('Planar capture excludes only traced groups and restores refraction, even a
   assert.equal(sea.planarParts,null);assert.equal(sea.water.material.defines.KEEL_WATER_RAYS,undefined);
   sea.conditions.waterReflections='high';prepareReflections(sea,detailed,shadows);
   assert.equal(u.hullNodes.value,shadows.tree.map);
-  sea.conditions.waterReflections='medium';
   const big=new T.InstancedMesh(body.geometry,paint,14000);
   big.castShadow=true;
   prepareReflections(sea,big,shadows);

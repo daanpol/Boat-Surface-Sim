@@ -60,7 +60,7 @@ try{
   await click('#options');
   assert.equal(await page.inputValue('#antiAliasing'),'taa');
   assert.equal(await page.inputValue('#rayShadows'),'medium');
-  assert.equal(await page.inputValue('#waterReflections'),'medium');
+  assert.equal(await page.inputValue('#waterReflections'),'off');
   assert.equal(await page.isChecked('#waterShadows'),false);
   assert.ok(!first.shadowMap&&!first.cloudMask,'Disabled water still samples shadows');
   assert.equal(await page.inputValue('#upscaler'),'native');
@@ -78,7 +78,7 @@ try{
 
   await aa('off');
   await option('rayShadows','off');
-  assert.equal(await page.inputValue('#waterReflections'),'medium');
+  assert.equal(await page.inputValue('#waterReflections'),'off');
   const baseline=await frame('off');
   assert.equal(baseline.samples,0);
   assert.deepEqual(baseline.size,first.output);
@@ -89,8 +89,8 @@ try{
   await option('waterReflections','high');
   const changes={reflections:(await frame('traced','planar')).changed};
   assert.ok(changes.reflections>0,'Water rays had no visible effect on the paused sea');
-  await option('waterReflections','medium');
-  assert.equal((await frame(null,'off')).changed,0,'Medium reflections failed to restore the image');
+  await option('waterReflections','off');
+  assert.equal((await frame(null,'off')).changed,0,'The mirror failed to restore the image');
   for(const mode of ['edge','fxaa','smaa']){
     await aa(mode);
     if(mode==='smaa')await frame(); // allow the two embedded lookups to decode
@@ -145,12 +145,12 @@ try{
   await click('#waterShadows');
   assert.equal((await frame(null,'high')).changed,0,'Turning water shadows off changed the original image');
   await click('#waterShadows');
-  assert.equal(await page.inputValue('#waterReflections'),'medium');
+  assert.equal(await page.inputValue('#waterReflections'),'off');
   await option('waterReflections','off');
   assert.equal(await page.isChecked('#waterShadows'),true);
   assert.equal(await page.inputValue('#rayShadows'),'high');
   await click('#graphicsReset');
-  assert.equal(await page.inputValue('#waterReflections'),'medium');
+  assert.equal(await page.inputValue('#waterReflections'),'off');
   assert.equal(await page.isChecked('#waterShadows'),false);
   const defaults=await frame();
   assert.ok(!defaults.shadowMap&&!defaults.cloudMask);

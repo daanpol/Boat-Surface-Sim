@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {leafSize,row} from './ray-shadows.js';
+import {leafSize,row,lightTree} from './ray-shadows.js';
 import {airUniforms} from './atmosphere.js';
 
 // Keep the edge fade outside the screen, with five percent of the
@@ -50,13 +50,11 @@ function rayMode(mat,enabled){
 // Tracing a detailed hull from every pixel of the sea costs five milliseconds
 // at 2560 x 1440 on a fast card, the planar mirror a fifth of one. Medium
 // traces only light trees, such as the proxies of the high precision boats.
-export const lightTree=6000;
 export function prepareReflections(sea,root,shadows){
   const quality=sea.conditions.waterReflections;
   const enabled=!sea.conditions.xray&&!!root&&(quality==='medium'||quality==='high');
   shadows.reflectionActive=enabled;
-  const built=enabled?shadows.ensureHull(root):null;
-  const tree=built&&(quality==='high'||built.faces<=lightTree)?built:null;
+  const tree=enabled?quality==='high'?shadows.ensureHull(root):shadows.ensureHull(root,lightTree):null;
   const mat=sea.water.material,u=mat.uniforms;
   rayMode(mat,!!tree);
   if(!tree){

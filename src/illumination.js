@@ -55,6 +55,19 @@ vec4 traceDeck(vec3 start,vec3 direction,vec3 toSun){
   return sum;
 }
 
+// Share of the beam that the boat itself leaves for the surfaces around p.
+float deckSun(vec3 p,vec3 n,vec3 s){
+  float blocked=0.;
+  vec3 start=p+n*cellSize*1.2;
+  for(int j=0;j<5;j++){
+    float width=exp2(.8*float(j));
+    vec4 v=deckCell(start+s*(cellSize*1.6*width),float(j)*.8);
+    if(v.a<0.)break;
+    blocked+=(1.-blocked)*min(1.,v.a*width);
+  }
+  return 1.-blocked;
+}
+
 vec4 deckLight(vec3 p,vec3 n,vec3 s){
   // Use one axial cone and a ring of six oblique cones. Their common
   // origin is biased out of the occupied surface to avoid self-shadow.
@@ -123,6 +136,8 @@ const mirrors=/* glsl */`
   if(hullGains.x+hullGains.y>.0001){
     vec3 toEye=normalize(cameraPosition-marineWorld);
     vec3 toSun=normalize(mat3(worldToHull)*marineSun);
+    // What surrounds a shaded corner is mostly in the shade as well.
+    sunHere*=mix(.22,1.,deckSun(marinePoint,normalize(mat3(worldToHull)*inverseTransformDirection(normal,viewMatrix)),toSun));
     #define KEEL_MIRROR(light,facing,rough) {\\
       vec3 wn=normalize(inverseTransformDirection(facing,viewMatrix)),ray=reflect(-toEye,wn);\\
       light=seaMirror(marineWorld,ray,rough,light);\\

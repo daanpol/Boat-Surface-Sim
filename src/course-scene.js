@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {shoreRadius} from './courses.js';
+import {tagSurface,tags} from './surface-tag.js';
 
 const {sin,cos,PI}=Math,tau=2*PI;
 const color=new T.Color();
@@ -156,16 +157,8 @@ export class CourseScene{
     root.name=course.location;
     if(!course.islands)terrain(course,root);
     landscape(course,root);
-    // Atmospheric perspective on distant ridges in the linear HDR pass.
-    for(const mat of new Set(root.children.map(o=>o.material))){
-      mat.onBeforeCompile=shader=>{
-        shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
-          float veil = 1.0-exp(-length(vViewPosition)*.00032);
-          outgoingLight=mix(outgoingLight,${course.id==='como'?'vec3(.57,.48,.42)':'vec3(.49,.65,.82)'},veil);
-          #include <opaque_fragment>`);
-      };
-      mat.customProgramCacheKey=()=>course.id==='como'?'evening-shore':'day-shore';
-    }
+    // The air between here and there is drawn by the resolve pass.
+    for(const mat of new Set(root.children.map(o=>o.material)))tagSurface(mat,tags.land);
     if(boat){
       // Share static hull buffers, including the detailed deck, but never
       // copy the pilot, drive state, wake sources or physical contacts.

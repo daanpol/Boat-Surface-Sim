@@ -31,7 +31,7 @@ const lightingDefaults={...filmDefaults,finishes:Object.freeze({}),contactAO:1,t
   haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0,cirrus:1,autoExposure:true,bloom:1};
 export const lightFoam={foamOpacity:.80,wakeFoam:.75,hullFoam:.70,foamLife:5};
 export const originalFoam={foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9};
-const surfaceDefaults={...waveDefaults,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,normalIntensity:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
+const surfaceDefaults={...waveDefaults,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.2,sprayVolume:'high',ao:1,gi:1,reach:1,normalIntensity:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={groundEffect:true,grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
 export const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75,windVolume:.65,heliVolume:.75};
 export const pilotDefaults={

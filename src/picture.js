@@ -55,7 +55,8 @@ void main(){
     bool boat=ridesBoat(clip,tag);
     vec4 prior=priorClip(clip,near>0.?tag:0.);
     vec2 delta=prior.w>.001?(.5*(prior.xy/prior.w-clip.xy)-jitterDelta)*shutterScale:vec2(0.);
-    if(crewOn&&isCrew(tag))delta=-shutterScale*textureLod(crewMotion,tex,0.).xy;
+    // Keep the subject sharp, as a photographer panning along would.
+    if(boat)delta=vec2(0.);
     float span=length(delta*pixels);
     float maxTrail=min(42.,.038*pixels.y);
     if(span>.48){

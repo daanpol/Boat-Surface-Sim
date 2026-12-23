@@ -10,10 +10,11 @@ import {AirVolume} from './air-volume.js';
 import {matchOffsets} from './scene-depth.js';
 import {mainView} from './surface-tag.js';
 import {Daylight} from './daylight.js';
-import {SunShadows} from './sun-shadow.js';
+import {SunShadows,boatShadeUniforms} from './sun-shadow.js';
 import {SunField,sunFieldUniforms} from './sun-field.js';
 import {SolidLight} from './solid-light.js';
 import {Lens} from './lens.js';
+import {skyMaterial} from './sky-dome.js';
 import {resolvePass,developPass,presentPass} from './picture.js';
 import {colourTarget,copyTarget,chooseFormat} from './targets.js';
 export {candidateFormats,colourTarget,chooseFormat} from './targets.js';
@@ -136,9 +137,10 @@ export class Cinema {
     this.air=new AirVolume(this.format,sea.uniforms);
     this.field=new SunField(sea);
     // The sea hazes its reflections with the same air.
-    for(const u of [sea.uniforms,sea.water.material.uniforms])Object.assign(u,this.air.medium,sunFieldUniforms);
+    for(const u of [sea.uniforms,sea.water.material.uniforms])Object.assign(u,this.air.medium,sunFieldUniforms,boatShadeUniforms);
     Object.assign(this.uniforms,this.air.medium);
     this.shadows=new SunShadows(sea.scene,sea.light,renderer);
+    sea.sky.material.dispose();sea.sky.material=skyMaterial(sea.uniforms);
     sea.reflectionCam?.layers.enable(1);
     sea.water.renderOrder=5;
     sea.water.onBeforeRender=(renderer,scene,camera)=>{
@@ -220,6 +222,7 @@ export class Cinema {
     this.shadows.fit({boat:group,root:state.hullRoot,direction,camera,frame:this.frame,
       helm:(rig?.near??state.mode===3)&&Array.isArray(rig?.eye)?rig.eye:null});
     this.shadows.fitCoast(camera,direction,this._castsCoast(group));
+    this.shadows.share(!state.inspect&&direction.y>.03);
     this.motion.bound(this.shadows.bounds);
     const rays=this.rayShadows.prepare(sea,camera,state.hullRoot,state.inspect||submerged?'off':(state.rayShadows??'off'));
     this.solidState={ambient:state.inspect?0:(env.ao??1),rays,turn:this.temporal?this.frame%64:0,planes:this.rayShadows.uniforms.planes.value};

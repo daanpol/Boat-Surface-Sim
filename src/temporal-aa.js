@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {depthGLSL} from './scene-depth.js';
+import {depthGLSL,depthPlanes} from './scene-depth.js';
 import {tagGLSL} from './surface-tag.js';
 
 // Eight stratified points in sixteenths of a pixel. Each axis covers
@@ -45,6 +45,7 @@ varying vec2 uv0;
 uniform sampler2D sceneColour,sceneDepth,lastColour;
 uniform bool reuse;
 uniform vec2 jitter,lastJitter;
+uniform vec3 lens; // distance from nearness, and the angle of one pixel
 ${motionGLSL}
 
 // Work in HDR YCoCg, compressed so that one glint among nine pixels cannot
@@ -147,7 +148,10 @@ void main(){
   // no temporal trail.
   float change=length(history-curr)/(.05+curr.x+history.x);
   float reactive=smoothstep(.14,.8,change);
-  float keep=water?.80:isLeaf(tag)?.86:.93;
+  // The sea filters its own slopes. Where a pixel covers less than a couple
+  // of centimetres, ripples outrun the history and would smear.
+  float footprint=lens.z*lens.x/(front+lens.y);
+  float keep=water?mix(.30,.80,smoothstep(.004,.03,footprint)):isLeaf(tag)?.86:.93;
   keep*=1.-reactive*(water?.70:mix(.30,.08,still));
   keep*=1.-(water?.35:.20)*smoothstep(3.,40.,speed);
   gl_FragColor.rgb=max(vec3(0.),expand(mix(curr,stable,keep*trust)));
@@ -210,7 +214,7 @@ export class TemporalAA {
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     const U=value=>({value});
     this.uniforms={...motion.uniforms,sceneColour:U(null),sceneDepth:U(null),lastColour:U(null),
-      reuse:U(false),jitter:U(this.jitter),lastJitter:U(this.lastJitter),slack:U(0)};
+      reuse:U(false),jitter:U(this.jitter),lastJitter:U(this.lastJitter),slack:U(0),lens:U(new T.Vector3())};
     this.screen=new T.Mesh(tri,new T.ShaderMaterial({
       name:'Temporal resolve',uniforms:this.uniforms,vertexShader:vertex,fragmentShader:fragment,
       depthTest:false,depthWrite:false,toneMapped:false,blending:T.NoBlending
@@ -235,6 +239,8 @@ export class TemporalAA {
     }
     const u=this.uniforms;
     u.sceneColour.value=texture;
+    depthPlanes(this.owner,u.lens.value);
+    u.lens.value.z=2/(this.projection.elements[5]*texture.image.height);
     u.slack.value=texture.type===T.UnsignedByteType?.2:0;
     u.sceneDepth.value=sceneDepth;
     u.reuse.value=this.ready&&motion.valid;

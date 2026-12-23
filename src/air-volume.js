@@ -61,7 +61,7 @@ void main(){
   bool open=nearness(z)<=0.;
   // Stop at the visible surface. A sky ray leaves the boundary layer after
   // several scale heights. The clean air above it is part of the sky itself.
-  float limit=open?min(60000.,2200./max(.02,view.y)):min(170000.,length(p.xyz)/max(p.w,1e-9));
+  float limit=open?min(60000.,6.*airHeight/max(.02,view.y)):min(170000.,length(p.xyz)/max(p.w,1e-9));
   float thick=airMedium.x*exp(-max(0.,eye.y)/airMedium.y);
   if(view.y<.03)limit=min(limit,max(14./max(1.e-5,thick),200.)+(open?0.:step(thick,.001)*limit));
   float mu=clamp(dot(view,sun),-1.,1.);
@@ -86,7 +86,7 @@ void main(){
     float low=exp(-h/airMedium.y);
     float fog=airMedium.x*low;
     if(fog*ds>.00003)fog*=fogField(eye+loc);
-    float haze=airMedium.z*exp(-h/370.);
+    float haze=airMedium.z*exp(-h/airHeight);
     float sigma=max(1e-9,fog+haze);
     float trans=exp(-sigma*ds);
     // Sample the cloud transmission and the shadow of the ridges at the
@@ -186,7 +186,7 @@ export class AirVolume{
     this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
     const U=value=>({value});
     // Shared with the final resolve, the water and anything translucent.
-    this.medium={airMedium:U(new T.Vector4(0,55,0,1)),airSun:U(new T.Vector3()),airSky:U(new T.Vector3()),airBody:U(new T.Vector3()),airFill:U(new T.Vector3()),airFog:U(new T.Vector3())};
+    this.medium={airMedium:U(new T.Vector4(0,55,0,1)),airHeight:U(370),airSun:U(new T.Vector3()),airSky:U(new T.Vector3()),airBody:U(new T.Vector3()),airFill:U(new T.Vector3()),airFog:U(new T.Vector3())};
     const u=this.uniforms={...this.medium,...sunFieldUniforms,vapour:U(turbulence()),invProject:U(null),eyeToWorld:U(null),
       opaqueDepth:U(null),shaftPower:U(1),samples:U(20),
       // Read by the spray passes, which know the older names.
@@ -204,7 +204,10 @@ export class AirVolume{
   // reads the same medium in its reflections.
   prepare(sea,light){
     const u=this.uniforms,s=sea.conditions,{airMedium,airSun,airFill,airFog}=this.medium;
-    u.aerosolExt.value=.000003+(s.haze??1)*(.000012+.0000012*sea.uniforms.wind.value);
+    // A valley or a bay may bring its own haze: {extinction, height}.
+    const place=sea.placeAir;
+    u.aerosolExt.value=place?place.extinction*(s.haze??1):.000003+(s.haze??1)*(.000012+.0000012*sea.uniforms.wind.value);
+    this.medium.airHeight.value=place?.height??370;
     u.mistExt.value=fogExtinction(s.fog??.12)+.000024*(s.rain??0);
     u.heightScale.value=s.fogHeight??55;
     u.shaftPower.value=s.rays??1;

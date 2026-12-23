@@ -45,5 +45,6 @@ export function matchOffsets(renderer){
 // pixel has nearness 0 and lands on the far plane.
 export function depthPlanes(camera,out){
   const ratio=camera.near/(camera.far-camera.near);
-  return out.set(camera.far*ratio,ratio);
+  out.x=camera.far*ratio;out.y=ratio;
+  return out;
 }

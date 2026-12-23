@@ -119,6 +119,36 @@ if(!chunk.shadowmap_pars_fragment.includes('shadeWindow')){
   chunk.lights_fragment_begin=between(chunk.lights_fragment_begin,'#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )','#if ( NUM_RECT_AREA_LIGHTS > 0 )',lights);
 }
 
+// The boat's shadow for shaders without three's lights, such as the sea.
+export const boatShadeUniforms={boatShadeMap:{value:null},boatShadeMatrix:{value:new T.Matrix4()},boatShade:{value:new T.Vector3()}};
+export const boatShadeGLSL=/* glsl */`
+uniform sampler2D boatShadeMap;
+uniform mat4 boatShadeMatrix;
+uniform vec3 boatShade; // bias, strength, texels per window
+// Visible share of the sun behind the boat. 1 at once outside its shadow map.
+float boatSun(vec3 world){
+  if(boatShade.y<=0.)return 1.;
+  vec4 c=boatShadeMatrix*vec4(world,1.);
+  vec3 at=c.xyz/c.w;
+  vec2 border=min(at.xy,1.-at.xy);
+  if(min(border.x,border.y)<=0.||at.z>1.||at.z<0.)return 1.;
+  // Bilinear 3 x 3 in the left half of the atlas.
+  vec2 p=at.xy*boatShade.z-.5,base=floor(p),f=p-base;
+  float lit=0.,z=at.z+boatShade.x;
+  for(int j=0;j<4;j++)for(int i=0;i<4;i++){
+    ivec2 q=clamp(ivec2(base)+ivec2(i,j)-1,ivec2(0),ivec2(boatShade.z)-1);
+    float depth=dot(texelFetch(boatShadeMap,q,0),vec4(255./256.,255./65536.,255./16777216.,1./16777216.));
+    #ifdef USE_REVERSED_DEPTH_BUFFER
+      float open=step(depth,z);
+    #else
+      float open=step(z,depth);
+    #endif
+    lit+=open*(i==0?1.-f.x:i==3?f.x:1.)*(j==0?1.-f.y:j==3?f.y:1.);
+  }
+  return mix(1.,lit/9.,boatShade.y);
+}
+`;
+
 const corner=new T.Vector3(),centre=new T.Vector3(),xAxis=new T.Vector3(),yAxis=new T.Vector3(),eye=new T.Vector3();
 const local=new T.Matrix4(),box=new T.Box3(),part=new T.Box3();
 
@@ -250,6 +280,15 @@ export class SunShadows{
     }else{
       near.radius=1;near.intensity=1;near._viewportCount=1;
     }
+  }
+  // Values for boatSun(). The map of this frame is drawn inside the main pass,
+  // before the sea.
+  share(on){
+    const near=this.sun.shadow,u=boatShadeUniforms;
+    u.boatShade.value.set(near.bias,on?1:0,near.mapSize.x);
+    u.boatShadeMap.value=near.map?.texture??null;
+    if(!near.map)u.boatShade.value.y=0;
+    u.boatShadeMatrix.value=near.matrix;
   }
   // Draw the coast again when the camera or the sun has moved on. Returns
   // true when this frame pays for it.

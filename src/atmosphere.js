@@ -170,6 +170,7 @@ export const airUniforms=/* glsl */`
 #ifndef KEEL_AIR
 #define KEEL_AIR
 uniform vec4 airMedium;
+uniform float airHeight; // scale height of the haze (m), 370 at sea
 uniform vec3 airSun,airSky,airBody,airFill,airFog;
 #endif
 `;
@@ -222,7 +223,7 @@ vec3 airlight(vec3 colour,vec3 from,vec3 to){
   float mu=clamp(dot(dir,sun),-1.,1.);
   vec3 clean=exp(-cleanDepth(from.y,to.y,metres));
   vec3 sky=airAhead(dir);
-  float fog=airMedium.x*airLayer(from.y,to.y,airMedium.y),haze=airMedium.z*airLayer(from.y,to.y,370.);
+  float fog=airMedium.x*airLayer(from.y,to.y,airMedium.y),haze=airMedium.z*airLayer(from.y,to.y,airHeight);
   float t=exp(-(fog+haze)*metres);
   vec3 source=(fog*fogSource(mu,1.)+haze*hazeSource(mu,1.))/max(1.e-9,fog+haze);
   return colour*clean*t+sky*(1.-clean)*mix(t,1.,.5)+source*(1.-t);

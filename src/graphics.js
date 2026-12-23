@@ -2,7 +2,7 @@ import {filterSteps} from './water-filter.js';
 
 // Display controls live outside waterResolution. The latter still sets the
 // output pixel budget, reflection maps, spectra and geometry independently.
-export const graphicsDefaults={anisotropy:16,antiAliasing:'taa',rayShadows:'medium',waterReflections:'medium',reflectionRoughness:0,waterShadows:false,upscaler:'native',fsrSharpness:.6};
+export const graphicsDefaults={anisotropy:16,antiAliasing:'taa',rayShadows:'medium',waterReflections:'off',reflectionRoughness:0,waterShadows:false,upscaler:'native',fsrSharpness:.6};
 export const legacyGraphics={...graphicsDefaults,anisotropy:1,antiAliasing:'edge',rayShadows:'off',waterReflections:'off',waterShadows:true};
 const rayQuality=[['medium','Ray traced · Medium'],['high','Ray traced · High']];
 export const shadowOptions=[['off','Shadow maps'],...rayQuality];

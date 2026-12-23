@@ -6,6 +6,9 @@ import {depthPlanes} from './scene-depth.js';
 // Dynamic drives, alpha-tested leaves and larger CAD assemblies still have
 // their raster shadow maps and visibility rays through the scene depth.
 const maxFaces=160000;
+// The shadow map already resolves a detailed hull. Medium adds rays only where a
+// light model makes them nearly free.
+export const lightTree=6000;
 export const leafSize=4, row=1024;
 // A model may bring its own low, closed meshes for tracing (userData.trace).
 // Then only those are traced. They lie a few centimetres off the visible skin,
@@ -15,7 +18,7 @@ export function hasProxy(root){
   root?.traverse(mesh=>{if(mesh.isMesh&&mesh.userData.trace===true)found=true});
   return found;
 }
-function casterFaces(root,proxies=hasProxy(root)){
+function casterFaces(root,limit,proxies=hasProxy(root)){
   if(!root)return null;
   root.updateWorldMatrix(true,true);
   const inverse=root.matrixWorld.clone().invert();
@@ -44,7 +47,7 @@ function casterFaces(root,proxies=hasProxy(root)){
     }else include(mesh.material,0,Infinity);
   });
   // Never silently thin out a hull. A sparse subset leaks direct light.
-  if(!faces||faces>maxFaces)return null;
+  if(!faces||faces>limit)return null;
   const vertices=new Float32Array(9*faces),v=new T.Vector3(),m=new T.Matrix4(),instance=new T.Matrix4();
   const colours=new Float32Array(3*faces),tint=new T.Color(),paint=new T.Color(0,0,0),vertex=new T.Color();
   const reflectedMeshes=new Map();
@@ -90,8 +93,8 @@ function casterFaces(root,proxies=hasProxy(root)){
 // Preorder stackless BVH. Each node stores bounds, primitive count and
 // escape address in two RGBA texels. A leaf is followed by its triangles.
 // A rejected branch skips the entire subtree, without a per-fragment stack.
-export function buildShadowTree(root){
-  const source=casterFaces(root);
+export function buildShadowTree(root,limit=maxFaces){
+  const source=casterFaces(root,limit);
   if(!source)return null;
   const {vertices:tri,colours,reflectedMeshes,proxies}=source;
   const n=tri.length/9,ids=new Uint32Array(n),centres=new Float32Array(n*3),triBounds=new Float32Array(n*6);
@@ -333,16 +336,18 @@ export class RayShadows{
   }
   clearHull(){
     this.tree?.map.dispose();
-    this.root=null;this.tree=null;this.depthOnly=false;
+    this.root=null;this.tree=null;this.depthOnly=false;this.limit=0;
     this.uniforms.nodes.value=null;this.uniforms.nodeEnd.value=0;
   }
-  ensureHull(root){
-    if(root!==this.root)this.clearHull();
+  // The tree of a hull, or null when it has more faces than the caller wants.
+  // depthOnly: even the highest quality cannot trace this assembly.
+  ensureHull(root,limit=maxFaces){
+    if(root!==this.root||(!this.tree&&limit>this.limit))this.clearHull();
     if(!this.root&&root){
-      this.root=root;this.tree=buildShadowTree(root);
-      this.depthOnly=!this.tree;
+      this.root=root;this.limit=limit;this.tree=buildShadowTree(root,limit);
+      this.depthOnly=!this.tree&&limit>=maxFaces;
     }
-    return this.tree;
+    return this.tree&&this.tree.faces<=limit?this.tree:null;
   }
   // Set the uniforms of sunRayGLSL. Returns the strength of the pass: zero when
   // the sun is down, under water or in the inspection view.
@@ -356,16 +361,16 @@ export class RayShadows{
       return 0;
     }
     if(light.eyeDepth.value>0||light.sun.value.y<=0||sea.conditions?.xray)return 0;
-    this.ensureHull(root);
+    const tree=this.ensureHull(root,quality==='high'?maxFaces:lightTree);
     const sun=light.keyDir.value;
-    u.nodes.value=this.tree?.map??null;
-    u.nodeEnd.value=this.tree?.texels??0;
-    u.proxyTree.value=!!this.tree?.proxies;
+    u.nodes.value=tree?.map??null;
+    u.nodeEnd.value=tree?.texels??0;
+    u.proxyTree.value=!!tree?.proxies;
     u.contactSteps.value=quality==='high'?18:10;
     u.budget.value=quality==='high'?224:144;
-    u.reach.value=Math.max(168,(this.tree?.span??0)*14);
+    u.reach.value=Math.max(168,(tree?.span??0)*14);
     u.sunView.value.copy(sun).transformDirection(camera.matrixWorldInverse);
-    if(this.tree){
+    if(tree){
       this.worldToHull.copy(root.matrixWorld).invert();
       this.rotate.setFromMatrix4(this.worldToHull);
       u.eyeToHull.value.multiplyMatrices(this.worldToHull,camera.matrixWorld);
