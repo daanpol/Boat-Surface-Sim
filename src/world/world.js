@@ -5,6 +5,7 @@ import {assetBytes,assetJSON,hasAsset,releaseAsset} from '../assets.js';
 import {openPack,decodeHeights,sampleGrid} from './pack.js';
 import {Ground,Terrain,readTiles} from './terrain.js';
 import {WorldScene} from './scene.js';
+import {readTrees} from './trees.js';
 import {loadPlants} from './plants.js';
 
 // The shelter map is coarse and smooth. The sea wants one value per bed cell.
@@ -37,24 +38,6 @@ async function kindTexture(name){
   return map;
 }
 
-// Plants as the plants kit wants them: absolute metres, one row per plant.
-async function readTrees(bytes){
-  const pack=openPack(bytes),raw=await pack.read('trees'),n=pack.sections.trees.count,{cell,cells,species,yStep=1}=pack;
-  const view=new DataView(raw.buffer,raw.byteOffset,raw.byteLength),data=new Float32Array(n*6),kind=raw.slice(10*n,11*n);
-  const list={species,cell,kind,data,cells:cells.map(([x,z,first,size])=>({x,z,first,count:size,minY:0,maxY:0}))};
-  for(const c of list.cells){
-    let low=Infinity,high=-Infinity;
-    for(let i=c.first;i<c.first+c.count;i++){
-      const y=view.getInt16(4*n+2*i,true)*yStep/100,h=view.getUint16(6*n+2*i,true)/100;
-      data.set([c.x+view.getUint16(2*i,true)/65535*cell,y,c.z+view.getUint16(2*n+2*i,true)/65535*cell,h,
-        raw[8*n+i]/256*2*Math.PI,raw[9*n+i]/255],6*i);
-      low=Math.min(low,y);high=Math.max(high,y+h);
-    }
-    c.minY=low;c.maxY=high;
-  }
-  return list;
-}
-
 export async function loadWorld(course,renderer,progress=()=>{}){
   const at=name=>'world/'+course.id+'/'+name;
   const facts=await assetJSON(at('world.json')),pack=openPack(await assetBytes(at('height.bin')));
@@ -71,7 +54,7 @@ export async function loadWorld(course,renderer,progress=()=>{}){
   const ground=new Ground(tiles,facts.tiles.n,bed&&((x,z)=>sampleGrid(bed,bed.heights,x,z)));
   const terrain=await Terrain.load(renderer,facts,tiles,at,f=>progress(.4+.4*f));
   const lists=hasAsset(at('lists.bin'))?await openPack(await assetBytes(at('lists.bin'))).json('lists'):{};
-  const trees=hasAsset(at('trees.bin'))?await readTrees(await assetBytes(at('trees.bin'))):null;
+  const trees=hasAsset(at('trees.bin'))?await readTrees(openPack(await assetBytes(at('trees.bin')))):null;
   const flora=trees?.kind.length?await loadPlants(renderer,trees.species):null;
   progress(1);
   const world={course,facts,renderer,bed,ground,terrain,lists,trees,flora,

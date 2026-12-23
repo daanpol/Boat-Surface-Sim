@@ -1,6 +1,7 @@
 import {CatmullRomCurve3,Vector3,MathUtils} from 'three';
 import {openChart} from './world/chart.js';
 import keysChart from './world/keys-chart.js';
+import jamChart from './world/jam-chart.js';
 
 // East and south in metres. The launch faces north at the timing line.
 // Two straights and two semicircles make a two-statute-mile lap.
@@ -33,6 +34,7 @@ function charted(table){
   const chart=openChart(table),n=table.gates.length;
   return {
     chart,start:table.start,laps:table.laps,length:table.length,trees:[],
+    solids:table.solids?.map(([x,z,r])=>({x,z,r,name:'Tree strike'})),
     gates:table.gates.map(([x,z,heading,half,clear=half],i)=>{
       const [nx,nz]=table.gates[(i+1)%n];
       return {x,z,dx:Math.sin(heading),dz:-Math.cos(heading),half,clear,leg:Math.hypot(nx-x,nz-z)};
@@ -64,15 +66,11 @@ export const adventures=[
     trees:[[-69,-100],[-96,-130],[-103,-49],[-58,79],[-246,-71],[-294,-95],
       [-288,94],[-374,69],[-439,-33],[-424,20],[-78,229],[50,-92],[-227,-149]]
   },{
-    id:'jam',title:'Waterscooter jam',location:'Cypress swamp',region:'Florida, USA',
-    fleet:['pwc'],laps:3,pace:17,
-    description:'Carve a short slalom through flooded woodland. Watch the trunks on the inside line.',
-    env:{wave:.055,period:2.6,wind:1.6,direction:20,hour:7.7,waterColor:'coastal',fog:.39},
-    gates:gates([[0,0],[0,-46],[32,-79],[81,-70],[112,-98],[148,-68],[129,-21],
-      [78,-26],[58,8],[100,39],[100,77],[47,93],[-7,55]],23),
-    shore:[67,0,144,157],
-    trees:[[21,-27],[55,-43],[101,-50],[123,-66],[27,29],[46,46],[70,62],
-      [102,3],[-25,-15],[75,-106],[125,59],[36,9],[7,83],[160,0]]
+    id:'jam',title:'Waterscooter jam',location:'Dead Lakes',region:'Wewahitchka, Florida',
+    fleet:['pwc'],pace:14,
+    description:'Carve through the drowned cypress woods of the Dead Lakes. Trunks, knees and stumps stand on both sides of the lane.',
+    env:{wave:.045,period:2.4,wind:1.2,direction:20,hour:7.7,waterColor:'swamp',fog:.39},
+    ...charted(jamChart)
   },{
     id:'como',title:'Pleasure cruise',location:'Lake Como',region:'Lombardy, Italy',
     fleet:['aquarama'],laps:0,

@@ -42,12 +42,10 @@ def prepare(raw, work):
 
 
 def far_photo(raw):
-    """The country around, or plain forest while the photo is missing."""
-    file = raw / 'deadlakes_usgs_2p6m.tif'
-    if not file.exists() or file.stat().st_size < 1e6:
-        print('  no wide photo yet, plain forest instead')
-        return np.full((2000, 2000, 4), (105, 112, 82, 140), np.float32)
-    return R.read(file, FRAME, (-2600, -2600, 2600, 2600), 2.6, (1, 2, 3, 4), nodata=0, fill=0).data
+    """The country around. Plain forest where the photo of 2025 has no picture."""
+    p = R.read(raw / 'deadlakes_naip_2m_2025.tif', FRAME, (-2600, -2600, 2600, 2600), 2.6, (1, 2, 3, 4), nodata=0, fill=0).data
+    p[p.max(-1) < 1] = (105, 112, 82, 140)
+    return p
 
 
 def masters():
