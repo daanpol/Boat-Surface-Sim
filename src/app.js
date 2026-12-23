@@ -15,6 +15,7 @@ import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
 import {HullLighting} from './illumination.js';
 import {Cinema} from './cinema.js';
+import {matchDepth} from './scene-depth.js';
 import {Archipelago} from './islands.js';
 import {Ocean} from './ocean.js';
 import {tropicalPreset,windSeaPreset} from './water-settings.js';
@@ -101,8 +102,11 @@ document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.targ
 
 const scene=new T.Scene(),group=new T.Group();scene.add(group);
 configureYard(loadFleetMesh);
-const camera=new T.PerspectiveCamera(38,1,.05,15000);
-const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false});
+// Reversed float depth holds a gauge needle and a summit at 90 km.
+const camera=new T.PerspectiveCamera(38,1,.05,200000);
+const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false,reversedDepthBuffer:true});
+if(!renderer.capabilities.reversedDepthBuffer)camera.far=15000;
+matchDepth(renderer,camera);
 $('scene').dataset.renderer='webgl';
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);
@@ -277,7 +281,8 @@ function syncHull(){
   boat.updateInstruments?.(body);
   boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3);
   if(body.foils)boat.hydroplane.setAngle(body.foils.angle);
-  boat.lightsAtDusk?.(T.MathUtils.smoothstep(Math.abs(env.hour-12),5,6.65));
+  // Ask the sun, not the clock: in June it sets after nine.
+  boat.lightsAtDusk?.(1-T.MathUtils.smoothstep(sea.uniforms.sun.value.y,-.162,.246));
   drives.group.visible=!env.xray||active==='drives';
 }
 let externalVersion=0;
@@ -814,7 +819,7 @@ function frame(now){
     }
     $('soundPrompt').hidden=!['locked','suspended','interrupted'].includes(sound.state);
     tickUI?.(r);
-    const isNight=env.hour>18.3||env.hour<5.7;
+    const isNight=sea.uniforms.sun.value.y<-.075;
     if(isNight!==night){night=isNight;$('dayIcon').innerHTML=icon(night?'Moon':'Sun')}
     const warning=body.stats.overloaded?'Mass exceeds full hull displacement':boat.approximate?'Approximate hull envelope':Math.abs(r.roll_deg)>85?'Extreme heel · R to reset':'';
     $('warning').textContent=warning;$('warning').hidden=!warning;

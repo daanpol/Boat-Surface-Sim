@@ -38,7 +38,8 @@ test('Planar capture excludes only traced groups and restores refraction, even a
     throw Error('capture aborted');
   }},null,sea.planarParts),/capture aborted/);
   assert.equal(body.layers.mask,5);assert.equal(cabin.material,parts);
-  shadows.render(null,sea,null,root,null,null,null,'off');
+  const camera=new T.PerspectiveCamera(),still={conditions:sea.conditions,uniforms:{}};
+  shadows.prepare(still,camera,root,'off');
   assert.equal(shadows.tree,tree,'Disabling sun tracing must not destroy the reflection tree');
   sea.conditions.waterReflections='high';
   prepareReflections(sea,root,shadows);
@@ -47,7 +48,7 @@ test('Planar capture excludes only traced groups and restores refraction, even a
   prepareReflections(sea,root,shadows);
   assert.equal(u.hullNodes.value,null);assert.equal(sea.planarParts,null);
   assert.equal(sea.water.material.defines.KEEL_WATER_RAYS,undefined);
-  shadows.render(null,sea,null,root,null,null,null,'off');
+  shadows.prepare(still,camera,root,'off');
   assert.equal(shadows.tree,null);
   sea.conditions.waterReflections='medium';
   const big=new T.InstancedMesh(body.geometry,paint,14000);
@@ -79,7 +80,9 @@ test('WebGL reflects the nearest offscreen hull face above and below water',{ski
       const renderer=new T.WebGLRenderer(),scene=new T.Scene(),camera=new T.PerspectiveCamera(12,1,.05,30);
       const frame=new T.WebGLRenderTarget(65,65);
       renderer.setRenderTarget(frame);
+      const U=(...v)=>({value:new T.Vector3(...v)});
       const mat=new T.ShaderMaterial({side:T.DoubleSide,
+        uniforms:{airSun:U(3,3,3),airSky:U(1,1,1),airBody:U(.05,.05,.05)},
         vertexShader:`
           varying vec3 point;
           void main(){
@@ -88,8 +91,7 @@ test('WebGL reflects the nearest offscreen hull face above and below water',{ski
           }`,
         fragmentShader:`
           varying vec3 point;
-          const float day=1., overcast=0., flash=0.;
-          const vec3 keyRGB=vec3(1.), keyDir=vec3(1.,0.,0.), extinction=vec3(.01);
+          const vec3 keyDir=vec3(1.,0.,0.), extinction=vec3(.01);
           ${hullReflectionGLSL}
           void main(){
             vec3 ray=reflect(normalize(point-cameraPosition),vec3(0.,1.,0.));
