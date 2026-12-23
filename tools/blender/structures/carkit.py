@@ -178,6 +178,7 @@ class Body:
         """Patch over the tub between two heights. lo, hi: number or one per place. It is cut fine enough to stay
         outside the skin where that is round."""
         cs = np.asarray(cs, float)
+        off *= self.level + 1                                        # far levels need more room between two skins
         order = np.argsort(cs)
         lo, hi, cs = np.broadcast_to(lo, cs.shape)[order], np.broadcast_to(hi, cs.shape)[order], cs[order]
         k = 1 + self.u1 - self.u0
@@ -257,6 +258,8 @@ class Body:
         s, lv = self.s['cabin'], self.level
         self.bulge = bulge
         panes = [(*p, GLASS)[:5] for p in panes]
+        if lv == 2:                                                  # one height for all panes, no posts
+            panes = [(q0, q1, -1, 2, m) for q0, q1, _, _, m in panes if m == GLASS]
         cuts = {0., 1., 2., 3.}
         for q0, q1, *_ in panes:
             cuts |= {q0, q1}
@@ -268,7 +271,7 @@ class Body:
             q += list(np.linspace(a, b, n + 1)[:-1])
         q = [-v for v in (q + [3.])[:0:-1]] + q + [3.]
         q[0] = -3.
-        rows = sorted({-.10 if lv == 0 else -.05, .97, *[v for p in panes for v in p[2:4]], *((.5,) if lv == 0 else ())})
+        rows = sorted({-.10 if lv == 0 else -.05, .97, *[v for p in panes for v in p[2:4] if 0 < v < 1], *((.5,) if lv == 0 else ())})
 
         def material_of(i, j):
             m, v = abs((q[i] + q[i + 1]) / 2), (rows[j] + rows[j + 1]) / 2
@@ -345,8 +348,8 @@ def wheel(r, width, rim=.70, spokes=5, level=0, colour=ALLOY):
     """Wheel with its face towards +z (outside), centre at the origin of the face."""
     n = {0: 16, 1: 9, 2: 6}[level]
     rr = r * rim
-    if level == 2:
-        return lathe([(r, -width), (r, 0), (rr * .9, .001)], TYRE, n).add(lathe([(rr * .9, .001), (0, .001)], colour, n))
+    if level == 2:                                                  # two discs: far away nobody sees the tread
+        return lathe([(r, 0), (0, 0)], TYRE, 7).add(lathe([(rr * .9, .004), (0, .004)], colour, 5))
     if level == 1:
         return lathe([(r, -width), (r, -.01), (rr, 0)], TYRE, n).add(lathe([(rr, 0), (0, -.03)], colour, n))
     g = lathe([(r * .97, -width), (r, -width * .88), (r, -width * .10), (r * .95, 0), (rr * 1.01, .002)], TYRE, n)
@@ -372,6 +375,8 @@ def slab(profile, width, material, bevel=.05, bseg=2, r=0., seg=3):
     from st import frame, outline, sheet
     pts = [(-p[0], *p[1:]) for p in profile]
     a = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(pts, pts[1:] + pts[:1]))
+    if bseg == 1 and bevel <= .05:                                   # far levels: sharp edges
+        bevel, pts = 0, [p[:2] if seg == 1 else p for p in pts]
     half = sheet(outline(pts if a > 0 else pts[::-1], r, seg), material, width / 2, bevel, bseg).moved(frame((width / 2, 0, 0), (1, 0, 0)))
     return half.add(half.mirrored())
 
@@ -397,5 +402,5 @@ def axle(z, half, r, width, level, rim=.62, spokes=6, colour=ALLOY, twin=False):
         M = move(m * half, r, z) @ (rot('y', 90) if m > 0 else rot('y', -90))
         g.add(w, M)
         if twin and level < 2:
-            g.add(lathe([(r * .96, -width * 2.25), (r, -width * 2.15), (r, -width * 1.25), (r * .96, -width * 1.15)], TYRE, 16 if level == 0 else 9), M)
+            g.add(lathe([(r * .96, -width * 2.25), (r, -width * 2.15), (r, -width * 1.25), (r * .96, -width * 1.15)], TYRE, 12 if level == 0 else 7), M)
     return g

@@ -74,13 +74,13 @@ def hydroplane(lv):
     # Sponsons.
     Z = (-4.62, -4.48, -4.15, -3.5, -2.6, -1.8, -1.2)
     data = np.array([(1.50, 1.32, .55, .48), (1.76, 1.25, .69, .32), (1.98, 1.22, .78, .18), (2.12, 1.22, .82, .08), (2.17, 1.22, .82, .02), (2.10, 1.22, .80, 0), (1.97, 1.22, .78, 0)])
-    keep = pick(lv, range(7), (0, 2, 4, 6), (0, 3, 6))
+    lines = [curve(list(zip(Z, column))) for column in data.T]
     rows = []
-    for i in keep:
-        z, (xo, xi, yt, yb) = Z[i], data[i]
+    for z in pick(lv, (-4.62, -4.58, -4.46, -4.2, -3.75, -3.2, -2.6, -2.0, -1.55, -1.2), (-4.62, -4.3, -2.6, -1.2), (-4.62, -3.5, -1.2)):
+        xo, xi, yt, yb = (float(f(z)) for f in lines)
         w = xo - xi
-        rows.append([(xi, yt - .02, z), (xi + w * .45, yt + .03, z), (xo - w * .18, yt - .01, z), (xo, yt - (yt - yb) * .30, z), (xo - w * .30, yb + (yt - yb) * .16, z), (xo - w * .55, yb, z), (xi, yb, z), (xi, yt - .02, z)])
-    side = strips(rows, [(0, 3, 1), (3, 4, 1), (4, 6, 0, GREY), (6, 7, 1)])
+        rows.append([(xi, yt - .02, z), (xi + w * .45, yt + .03, z), (xo - w * .22, yt + .005, z), (xo - w * .05, yt - (yt - yb) * .12, z), (xo, yt - (yt - yb) * .34, z), (xo - w * .28, yb + (yt - yb) * .16, z), (xo - w * .55, yb, z), (xi, yb, z), (xi, yt - .02, z)])
+    side = strips(rows, [(0, 4, 1), (4, 5, 1), (5, 7, 0, GREY), (7, 8, 1)])
     side.add(fan(rows[-1][:-1], 1, (0, 0, 1))).add(fan(rows[0][:-1], 1, (0, 0, -1)))
     # Hull behind and between them.
     S = pick(lv, (-1.2, -.6, 1.2, 3.0, 4.6), (-1.2, 1.2, 4.6), (-1.2, 4.6))
@@ -102,7 +102,7 @@ def hydroplane(lv):
     g.add(slot(skin(G, PLAIN, (0, .75, -4.15)), 1)), g.add(slot(tube([(-1.25, .62, -3.3), (1.25, .62, -3.3)], .075, PLAIN, n), 1))
     # Pod with the cockpit, cowling with the intake.
     pod = [(-3.38, .03, .70, .78), (-3.0, .20, .64, .98), (-2.5, .33, .62, 1.12), (-2.05, .41, .62, 1.24), (-1.65, .45, .62, 1.40), (-1.15, .47, .62, 1.50), (-.7, .48, .62, 1.50)]
-    m = pick(lv, 13, 9, 5)
+    m = pick(lv, 17, 9, 5)
     pod = [pod[i] for i in pick(lv, range(7), (0, 1, 3, 5, 6), (0, 3, 6))]
     P = np.array([arch(h, a, b, m, 2.5, z) for z, h, a, b in pod])
     skinned = skin(P, PLAIN, (0, .8, -1.8))
@@ -377,4 +377,4 @@ if __name__ == '__main__':
         for name in [a for a in args if not a.isdigit()] or list(SHEETS):
             sheet_of(name, level)
     else:
-        print(save('raceday', [piece(n) for n in PARTS], max_kb=260))
+        print(save('raceday', [piece(n) for n in PARTS], max_kb=260, shades=16, grid=.002))

@@ -39,24 +39,29 @@ def _snap_normals(N, step=16 / 2047):
     return unit(np.stack([u, v, z], 1))
 
 
-def thrift(part, shades=20):
-    """Round occlusion and normals of all levels. Fewer different bytes pack better."""
+def thrift(part, shades=20, grid=None):
+    """Round occlusion and normals of all levels, drop UVs that no surface uses. Fewer different bytes pack better.
+    grid: also round positions to this many metres."""
     for g in [part, *part.levels.values()]:
         for c in g.chunks:
             c.N = _snap_normals(c.N)
+            if grid:
+                c.P = np.round(c.P / grid) * grid
+            if c.mat.startswith(('plain', 'light')) and not c.mat.endswith('_slots'):
+                c.uv = np.zeros_like(c.uv)
             if c.C is not None:
                 c.C = c.C.copy()
                 c.C[:, 3] = np.round(c.C[:, 3] * shades) / shades
     return part
 
 
-def save(package, parts, max_kb=None, rays=48, shades=20):
+def save(package, parts, max_kb=None, rays=48, shades=20, grid=None):
     """Bake and export with st.export. A package over its budget fails."""
     import hz
     hz.scene.reset()
     for p in parts:
         st.bake_part(p, rays)
-        thrift(p, shades)
+        thrift(p, shades, grid)
     return st.export(package, parts, max_kb=max_kb, bake=False)
 
 

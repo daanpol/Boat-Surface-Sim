@@ -209,13 +209,13 @@ def tractor(lv):
             b.out.add(block(.30, .06, .9, TRIM, 0), move(m * 1.02, .50, z(2.45)))
             b.out.add(block(.10, .55, .16, TRIM, .02 if lv == 0 else 0), move(m * 1.33, 1.95, z(2.10)))
             b.out.add(rod((m * 1.08, 2.0, z(2.2)), (m * 1.33, 2.2, z(2.1)), .015, TRIM, 4))
-    b.out.add(axle(z(1.28), b.W - .02, .51, .30, lv, .60, 8, CHROME))
+    b.out.add(axle(z(1.28), b.W - .02, .51, .30, lv, .60, 6, CHROME))
     # Frame, fifth wheel, tandem.
     for m in (1, -1):
         b.out.add(bar((m * .43, .92, z(4.6)), (m * .43, .92, z(7.75)), .09, .28, FRAME))
     b.out.add(block(.95, .08, .9, FRAME, 0), move(0, 1.08, z(6.42)))
     for u in (5.78, 7.10):
-        b.out.add(axle(z(u), 1.22, .51, .27, lv, .60, 8, CHROME, twin=True))
+        b.out.add(axle(z(u), 1.22, .51, .27, lv, .60, 6, CHROME, twin=True))
         if lv < 2:
             for m in (1, -1):                                        # half fenders
                 th = np.linspace(20, 160, 5)
@@ -235,9 +235,9 @@ def semi_race(lv):
     # Belly boxes between the landing gear and the axles, ladder rack rail, doors.
     g.add(block(W - .04, .72, 8.6, PAINT, .03 if lv == 0 else 0), move(0, .44, a + 7.55))
     for u in (12.75, 14.05):
-        g.add(axle(a + u, 1.25, .50, .27, lv, .60, 8, CHROME, twin=True))
+        g.add(axle(a + u, 1.25, .50, .27, lv, .60, 6, CHROME, twin=True))
     if lv < 2:
-        x = W / 2 + .004
+        x = W / 2 + (.004, .012, .020)[lv]
         g.add(side_plate(rect_z(a + .06, e - .06, 1.18, 1.27), x, ALLOY, r=0))
         g.add(side_plate(rect_z(a + .06, e - .06, 4.00, 4.06), x, ALLOY, r=0))
         for u in ((3.3, 5.1, 6.9, 8.7, 10.5, 11.8) if lv == 0 else ()):
@@ -265,7 +265,7 @@ def truck_box(lv):
     L, W = 7.15, 2.12
     z = lambda u: -L / 2 + u
     g = slab([(z(.02), .55, .05), (z(0), 1.15, .1), (z(.10), 1.35, .1), (z(.42), 2.22, .16), (z(.75), 2.34, .12), (z(1.78), 2.34, .08), (z(1.78), .55)], W, PAINT, .07 if lv == 0 else .04, 2 if lv == 0 else 1, seg=2 if lv < 2 else 1)
-    x = W / 2 + .004
+    x = W / 2 + (.004, .012, .020)[lv]
     g.add(side_plate([(z(.30), 1.30), (z(.58), 2.12), (z(1.40), 2.12), (z(1.40), 1.30)], x, GLASS, r=.05))
     a, b = np.array((0, 1.40, z(.115))), np.array((0, 2.14, z(.385)))
     n = np.array((0, .27, -.74)) * .012
@@ -306,7 +306,7 @@ def motorhome(lv):
     L, W = 11.6, 2.55
     z = lambda u: -L / 2 + u
     g = slab([(z(.06), .42, .08), (z(0), .95, .2), (z(.10), 1.35, .1), (z(.34), 3.05, .1), (z(.70), 3.42, .30), (z(L - .25), 3.42, .20), (z(L), 3.1, .2), (z(L - .02), .42, .06)], W, BODYWHITE, .10 if lv == 0 else .05, 2 if lv == 0 else 1, seg=3 if lv == 0 else 1)
-    x = W / 2 + .004
+    x = W / 2 + (.004, .012, .020)[lv]
     glass = [[(z(.36), 1.62), (z(.52), 2.72), (z(1.35), 2.72), (z(1.35), 1.62)], rect_z(z(1.75), z(2.9), 1.85, 2.72), rect_z(z(3.5), z(5.0), 1.85, 2.72), rect_z(z(6.1), z(7.0), 1.95, 2.60), rect_z(z(8.4), z(9.7), 1.90, 2.65)]
     for p in glass if lv < 2 else (glass[0], rect_z(z(1.75), z(5.0), 1.9, 2.7), rect_z(z(6.1), z(9.7), 1.95, 2.5)):
         g.add(side_plate(p, x + .012, GLASS, r=.10 if lv == 0 else .03, seg=2 if lv == 0 else 1))
@@ -375,9 +375,9 @@ def forklift(lv):
     for m in (1, -1):                                                # guard, mast, forks
         g.add(bar((m * .50, .62, z(1.62)), (m * .46, 2.10, z(1.88)), .06, .05, TRIM)), g.add(bar((m * .50, .98, z(3.05)), (m * .46, 2.10, z(2.80)), .06, .05, TRIM))
         g.add(bar((m * .46, 2.10, z(1.80)), (m * .46, 2.10, z(2.90)), .07, .06, TRIM))
-        g.add(bar((m * .33, .10, z(1.30)), (m * .33, 2.15, z(1.36)), .10, .13, FRAME)), g.add(bar((m * .22, .14, z(1.22)), (m * .22, 1.98, z(1.27)), .07, .09, FRAME))
+        g.add(bar((m * .33, .10, z(1.30)), (m * .33, 2.15, z(1.36)), .10, .13, FRAME)), g.add(bar((m * .22, .14, z(1.22)), (m * .22, 1.98, z(1.27)), .07, .09, FRAME)) if lv < 2 else None
         g.add(bar((m * .30, .07, z(1.12)), (m * .30, .05, z(0)), .12, .04, FRAME)), g.add(bar((m * .30, .05, z(1.10)), (m * .30, .62, z(1.13)), .12, .045, FRAME))
-    for u in np.linspace(1.86, 2.84, 6 if lv == 0 else 2):
+    for u in np.linspace(1.86, 2.84, (6, 2, 0)[lv]):
         g.add(bar((-.46, 2.10, z(u)), (.46, 2.10, z(u)), .03, .05, TRIM))
     g.add(bar((-.50, .22, z(1.16)), (.50, .22, z(1.16)), .05, .10, FRAME)), g.add(bar((-.50, .56, z(1.17)), (.50, .56, z(1.17)), .05, .10, FRAME)), g.add(bar((-.38, 2.12, z(1.36)), (.38, 2.12, z(1.36)), .08, .10, FRAME))
     if lv < 2:
@@ -452,4 +452,4 @@ if __name__ == '__main__':
             x += step / 2
         pictures('vehicles-levels', items, {'pos': (0, 22, -75), 'look': (0, 1, 13), 'fov': 25}, (1900, 760), sun=(30, 44))
     else:
-        print(save('vehicles', [vehicle(n) for n in KINDS], max_kb=170))
+        print(save('vehicles', [vehicle(n) for n in KINDS], max_kb=170, shades=12, grid=.002))
