@@ -5,6 +5,7 @@
     f = spline(t, values)                 through the points exactly (natural cubic)
     f = pchip(t, values)                  through the points, never overshoots (for widths, offsets, fades)
     fade(a, b, t)                         0 before a, 1 after b, smooth to the third derivative
+    F = Field(terms, points)              fair height field y(t, z) through scattered marks
 
     S = Section([...knots...])            a surface S(u, z) from longitudinal lines, see below
     normal(S, u, z)                       exact unit normals of any surface function
@@ -227,6 +228,43 @@ def offset(points, distance):
     m = n + np.roll(n, 1, 0)
     m /= np.maximum((m * m).sum(1, keepdims=True) / 2, .25)
     return p + m * distance
+
+
+class Field:
+    """A fair height field from scattered measurements: y(t, z) = sum of f_k(z) * terms[k](t), every f_k a stiff spline.
+
+        deck = Field([lambda t: t ** 0, lambda t: t ** 2, lambda t: t ** 6], points, stiffness=1e-3)
+        deck(t, z)                      t is a share of the half breadth, points are rows (t, z, y) or (t, z, y, weight)
+
+    Even powers keep both halves of a boat tangent on the centreline. Marks from photos scatter by a centimetre; a glossy
+    deck shows a tenth of a millimetre. So the surface gets few degrees of freedom and `deck.error` says what is left.
+    stiffness may be a function of z: high on a long foredeck, low where the sheer has a real wave. Judge it with a zebra."""
+
+    def __init__(self, terms, points, stiffness=1e-3, spans=24, z0=None, z1=None, robust=.012):
+        p = np.asarray(points, float)
+        t, z, y = p[:, :3].T
+        w = given = p[:, 3] if p.shape[1] > 3 else np.ones(len(p))
+        self.terms, n = terms, spans + 3
+        self.a, self.b = z.min() if z0 is None else z0, z.max() if z1 is None else z1
+        B = _basis(z, self.a, self.b, n)[0]
+        A = np.concatenate([B * f(t)[:, None] for f in terms], 1)
+        g = (np.arange(8 * n) + .5) / (8 * n) * (self.b - self.a) + self.a
+        bend = np.diff(_basis(g, self.a, self.b, n)[2], axis=0) / (g[1] - g[0])
+        hard = np.broadcast_to(stiffness(g[1:]) if callable(stiffness) else stiffness, len(g) - 1)
+        R = np.kron(np.eye(len(terms)), (bend * hard[:, None]).T @ bend * (g[1] - g[0]))
+        for _ in range(12):                 # marks that disagree with their neighbours lose weight
+            M = A * w[:, None]
+            c = np.linalg.solve(M.T @ A + R + np.eye(len(R)) * 1e-9, M.T @ y)
+            e = A @ c - y
+            w = given / (1 + (e / robust) ** 2)
+        self.c, self.residual = c.reshape(len(terms), n), e
+        self.error = float(np.sqrt((e ** 2).mean()))
+
+    def __call__(self, t, z):
+        t, z = np.broadcast_arrays(np.asarray(t, float), np.asarray(z, float))
+        q = np.clip(z.ravel(), self.a, self.b)
+        B = _basis(q, self.a, self.b, self.c.shape[1])[0]
+        return sum(f(t) * (B @ c).reshape(t.shape) for f, c in zip(self.terms, self.c))
 
 
 # ---- surfaces ----------------------------------------------------------------------------------------
