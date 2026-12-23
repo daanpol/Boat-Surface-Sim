@@ -1,6 +1,7 @@
 // The machine behind every page. A page is a set of boxes. Each box has one
 // part that says how often it looks at its value and how it paints it. Between
 // two values nothing is drawn, and the caller uploads nothing.
+import {engineProfile} from '../signals.js';
 import {fontEpoch} from './type.js';
 import {unitsOf} from './format.js';
 const {floor,round}=Math;
@@ -13,6 +14,9 @@ export function canvasOf(w,h,options){
   return [canvas,g];
 }
 
+// What a page may know about its boat before the first signal arrives.
+export const boatOf=(id,count=0,side=0)=>({id,count,side,unit:unitsOf(id),profile:engineProfile(id)});
+
 // page: {px, hz, themes:{day,night}, layout(boat), backdrop(g,boxes,theme,boat), parts(boxes,boat)}
 //   layout   {name:[x,y,w,h]} in the pixels of page.px, pure
 //   parts    {name:{hz, value(s,view), draw(g,w,h,theme,s,view)}}, drawn in a clipped box with its origin at 0,0
@@ -21,7 +25,7 @@ export class Screen{
     this.page=name;this.def=page;this.hz=page.hz;
     [this.canvas,this.g]=canvasOf(px[0],px[1],{alpha:false});
     this.sx=px[0]/page.px[0];this.sy=px[1]/page.px[1];
-    this.boat={id,side,count:0,unit:unitsOf(id)};
+    this.boat=boatOf(id,0,side);
     this.mode='day';this.now=0;
   }
   build(count,view){

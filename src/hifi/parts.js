@@ -2,7 +2,7 @@
 // under one pivot becomes one mesh, and its levels of detail become ranges of
 // one index list, so a pass picks a level by moving the draw range. Pivots,
 // empties and named moving parts keep their own nodes.
-import {BufferAttribute,BufferGeometry,Group,Matrix3,Matrix4,Mesh,Quaternion,Vector3} from 'three';
+import {BufferAttribute,BufferGeometry,Group,Matrix3,Mesh,Quaternion,Vector3} from 'three';
 
 export const nodeName=node=>String(node.userData?.name??node.name??'');
 const levelOf=name=>{const m=/^(.*)_LOD([12])$/.exec(name);return m?[m[1],+m[2]]:[name,0]};
@@ -89,7 +89,12 @@ export function mergeLevels(items){
 // ---- the tree ---------------------------------------------------------------
 
 const unit=new Vector3(1,1,1),noTurn=new Quaternion();
-const moved=node=>node.position.lengthSq()>0||!node.quaternion.equals(noTurn)||!node.scale.equals(unit);
+// Matrix of a part that is baked into its pivot's batch, null when it sits there already.
+function placement(node){
+  if(!node.position.lengthSq()&&node.quaternion.equals(noTurn)&&node.scale.equals(unit))return null;
+  node.updateMatrix();
+  return node.matrix.clone();
+}
 
 // Describes a scene once. instantiate() can then build any number of boats
 // that share the geometry.
@@ -112,7 +117,7 @@ export function describe(root){
           child.name=base;
           if(levels.filter(Boolean).length>1)child.meshes=batch(levels,null);
           out.children.push(child);
-        }else for(const [key,item] of levelItems(levels,moved(first)?first.updateMatrix()??first.matrix.clone():null)){
+        }else for(const [key,item] of levelItems(levels,placement(first))){
           if(!groups.has(key))groups.set(key,{material:item.material,items:[]});
           groups.get(key).items.push(item);
         }
@@ -164,7 +169,7 @@ export function share(resource){
   return resource;
 }
 
-// make(name, source material, node) returns the material of this boat.
+// make(part, node) returns the material of this boat, or null to leave it out.
 export function instantiate(tree,make,nodes=new Map()){
   const build=item=>{
     const group=new Group();
@@ -174,7 +179,7 @@ export function instantiate(tree,make,nodes=new Map()){
     if(!nodes.has(item.name))nodes.set(item.name,[]);
     nodes.get(item.name).push(group);
     for(const part of item.meshes){
-      const material=make(part.name,part.material,item);
+      const material=make(part,item);
       if(!material)continue;
       const mesh=new Mesh(share(part.geometry),material);
       mesh.name=item.name+' · '+part.name;
@@ -190,4 +195,3 @@ export function instantiate(tree,make,nodes=new Map()){
 }
 
 export const countTriangles=tree=>tree.meshes.reduce((n,m)=>n+m.triangles,0)+tree.children.reduce((n,c)=>n+countTriangles(c),0);
-export {Matrix4};

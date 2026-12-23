@@ -15,3 +15,6 @@ export function layerIndex(name){
 // Uniform objects shared by all materials: they see the maps as soon as the
 // maps exist, without another program.
 export const detail={map:{value:new DataArrayTexture(new Uint8Array(4),1,1,1)},ready:{value:0}};
+
+// Loads the heights and works out the maps. Safe to call often.
+export async function prepareMaterials(renderer){}

@@ -1,7 +1,7 @@
-// What the instruments on board measure. The physics knows rpm, power and
-// attitude. Temperatures, pressures, fuel and the electrical system have no
-// physics behind them: they are plausible first order models, for display only.
-// Nothing here feeds back into the hull or the drives.
+// What the instruments on board measure. The powertrain knows rpm, load, boost
+// and turbine speeds, the hull its attitude. Oil, coolant, fuel and the
+// electrical system have no physics behind them: they are plausible first
+// order models, for display only. Nothing here feeds back into the trial.
 import {Quaternion,Vector3} from 'three';
 
 const {abs,exp,hypot,max,min,pow,round,sign,sin,PI}=Math;
@@ -55,16 +55,18 @@ export class EngineSignals{
     this.profile=profile;this.side=side;
     this.rpm=this.rev=this.load=this.throttle=0;
     this.oil=this.oilT=this.coolT=this.boost=this.fuelP=this.flow=this.egt=this.n1=this.n2=0;
-    this.trim=0;this.volts=profile.volts;this.hours=profile.hours+side*1.4;this.on=false;
+    this.trim=this.limiter=0;this.volts=profile.volts;this.hours=profile.hours+side*1.4;this.on=false;
     this.settled=false;
   }
-  // A small, repeatable difference between twin engines keeps two needles from
-  // lying on top of each other.
-  step(dt,{rpm,load,throttle,trim=0,on=true}){
+  // Rpm and load come from the powertrain, and with them whatever else it
+  // knows: rated speed, manifold pressure, exhaust temperature, spool speeds.
+  // Missing values fall back to the stationary curves above. A small steady
+  // difference keeps the needles of twin engines from lying on each other.
+  step(dt,{rpm,load,throttle,trim=0,on=true,rated,map,egt,n1,n2,limiter=0}){
     const p=this.profile,odd=1+.012*(this.side?-1:1);
-    this.on=on;this.trim=trim;
-    this.rpm=on?rpm*(this.side?.997:1):0;
-    this.rev=this.rpm/p.max;this.load=on?load:0;this.throttle=on?abs(throttle):0;
+    this.on=on;this.trim=trim;this.limiter=on?limiter:0;
+    this.rpm=rpm;
+    this.rev=this.rpm/(rated||p.max);this.load=on?load:0;this.throttle=on?abs(throttle):0;
     const goal=steadyState(p,this.rev,this.load,this.throttle);
     // Trials begin with engines at working temperature.
     const k=this.settled?tau=>lag(dt,tau):()=>1;
@@ -72,12 +74,12 @@ export class EngineSignals{
     this.oilT+=(goal.oilT*odd-this.oilT)*k(48);
     this.coolT+=(goal.coolT*odd-this.coolT)*k(21);
     this.oil+=(goal.oil*odd*clamp(1.32-.0032*this.oilT,.8,1.15)-this.oil)*k(.16);
-    this.boost+=(goal.boost*(goal.boost>0?odd:1)-this.boost)*k(p.boost?.[2]??.12);
+    this.boost=map===undefined?this.boost+(goal.boost*(goal.boost>0?odd:1)-this.boost)*k(p.boost?.[2]??.12):map-1;
     this.flow+=(goal.flow-this.flow)*k(.35);
-    this.egt+=(goal.egt*odd-this.egt)*k(p.egtLag);
+    this.egt=egt===undefined?this.egt+(goal.egt*odd-this.egt)*k(p.egtLag):egt*odd;
     // The gas producer spools up in about a second and runs down slowly.
-    this.n1+=(goal.n1-this.n1)*k(goal.n1>this.n1?.85:2.1);
-    this.n2+=(goal.n2-this.n2)*k(.2);
+    this.n1=n1===undefined?this.n1+(goal.n1-this.n1)*k(goal.n1>this.n1?.85:2.1):n1;
+    this.n2=n2===undefined?this.n2+(goal.n2-this.n2)*k(.2):n2;
     this.fuelP+=(on?p.fuelP*odd*(1-.06*this.load)-this.fuelP:-this.fuelP)*k(.4);
     this.volts+=((on?p.volts*(.965+.035*clamp(this.rev*3)):p.volts*.89)-this.volts)*k(.7);
     if(on)this.hours+=dt/3600;
@@ -135,7 +137,7 @@ export class HelmSignals{
   get check(){return this.since<1.7}
   get sweep(){return this.since<1.5?sin(PI*clamp(this.since/1.5)):0}
 
-  // engineOf(i) returns {rpm,load,throttle,trim,on} of one unit.
+  // engineOf(i) returns the inputs of EngineSignals.step for one engine.
   step(dt,{body,input,env,depth=Infinity,trial=null,engineOf}){
     attitude(body?.q??upright,this);
     const v=body.v,stats=body.stats??{};

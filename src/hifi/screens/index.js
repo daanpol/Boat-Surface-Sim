@@ -1,9 +1,10 @@
 // The displays of the fleet by name. See design/CONTRACT.md 6.4 for the meshes
 // that carry them: screen_<page> with the extras page and px.
 import {Screen} from './screen.js';
-import {garminEngine} from './garmin.js';
+import {garminEngine,garminNav} from './garmin.js';
+import {vesselView,vesselView4} from './mercury.js';
 
-export const pages={garmin_engine:garminEngine};
+export const pages={garmin_engine:garminEngine,garmin_nav:garminNav,vesselview:vesselView,vesselview4:vesselView4};
 const alias={raymarine:'raymarine_chart'};
 export const pageName=page=>Object.hasOwn(pages,page)?page:Object.hasOwn(alias,page)&&Object.hasOwn(pages,alias[page])?alias[page]:'garmin_engine';
 

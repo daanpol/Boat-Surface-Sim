@@ -37,22 +37,26 @@ export function textWidth(g,str,{size=20,family='ui',weight=500,wide=1,spacing=0
   return (g.measureText(str).width+spacing*str.length)*wide;
 }
 
-// Squared digits in a box of w by 1, stroke t, corner radius r. A glyph is a
-// list of strokes, a stroke a list of [x,y,corner radius].
-export function glyphStrokes(ch,{w=.6,t=.14,r=.2}={}){
-  const a=t/2,b=w-a,c=w/2,top=a,low=1-a,mid=.49,hook=.27;
+// Squared digits in a box of w by 1, stroke t, corner radius r. hook is the
+// length of the turned ends (0: flat ends), lean draws the 2 with a diagonal.
+// A glyph is a list of strokes, a stroke a list of [x,y,corner radius].
+export function glyphStrokes(ch,{w=.6,t=.14,r=.2,hook=.27,lean=false}={}){
+  const a=t/2,b=w-a,c=w/2,top=a,low=1-a,mid=.49;
   const loop=(x0,y0,x1,y1,r)=>[[(x0+x1)/2,y0,0],[x1,y0,r],[x1,y1,r],[x0,y1,r],[x0,y0,r],[(x0+x1)/2,y0,0]];
+  // Ends of 2 3 5 6 9: turned towards the middle or cut off flat.
+  const end=(x,y)=>hook?[[x,y===top?hook:1-hook,0],[x,y,r]]:[[x===a?.05*w:.95*w,y,0]];
   switch(ch){
     case '0':return [loop(a,top,b,low,r)];
-    case '1':return [[[c-.27*w-.02,.25,0],[c+.1*w,a*.9,0],[c+.1*w,1,0]]];
-    case '2':return [[[a,hook,0],[a,top,r],[b,top,r],[b,mid,r],[a,mid+.03,r],[a,low,0],[w,low,0]]];
-    case '3':return [[[a,hook,0],[a,top,r],[b,top,r],[b,mid,r*.8],[.32*w,mid,0]],[[.32*w,mid,0],[b,mid,r*.8],[b,low,r],[a,low,r],[a,1-hook,0]]];
-    case '4':return [[[w,.71,0],[a*1.5,.71,0],[.68*w,0,0]],[[w-t*1.28,.38,0],[w-t*1.28,1,0]]];
-    case '5':return [[[w*.95,top,0],[a,top,0],[a,mid-.03,0],[b,mid-.03,r],[b,low,r],[a,low,r],[a,1-hook,0]]];
-    case '6':return [[[b,hook,0],[b,top,r],[a,top,r],[a,low,r],[b,low,r],[b,mid-.03,r],[a,mid-.03,0]]];
-    case '7':return [[[0,top,0],[b,top,r*.35],[b,.24,r*.5],[.36*w,1,0]]];
+    case '1':return [[[c+.12*w,0,0],[c+.12*w,1,0]],[[c-.3*w,.235,0],[c+.12*w,a*.62,0]]];
+    case '2':return lean?[[...end(a,top),[b,top,r],[b,.43,r],[a*.8,low,0],[w,low,0]]]:
+      [[...end(a,top),[b,top,r],[b,mid,r],[a,mid+.03,r],[a,low,0],[w,low,0]]];
+    case '3':return [[...end(a,top),[b,top,r],[b,mid,r*.8],[.3*w,mid,0]],[[.3*w,mid,0],[b,mid,r*.8],[b,low,r],...end(a,low).reverse()]];
+    case '4':return [[[.56*w,0,0],[a*1.35,.72,0],[w,.72,0]],[[w-t*1.3,.36,0],[w-t*1.3,1,0]]];
+    case '5':return [[[w*.95,top,0],[a,top,0],[a,mid-.03,0],[b,mid-.03,r],[b,low,r],...end(a,low).reverse()]];
+    case '6':return [[...end(b,top),[a,top,r],[a,low,r],[b,low,r],[b,mid-.03,r],[a,mid-.03,0]]];
+    case '7':return [lean?[[.02*w,top,0],[b,top,0],[.34*w,1,0]]:[[0,top,0],[b,top,r*.35],[b,.24,r*.5],[.36*w,1,0]]];
     case '8':return [loop(a+.02*w,top,b-.02*w,mid,r*.86),loop(a,mid,b,low,r*.95)];
-    case '9':return [[[a,1-hook,0],[a,low,r],[b,low,r],[b,top,r],[a,top,r],[a,mid+.03,r],[b,mid+.03,0]]];
+    case '9':return [[...end(a,low),[b,low,r],[b,top,r],[a,top,r],[a,mid+.03,r],[b,mid+.03,0]]];
     case '-':return [[[.12*w,.52,0],[.88*w,.52,0]]];
     case '+':return [[[.06*w,.52,0],[.94*w,.52,0]],[[c,.52-.44*w,0],[c,.52+.44*w,0]]];
     case '_':return [[[.04*w,1-a*.62,0],[.96*w,1-a*.62,0]]];
@@ -61,7 +65,7 @@ export function glyphStrokes(ch,{w=.6,t=.14,r=.2}={}){
 }
 const dots={'.':[1],':':[.31,.79]};
 
-export const strokeFace=({w=.6,t=.14,r=.2,gap=.12,slant=0}={})=>({kind:'stroke',w,t,r,gap,slant,paths:new Map()});
+export const strokeFace=({w=.6,t=.14,r=.2,gap=.12,slant=0,hook=.27,lean=false}={})=>({kind:'stroke',w,t,r,gap,slant,hook,lean,paths:new Map()});
 export const fontFace=(family,weight,wide=1,slant=0)=>({kind:'font',family,weight,wide,slant});
 
 const cells=new Map();

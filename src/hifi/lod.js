@@ -48,8 +48,10 @@ export class Levels{
       const {start,count}=this.levels[levels.pick(renderer,camera)];
       geometry.setDrawRange(start,count);
     };
+    // A shadow forgives twice the error of a picture.
     const shade=function(renderer,object,camera,shadowCamera,geometry){
-      const {start,count}=this.levels[this.shadowLevel??2];
+      const {height}=renderer.getRenderTarget();
+      const {start,count}=this.levels[levelFor(.45*pixelsPerMetre(height,shadowCamera,60))];
       geometry.setDrawRange(start,count);
     };
     root.traverse(mesh=>{

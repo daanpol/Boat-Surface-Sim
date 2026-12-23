@@ -9,12 +9,12 @@ import {keyOf} from './screen.js';
 import {compact,fixed,bearing,clockText,position,distance,fraction,scaleBar} from './format.js';
 const {PI,max,min,round,floor}=Math;
 
-const face=strokeFace({w:.63,t:.135,r:.21,gap:.13});
+const face=strokeFace({w:.67,t:.15,r:.27,gap:.12,hook:0,lean:true});
 const themes={
   day:{back:'#1b2530',bar:'#121920',line:'#51646f',bright:'#8ba3af',label:'#c6d2d9',value:'#f2f7f9',unit:'#e3ebef',dim:'#7d909b',button:'rgba(28,34,41,.86)',edge:'#5c6d78',
-    ladder:'#e6eef2',low:'#ff4b3a',home:'#2a333d',chart:chartStyles.day.garmin,mark:'#10141a'},
+    ladder:'#e6eef2',low:'#ff4b3a',pointer:'#ff9a24',home:'#2a333d',chart:chartStyles.day.garmin,mark:'#10141a'},
   night:{back:'#070a0e',bar:'#05070a',line:'#1f2a32',bright:'#33444f',label:'#66757f',value:'#9fb0ba',unit:'#81929c',dim:'#3f4d56',button:'rgba(8,11,15,.86)',edge:'#33424c',
-    ladder:'#8d9da7',low:'#b3362a',home:'#121820',chart:chartStyles.night.garmin,mark:'#9aa8b1'}
+    ladder:'#8d9da7',low:'#b3362a',pointer:'#b36a1a',home:'#121820',chart:chartStyles.night.garmin,mark:'#9aa8b1'}
 };
 const nothing=-1e9;
 const quant=(v,p=1)=>Number.isFinite(v)?round(v*p):nothing;
@@ -32,9 +32,12 @@ function unitMark(g,unit,x,y,size,color){
 }
 const unitWidth=(g,unit,size)=>unit==='F'||unit==='C'||unit==='M'?size*.62:
   unit.includes('/')?max(...unit.split('/').map((u,i)=>textWidth(g,(i?'/':'')+u,{size:size*.92,weight:600,wide:.94}))):textWidth(g,unit,{size,weight:600,wide:.94});
-// A number whose place follows from the widest text it will ever hold.
-function readout(g,str,mask,cx,base,{size,unit='',unitSize=size*.62,color,unitColor=color,gap=size*.1}){
-  const wide=digitsWidth(g,mask,face,size),tail=unit?gap+unitWidth(g,unit,unitSize):0,end=round(cx+(wide+tail)/2-tail);
+// A number whose place and size follow from the widest text it will ever hold.
+function readout(g,str,mask,cx,base,{size,unit='',unitSize=size*.62,color,unitColor=color,room=Infinity}){
+  let gap=size*.1,wide=digitsWidth(g,mask,face,size),tail=unit?gap+unitWidth(g,unit,unitSize):0;
+  const fit=min(1,room/(wide+tail));
+  if(fit<1){size*=fit;unitSize*=fit;gap*=fit;wide*=fit;tail*=fit}
+  const end=round(cx+(wide+tail)/2-tail);
   digits(g,str??mask.replaceAll('0','_'),end,base,{face,size,color,align:'right'});
   if(unit)unitMark(g,unit,end+gap,base,unitSize,unitColor);
 }
@@ -42,7 +45,7 @@ const number=(read,mask,opt)=>{
   const decimals=mask.includes('.')?mask.length-mask.indexOf('.')-1:0,p=10**decimals;
   return {hz:opt.hz??1,value:s=>quant(read(s),p),draw(g,w,h,t,s){
     const v=read(s);
-    readout(g,opt.compact?compact(v,opt.compact):fixed(v,decimals),mask,w/2,h-(opt.rise??57),{...opt,color:t.value,unitColor:t.unit});
+    readout(g,opt.compact?compact(v,opt.compact):fixed(v,decimals),mask,w/2,h-(opt.rise??57),{...opt,room:w-26,color:t.value,unitColor:t.unit});
   }};
 };
 
@@ -97,7 +100,7 @@ function tiles({count,unit}){
   const port=(name,u)=>reading(name,'P',u),starboard=(name,u)=>reading(name,'S',u);
   const big={size:72,unitSize:46},temperature={...big,unit:F},pressure={...big,unit:P},volts={...big,unit:'V'};
   const rpm=read=>number(s=>round(read(s)/10)*10,'0000',{size:62,unitSize:40,unit:'rpm',hz:5});
-  const speed=reading('speed','',unit.speed),miles=distance1(unit);
+  const speed=reading('speed','',unit.speed),miles=perMile(unit);
   const common=[
     [0,0,'Clnt Temp',number(port('water',F),'000',temperature)],
     [0,1,'Coolant Pres',number(port('water_press',P),press,pressure)],
@@ -123,7 +126,7 @@ function tiles({count,unit}){
     [3,3,'Oil Pres.',number(starboard('oil',P),press,pressure)],
     [4,3,'Eng. Voltage',number(starboard('volts','v'),'00.0',volts)]
   ]:[
-    [1,0,'Water Depth',number(reading('depth','',unit.depth),'00.0',{...big,unit:unit.depth})],
+    [1,0,'Water Depth',number(sensor('depth',unit.depth),'00.0',{...big,unit:unit.depth})],
     [1,1,'Eng. Hours',number(port('hours','h'),'000.0',{size:62,unitSize:40,unit:'h'})],
     [5,0,'Range',number(s=>s.knots<2?NaN:s.endurance*s.knots*miles,'000',{...big,unit:unit.distance})],
     [5,1,'Engine Load',number(port('load',''),'000',{...big,unit:'%'})],
@@ -134,7 +137,7 @@ function tiles({count,unit}){
   ]);
 }
 // Nautical miles in the distance unit of the boat.
-const distance1=unit=>unit.distance==='mi'?1.150779:unit.distance==='km'?1.852:1;
+const perMile=unit=>unit.distance==='mi'?1.150779:unit.distance==='km'?1.852:1;
 const tileName=([i,j])=>'tile'+i+j;
 
 export const garminEngine={
@@ -165,7 +168,7 @@ export const garminEngine={
     return {...Object.fromEntries(tiles(boat).map(t=>[tileName(t),t[3]])),
       chart:chartPart({em:15,anchor:[.5,.7],zoom:[466,165,82,94,16],foot:[282,512],reach:.8,unit}),
       speed:number(speed,'00.0',{size:62,unit:unit.speed,unitSize:36,hz:5,rise:30,compact:2}),
-      heading:{hz:5,value:s=>quant(s.cog),draw(g,w,h,t,s){readout(g,bearing(s.cog),'000',w/2,h-30,{size:62,unit:'M',unitSize:34,color:t.value,unitColor:t.unit})}},
+      heading:{hz:5,value:s=>quant(s.cog),draw(g,w,h,t,s){readout(g,bearing(s.cog),'000',w/2,h-30,{size:62,unit:'M',unitSize:34,room:w-26,color:t.value,unitColor:t.unit})}},
       remaining:number(s=>s.litres*litres,'000.0',{size:52,unit:american?'gal':'L',unitSize:34,rise:34}),
       fuel:{hz:1,value:s=>round(s.fuel*200),draw(g,w,h,t,s){ladder(g,w/2-40,8,h-22,fraction(s.fuel*1.012,0,1),t);ladder(g,w/2+40,8,h-22,fraction(s.fuel*.985,0,1),t)}},
       time:{hz:1,value:minute,draw(g,w,h,t,s){
@@ -174,15 +177,19 @@ export const garminEngine={
         if(half)text(g,half,w/2+wide/2,h-34,{size:26,weight:600,color:t.unit,align:'right'});
       }},
       place:{hz:2,value:s=>keyOf(s.lat*60000,s.lon*60000),draw(g,w,h,t,s){
-        place(g,position(s.lat,'N','S',2),w/2,46,28,t);place(g,position(s.lon,'E','W',3),w/2,88,28,t);
+        place(g,position(s.lat,'N','S',2),w/2,44,25.5,t);place(g,position(s.lon,'E','W',3),w/2,84,25.5,t);
       }},
-      clock:{hz:1,value:minute,draw(g,w,h,t,s){
-        const [str,half]=clockText(clockHour(s),!american);
-        digits(g,str,10,44,{face,size:26,color:t.value});
-        if(half)text(g,half.toLowerCase(),14+digitsWidth(g,str,face,26),44,{size:18,weight:500,color:t.unit});
-      }}};
+      clock:clockPart(1)};
   }
 };
+// The time at the left end of the tool bar. k: scale of the bar.
+const clockPart=k=>({hz:1,value:minute,draw(g,w,h,t,s){
+  const [str,half]=clockText(clockHour(s));
+  g.scale(k,k);
+  digits(g,str,10,44,{face,size:26,color:t.value});
+  text(g,half.toLowerCase(),14+digitsWidth(g,str,face,26),44,{size:18,weight:500,color:t.unit});
+}});
+// Drawn for 1920 pixels, scaled by the smaller units.
 function toolBar(g,t){
   g.fillStyle=t.bar;g.fillRect(0,Y[4]+1,1920,85);
   for(const [x,name,str] of keys){
@@ -207,7 +214,7 @@ function place(g,str,cx,y,size,t){
     x+=slim(ch)*cell;
   }
 }
-const slim=ch=>ch==='.'?.36:ch==="'"?.34:ch==='°'?.5:ch==='W'?1.25:ch==='N'||ch==='E'||ch==='S'?1.02:ch===' '?.55:.97;
+const slim=ch=>ch==='.'?.36:ch==="'"?.34:ch==='°'?.5:ch==='W'?1.3:ch==='N'||ch==='E'||ch==='S'?1.1:ch===' '?.8:.97;
 
 // Tank level between two rows of ticks.
 function ladder(g,cx,y,h,level,t){
@@ -229,7 +236,7 @@ function trimTile(read){
     g.stroke();
     g.fillStyle=t.line;g.fillRect(x+7,top-1,14,bottom-top+3);
     g.fillStyle=t.value;g.fillRect(x+7,round(at(level)),14,bottom-round(at(level))+2);
-    const y=round(at(level));g.beginPath();g.moveTo(x+26,y);g.lineTo(x+46,y-12);g.lineTo(x+46,y+12);g.closePath();g.fillStyle='#ff9a24';g.fill();
+    const y=round(at(level));g.beginPath();g.moveTo(x+26,y);g.lineTo(x+46,y-12);g.lineTo(x+46,y+12);g.closePath();g.fillStyle=t.pointer;g.fill();
     readout(g,fixed(level,1),'00.0',w/2+58,h-57,{size:58,color:t.value});
   }};
 }
@@ -248,3 +255,84 @@ function thumbnail(g,x,y,w,h,kind,t){
   }
   g.restore();
 }
+
+// Distance off the leg between two marks, positive to starboard, in metres.
+export function offCourse(data,next,s){
+  const {gates}=data;
+  if(next<0||gates.length<2)return NaN;
+  const b=gates[next],a=gates[(next+gates.length-1)%gates.length],dx=b.x-a.x,dz=b.z-a.z;
+  return ((s.z-a.z)*dx-(s.x-a.x)*dz)/Math.hypot(dx,dz);
+}
+const k=2/3,foot=round(Y[4]*k),column=1036,row=j=>j?53+124+(j-1)*97:53;
+export const garminNav={
+  px:[1280,720],hz:10,themes,
+  layout:()=>({
+    ...Object.fromEntries(['speed','heading','depth','range','bearing','time'].map((name,j)=>[name,[column+3,row(j)+(j?28:32),1280-column-6,(j?97:124)-(j?31:35)]])),
+    ...Object.fromEntries([0,1,2,3].map(i=>['field'+i,[i*320+2,1,316,49]])),
+    chart:[0,53,column-1,foot-54],clock:[14,round(1006*k),106,41]
+  }),
+  backdrop(g,L,t){
+    g.fillStyle=t.bar;g.fillRect(0,0,1280,51);g.fillRect(column+1,53,1280-column,foot-53);
+    g.fillStyle=t.line;g.fillRect(0,51,1280,2);g.fillRect(column-1,53,2,foot-53);
+    for(let i=1;i<4;i++)g.fillRect(i*320-1,8,1.6,36);
+    ['GPS Speed','GPS Hdg (COG)','Depth','Dist. to Next','Brg. to Next','Time of Day'].forEach((str,j)=>{
+      if(j)g.fillRect(column+1,row(j)-1,1280-column,1.6);
+      text(g,str,(column+1280)/2,row(j)+(j?24:27),{size:j?19:21,weight:500,color:t.label,align:'center',wide:.95});
+    });
+    g.save();g.scale(k,k);toolBar(g,t);g.restore();
+  },
+  parts(L,{unit}){
+    const speed=reading('speed','',unit.speed),american=unit.speed==='mph';
+    const angle=read=>({hz:5,value:s=>quant(read(s)),draw(g,w,h,t,s){readout(g,bearing(read(s)),'000',w/2,h-16,{size:47,unit:'M',unitSize:26,color:t.value,unitColor:t.unit})}});
+    // Caption over value in the bar on top: the race, or the trip without one.
+    const race=[
+      ['Next Gate',(s,c)=>nextGate(c.data,s),v=>v<0?'---':v?String(v):'FIN'],
+      ['Lap',s=>s.lap*100+s.laps,v=>floor(v/100)+' / '+v%100],
+      ['Race Time',s=>floor(s.raceTime),v=>floor(v/60)+':'+String(v%60).padStart(2,'0')],
+      ['Off Course',(s,c)=>quant(offCourse(c.data,nextGate(c.data,s),s)),v=>{if(v===nothing)return '---';const [d,u]=distance(Math.abs(v),unit.distance);return (v<0?'L ':'R ')+d+' '+u}]
+    ],trip=[
+      ['Trip',s=>quant(s.trip*perMile(unit),10),v=>fixed(v/10,1)+' '+unit.distance],
+      ['Max. Speed',s=>round(speed({knots:s.maxKnots})),v=>v+' '+unit.speed],
+      ['Avg. Speed',s=>round(speed({knots:s.average})),v=>v+' '+unit.speed],
+      ['Fuel Range',s=>s.knots<2?nothing:round(min(999,s.endurance*s.knots*perMile(unit))),v=>v===nothing?'---':v+' '+unit.distance]
+    ];
+    const top=Object.fromEntries([0,1,2,3].map(i=>{
+      let shown;
+      return ['field'+i,{hz:2,value(s,view){
+        const item=(s.racing?race:trip)[i],v=item[1](s,view.chart??openWater());
+        shown=[item[0],item[2](v)];
+        return s.racing?v:v+1e7;
+      },draw(g,w,h,t){
+        text(g,shown[0],w/2,17,{size:16,weight:500,color:t.label,align:'center',wide:.95});
+        mixed(g,shown[1],w/2,43,22,t);
+      }}];
+    }));
+    return {...top,
+      speed:number(speed,'00.0',{size:62,unit:unit.speed,unitSize:35,hz:5,rise:21,compact:2}),
+      heading:angle(s=>s.cog),bearing:angle(s=>s.gateRange>0?s.gateBearing:NaN),
+      depth:number(sensor('depth',unit.depth),'00.0',{size:47,unit:unit.depth,unitSize:29,rise:16,compact:2,hz:2}),
+      range:{hz:5,value:s=>quant(s.gateRange>0?s.gateRange:NaN,.5),draw(g,w,h,t,s){
+        const d=s.gateRange>0?distance(s.gateRange,unit.distance):[null,unit.distance];
+        readout(g,d[0],'0000',w/2,h-16,{size:47,unit:d[1],unitSize:29,room:w-26,color:t.value,unitColor:t.unit});
+      }},
+      time:{hz:1,value:minute,draw(g,w,h,t,s){
+        const [str,half]=clockText(clockHour(s),!american),wide=digitsWidth(g,str,face,42)+(half?42:0);
+        digits(g,str,w/2-wide/2,h-16,{face,size:42,color:t.value});
+        if(half)text(g,half,w/2+wide/2,h-16,{size:24,weight:600,color:t.unit,align:'right'});
+      }},
+      chart:chartPart({em:17,anchor:[.5,.72],zoom:[column-88,150,66,76,12],foot:[(column-1)/2,foot-72],rings:2,unit}),
+      clock:clockPart(k)};
+  }
+};
+// Letters and digits in one line, the digits squared.
+function mixed(g,str,cx,y,size,t){
+  const parts=str.match(/[\d.:]+|[^\d.:]+/g)??[],cap=size/.727;
+  const wide=parts.map(p=>/\d/.test(p)?digitsWidth(g,p,face,size)+size*.12:textWidth(g,p,{size:cap*.86,weight:600,wide:.94}));
+  let x=cx-wide.reduce((a,b)=>a+b,0)/2;
+  parts.forEach((p,i)=>{
+    if(/\d/.test(p))digits(g,p,x,y,{face,size,color:t.value});else text(g,p,x,y,{size:cap*.86,weight:600,color:t.unit,wide:.94});
+    x+=wide[i];
+  });
+}
+// The transducer finds no bottom in deep water: a placeholder, not zero.
+const sensor=(name,unit)=>{const read=reading(name,'',unit);return s=>Number.isFinite(s[name])?read(s):NaN};

@@ -3,8 +3,7 @@
 // paints them once per look and range into an off-screen canvas; a frame is
 // one drawImage plus vectors and upright text.
 import {canvasOf} from './screens/screen.js';
-import {text} from './screens/type.js';
-import {fixed,distance} from './screens/format.js';
+import {distance} from './screens/format.js';
 import {chartStyles} from './screens/chart-styles.js';
 const {PI,abs,ceil,cos,floor,hypot,log2,max,min,round,sin}=Math;
 const clamp=(x,lo,hi)=>max(lo,min(hi,x));
@@ -149,16 +148,20 @@ function soundingsOf({bounds:{x0,z0,x1,z1}},depthAt,isLand){
   return list;
 }
 
-// The place inside the course that is farthest from any land.
-function roomiest({bounds:{x0,z0},size:[nx,nz],cell,gates},off){
-  const xs=gates.map(g=>g.x),zs=gates.map(g=>g.z);
-  if(!gates.length)return {x:x0+nx*cell/2,z:z0+nz*cell/2};
-  const box=[min(...xs),max(...xs),min(...zs),max(...zs)];
-  if(!off)return {x:(box[0]+box[1])/2,z:(box[2]+box[3])/2};
-  let best=-1,at={x:gates[0].x,z:gates[0].z};
-  for(let j=0,k=0;j<nz;j++)for(let i=0;i<nx;i++,k++){
+// Room for the name of the place: inside the race area, away from land and marks.
+function roomiest({bounds:{x0,z0},size:[nx,nz],cell,gates,fence},off){
+  const middle={x:x0+nx*cell/2,z:z0+nz*cell/2};
+  if(!fence)return middle;
+  let best=-1,at=middle;
+  for(let j=0;j<nz;j+=8)for(let i=0;i<nx;i+=8){
     const x=x0+i*cell,z=z0+j*cell;
-    if(off[k]>best&&x>box[0]&&x<box[1]&&z>box[2]&&z<box[3]){best=off[k];at={x,z}}
+    let room=off?off[j*nx+i]*cell:1e6;
+    for(const g of gates)room=min(room,.7*hypot(g.x-x,g.z-z));
+    for(let a=0;a<fence.length&&room>best;a+=2){
+      const b=(a+2)%fence.length,dx=fence[b]-fence[a],dz=fence[b+1]-fence[a+1];
+      room=min(room,(dx*(z-fence[a+1])-dz*(x-fence[a]))/hypot(dx,dz));
+    }
+    if(room>best){best=room;at={x,z}}
   }
   return at;
 }
@@ -364,7 +367,8 @@ export class Chart{
   names(g,view,[bx,by,bw,bh],style,em){
     for(const n of this.data.names){
       project(view,n.x,n.z,p);
-      if(p[0]>bx-90&&p[1]>by&&p[0]<bx+bw+90&&p[1]<by+bh)this.tag(g,n.text,round(p[0]),round(p[1]),em*1.12,style.name,style.halo);
+      const half=n.text.length*em*.32;
+      if(p[0]>bx+half&&p[1]>by+em&&p[0]<bx+bw-half&&p[1]<by+bh-em)this.tag(g,n.text,round(p[0]),round(p[1]),em*1.12,style.name,style.halo);
     }
   }
   own(g,view,[bx,by],style,em,{heading,cog,knots,range,rings,ringUnit}){
@@ -378,14 +382,16 @@ export class Chart{
         this.tag(g,d[0]+d[1],cx+r*.707,cy-r*.707,em*.86,style.text,style.halo);
       }
     }
-    // Heading line to the edge, course over ground as far as 12 seconds carry.
+    // Heading line to the edge. Course over ground reaches as far as 12 seconds
+    // carry. Its dashes only show when the boat slides.
     g.strokeStyle=style.line;g.lineWidth=em*.1;g.beginPath();g.moveTo(cx,cy);
     const far=hypot(cx-bx,cy-by)*1.5;g.lineTo(cx+far*sin(turn),cy-far*cos(turn));g.stroke();
-    const run=knots*.5144*12*scale;
+    const run=knots*.5144*12*scale,slide=abs((cog-heading+540)%360-180);
     if(run>em*1.6){
       const a=cog*rad,ex=cx+run*sin(a),ey=cy-run*cos(a);
-      g.strokeStyle=style.cog;g.lineWidth=em*.16;g.setLineDash([em*.5,em*.3]);g.beginPath();g.moveTo(cx,cy);g.lineTo(ex,ey);g.stroke();g.setLineDash([]);
-      g.beginPath();g.arc(ex,ey,em*.24,0,7);g.stroke();
+      g.strokeStyle=style.cog;g.lineWidth=em*.14;
+      if(slide>1.5){g.setLineDash([em*.5,em*.35]);g.beginPath();g.moveTo(cx,cy);g.lineTo(ex,ey);g.stroke();g.setLineDash([])}
+      g.fillStyle=style.halo;g.beginPath();g.arc(ex,ey,em*.26,0,7);g.fill();g.stroke();
     }
     shapes??=[hull(),deck()];
     g.save();g.translate(cx,cy);g.rotate(turn);g.scale(em*1.25,em*1.25);

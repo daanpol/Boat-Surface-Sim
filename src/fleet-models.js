@@ -33,13 +33,42 @@ function contactData(id,count){
   return contactAtlas.data.subarray(entry.offset,entry.offset+count);
 }
 
+// Baked occlusion travels in the alpha of a white vertex colour, as in the
+// new models.
+function openness(occlusion){
+  const data=new Uint8Array(occlusion.length*4).fill(255);
+  for(let i=0;i<occlusion.length;i++)data[i*4+3]=255-occlusion[i];
+  return new T.BufferAttribute(data,4,true);
+}
+
+// A new helm on an old hull, or the other way round: divide the old model at
+// the cockpit opening of the new one. Good enough until both halves exist.
+export function insideOpening(station){
+  const {opening,sole=0}=station,floor=sole-.14;
+  return (x,y,z)=>{
+    if(y<floor)return false;
+    let inside=false;
+    for(let i=0,j=opening.length-1;i<opening.length;j=i++){
+      const [xi,zi]=opening[i],[xj,zj]=opening[j];
+      if((zi>z)!==(zj>z)&&x<(xj-xi)*(z-zi)/(zj-zi)+xi)inside=!inside;
+    }
+    return inside;
+  };
+}
+function cutTriangles(geometry,keep){
+  const {index,attributes:{position:p}}=geometry,out=[];
+  for(let i=0;i<index.count;i+=3){
+    const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
+    if(keep((p.getX(a)+p.getX(b)+p.getX(c))/3,(p.getY(a)+p.getY(b)+p.getY(c))/3,(p.getZ(a)+p.getZ(b)+p.getZ(c))/3))out.push(a,b,c);
+  }
+  geometry.setIndex(out);
+}
+
 // Decode only the selected hull. The Blender exporter keeps articulated
 // parts in pivot-local coordinates and shares PBR finishes between batches.
-export function loadFleetMesh(id,group){
-  const model=hifiBoat(id);
-  if(model)return installHifi(id,group,model);
+function oldBoat(id,group,{helm=true,exterior=true,station}={}){
   const {info,parts,vertices}=fleetGeometry(fleet[id]);
-  const occlusion=contactData(id,vertices);
+  const occlusion=contactData(id,vertices),inside=station?.opening&&!(helm&&exterior)?insideOpening(station):null;
   const nodes={},gauges=[],materials={};
   for(const [name,[position,tilt,yaw=0]] of Object.entries(info.pivots)){
     const pivot=nodes[name]=new T.Group();
@@ -47,6 +76,9 @@ export function loadFleetMesh(id,group){
     group.add(pivot);
   }
   for(const {pivot,key,geometry,start,n} of parts){
+    const hull=pivot==='Hull';
+    if(!helm&&!hull)continue;
+    if(inside&&hull)cutTriangles(geometry,(x,y,z)=>inside(x,y,z)===helm);
     let mat=materials[key];
     if(key.startsWith('face_')){
       const screen=makeGauge(key.slice(5),geometry,info);
@@ -57,23 +89,30 @@ export function loadFleetMesh(id,group){
       mat=materials[key]=yardMaterial(new T.Color().fromArray(rgb),rough,metal,{surface,contact:!glazing.transparent,side:T.DoubleSide,...glazing});
     }
     if(!mat)throw Error('Missing finish '+id+' / '+key);
-    if(!mat.transparent&&!mat.isMeshBasicMaterial)
-      geometry.setAttribute('yardContact',new T.BufferAttribute(occlusion.subarray(start,start+n),1,true));
+    if(!mat.transparent&&!mat.isMeshBasicMaterial)geometry.setAttribute('color',openness(occlusion.subarray(start,start+n)));
     const mesh=new T.Mesh(geometry,mat);
     mesh.name=pivot+' · '+key;
     mesh.castShadow=!mat.transparent&&!mat.isMeshBasicMaterial;
     mesh.receiveShadow=true;
     nodes[pivot].add(mesh);
   }
-  const light=new T.PointLight(0xffcc88,0,1.5,2);
-  light.position.fromArray(info.eye);light.position.y-=.14;
-  light.position.z-=.18;
-  group.add(light);
   const lamps=[materials.portLamp,materials.starboardLamp].filter(Boolean);
   for(const m of lamps)m.emissive.copy(m.color);
+  return {eye:info.eye,rig:helm?cockpit(id,nodes,gauges,info):null,
+    lamps(night){for(const m of lamps)m.emissiveIntensity=.1+night*3}};
+}
+
+export function loadFleetMesh(id,group){
+  const model=hifiBoat(id);
+  if(model)return installHifi(id,group,model,what=>oldBoat(id,group,what));
+  const old=oldBoat(id,group);
+  const light=new T.PointLight(0xffcc88,0,1.5,2);
+  light.position.fromArray(old.eye);light.position.y-=.14;
+  light.position.z-=.18;
+  group.add(light);
   group.lightsAtDusk=night=>{
-    for(const m of lamps)m.emissiveIntensity=.1+night*3;
+    old.lamps(night);
     light.intensity=night*.056;light.visible=night>0;
   };
-  group.helmRig=cockpit(id,nodes,gauges,info);
+  group.helmRig=old.rig;
 }
