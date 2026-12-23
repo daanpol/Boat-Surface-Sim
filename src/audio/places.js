@@ -8,7 +8,7 @@ const unit=x=>clamp(x,0,1);
 // quiet and rare: under way the boat covers it, at rest the place comes alive.
 //
 // A course with map data can hand over the real spots as `place`:
-//   {crowd:{x,z}, speakers:[{x,z}], bridge:[[x,z],...], bell:{x,z},
+//   {crowd:{x,z}, speakers:[{x,z}], bells:[[x,y,z,name],...],
 //    shore:(x,z)=>metres, forest:0..1}
 const lives={
   keys:{calls:[
@@ -24,7 +24,7 @@ const lives={
   jam:{calls:[{clips:['redwing-0','redwing-1'],every:[5,16],level:93,range:[12,48],high:[1.5,6],fly:0},
     {clips:['marsh-0','marsh-1'],every:[6,20],level:90,range:[10,40],high:[2,9],fly:0}],
     beds:{frogs:47,peepers:41,cicada:36},echo:{far:350,hard:.1,wood:.09}},
-  como:{calls:[],bell:true,beds:{},echo:{far:2200,hard:.07,wood:.012}}
+  como:{calls:[],bells:[[-760,28,-420]],beds:{cicada:30},echo:{far:2600,hard:.07,wood:.012}}
 };
 const openSea={calls:[{clips:['gull-0','gull-2','gull-3'],every:[25,80],level:96,range:[40,140],high:[6,28],fly:7,wet:true}],beds:{},echo:null};
 
@@ -102,17 +102,23 @@ export class Places{
       if(this.talk<0){this.talk=luck.span(16,42);events.push({type:'call',slot:'speaker',clip:luck.pick(['speaker-0','speaker-1']),gain:level(112),speed:1,cut:2600})}
       calls.push({slot:'speaker',x:spot.x,y:7,z:spot.z,gain:1});
     }
-    if(life.bell){
-      const at=place?.bell??{x:-760,z:-420},d=Math.hypot(at.x-eye.x,at.z-eye.z);
+    if(life.bells){
+      // One tower at a time, one of the three nearest, each with its own bell.
+      const towers=place?.bells??life.bells;
       this.toll-=dt;
       if(this.toll<0){
-        if(!this.strikes)this.strikes=Math.round(luck.span(5,9));
+        if(!this.strikes){
+          this.strikes=Math.round(luck.span(5,9));
+          const near=towers.map((b,i)=>[Math.hypot(b[0]-eye.x,b[2]-eye.z),i]).sort((a,b)=>a[0]-b[0]).slice(0,3);
+          this.tower=luck.pick(near)[1];
+        }
         this.strikes--;
-        this.toll=this.strikes?2.35:luck.span(70,150);
-        events.push({type:'call',slot:'call2',clip:'bell',gain:level(119),speed:.94});
+        this.toll=this.strikes?2.1+.12*(this.tower%5):luck.span(55,130);
+        events.push({type:'call',slot:'call2',clip:'bell',gain:level(120),speed:.86+.055*(this.tower*3%7)});
       }
       // Keep the way alive as long as the last stroke may still travel.
-      calls.push({slot:'call2',x:at.x,y:28,z:at.z,gain:d<2400?1:0});
+      const at=towers[this.tower]??towers[0];
+      calls.push({slot:'call2',x:at[0],y:at[1],z:at[2],gain:1});
     }
     return {events,calls,beds,echo:this.echo(life,shore,place,eye,right)};
   }

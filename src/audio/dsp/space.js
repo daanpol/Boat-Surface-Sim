@@ -113,11 +113,11 @@ export function space(K){
   // read the same history, so the sound itself has no gap.
   K.Emitter=class{
     constructor(){
-      this.x=K.fresh();this.ring=new Float32Array(SIZE);this.w=0;this.age=0;
+      this.x=K.fresh();this.ring=new Float32Array(SIZE);this.w=0;this.age=0;this.stale=false;
       this.p={gain:0,dist:1,speed:0,x:0,y:0,z:-1,cut:20000,mirror:0,extra:0,room:0};
       this.now=new K.Path();this.old=null;this.spare=new K.Path();
     }
-    clear(){this.ring.fill(0);this.x.fill(0);this.now.live=false;this.now.gain.snap(0);this.old=null;this.p.gain=0}
+    clear(){this.stale=true;this.x.fill(0);this.now.live=false;this.now.gain.snap(0);this.old=null;this.p.gain=0}
     set(values,offset,cut){
       const p=this.p;
       p.gain=values[offset];p.dist=values[offset+1];p.speed=values[offset+2];
@@ -138,6 +138,9 @@ export function space(K){
     }
     render(c,outL,outR,send){
       const {ring,x,p,w}=this,late=min(.12,this.age),now=this.now;
+      // A place that is not in use costs nothing. Its history starts anew.
+      if(!now.live&&!this.old){this.stale=true;x.fill(0);return}
+      if(this.stale){ring.fill(0);this.stale=false}
       for(let i=0;i<N;i++)ring[(w+i)&MASK]=x[i];
       if(now.live){
         now.render(ring,w,p,late,c,outL,outR,send,p.room,false);

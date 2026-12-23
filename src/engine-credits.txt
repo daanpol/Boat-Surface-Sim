@@ -34,3 +34,31 @@ KEEL uses short, filtered, level-matched excerpts, encoded as mono
 18 kHz differential PCM. The engine model adds firing, pump and turbine
 sounds electronically. Custom recordings in user projects are separate
 and remain subject to the rights of their respective owners.
+
+
+KEEL world sound recordings (water, blows, wind, helicopter, rain, thunder, places)
+
+Short cuts of these field recordings are embedded in the build. All of them
+are dedicated to the public domain under CC0 1.0. The cuts are listed in
+tools/audio/cuts.py. Freesound pages have the form
+https://freesound.org/people/<author>/sounds/<number>/
+
+  Water and hull
+  jazbavac 198519 – Pfannkuchn 360631 – kyles 637206 – bruno.auzet 760338
+  blaukreuz 249756 (under water)
+  Blows, splashes and loose things
+  kyles 637974 – vnss 100400 – Nox_Sound 585744 – artemditkovsky 860292
+  nick121087 232244 – GiocoSound 421154
+  Joseph Sardin, https://bigsoundbank.com/splash-big-1-s1519.html
+  Wind, cloth and breath
+  DangerLaef 811077 – klankbeeld 611197 – IENBA 701647 – Nuclearoid 435825
+  Helicopter
+  schots 265568 – gladkiy 390647 – schneidi67 425480
+  Rain and thunder
+  Petrosilia 592996 – TRP 572429 – guidofm 835232 – fran_marenco 796529
+  Birds, frogs and insects
+  dragonphotographic 524269 – bruno.auzet 829207 – TheKingOfGeeks360 861350
+  mycompasstv 583857 – Bansemer 35245 – RealSquink 826445 – beau_rl 554120
+  4187appaloosa 421093 – itinerantmonk108 684147
+  Crowd, loudspeaker and bell
+  itmightgetloud 829456 – cpark12 646304 – BonnyOrbit 645850
