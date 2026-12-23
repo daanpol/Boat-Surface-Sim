@@ -15,6 +15,7 @@ import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
 import {HullLighting} from './illumination.js';
 import {Cinema} from './cinema.js';
+import {matchDepth} from './scene-depth.js';
 import {Archipelago} from './islands.js';
 import {Ocean} from './ocean.js';
 import {tropicalPreset,windSeaPreset} from './water-settings.js';
@@ -101,8 +102,11 @@ document.addEventListener('pointerdown',e=>{if(!pop.hidden&&!pop.contains(e.targ
 
 const scene=new T.Scene(),group=new T.Group();scene.add(group);
 configureYard(loadFleetMesh);
-const camera=new T.PerspectiveCamera(38,1,.05,15000);
-const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false});
+// Reversed float depth holds a gauge needle and a summit at 90 km.
+const camera=new T.PerspectiveCamera(38,1,.05,200000);
+const renderer=new T.WebGLRenderer({canvas:$('scene'),antialias:false,precision:'highp',powerPreference:'high-performance',alpha:false,reversedDepthBuffer:true});
+if(!renderer.capabilities.reversedDepthBuffer)camera.far=15000;
+matchDepth(renderer,camera);
 $('scene').dataset.renderer='webgl';
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
 const cine=new Cinema(renderer);

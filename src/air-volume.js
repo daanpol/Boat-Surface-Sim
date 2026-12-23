@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {sunVisibility} from './sun-mask.js';
+import {depthGLSL} from './scene-depth.js';
 
 // Local sea fog is a second medium beneath the free atmosphere. The
 // artist control is cubic so the low end spans many kilometres of visibility.
@@ -26,6 +27,7 @@ function turbulence(){
 }
 
 const fragment=/* glsl */`
+${depthGLSL}
 varying vec2 uvAir;
 uniform highp sampler3D vapour;
 uniform sampler2D opaqueDepth;
@@ -48,7 +50,7 @@ float fogField(vec3 point){
 }
 void main(){
   float z=texture2D(opaqueDepth,uvAir).x;
-  vec4 p=invProject*vec4(uvAir*2.-1.,z*2.-1.,1.);
+  vec4 p=invProject*vec4(uvAir*2.-1.,clipDepth(z),1.);
   vec3 view=normalize(mat3(eyeToWorld)*p.xyz);
   vec3 eye=eyeToWorld[3].xyz;
   // Stop at the visible water/hull. Sky rays leave the boundary layer
@@ -135,7 +137,7 @@ uniform vec2 airSize;
 uniform float nearOverRange;
 vec3 aerial(vec3 scene){
   if(!airEnabled)return scene;
-  float dz=1.-texture2D(sceneDepth,tex).r+nearOverRange;
+  float dz=nearness(texture2D(sceneDepth,tex).r)+nearOverRange;
   vec2 q=tex*airSize-.5,origin=floor(q),f=fract(q);
   vec4 result=vec4(0.);
   float weights=0.;
@@ -143,7 +145,7 @@ vec3 aerial(vec3 scene){
     vec2 side=vec2(float(i%2),float(i/2));
     vec2 uv=(origin+side+.5)/airSize;
     vec2 w=mix(1.-f,f,side);
-    float depth=1.-texture2D(sceneDepth,uv).r+nearOverRange;
+    float depth=nearness(texture2D(sceneDepth,uv).r)+nearOverRange;
     float ratio=depth/max(1e-9,dz);
     float delta=4.*(1.-min(ratio,1./ratio));
     float weight=(w.x*w.y+.00001)/(1.+delta*delta*delta*delta);
