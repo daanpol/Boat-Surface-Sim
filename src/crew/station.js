@@ -33,9 +33,10 @@ export const fallbackStations={
     crew:[seat('driver','reclined','race',[0,.635,-1.99],[[-.12,.60,-2.70],[.12,.60,-2.70]])],
     wheel:{hub:[0,1.0,-2.27],tilt:-.35,radius:.15,tube:.015,turns:1.39,type:'yoke'},
     pedals:[{name:'throttle',foot:'R',travel:.30},{name:'canard',foot:'L',travel:.25}]},
-  f1:{eye:[0,1.01,-.54],sole:.20,roof:1.22,
-    crew:[seat('driver','reclined','race',[0,.365,-.61],[[-.12,.32,-1.32],[.12,.32,-1.32]])],
-    wheel:{hub:[0,.73,-.90],tilt:-.30,radius:.14,tube:.015,turns:1.39,type:'yoke'},
+  // Measured in calibrated photos of the real cockpit by the helm builder.
+  f1:{eye:[0,1.005,-.615],sole:.20,roof:1.22,
+    crew:[seat('driver','reclined','race',[0,.36,-.69],[[-.12,.32,-1.45],[.12,.32,-1.45]])],
+    wheel:{hub:[0,.79,-.93],tilt:-.35,radius:.147,tube:.015,turns:1.39,type:'yoke'},
     pedals:[{name:'throttle',foot:'R',travel:.30}]},
   warpath:{eye:[0,2.24,2.88],sole:.61,
     crew:[

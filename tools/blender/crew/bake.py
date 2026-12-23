@@ -168,30 +168,29 @@ def finish(name, pieces, size=2048, folder=None, draft=False, occlusion=True):
         vertex_data(p.obj, p.data)
     with hz.timer(f'atlas {name}'):
         atlas(pieces)
-    rgba = np.zeros((size, size, 4))
-    orm, height, metres = np.ones((size, size, 3)), np.zeros((size, size)), np.full((size, size), 1.0)
-    covered = np.zeros((size, size), bool)
-    with hz.timer(f'paint {name}'):
-        for p in pieces:
+    rgba, orm = np.zeros((size, size, 4), np.float32), np.ones((size, size, 3), np.float32)
+    height, metres = np.zeros((size, size), np.float32), np.full((size, size), 1.0, np.float32)
+    normal, covered = np.zeros((size, size, 3), np.float32) + np.float32([0, 0, 1]), np.zeros((size, size), bool)
+    lows = []
+    for p in pieces:
+        with hz.timer(f'paint {p.obj.name}'):
             t = paint.texels(p.obj, size, position=garment.rest_of(p.obj), extra=p.extra)
             c = paint.Canvas(t, p.colour, p.rough)
             if p.paint:
                 p.paint(c)
-            full, o, h = c.pictures(8)
-            m = paint.grow(t.inside[..., None].astype(float), t.inside, 8)[..., 0] > 0
-            m &= ~covered | t.inside
-            rgba[m], orm[m], height[m], metres[m] = full[m], o[m], h[m], np.where(t.inside, t.metres, .001)[m]
-            covered |= t.inside
-    lows, normal, done = [], np.zeros((size, size, 3)) + (0, 0, 1), np.zeros((size, size), bool)
-    with hz.timer(f'normals {name}'):
-        for p in pieces:
+            for picture, values in zip((rgba, orm, height, metres), (*c.layers(), t.metres)):
+                picture.reshape(size * size, *picture.shape[2:])[t.where] = values
+            covered.ravel()[t.where] = True
+        with hz.timer(f'normals {p.obj.name}'):
             low = hz.scene.duplicate(p.obj, p.obj.name + '_low')
             lighten(low, p.share)
             n, ok = tangent_normals(low, p.obj, size)
-            normal[ok], done = n[ok], done | ok
+            normal[ok] = n[ok]
             lows.append(low)
-    normal = add_height(normal, height, metres)
-    normal = _unit(paint.grow(normal, covered, 8))
+    edge = paint.border(covered)
+    height = paint.extend(height, edge)
+    normal = paint.extend(add_height(normal, height, metres), edge)
+    paint.extend(rgba, edge), paint.extend(orm, edge)
     texel = float(np.median(metres[covered]))
     for p in pieces:
         hz.scene.delete(p.obj)
@@ -200,11 +199,10 @@ def finish(name, pieces, size=2048, folder=None, draft=False, occlusion=True):
     if occlusion and not draft:
         ao = hz.bake.bake_ao(out, size=1024, distance=.16, samples=96)
         shade = hz.textures.from_image(ao)[..., 0]
-        shade = np.kron(shade, np.ones((size // 1024, size // 1024))) if size > 1024 else shade
+        shade = np.repeat(np.repeat(shade, size // 1024, 0), size // 1024, 1)
         orm[..., 0] *= np.clip(shade, .05, 1)
     # Half the range of alpha: fully transparent pixels would lose their colour in WebP.
     rgba[..., 3] = .5 + .5 * rgba[..., 3]
-    rgba[~covered & (rgba[..., 3] < .6)] = (.5, .5, .5, 1)
     base = hz.textures.to_image(rgba, name + '_colour', 'sRGB', folder / f'{name}_colour.png')
     pack = hz.textures.to_image(orm, name + '_orm', 'Non-Color', folder / f'{name}_orm.png')
     bump = hz.textures.to_image(normal * .5 + .5, name + '_normal', 'Non-Color', folder / f'{name}_normal.png')

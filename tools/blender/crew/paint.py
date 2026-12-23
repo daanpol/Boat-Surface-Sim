@@ -1,6 +1,6 @@
 """Painting on clothes and helmets in metres instead of pixels.
 
-    t = paint.texels(obj, 1024)          rest position, normal and face of every texel of an unwrapped mesh
+    t = paint.texels(obj, 1024)          rest position, normal and face of the texels on an unwrapped mesh (flat lists)
     c = paint.Canvas(t, colour='#1c1c1e', rough=.8)
     c.fill(paint.band(t.p[..., 2], 1.10, 1.14), '#d8262c')             a stripe between two heights
     c.fill(paint.box(t.p, (-.1, 0, 1.2), (.1, .3, 1.3), .01), '#fff')  a rounded box
@@ -43,16 +43,24 @@ def colour(c):
 
 @dataclass
 class Texels:
-    p: np.ndarray        # (h, w, 3) position in metres, rest pose
-    n: np.ndarray        # (h, w, 3) normal
-    face: np.ndarray     # (h, w) polygon index, -1 outside
-    size: int
-    metres: np.ndarray   # (h, w) size of a texel in metres
+    """Only the texels that lie on the mesh, as flat lists of n entries."""
+    p: np.ndarray        # (n, 3) position in metres, rest pose
+    n: np.ndarray        # (n, 3) normal
+    face: np.ndarray     # (n,) polygon index
+    metres: np.ndarray   # (n,) size of a texel in metres
     extra: dict          # further vertex attributes by name
+    where: np.ndarray    # (n,) place in the picture, row by row
+    shape: tuple         # height and width of the picture
 
     @property
     def inside(self):
-        return self.face >= 0
+        return np.ones(len(self.p), bool)
+
+    def picture(self, values, empty=0.0):
+        """Flat values back into a picture."""
+        out = np.full((self.shape[0] * self.shape[1], *np.shape(values)[1:]), empty, np.float32)
+        out[self.where] = values
+        return out.reshape(*self.shape, *np.shape(values)[1:])
 
 
 def rasterise(uv, tris, values, height, width=None):
@@ -119,9 +127,10 @@ def texels(obj, size, uv=None, position=None, width=None, extra=()):
     values = np.concatenate([co, vertex_normal, *[a[:, None] for a in attributes]], 1)[verts]
     values = np.concatenate([values, np.repeat(metres[:, None, None], 3, 1)], 2)
     out, face = rasterise(uvs, poly, values, size, width)
-    n = out[..., 3:6]
-    n = n / np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-9)
-    return Texels(out[..., :3], n, face, size, out[..., -1], {k: out[..., 6 + i] for i, k in enumerate(extra)})
+    where = np.nonzero(face.ravel() >= 0)[0]
+    out, face = out.reshape(-1, out.shape[-1])[where], face.ravel()[where]
+    n = out[:, 3:6] / np.maximum(np.linalg.norm(out[:, 3:6], axis=1, keepdims=True), 1e-9)
+    return Texels(out[:, :3], n, face, out[:, -1], {k: out[:, 6 + i] for i, k in enumerate(extra)}, where, (size, width or size))
 
 
 # ---- masks ----------------------------------------------------------------------------------------------------------
@@ -149,18 +158,22 @@ def segment(p, a, b):
     return np.linalg.norm(p - a - t[..., None] * (b - a), axis=-1)
 
 
-def grow(image, inside, steps=12):
-    """Continue the picture past the border of its islands, so that filtering never picks up the background."""
-    image, inside = image.copy(), inside.copy()
+def border(inside, steps=10):
+    """For texels near an island: the texel inside that they copy, so that filtering never picks up the background.
+    Returns (places, sources) into the flattened picture."""
+    near = np.where(inside, np.arange(inside.size, dtype=np.int32).reshape(inside.shape), -1)
     for _ in range(steps):
-        total, count = np.zeros_like(image), np.zeros(inside.shape)
-        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
-            m = np.roll(inside, (dy, dx), (0, 1))
-            total += np.roll(image, (dy, dx), (0, 1)) * m[..., None]
-            count += m
-        new = ~inside & (count > 0)
-        image[new] = total[new] / count[new][:, None]
-        inside |= new
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            other = np.roll(near, (dy, dx), (0, 1))
+            near = np.where((near < 0) & (other >= 0), other, near)
+    places = np.nonzero(((near >= 0) & ~inside).ravel())[0]
+    return places, near.ravel()[places]
+
+
+def extend(image, edge):
+    """Fill the border texels of a picture."""
+    flat = image.reshape(-1, *image.shape[2:])
+    flat[edge[0]] = flat[edge[1]]
     return image
 
 
@@ -246,7 +259,7 @@ class Canvas:
         q = self.t.p - np.asarray(centre, float)
         h, w = picture.shape
         x, y = (q @ right) / width * w + w / 2, h / 2 - (q @ up) / width * w
-        near = (np.abs(q @ out) < depth) & (self.t.n @ out > facing) & self.t.inside
+        near = (np.abs(q @ out) < depth) & (self.t.n @ out > facing)
         self.fill(np.where(near, sample(picture, x - .5, y - .5), 0), colour, **finish)
         return self
 
@@ -261,14 +274,17 @@ class Canvas:
             self.fill(stitch, thread, rough=.6, height=.00025)
         return self
 
-    def pictures(self, steps=12):
-        """Base colour with the accent mask as inverted alpha (sRGB, h x w x 4), ORM and height in metres, grown past
-        the island borders."""
-        inside = self.t.inside
-        rgb = grow(np.concatenate([self.rgb, 1 - self.accent[..., None]], -1), inside, steps)
-        rgb = np.concatenate([srgb(rgb[..., :3]), np.clip(rgb[..., 3:], 0, 1)], -1)
-        orm = grow(np.stack([self.occlusion, np.clip(self.rough, .05, 1), self.metal], -1), inside, steps)
-        return rgb, orm, grow(self.height[..., None], inside, steps)[..., 0]
+    def layers(self):
+        """Flat arrays: base colour with the accent mask as inverted alpha (sRGB, 4), ORM (3), height in metres."""
+        rgba = np.concatenate([srgb(self.rgb), 1 - np.clip(self.accent, 0, 1)[:, None]], -1)
+        return rgba, np.stack([self.occlusion, np.clip(self.rough, .05, 1), np.clip(self.metal, 0, 1)], -1), self.height
+
+    def pictures(self, steps=10):
+        """The same as pictures (h, w, ...), continued past the island borders."""
+        inside = np.zeros(self.t.shape, bool)
+        inside.ravel()[self.t.where] = True
+        edge = border(inside, steps)
+        return [extend(self.t.picture(v), edge) for v in self.layers()]
 
 
 def sample(picture, x, y):

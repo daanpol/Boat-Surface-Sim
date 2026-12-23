@@ -25,7 +25,8 @@ vec3 crewBump(vec3 n,float h){
 `;
 
 // Vertex data of the figures: r occlusion, g how freely the cloth moves, b how
-// thin the body is there (ears, fingers), a strength of the weave.
+// thin the body is there (ears, fingers), a strength of the weave. On headgear
+// a says what is lacquered: the shell is, straps and rubber are not.
 const vertexHead=/* glsl */`
 attribute vec4 crewData;
 varying vec4 vCrew;
@@ -119,6 +120,7 @@ export function finishCrew(source){
     if(map)insert('map_fragment','diffuseColor.rgb*=mix(crewAccent,vec3(1.),sampledDiffuseColor.a);diffuseColor.a=1.;');
     insert('normal_fragment_maps',(map&&kind!=='helmet'?kind==='skin'?skinDetail:clothDetail:'')+(kind==='cloth'?wetCloth:''));
     if(kind==='skin')insert('lights_physical_pars_fragment',skinLight);
+    if(kind==='helmet')insert('lights_physical_fragment','material.clearcoat*=vCrew.a;');
     insert('aomap_fragment','reflectedLight.indirectDiffuse*=vCrew.r;reflectedLight.indirectSpecular*=vCrew.r;');
     shader.fragmentShader=`varying vec4 vCrew;uniform float crewWet;uniform vec3 crewAccent;\n#define CREW_METRES ${metres.toFixed(4)}\n`+shader.fragmentShader;
   };
