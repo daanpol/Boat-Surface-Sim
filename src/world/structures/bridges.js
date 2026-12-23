@@ -51,7 +51,8 @@ const pier=(part,p,top,model,from,tint)=>({part,x:p.x,y:0,z:p.z,q:quaternion(p.h
 
 // ---- the two bridges at Marathon ----------------------------------------------------
 
-const NEW={part:'smb_span',length:41.148,deck:2.26,low:6.62,high:19.7},OLD={part:'old_span',length:24.384};
+const NEW={part:'smb_span',length:41.148,deck:2.26,low:6.62,high:19.7},OLD={part:'old_span',length:24.384},ARCH={part:'old_arch',length:13.106};
+const legs={twin:'smb_pier',joint:'smb_pier_cap',box:'smb_pier_high',box_joint:'smb_pier_high'};
 // Paint of the old girders: repaired and pale as far as Pigeon Key, faded blue to grey beyond.
 const FRESH=[.52,.55,.56],FADED=[[.20,.29,.31],[.27,.33,.34],[.17,.27,.31],[.33,.35,.33]];
 
@@ -60,8 +61,8 @@ export function newBridge({line,piers}){
   const at=piers.map(p=>[p.x,nearestOn(line,p.x,p.z).y,p.z]);
   rows.push(...spans(at,NEW.part,NEW.length));
   piers.forEach((p,i)=>{
-    const top=at[i][1]-NEW.deck,high=top>8.6;
-    const kind=high?'smb_pier_high':i%7===3?'smb_pier_cap':'smb_pier';
+    if(p.kind==='abutment')return;
+    const top=at[i][1]-NEW.deck,kind=legs[p.kind]??(top>8.6?'smb_pier_high':i%7===3?'smb_pier_cap':'smb_pier'),high=kind==='smb_pier_high';
     rows.push(pier(kind,p,top,high?NEW.high:NEW.low,high?4:2.6));
     blocks.push({x:p.x,z:p.z,w:high?10.4:5.6,l:high?4.7:1.5,heading:p.heading,y0:-4,y1:top});
   });
@@ -73,9 +74,12 @@ export function oldBridge({line,piers,gaps=[]},{fresh=()=>false,oval=()=>false}=
   const run=piers.map(p=>nearestOn(line,p.x,p.z).s);
   const open=i=>gaps.some(([a,b])=>run[i+1]>a+2&&run[i]<b-2);
   const tint=p=>fresh(p)?FRESH:FADED[Math.floor(hash(p.x,p.z)*4)];
-  rows.push(...spans(at,OLD.part,OLD.length,{skip:open,tint:i=>tint(piers[i])}));
+  const arch=i=>piers[i].kind==='arch'&&piers[i+1]?.kind==='arch';
+  rows.push(...spans(at,OLD.part,OLD.length,{skip:i=>open(i)||arch(i),tint:i=>tint(piers[i])}),
+    ...spans(at,ARCH.part,ARCH.length,{skip:i=>!arch(i)}));
   piers.forEach((p,i)=>{
-    const end=open(i)||i&&open(i-1),r=hash(p.z,p.x),round=oval(p);
+    if(p.kind==='arch'){blocks.push({x:p.x,z:p.z,w:7.2,l:2.4,heading:p.heading,y0:-4,y1:8});return}
+    const end=p.kind?p.kind==='rest':open(i)||i&&open(i-1),r=hash(p.z,p.x),round=oval(p);
     if(end){
       rows.push(pier('old_draw_end',p,5.72,5.72,99));
       rows[rows.length-1].q=quaternion(p.heading+(open(i)?0:PI));
@@ -101,7 +105,7 @@ export function along(line,step,make){
 
 export function fenders(list){
   const rows=[],blocks=[];
-  for(const {line,top=2.4} of list)rows.push(...along(line,6,(x,z,h)=>{
+  for(const {line,top=2.4} of list)if(top<3.2)rows.push(...along(line,6,(x,z,h)=>{
     blocks.push({x:x+3*sin(h),z:z-3*cos(h),w:1.2,l:6,heading:h,y0:-4,y1:top});
     return {part:'timber_fender',x,y:0,z,q:quaternion(h),mode:2,shape:[top-2.1,1.2,0,0],seed:hash(x,z)};
   }));
@@ -114,18 +118,18 @@ export function poles(list){
   const runs=new Map();
   for(const p of list){
     const heading=p.heading??0;
-    rows.push({part:'tx_pole',x:p.x,y:p.y??0,z:p.z,q:quaternion(heading),mode:2,shape:[(p.height??30)-30,6,0,0],seed:hash(p.x,p.z)});
+    rows.push({part:'tx_pole',x:p.x,y:p.y??0,z:p.z,q:quaternion(heading),mode:2,shape:[(p.height??20)-20,6,0,0],seed:hash(p.x,p.z)});
     blocks.push({x:p.x,z:p.z,r:1.3});
     if(!runs.has(p.run??0))runs.set(p.run??0,[]);
     runs.get(p.run??0).push({...p,heading});
   }
-  const clamps=[[-1.5,23.7],[1.5,24.9],[-1.5,26.2],[0,29.9]];
+  const clamps=[[-1.5,13.7],[1.5,14.9],[-1.5,16.2],[0,19.9]];
   for(const run of runs.values())for(let i=1;i<run.length;i++){
     const [a,b]=[run[i-1],run[i]],d=hypot(a.x-b.x,a.z-b.z);
     if(d>420)continue;
     for(const [x,y] of clamps){
-      const end=p=>[p.x+x*cos(p.heading),(p.y??0)+y+(p.height??30)-30,p.z+x*sin(p.heading)];
-      wires.push([end(a),end(b),d*d/(y>29?21000:15500),y>29?.008:.015]);
+      const end=p=>[p.x+x*cos(p.heading),(p.y??0)+y+(p.height??20)-20,p.z+x*sin(p.heading)];
+      wires.push([end(a),end(b),d*d/(y>19?21000:15500),y>19?.008:.015]);
     }
   }
   return {rows,blocks,wires};

@@ -18,7 +18,9 @@ async function save(name,image,options){
 }
 // Alpha stays lossless: it decides every silhouette.
 await save('leaf-color.webp',read('atlas-color.png'),{quality:84,alphaQuality:100});
-await save('leaf-normal.webp',read('atlas-normal.png'),{quality:82,alphaQuality:60});
+// Half the size is enough for slopes, light passing through and contact shadow.
+const {width}=await read('atlas-normal.png').metadata();
+await save('leaf-normal.webp',sharp(await read('atlas-normal.png').resize(width/2,null,{kernel:'mitchell'}).toBuffer()),{quality:88,alphaQuality:70});
 await save('bark-color.webp',read('barks-color.png').removeAlpha(),{quality:80});
 await save('bark-height.webp',read('barks-height.png').greyscale(),{quality:78});
 const layout=JSON.parse(await fs.readFile(path.join(args.from,'atlas.json'),'utf8'));

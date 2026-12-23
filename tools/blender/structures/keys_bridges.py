@@ -417,11 +417,11 @@ def fender():
 
 def pole():
     """Spun concrete transmission pole on its own footing between the bridges, 138 kV."""
-    H = 30.0
-    p = part('tx_pole', height=H, stretch=6, clamps=[[-1.5, 23.7, 0], [1.5, 24.9, 0], [-1.5, 26.2, 0], [0, 29.9, 0]], blocks=[[0, 2.4, 2.4]])
+    H = 20.0
+    p = part('tx_pole', height=H, stretch=6, clamps=[[-1.5, 13.7, 0], [1.5, 14.9, 0], [-1.5, 16.2, 0], [0, 19.9, 0]], blocks=[[0, 2.4, 2.4]])
     p.add(lathe([(0, 1.75, 0), (1.12, 1.75, .05), (1.2, 1.67, .05), (1.2, -4)][::-1], 'concrete_new', 20).moved(rot('x', -90)))
-    p.add(lathe([(.42, 1.7), (.40, 8), (.36, 14), (.31, 22), (.235, H - .1, .02), (0, H, 0)], 'concrete_pole', 14).moved(rot('x', -90)))
-    for x, y in ((-1.5, 23.7), (1.5, 24.9), (-1.5, 26.2)):
+    p.add(lathe([(.42, 1.7), (.40, 5.5), (.36, 9), (.31, 14), (.235, H - .1, .02), (0, H, 0)], 'concrete_pole', 14).moved(rot('x', -90)))
+    for x, y in ((-1.5, 13.7), (1.5, 14.9), (-1.5, 16.2)):
         s = math.copysign(1, x)
         p.add(tube([(s * .28, y + .32, 0), (s * .9, y + .52, 0), (x, y + .55, 0)], [.07, .055, .045], 'metal_arm', 7))
         p.add(lathe([(0, 0), (.05, .02), (.07, .1), (.04, .14), (.075, .2), (.04, .25), (.075, .32), (.04, .37), (.07, .43), (.03, .5), (0, .55)], 'plain_insulator', 7).moved(move(x, y, 0) @ rot('x', -90)))
@@ -431,7 +431,7 @@ def pole():
 
 def arch():
     """Spandrel wall arch of the west end, seen only from far away."""
-    L = 16.76
+    L = 13.106                                   # 43 ft
     p = part('old_arch', length=L, spline=True)
     w, y0, rise = 3.6, -9.2, 5.9
     n = 14
@@ -448,7 +448,7 @@ def arch():
     p.add(quad((-w, 0, 0), (w, 0, 0), (w, 0, -L), (-w, 0, -L), 'asphalt_old', True))
     for z in (-1.2, -L + 1.2):
         p.add(quad((-w, y0 - 4, z), (w, y0 - 4, z), (w, y0 + 2.4, z), (-w, y0 + 2.4, z), 'boardcon_slab', True))
-    p.shares = (.6, .4)
+    p.shares = (1, .8)
     return p
 
 

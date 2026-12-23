@@ -8,16 +8,31 @@ import {TEXELS} from './batch.js';
 import {flags,special} from './codes.js';
 
 
-const vertexHead=/* glsl */`
+// Where an instance stands and how it rides the waves. The wires read it too.
+export const seatGLSL=/* glsl */`
+uniform highp sampler2D batchingTexture;
+uniform float structureTime;
+uniform vec2 swell;
+vec3 turned(vec4 q,vec3 v){vec3 t=2.*cross(q.xyz,v);return v+q.w*t+cross(q.xyz,t);}
+ivec2 seatTexel(int which){int across=textureSize(batchingTexture,0).x/${TEXELS};return ivec2((which%across)*${TEXELS},which/across);}
+vec4 seatPart(ivec2 at,int i){return texelFetch(batchingTexture,at+ivec2(i,0),0);}
+// Boats at anchor. form: heave, roll, pitch, pace. Returns the lift.
+float rock(vec4 form,float seed,inout vec3 p,inout vec3 n){
+  float t=structureTime*form.w+seed*60.;
+  float roll=form.y*swell.y*(.8*sin(.83*t+2.)+.3*sin(1.9*t)),pitch=form.z*swell.y*(.8*sin(1.1*t+.6)+.25*sin(2.3*t));
+  p=vec3(p.x-p.y*roll,p.y+p.x*roll-p.z*pitch,p.z+p.y*pitch);
+  n=normalize(vec3(n.x-n.y*roll,n.y+n.x*roll-n.z*pitch,n.z+n.y*pitch));
+  return form.x*swell.x*(.7*sin(t)+.3*sin(1.7*t+1.3));
+}
+`;
+
+const vertexHead=seatGLSL+/* glsl */`
 #if !defined(GL_ANGLE_multi_draw)
   #define gl_DrawID _gl_DrawID
   uniform int _gl_DrawID;
 #endif
-uniform highp sampler2D batchingTexture;
 uniform highp usampler2D batchingIdTexture;
-uniform float structureTime;
 uniform vec3 breeze;
-uniform vec2 swell;
 attribute vec4 tone;
 attribute vec4 kind;
 varying vec4 vTone;
@@ -31,7 +46,6 @@ vec3 decodeOctahedral(vec2 e){
   if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x<0.?-1.:1.,n.y<0.?-1.:1.);
   return normalize(n);
 }
-vec3 turned(vec4 q,vec3 v){vec3 t=2.*cross(q.xyz,v);return v+q.w*t+cross(q.xyz,t);}
 vec3 unpackPaint(float v){vec3 c=vec3(floor(v/65536.),mod(floor(v/256.),256.),mod(v,256.))/255.;return c*c;}
 uint listed(int i){int w=textureSize(batchingIdTexture,0).x;return texelFetch(batchingIdTexture,ivec2(i%w,i/w),0).r;}
 `;
@@ -39,10 +53,8 @@ uint listed(int i){int w=textureSize(batchingIdTexture,0).x;return texelFetch(ba
 const vertexBody=/* glsl */`
 uint entry=listed(int(listed(gl_DrawID))+gl_InstanceID);
 int which=int(entry&0xFFFFFu);
-int across=textureSize(batchingTexture,0).x/${TEXELS};
-ivec2 texel=ivec2((which%across)*${TEXELS},which/across);
-vec4 seat=texelFetch(batchingTexture,texel,0),spin=texelFetch(batchingTexture,texel+ivec2(1,0),0);
-vec4 paint=texelFetch(batchingTexture,texel+ivec2(2,0),0),form=texelFetch(batchingTexture,texel+ivec2(3,0),0);
+ivec2 texel=seatTexel(which);
+vec4 seat=seatPart(texel,0),spin=seatPart(texel,1),paint=seatPart(texel,2),form=seatPart(texel,3);
 vFade=vec2(float((entry>>20)&127u)/127.,float((entry>>27)&1u));
 int mode=int(paint.w);float seed=fract(paint.w);
 vec3 shaped=position,shapedNormal=decodeOctahedral(normal.xy);
@@ -72,21 +84,21 @@ if((bits&${flags.sway})!=0){
 if((bits&${flags.slots})!=0&&uv.y>0.){
   // People: the arm or the upper body turns about the pivot of the figure.
   float a=uv.y*(.35*sin(structureTime*(3.+3.*seed)+seed*50.)+.15*sin(structureTime*1.7+seed*20.));
-  vec3 k=vec3(0.,form.xy),q=shaped-k;
+  vec3 k=vec3(0.,mode==3?vec2(1.35,0.):form.xy),q=shaped-k;
   float c=cos(a),s=sin(a);
   shaped=k+vec3(q.x*c-q.y*s,q.x*s+q.y*c,q.z);
 }
-vec4 pose=spin;vec3 lift=vec3(0.);
+vec3 lift=vec3(0.);
 if(mode==3){
-  // Boats at anchor ride the waves of the place. form: heave, roll, pitch, pace.
-  float t=structureTime*form.w+seed*60.;
-  lift.y=form.x*swell.x*(.7*sin(t)+.3*sin(1.7*t+1.3));
-  float roll=form.y*swell.y*(.8*sin(.83*t+2.)+.3*sin(1.9*t)),pitch=form.z*swell.y*(.8*sin(1.1*t+.6)+.25*sin(2.3*t));
-  shaped=vec3(shaped.x*1.-shaped.y*roll,shaped.y+shaped.x*roll-shaped.z*pitch,shaped.z+shaped.y*pitch);
-  shapedNormal=normalize(vec3(shapedNormal.x-shapedNormal.y*roll,shapedNormal.y+shapedNormal.x*roll-shapedNormal.z*pitch,shapedNormal.z+shapedNormal.y*pitch));
+  // Fenders, flags and people belong to a boat: first to their place on deck.
+  vec4 aside=seatPart(texel,5);
+  float c=cos(aside.w),q=sin(aside.w);
+  shaped=aside.xyz+vec3(shaped.x*c+shaped.z*q,shaped.y,shaped.z*c-shaped.x*q);
+  shapedNormal=vec3(shapedNormal.x*c+shapedNormal.z*q,shapedNormal.y,shapedNormal.z*c-shapedNormal.x*q);
+  lift.y=rock(form,seed,shaped,shapedNormal);
 }
-mat4 batchingMatrix=mat4(vec4(turned(pose,vec3(seat.w,0.,0.)),0.),vec4(turned(pose,vec3(0.,seat.w,0.)),0.),
-  vec4(turned(pose,vec3(0.,0.,seat.w)),0.),vec4(seat.xyz+lift,1.));
+mat4 batchingMatrix=mat4(vec4(turned(spin,vec3(seat.w,0.,0.)),0.),vec4(turned(spin,vec3(0.,seat.w,0.)),0.),
+  vec4(turned(spin,vec3(0.,0.,seat.w)),0.),vec4(seat.xyz+lift,1.));
 `;
 const vertexTail=/* glsl */`
 vPlace=(batchingMatrix*vec4(shaped,1.)).xyz;
@@ -94,7 +106,7 @@ vMetric=metric;vTone=vec4(tone.rgb*tone.rgb,tone.a);
 vKind=kind;vPaint=vec4(paint.rgb,seed);
 if((bits&${flags.slots})!=0){
   int slot=int(uv.x*8.);
-  vec4 wardrobe=texelFetch(batchingTexture,texel+ivec2(4,0),0);
+  vec4 wardrobe=seatPart(texel,4);
   if(slot>0)vTone.rgb*=unpackPaint(slot==1?wardrobe.x:slot==2?wardrobe.y:slot==3?wardrobe.z:wardrobe.w);
 }else if((bits&${flags.tint})!=0)vTone.rgb*=paint.rgb;
 `;
@@ -200,7 +212,10 @@ if(layer<${surfaces.length}){
   surfaceGlow=base*nightLights*14.;
 }else{
   vec4 sign_=texture(signs,vMetric);
-  base=sign_.rgb;
+  #ifdef STRUCTURE_CUT
+    if(sign_.a<.5)discard;
+  #endif
+  base=sign_.rgb/max(sign_.a,.01);
 }
 if((bits&${flags.night})!=0)surfaceGlow=base*nightLights*1.5;
 diffuseColor.rgb=base;

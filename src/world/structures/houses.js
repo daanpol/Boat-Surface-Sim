@@ -89,27 +89,23 @@ export function wings(ring,box){
 // ---- pen ------------------------------------------------------------------------------------
 
 const OCT=32767;
-function octahedral(x,y,z){
-  const n=abs(x)+abs(y)+abs(z)||1;let u=x/n,v=y/n;
-  if(z<0){const a=(1-abs(v))*(u<0?-1:1);v=(1-abs(u))*(v<0?-1:1);u=a}
-  return [round(u*OCT),round(v*OCT)];
-}
-
 // Writes flat faces into the store. Occlusion per corner.
 export class Pen{
   constructor(store){this.store=store}
   face(points,uv,m,open=1){
-    const s=this.store,n=points.length,[a,b]=points;
-    const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],last=points[n-1],vx=last[0]-a[0],vy=last[1]-a[1],vz=last[2]-a[2];
-    const [p,q]=octahedral(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx);
+    const s=this.store,n=points.length,a=points[0],b=points[1],last=points[n-1];
+    const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=last[0]-a[0],vy=last[1]-a[1],vz=last[2]-a[2];
+    const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx,l=abs(nx)+abs(ny)+abs(nz)||1;
+    let p=nx/l,q=ny/l;
+    if(nz<0){const t=(1-abs(q))*(p<0?-1:1);q=(1-abs(p))*(q<0?-1:1);p=t}
     s.room(n,3*(n-2));
-    const base=s.vertices;
+    const base=s.vertices,each=open.length>0,{position,normal,uv:map,tone:t,kind:k}=s,[r,g,h]=m.tone;
     for(let i=0;i<n;i++){
-      const k=base+i;
-      s.position[3*k]=points[i][0];s.position[3*k+1]=points[i][1];s.position[3*k+2]=points[i][2];
-      s.normal[2*k]=p;s.normal[2*k+1]=q;s.uv[2*k]=uv[i][0];s.uv[2*k+1]=uv[i][1];
-      s.tone[4*k]=m.tone[0];s.tone[4*k+1]=m.tone[1];s.tone[4*k+2]=m.tone[2];s.tone[4*k+3]=255*(open.length?open[i]:open);
-      s.kind[4*k]=m.layer;s.kind[4*k+1]=m.rough;s.kind[4*k+2]=m.bits;s.kind[4*k+3]=m.metal;
+      const j=base+i,at=points[i],o=4*j;
+      position[3*j]=at[0];position[3*j+1]=at[1];position[3*j+2]=at[2];
+      normal[2*j]=p*OCT;normal[2*j+1]=q*OCT;map[2*j]=uv[i][0];map[2*j+1]=uv[i][1];
+      t[o]=r;t[o+1]=g;t[o+2]=h;t[o+3]=255*(each?open[i]:open);
+      k[o]=m.layer;k[o+1]=m.rough;k[o+2]=m.bits;k[o+3]=m.metal;
     }
     for(let i=2;i<n;i++){s.index[s.indices++]=base;s.index[s.indices++]=base+i-1;s.index[s.indices++]=base+i}
     s.vertices+=n;
@@ -172,6 +168,15 @@ const weighted=(list,x)=>{let t=0;for(const [name,p] of list){t+=p;if(x<t)return
 const roofColours={seam:['#dfe3e4','#c9d0d3','#eef0f0','#9fb3b8','#8f3f35','#5f7d78'],shingle:['#6b6763','#565452','#7b7064','#8a8176','#4c4f54'],
   tile:['#b5694a','#a85b3e','#c07f5c','#9c5a42'],gravel:['#c9c7c0','#e6e6e2','#a9a69e']};
 
+const pairs=p=>typeof p[0]==='number'?Array.from({length:p.length/2},(_,i)=>[p[2*i],p[2*i+1]]):p;
+const hex=c=>'#'+c.map(v=>round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055)).toString(16).padStart(2,'0')).join('');
+// Two spellings of a row are in use: long names, and p y h r with a palette.
+export function readRow(row,palette=[]){
+  if(row.ring)return {...row,ring:pairs(row.ring)};
+  const {p,y=0,h=6,r,wall,top,...rest}=row,colour=v=>v===undefined?undefined:typeof v==='string'?v:hex(typeof v==='number'?palette[v]:v);
+  return {...rest,ring:pairs(p),base:y,eave:y+h,ridge:r===undefined?undefined:y+r,wallColour:colour(wall),roofColour:colour(top)};
+}
+
 // Everything that is decided once per house, before any level is drawn.
 export function plan(row,region){
   const ring=cleanRing(row.ring);
@@ -180,7 +185,7 @@ export function plan(row,region){
   if(!box)return null;
   const [sx,sz]=ring[0],seed=row.seed??abs(sin(sx*12.9898+sz*78.233)*43758.5453)%1,d=dice(seed);
   const look=looks[region],long=max(box.u1-box.u0,box.v1-box.v0),short=min(box.u1-box.u0,box.v1-box.v0),a=area(ring);
-  const base=row.base??0,eave=max(base+2.3,row.eave??base+3),ridge=max(eave,row.ridge??eave);
+  const base=row.base??0,eave=max(base+2.3,row.eave??base+3),ridge=max(eave,row.ridge??(row.roof&&row.roof!=='flat'?eave+.5*short*look.pitch:eave));
   let use=row.use??(a>900?'commercial':eave-base>10?'apartments':a<32?'shed':long/short>3.2&&eave-base<4.2?'trailer':'house');
   const roof=row.roof??(use==='commercial'||use==='hotel'||use==='apartments'||ridge-eave<.5&&a>260?'flat':a>420?'hip':d.chance(.5)?'gable':'hip');
   const big=['commercial','hotel','apartments','industrial'].includes(use);
@@ -420,7 +425,8 @@ export function house(pen,p,level){
       else w.panel(0,-1.2,L,0,concrete,{low:.6,high:.7});
     }
     for(let f=first;f<storeys;f++){
-      const v0=f*h,v1=(f+1)*h,holes=holesOf(L,v0,h,p,d,{ground:f===0,front:isFront});
+      // Where the neighbour stands against this wall there is nothing to look out at.
+      const v0=f*h,v1=(f+1)*h,blind=(p.shared?.[i]??-Infinity)>base+v0+.6,all=holesOf(L,v0,h,p,d,{ground:f===0,front:isFront}),holes=blind?[]:all;
       storey(w,L,v0,v1,holes,p,level,f===0,f===storeys-1&&p.roof!=='flat');
       if(level<2)for(const q of holes)if(q.balcony&&f>0){
         const o=1.15,u0=max(0,q.u0-.5),u1=min(L,q.u1+.5);
@@ -436,7 +442,7 @@ export function house(pen,p,level){
       }
     }
     // Veranda along the front of a wooden house.
-    if(p.porch&&i===front&&L>5&&level<2&&!p.big){
+    if(p.porch&&!p.shared?.[i]&&i===front&&L>5&&level<2&&!p.big){
       const o=2.1,f=first,v=f*h,y=v+min(h-.15,2.75);
       w.box(0,v-.18,0,L,v,o,p.stilts?wood:concrete,{under:p.stilts});
       pen.face([w.at(-.2,y-.25,o+.25),w.at(L+.2,y-.25,o+.25),w.at(L+.2,y+.45,0),w.at(-.2,y+.45,0)],[[0,0],[L,0],[L,2.4],[0,2.4]],p.top,1);
@@ -473,19 +479,44 @@ export function house(pen,p,level){
 
 // ---- rows of a place to tiles ---------------------------------------------------------------------------------------
 
+const within=(ring,x,z)=>{
+  let hit=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){const [a,b]=ring[i],[d,e]=ring[j];if(b>z!==e>z&&x<(d-a)*(z-b)/(e-b)+a)hit=!hit}
+  return hit;
+};
+// Height of the neighbour that touches each wall, for row houses.
+export function findNeighbours(plans){
+  const cell=24,grid=new Map(),key=(x,z)=>floor(x/cell)*100003+floor(z/cell);
+  for(const p of plans){
+    let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+    for(const [x,z] of p.ring){x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)}
+    for(let i=floor(x0/cell);i<=floor(x1/cell);i++)for(let j=floor(z0/cell);j<=floor(z1/cell);j++){
+      const k=i*100003+j;if(!grid.has(k))grid.set(k,[]);grid.get(k).push(p);
+    }
+  }
+  for(const p of plans)p.ring.forEach(([ax,az],i)=>{
+    const [bx,bz]=p.ring[(i+1)%p.ring.length],l=hypot(bx-ax,bz-az)||1,x=(ax+bx)/2+(bz-az)/l*.6,z=(az+bz)/2-(bx-ax)/l*.6;
+    for(const q of grid.get(key(x,z))??[])if(q!==p&&within(q.ring,x,z)){p.shared??={};p.shared[i]=max(p.shared[i]??-Infinity,q.eave)}
+  });
+}
+
 // Houses are joined in squares. Each square is one part with three levels.
-export function buildHouses(store,rows,place,{cell=150}={}){
+// near(x,z,row): does this house need depth around its windows.
+export function buildHouses(store,rows,place,{cell=110,palette,near=()=>true}={}){
   const region=regionOf[place]??'florida',pen=new Pen(store),groups=new Map();
-  for(const row of rows){
-    const p=plan(row,region);
-    if(!p)continue;
+  const plans=rows.map(row=>plan(readRow(row,palette),region)).filter(Boolean);
+  findNeighbours(plans);
+  for(const p of plans){
     const [x,z]=p.ring[0],key=floor(x/cell)+','+floor(z/cell);
+    p.near=near(x,z,p.row);
     if(!groups.has(key))groups.set(key,[]);
     groups.get(key).push(p);
   }
   const out=[];
   for(const [key,list] of groups){
-    const levels=[0,1,2].map(level=>{const start=store.indices;for(const p of list)house(pen,p,level);return {start,count:store.indices-start}});
+    const levels=[],add=draw=>{const start=store.indices;for(const p of list)draw(p);return {start,count:store.indices-start}};
+    levels[1]=add(p=>house(pen,p,1));levels[2]=add(p=>house(pen,p,2));
+    levels[0]=list.some(p=>p.near)?add(p=>house(pen,p,p.near?0:1)):levels[1];
     let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity,y0=Infinity,y1=-Infinity;
     for(const p of list){y0=min(y0,p.base-1.2);y1=max(y1,p.ridge+2);for(const [x,z] of p.ring){x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)}}
     out.push({key,levels,centre:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2],radius:.5*hypot(x1-x0,y1-y0,z1-z0)+2.5,count:list.length});

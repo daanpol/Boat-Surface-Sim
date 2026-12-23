@@ -35,7 +35,7 @@ export class Signs{
     for(const {x,y,w,h,text='',colour='#111',back='#fff',font='800 {h}px Inter, Arial, sans-serif',draw} of this.items){
       pen.save();
       pen.beginPath();pen.rect(x,y,w,h);pen.clip();pen.translate(x,y);
-      pen.fillStyle=back;pen.fillRect(0,0,w,h);
+      if(back===null)pen.clearRect(0,0,w,h);else{pen.fillStyle=back;pen.fillRect(0,0,w,h)}
       if(draw)draw(pen,w,h);
       else if(text){
         pen.fillStyle=colour;pen.textAlign='center';pen.textBaseline='middle';
@@ -91,7 +91,8 @@ export function addPackage(store,kit,signs){
         store.uv[2*(base+i)]=u0+(u1-u0)*kit.uv[2*i];store.uv[2*(base+i)+1]=v0+(v1-v0)*kit.uv[2*i+1];
       }
     }
-    const holes=materials.some((m,i)=>used[i]&&m.layer===layerOf.grid);
+    // Bars, mesh and loose letters need the cut-out pass.
+    const holes=materials.some((m,i)=>used[i]&&(m.layer===layerOf.grid||m.key!==null&&part.extras.decals?.[m.key]?.back===null));
     const added=store.part(part.name,part.levels.map(l=>({start:store.indices+l.start,count:l.count})),
       {centre:part.origin,radius:part.radius,extras:part.extras,holes});
     added.tints=Array.isArray(part.extras.tints)?part.extras.tints.map(h=>linear(h).toArray()):null;
