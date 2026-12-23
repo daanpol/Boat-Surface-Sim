@@ -42,6 +42,11 @@ class Wheel:
     metal: str = 'alloy_polished'
     turn: float = 0.                        # first blade, degrees from straight up
     seg: int = 16                           # steps round the hub
+    grip: float = 0.                        # length of hub the blade root may use, metres (0: 90 % of the hub)
+
+    def length(self):
+        z = [p[1] for p in self.hub] or [-.06, .06]
+        return self.grip or .9 * (max(z) - min(z))
     rows: tuple = (.0, .10, .26, .44, .62, .77, .88, .95, 1.)   # stations between root and tip
     cols: tuple = (0., .07, .27, .52, .77, .92, 1.)             # stations from the leading to the trailing edge
 
@@ -54,6 +59,10 @@ def _mean(w, r, s):
         from .form import through
         d = through(o, 12)
         le, te = (np.interp(r / w.R, d[:, 0], d[:, k]) * w.R for k in (1, 2))
+    # A blade foot is never longer than its hub: near the hub the chord is limited, further out it sweeps freely.
+    free = 2 * math.pi / w.pitch * (w.length() + 2.6 * max(0., r - w.root)) * r
+    k = min(1., free / (le - te))
+    le, te = le * k, te * k
     a = (le + (te - le) * s) / r              # angle ahead of the generator line
     chord = (le - te) / math.cos(math.atan(w.pitch / (2 * math.pi * r)))
     z = w.z + (r - w.root) * math.tan(math.radians(w.rake)) - w.pitch / (2 * math.pi) * a

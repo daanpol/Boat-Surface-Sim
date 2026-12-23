@@ -22,23 +22,25 @@ from kf.helm.geo import Geo, frame, lathe, move, patch, rbox, rot, sheet, rect, 
 T = Trace(.00545, 243.8, 399.6, bow='right')
 G = Trace(.0037, 223.05, 311.2, bow='right')
 PLACE = np.array([0, .332, 2.6])
-PAINT = livery.paint('paint_metallic_f1', '#b6bbbf', .20, .35)
+GREY = '#a9aeb3'
+PAINT = livery.paint('paint_metallic_f1', GREY, .20, .25)
 SILVER = 'paint_satin_silver'
 BLACK, RED, STEEL, YELLOW = tint(SILVER, 'black', '#121315', .42), tint(SILVER, 'red', '#b3121c', .3), tint(SILVER, 'steel', '#8f9599', .3), tint(SILVER, 'yellow', '#a98419', .5)
 CLOTH = 'fabric_duct'
 AXIS = np.array(G(100, 410, 0))
 
 # Rows from the lower edge to the middle of the top; columns from the bow round starboard to the stern:
-# (pixel column, pixel row, half width). Rows 3 to 7 are the scoop: lip, ledge, corner, wall, arch.
+# (pixel column, pixel row, half width). Rows 3 to 8 are the scoop: lip, ledge, corner, wall, under the arch, arch.
 ROWS = [
     [(274.5, 341, 0), (274.5, 341, .172), (271.5, 341, .190), (245, 344.7, .214), (220, 348, .224), (195, 351.2, .226), (172, 354.2, .222), (155, 356.4, .206), (147, 357.5, .165), (144.5, 357.8, 0)],
     [(274.8, 322, 0), (274.8, 322, .174), (271.8, 322, .193), (245, 325, .218), (220, 327, .228), (195, 329, .230), (172, 330, .226), (154, 331, .208), (145.5, 332, .166), (143.5, 332, 0)],
     [(275, 302, 0), (275, 302, .171), (272, 302, .190), (245, 302, .215), (220, 302, .226), (195, 302, .228), (172, 302, .224), (154, 302, .205), (145.5, 302, .163), (144, 302, 0)],
-    [(275, 293, 0), (275, 293, .162), (272, 291, .180), (245, 284, .206), (220, 282.5, .218), (195, 282, .221), (172, 282, .217), (156, 283, .197), (147.5, 285, .156), (146, 286, 0)],
-    [(275, 292, 0), (275, 292, .160), (272, 289.7, .177), (245, 282.3, .202), (220, 280.3, .210), (195, 279.8, .209), (172, 279.8, .205), (156, 281.4, .192), (148, 283, .153), (146.5, 284, 0)],
-    [(274.8, 290.8, 0), (274.8, 290.8, .157), (271.8, 288.4, .174), (245, 280.8, .196), (220, 278.8, .186), (195, 278.2, .172), (172, 278.2, .168), (157, 279.8, .186), (148.3, 281, .151), (146.8, 282, 0)],
-    [(274.6, 289.6, 0), (274.6, 289.6, .154), (271.6, 287.2, .170), (245, 279, .191), (220, 273.5, .176), (195, 271.5, .167), (171.5, 273.5, .167), (157.5, 276.5, .180), (149, 279, .147), (147.3, 280, 0)],
-    [(274.4, 288.4, 0), (274.4, 288.4, .150), (271.4, 286, .164), (245, 277, .187), (220, 268.5, .182), (195, 265, .175), (171, 268.5, .181), (158, 273, .172), (150, 276, .140), (148.3, 277.5, 0)],
+    [(275, 293, 0), (275, 293, .162), (272, 291, .180), (245, 284.5, .206), (220, 283.5, .218), (195, 283, .221), (170, 283, .217), (157, 284, .198), (147.5, 285, .156), (146, 286, 0)],
+    [(275, 292, 0), (275, 292, .160), (272, 289.7, .177), (244, 282.8, .201), (220, 281, .205), (195, 280.3, .200), (169, 280.3, .196), (159, 282, .199), (148, 283, .153), (146.5, 284, 0)],
+    [(274.8, 290.8, 0), (274.8, 290.8, .157), (271.8, 288.4, .174), (243, 281.4, .194), (220, 279.8, .180), (195, 279.2, .163), (168, 279.2, .160), (160, 280, .194), (148.3, 281, .151), (146.8, 282, 0)],
+    [(274.6, 289.6, 0), (274.6, 289.6, .154), (271.6, 287.2, .170), (242, 279.4, .189), (220, 274, .168), (195, 271.5, .153), (168, 273.5, .154), (161, 276, .184), (149, 279, .147), (147.3, 280, 0)],
+    [(274.5, 289, 0), (274.5, 289, .152), (271.5, 286.6, .167), (241, 278, .186), (220, 269.6, .164), (195, 266.2, .153), (168, 269.8, .157), (160.5, 274, .177), (149.5, 277.5, .144), (147.8, 278.8, 0)],
+    [(274.4, 288.4, 0), (274.4, 288.4, .150), (271.4, 286, .164), (240, 277, .185), (220, 268.2, .181), (195, 264.8, .175), (169, 268.2, .181), (160, 273, .174), (150, 276, .140), (148.3, 277.5, 0)],
     [(273.5, 286.6, 0), (273.5, 286.6, .126), (270.6, 284, .138), (245, 271, .150), (220, 261.5, .135), (195, 259, .130), (171, 262, .135), (160, 266, .138), (154, 269, .115), (152, 271, 0)],
     [(272.5, 285, 0), (272.5, 285, .062), (269.6, 282, .066), (245, 267, .070), (220, 257.8, .065), (195, 256.7, .062), (171, 260.4, .064), (161, 263.3, .066), (157, 265.3, .056), (155.5, 266.5, 0)],
     [(272.5, 284.4, 0), (272.5, 284.4, 0), (269.6, 281.4, 0), (245, 266.3, 0), (220, 257, 0), (195, 256, 0), (171, 259.7, 0), (161.5, 262.5, 0), (158, 264.2, 0), (157, 264.8, 0)],
@@ -46,8 +48,8 @@ ROWS = [
 
 
 def cowl():
-    s = body([[T(*q) for q in row] for row in ROWS], us=[1, 1, 3, 2, 2, 3, 2, 3, 2], vs=[1, 1, 2, 1, 1, 1, 2, 2, 2, 1],
-             hard_u={1: .003, 2: .003}, hard_v={7: [(4, 6, 0)]}, mat=PAINT)
+    s = body([[T(*q) for q in row] for row in ROWS], us=[1, 1, 3, 2, 2, 3, 2, 3, 2], vs=[1, 1, 2, 1, 1, 1, 1, 1, 2, 2, 1],
+             hard_u={1: .003, 2: .003}, hard_v={8: [(4, 6, 0)]}, mat=PAINT)
     g = s.geo(steps=1)
     p, n = land(g, T(203, 200, 0), (0, -1, 0))                                       # catch of the cowl on top
     return g.add(rbox(.030, .085, .012, STEEL, .003, bseg=1, seg=1).moved(frame(p, n, (0, 0, 1)))).add(rbox(.018, .030, .020, BLACK, .003, bseg=1, seg=1).moved(frame(p, n, (0, 0, 1))))
@@ -67,31 +69,29 @@ def tray():
 
 def latch(c, px, py, low):
     """Rubber T that pulls the cowl down on the tray."""
-    p, n = land(c, T(px, py, 1), (-1, 0, 0))
-    x = p[0] + .008
-    y0, z = T.y(low), p[2]
-    g = bar((x + .004, p[1], z - .021), (x + .004, p[1], z + .021), .0095, BLACK, 8)
-    return g.add(rbox(.022, p[1] - y0, .011, BLACK, .003, bseg=1, seg=1).moved(frame((x - .002, (p[1] + y0) / 2, z), (1, 0, 0), (0, 1, 0)))).add(
-        bar((x - .004, y0 + .006, z - .017), (x - .004, y0 + .006, z + .017), .008, BLACK, 8))
+    p, _ = land(c, T(px, py, 1), (-1, 0, 0))
+    q, _ = land(c, T(px, 340 + (273 - px) * .131, 1), (-1, 0, 0))                    # just above the lower edge
+    y0, out = T.y(low), max(p[0], q[0]) + .012
+    face = lambda y: frame((out, y, p[2]), (1, 0, 0), (0, 1, 0))
+    g = rbox(.036, .024, .022, BLACK, .005, bseg=1, seg=1).moved(face(p[1]) @ move(0, 0, -.012))
+    g.add(rbox(.021, p[1] - y0, .011, BLACK, .003, bseg=1, seg=1).moved(face((p[1] + y0) / 2) @ move(0, 0, -.006)))
+    return g.add(rbox(.030, .014, .030, BLACK, .003, bseg=1, seg=1).moved(face(y0) @ move(0, 0, -.026)))
 
 
 def housing():
-    """Exhaust housing between tray and gearcase, with its flange, bolts, snout and tell-tale."""
-    rows = []
-    for py, f, r, w in ((418, 235, 182, .060), (405, 233, 161, .074), (391, 214, 156, .080), (375, 213, 160, .088), (359, 217, 158, .104)):
-        rows.append([T(f, py, 0), T(f, py, .55 * w), T(f - 5, py, w * .9), T((f + r) / 2, py, w), T(r + 8, py, .94 * w), T(r, py, .5 * w), T(r, py, 0)])
-    s = body(rows, us=[1, 1, 2, 2, 2, 1], vs=[1, 2, 2, 1], hard_u={}, mat=BLACK)
-    g = s.geo()
-    g.add(plan([(0, T.z(218)), (.075, T.z(217)), (.104, T.z(208)), (.106, T.z(172)), (.080, T.z(158)), (0, T.z(156))], T.y(372), .012, BLACK, .002, bseg=1))
-    for px in (162, 171, 180, 189, 198, 207):
-        for y, h in ((T.y(372), 1), (T.y(362), 1)):
-            x = .096 if 165 < px < 204 else .088
-            g.add(both(lathe([(.0062, 0), (.0062, .006), (0, .006)], STEEL, 6, smooth=10).moved(move(x, y - (.003 if h > 0 else 0), T.z(px)) @ rot('x', -90))))
-    snout = [np.array(T(170, 398, 0)), np.array(T(155, 400, 0)), np.array(T(147, 404, 0))]
-    g.add(tube(snout, .043, BLACK, 12, caps=None))
-    g.add(tube([snout[-1], snout[-2]], .036, 'rubber', 12, caps=None))
-    tell = T(160, 385, .03)
-    return g.add(bar(tell, np.array(tell) + (0, -.004, .045), .006, STEEL, 8))
+    """Exhaust housing: a flat casting with lugs under the tray, a deep notch behind them and an outlet lip at the foot."""
+    ring = [(163, 359), (163.5, 382, .010), (156, 389, .020), (149, 407, .012), (150, 418, .004), (233, 418, .004), (233, 407.5, .008), (218, 404, .010), (216, 391, .010), (211.5, 386, .006), (211.5, 359)]
+    g = side([(T.z(px), T.y(py), *r) for px, py, *r in ring], .080, .160, BLACK, .012, seg=3, bseg=2)
+    for px in (163.8, 172.3, 178.6, 188.4, 201.5, 208.2):
+        z = T.z(px)
+        g.add(both(rbox(.021, .052, .011, BLACK, .008, bevel=.004, bseg=1, seg=2).moved(frame((.079, T.y(378.5), z), (1, 0, 0), (0, 1, 0)))))
+        for py, x in ((376, .090), (366.5, .080)):
+            if py == 376 or px in (163.8, 178.6, 208.2):
+                g.add(both(lathe([(.0068, 0), (.0068, .007), (0, .008)], STEEL, 5, smooth=10).moved(frame((x, T.y(py), z), (1, 0, 0), (0, 1, 0)))))
+    g.add(both(side([(T.z(px), T.y(py), .006) for px, py in ((205, 389), (168, 393), (163, 408), (212, 410))], .0835, .006, BLACK, .003, seg=1, bseg=1)))
+    z = T.z(148.6)
+    g.add(rbox(.090, .040, .022, BLACK, .018, bevel=.004, bseg=1, seg=3).moved(move(0, T.y(410), z - .008)))
+    return g.add(rbox(.074, .026, .001, 'rubber', .012, bevel=0, seg=3).moved(move(0, T.y(410), z + .0145)))
 
 
 def arms():
@@ -105,7 +105,7 @@ def arms():
     g.add(rbox(.040, .036, .052, BLACK, .004, bseg=1, seg=1).moved(move(b[0], b[1], b[2] - .035)))
     for dy in (-1, 1):
         g.add(lathe([(.007, 0), (.007, .020), (0, .020)], STEEL, 6, smooth=10).moved(frame(b + (0, dy * .010, 0), (0, dy, 0), (0, 0, 1))))
-    g.add(lathe([(.012, -.008), (.024, -.008), (.018, 0), (.024, .008), (.012, .008)], STEEL, 14).moved(frame(b + (0, 0, -.052), (0, 1, 0), (0, 0, 1))))
+    g.add(lathe([(.012, -.008), (.024, -.008), (.018, 0), (.024, .008), (.012, .008)], STEEL, 10).moved(frame(b + (0, 0, -.052), (0, 1, 0), (0, 0, 1))))
     return both(g).add(rbox(.10, .05, .012, RED, .003, bseg=1, seg=1).moved(frame(a * (0, 1, 1) + (0, .006, .006), (0, 1, 0), (0, 0, 1))))
 
 
@@ -154,27 +154,27 @@ def bellows():
 
 # ---- graphics ------------------------------------------------------------------------------------------------
 
-ORANGE, NAVY = '#f59a1b', '#1b2146'
+ORANGE, NAVY = '#f58a0c', '#171c42'
 SIDE, STERN = (208, 306), 306
 
 
 def side_art():
     """Same drawing on both sides: the lettering always reads from left to right."""
-    c = Canvas(780, 560, '#b6bbbf', ppm=1.3)
-    livery.word(c, 'ANDERSSON', 5, 34, 50, '#fbfbf8', [(ORANGE, 9), ('#17171a', 2.4)], font='C:/Windows/Fonts/ariblk.ttf', skew=.38, turn=2.5, sx=.80, track=-.02)
-    livery.word(c, 'Racing', 8, -52, 56, ORANGE, [(ORANGE, 2.6)], font='C:/Windows/Fonts/BRUSHSCI.TTF', skew=.10, turn=9, sx=1.02)
-    swash = np.array([(-232, -118), (-215, -106), (-120, -92), (40, -68), (160, -46), (250, -31), (160, -52), (40, -78), (-120, -106), (-205, -122), (-228, -128)], float)
+    c = Canvas(780, 560, GREY, ppm=1.3)
+    livery.word(c, 'ANDERSSON', 6, 36, 55, '#fbfbf8', [(ORANGE, 9), ('#17171a', 2.4)], font='C:/Windows/Fonts/ariblk.ttf', skew=.38, turn=2.5, sx=.86, track=-.02)
+    livery.word(c, 'Racing', 12, -56, 82, ORANGE, [(ORANGE, 3.6)], font='C:/Windows/Fonts/BRUSHSCI.TTF', skew=.12, turn=10, sx=1.12)
+    swash = np.array([(-230, -124), (-226, -112), (-120, -92), (40, -64), (160, -42), (256, -28), (160, -54), (40, -82), (-120, -112), (-222, -131)], float)
     c.shape([swash], ORANGE)
     return c
 
 
 def stern_art():
-    c = Canvas(420, 560, '#b6bbbf', ppm=1.3)
+    c = Canvas(420, 560, GREY, ppm=1.3)
     y0 = T.y(STERN)
 
     def at(y):
         return (y - y0) * 1000
-    c.rect(0, at(.44), 372, 330, '#a9aeb2')
+    c.rect(0, at(.44), 372, 330, '#989da2')
     t = np.radians(90 + 36 * np.arange(10))
     r = np.where(np.arange(10) % 2, 53, 137)
     c.shape([np.stack([r * np.cos(t), r * np.sin(t)], 1) + (-8, at(.612))], '#ffe21a')
@@ -188,7 +188,7 @@ def stern_art():
     c.shape(k([(-112, -48), (28, -53), (104, -80), (-112, -76)]), NAVY)
     livery.word(c, 'TEAM', -110, m + 68, 25, NAVY, font='C:/Windows/Fonts/ariblk.ttf', sx=.95, track=.04)
     livery.word(c, 'VIETNAM', 8, m + 6, 58, '#f6f6f3', font='C:/Windows/Fonts/impact.ttf', sx=1.18, skew=.05, track=.02)
-    c.shape(k([(-108, 34), (-152, 38), (-100, -30)]), '#f6f6f3').shape(k([(34, -20), (22, -38), (44, -22)]), '#f6f6f3')
+    c.shape(k([(-96, 35), (-154, 37), (-132, 22), (-96, 22)]), '#f6f6f3').shape(k([(34, -20), (22, -38), (44, -22)]), '#f6f6f3')
     livery.word(c, 'BINH DINH', -48, m - 64, 17, '#f6f6f3', font='C:/Windows/Fonts/ariblk.ttf', sx=.95)
     return c
 
@@ -229,16 +229,18 @@ def main():
     art()
     c = cowl()
     e = Geo().add(c).add(tray()).add(housing()).add(arms()).add(gearcase())
-    e.add(both(latch(c, 229, 343.5, 364))).add(both(latch(c, 158, 343.5, 377)))
+    e.add(both(latch(c, 229, 343.5, 359))).add(both(latch(c, 158.6, 344.5, 366)))
     e.add(both(tube([T(222, 372, .070), T(219, 384, .082), T(214, 398, .080), T(211, 408, .068)], .0045, YELLOW, 6, caps=None)))
     u.mesh(steer, 'engine', e)
     u.mesh(steer, 'bellows', bellows())
     print('PARTS', dict(cowl=c.tris(), tray=tray().tris(), housing=housing().tris(), arms=arms().tris(), case=gearcase().tris(), bellows=bellows().tris(), bracket=bracket().tris()))
 
     s = Geo()
-    s.add(lathe([(.030, -.030), (.036, -.026), (.036, .010), (.029, .014), (.029, .130), (.036, .134), (.036, .176), (0, .178)], BLACK, 14).moved(move(0, 0, .081) @ rot('x', -90)))
+    s.add(lathe([(.030, -.030), (.036, -.026), (.036, .010), (.029, .014), (.029, .130), (.036, .134), (.036, .176), (0, .178)], BLACK, 10).moved(move(0, 0, .081) @ rot('x', -90)))
     s.add(bar((-.104, .155, .040), (.104, .155, .040), .014, STEEL, 10)).add(rbox(.12, .034, .050, BLACK, .004, bseg=1, seg=1).moved(move(0, .155, .036)))
     s.add(both(bar((.035, -.100, .000), (.035, .045, .062), .016, BLACK, 10))).add(both(bar((.035, .030, .056), (.035, .100, .074), .008, 'chrome', 8)))
+    eye = np.array(T(228, 397, .058))
+    s.add(both(lathe([(.011, -.009), (.022, -.009), (.022, .009), (.011, .009)], STEEL, 10).moved(move(*eye) @ rot('y', 90)).add(bar(eye + (0, -.004, -.020), eye + (0, -.018, -.085), .009, STEEL, 8))))
     u.mesh(trim, 'swivel', s)
     u.mesh(u.mount, 'bracket', bracket())
     for i, x in ((2, -1), (3, 1)):                                                    # steering cables to the hull
