@@ -78,18 +78,22 @@ export function bankElevation(x,z,depth,islands=false){
   return islands?Math.max(sand,islandHeight(x,z)):sand;
 }
 
-// A surveyed bed for one square of the world. Heights are metres above mean
-// water level on texel centres, x east, z south. 'shelter' is the share of the
-// incoming sea that reaches a place, 255 for all of it. Outside the square the
-// edge values continue.
-export function makeBed({size:n,span:side,x,z,heights,shelter,kind=null,inshore=null}){
+// A surveyed bed for one square of the world, plain data so that the wake worker
+// can hold a copy: {size, span, x, z, heights, shelter}. Heights are metres above
+// mean water level on texel centres, x east, z south. shelter is the share of
+// the incoming sea that reaches a place, 255 for all of it. Outside the square
+// the edge values continue.
+function readBed(field,{size:n,span:side,x,z},px,pz){
+  const u=MathUtils.clamp(((px-x)/side+.5)*n-.5,0,n-1),v=MathUtils.clamp(((pz-z)/side+.5)*n-.5,0,n-1);
+  const i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),k=j*n+i,a=u-i,b=v-j;
+  return (1-b)*((1-a)*field[k]+a*field[k+1])+b*((1-a)*field[k+n]+a*field[k+n+1]);
+}
+export const bedElevation=(bed,x,z)=>readBed(bed.heights,bed,x,z);
+export const bedShelter=(bed,x,z)=>bed.shelter?readBed(bed.shelter,bed,x,z)/255:1;
+export function bedTexture(bed){
+  const {size:n,span:side,x,z,heights,shelter}=bed;
   if(!Number.isInteger(n)||n<2||heights?.length!==n*n||!(side>0)||![x,z].every(Number.isFinite)||
      (shelter&&shelter.length!==n*n))throw Error('Invalid sea bed.');
-  const read=(field,px,pz)=>{
-    const u=MathUtils.clamp(((px-x)/side+.5)*n-.5,0,n-1),v=MathUtils.clamp(((pz-z)/side+.5)*n-.5,0,n-1);
-    const i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),k=j*n+i,a=u-i,b=v-j;
-    return (1-b)*((1-a)*field[k]+a*field[k+1])+b*((1-a)*field[k+n]+a*field[k+n+1]);
-  };
   const data=new Uint16Array(2*n*n),half=DataUtils.toHalfFloat;
   for(let i=0;i<n*n;i++){
     data[2*i]=half(MathUtils.clamp(heights[i],-500,500));
@@ -100,9 +104,7 @@ export function makeBed({size:n,span:side,x,z,heights,shelter,kind=null,inshore=
   map.wrapS=map.wrapT=ClampToEdgeWrapping;
   map.minFilter=LinearMipmapLinearFilter;map.magFilter=LinearFilter;map.generateMipmaps=true;
   map.needsUpdate=true;
-  return {map,kind,inshore,rect:[x,z,1/side,n],
-    height:(px,pz)=>read(heights,px,pz),
-    share:shelter?(px,pz)=>read(shelter,px,pz)/255:()=>1};
+  return map;
 }
 
 // One sampler serves both beds. bedRect.z is zero for the repeating islands.

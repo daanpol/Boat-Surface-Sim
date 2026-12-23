@@ -86,11 +86,11 @@ Swell sumSwell(vec2 q,float pitch){
   sea=nearCrest.w*(sea+nearCrest.z*(sea.x*vec4(sea.x,2.*sea.yzw)-own));
   return Swell(sea.x,sea.w,sea.yz,offset,flow,pull);
 }
-// Slope in the world after the water has moved sideways by 'share' of its
-// orbit, and how much the surface is squeezed there.
-vec3 worldSlope(Swell w,float share){
-  vec3 j=vec3(1.,0.,1.)-share*w.pull;
+// Slope in the world after the water has moved sideways, and how much the
+// surface is squeezed there.
+vec3 worldSlope(Swell w){
+  vec3 j=vec3(1.,0.,1.)-w.pull;
   float area=j.x*j.z-j.y*j.y;
-  return vec3(mat2(j.z,-j.y,-j.y,j.x)*w.slope*(share/area),1.-area);
+  return vec3(mat2(j.z,-j.y,-j.y,j.x)*w.slope/area,1.-area);
 }
 `;

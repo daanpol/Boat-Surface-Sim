@@ -38,7 +38,7 @@ uniform bool inspectMode;
 uniform float responseScale;
 uniform sampler2D hostMap,responseMap;
 uniform mat4 mirrorVP;
-varying vec2 localXZ,materialXZ,foamVelocity,hullSlope;
+varying vec2 localXZ,materialXZ,rippleXZ,foamVelocity,hullSlope;
 varying vec4 resolvedSwell,reprojection,cameraClip;
 varying float swellGain,waterSpeed;
 varying vec3 hullWave,world,waveN;
@@ -75,13 +75,14 @@ void main(){
   materialXZ=p+anchor;
   float range=min(length(materialXZ-hullZone.xy),length(materialXZ-cameraPosition.xz));
   Swell w=sumSwell(materialXZ,max(0.,meshPitch-.16));
-  // Sheltered water behind a shoal takes only a share of the incoming sea.
-  float share=seaShare(materialXZ+w.offset*seaShare(materialXZ));
-  vec3 s=worldSlope(w,share);
-  p+=share*w.offset;
+  vec3 s=worldSlope(w);
+  p+=w.offset;
   vec2 at=p+anchor,slope=s.xy;
-  float eta=share*w.height,squeeze=s.z;
-  waterSpeed=share*w.rise;
+  // Sheltered water behind a shoal takes only a share of the incoming sea.
+  float share=seaShare(at),eta=w.height,squeeze=s.z;
+  // Ripples and foam ride on the water, which moves less there as well.
+  rippleXZ=p-share*w.offset;
+  waterSpeed=w.rise;
   foamVelocity=share*w.flow;
   #ifdef KEEL_WAVEWORKS
     wwSurface(at,max(0.,meshPitch-.16),eta,slope,squeeze,waterSpeed);
@@ -89,10 +90,9 @@ void main(){
   // The representative spectrum can reach a shallower shoal or dry beach.
   // Sample the bed at the displaced position, as in the inverse query.
   float depth=max(0.,seaDepth(at,range));
-  swellGain=min(1.,${breaker.toFixed(2)}*depth/max(.000001,localHs*share));
+  swellGain=share*min(1.,${breaker.toFixed(2)}*depth/max(.000001,localHs*share));
   if(!inspectMode)swellGain*=mix(1.,waveReach,smoothstep(42.,160.,range));
   slope*=swellGain;squeeze*=swellGain;eta*=swellGain;waterSpeed*=swellGain;
-  swellGain*=share;
   float blend=0.;
   if(hostRect.z>0.){
     vec2 uv=(at-hostRect.xy)/hostRect.z+.5;
@@ -110,7 +110,7 @@ void main(){
   resolvedSwell=vec4(slope,squeeze,eta);
   // Keep the exact load surface along the hull. The boat rests on that.
   if(!inspectMode&&hostRect.z==0.&&meshPitch<14.)
-    eta+=smoothstep(hullZone.z,hullZone.w,length(at-hullZone.xy))*min(1.,.5*depth)*windLift(toWind(localXZ));
+    eta+=smoothstep(hullZone.z,hullZone.w,length(at-hullZone.xy))*min(1.,.5*depth)*windLift(toWind(rippleXZ));
   // Sample the same height correction as Ocean.sample, including X-ray.
   hullWave=vec3(0.);
   hullSlope=vec2(0.);

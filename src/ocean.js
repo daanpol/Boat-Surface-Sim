@@ -3,7 +3,7 @@ import {waveDefaults,waveLayers,layerKeys,seaState,resolutions} from './wave-set
 import {SeaGrid} from './water-mesh.js';
 import {fitCrests} from './crest-shape.js';
 import {applyWaterFilter} from './water-filter.js';
-import {bankTexture,bankElevation,makeBed} from './sandbanks.js';
+import {bankTexture,bankElevation,bedTexture,bedElevation,bedShelter} from './sandbanks.js';
 import {opticsDefaults,usesSandbanks} from './water-settings.js';
 import {Weather} from './weather.js';
 import {SkyRadiance,solarTransmission} from './atmosphere.js';
@@ -25,6 +25,7 @@ import {waterFragment} from './water-light.js';
 import {resolutionDefaults,waterProfile,mapDefaults,mapSizes} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 import {matchDepth} from './scene-depth.js';
+import {WaveQuery,WaterPoints,SINE} from './wave-query.js';
 
 // The rounded corner near the camera from which the shader counts metres.
 const anchorStep=32;
@@ -44,9 +45,6 @@ function waveNumber(omega,depth) {
   return x/depth;
 }
 
-// Linear interpolation of a periodic sine table keeps the inverse query
-// inexpensive on dense imported hulls (max interpolation error < 8e-8).
-const SINE = Float64Array.from({length:8193},(_,i)=>Math.sin(TAU*i/8192));
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 
 // Frequencies sample the peak and tail of the swell separately. Phase and
@@ -272,6 +270,7 @@ export class Ocean {
     this.orbital=new Float32Array(2*MAX_WAVES);
     this._waveX=this._waveZ=this._waveRadius=0;
     this._waveTime=null;
+    this.query=new WaveQuery();
     this.air=new SkyRadiance();this.weather=new Weather();
     this.skyLight=new THREE.HemisphereLight(0xd9edff,0x6995b4,1.3);
     this.light=new THREE.DirectionalLight();
@@ -361,19 +360,26 @@ export class Ocean {
   bedHeight(x,z) {
     const u=this.uniforms;
     if(!(u.shallows.value>0))return -Infinity;
-    return this.bed?this.bed.height(x,z):bankElevation(x,z,u.bankDepth.value,u.islandsOn.value);
+    return this.bed?bedElevation(this.bed,x,z):bankElevation(x,z,u.bankDepth.value,u.islandsOn.value);
   }
-  // The share of the incoming sea that reaches a sheltered place.
-  _share(x,z){return this.bed?this.bed.share(x,z):1}
+  // Share of the open sea that a place gets: shelter behind shoals, and no
+  // more height than the depth can carry.
+  _gain(x,z,depth){
+    const share=this.bed?bedShelter(this.bed,x,z):1;
+    return share*Math.min(1,breaker*depth/Math.max(.000001,this.localHs*share));
+  }
 
-  // A surveyed bed replaces the demo islands. See makeBed() for the fields.
+  // A surveyed bed replaces the demo islands, null brings them back. Besides the
+  // fields of bedElevation() it can carry 'kind', a texture with the shares of
+  // sand, seagrass, rock and mud, and 'inshore', the water type behind shelter.
   setBed(bed){
-    const u=this.uniforms;
-    this.bed?.map.dispose();
-    this.bed=bed?makeBed(bed):null;
-    u.bedRect.value.set(...(this.bed?.rect??[0,0,0,0]));
-    u.bedMap.value=this.bed?.map??this.demoBed??null;
-    u.bedKind.value=this.bed?.kind??null;
+    const u=this.uniforms,map=bed?bedTexture(bed):null;
+    this.bedMap?.dispose();
+    this.bed=bed??null;this.bedMap=map;
+    if(bed)u.bedRect.value.set(bed.x,bed.z,1/bed.span,bed.size);
+    else u.bedRect.value.set(0,0,0,0);
+    u.bedMap.value=map??this.demoBed??null;
+    u.bedKind.value=bed?.kind??null;
     this.interaction.cancelWork?.();
     this.set({});
   }
@@ -648,6 +654,7 @@ export class Ocean {
     this.crestPack=fit.y;
     this.crestCoupling=fit.z;
     this.crestNorm=fit.w;
+    this.lastTime=NaN; // the next query loads the new profile
   }
 
   setClouds(tex,deck=false,eagle=false) {
@@ -695,6 +702,8 @@ export class Ocean {
       c.phase=(c.initial+c.shift-c.omega*this.time)%TAU;
       this.harmonics[4*i+3]=c.phase;
     }
+    this.query.load(this.localHs>0?this.components:[],{chop:this.chop,bias:this.crestBias,scale:this.crestScale,
+      pack:this.crestPack,coupling:this.crestCoupling,norm:this.crestNorm,maxWaveK:this.shortest??0});
   }
 
   // Evaluate the Gerstner surface forward in material coordinates at
@@ -702,7 +711,7 @@ export class Ocean {
   // The trace of the curvature and the horizontal Jacobian distinguish
   // a peaked, converging ridge from a high but flat area or a trough.
   crestPoint(qx,qz,age,out,track=false,flank=false) {
-    const share=this._share(qx,qz);
+
     if(this.lastTime!==this.time)this._phase();
     const grid=this.grid;
     if(grid&&Math.max(Math.abs(qx-grid.x),Math.abs(qz-grid.z))<grid.span*.5){
@@ -719,7 +728,7 @@ export class Ocean {
       out.squeeze=above*3/step;out.curvature=4*above/(step*step);
       return true;
     }
-    const Q=this.chop*share,bias=this.crestBias,scale=this.crestScale;
+    const Q=this.chop,bias=this.crestBias,scale=this.crestScale;
     const pack=this.crestPack,coupling=this.crestCoupling,norm=this.crestNorm;
     let x=qx,z=qz,h=0,vx=0,vy=0,vz=0,jxx=1,jxz=0,jzz=1,curvature=0;
     let gx=0,gz=0,h2=0,hv=0,hc=0;
@@ -766,10 +775,10 @@ export class Ocean {
     if(!flank&&(h<=0||curvature<=0))return false;
     const depth=-this.bedHeight(x,z);
     if(depth<=0)return false;
-    const limit=Math.min(1,breaker*depth/Math.max(.000001,this.localHs*share)),gain=share*limit;
+    const gain=this._gain(x,z,depth);
     out.x=x;out.z=z;out.h=Math.min(h*gain,depth);
-    out.vx=(vx*Q+(wind?.vx??0))*limit;out.vz=(vz*Q+(wind?.vz??0))*limit;out.vy=vy*gain;
-    out.squeeze=(1-(jxx*jzz-jxz*jxz)*(1-(wind?.compression??0)))*limit;
+    out.vx=(vx*Q+(wind?.vx??0))*gain;out.vz=(vz*Q+(wind?.vz??0))*gain;out.vy=vy*gain;
+    out.squeeze=(1-(jxx*jzz-jxz*jxz)*(1-(wind?.compression??0)))*gain;
     out.curvature=curvature*gain;
     if(track){
       const size=Math.hypot(wx,wz);
@@ -782,69 +791,51 @@ export class Ocean {
   }
 
   sample(x,z,out,wakeWeight=1) {
+    const p=this.query.one;
+    p.x[0]=x;p.z[0]=z;
+    this.sampleMany(p,1,wakeWeight);
+    out.h=p.h[0];out.vx=p.vx[0];out.vy=p.vy[0];out.vz=p.vz[0];
+    return out;
+  }
+
+  // Height and water velocity at the first n columns of a WaterPoints. A hull
+  // asks for all its corners in one call.
+  sampleMany(p,n=p.size,wakeWeight=1) {
     if(this.lastTime!==this.time) this._phase();
-    const g=this.grid;
+    const ww=this.waveworks?.active?this.waveworks:null;
+    this.query.solve(ww?this._undoWind(ww,p,n):p,n,p);
+    if(this.grid||ww||this.uniforms.shallows.value>0)for(let i=0;i<n;i++)this._local(p,i,ww,wakeWeight);
+    else if(wakeWeight)this.interaction.addMany(p,n,wakeWeight);
+    return p;
+  }
+
+  // The SDK applies the final lateral displacement. Undo it before
+  // solving the optional Gerstner overlays at the same material point.
+  _undoWind(ww,p,n) {
+    const q=new WaterPoints(n);
+    for(let i=0;i<n;i++){
+      const d=ww.read(this.time,p.x[i],p.z[i]);
+      q.x[i]=p.x[i]-d[0];q.z[i]=p.z[i]-d[1];
+    }
+    return q;
+  }
+
+  // Bed, beaches and an external height patch change the open sea by place.
+  _local(p,i,ww,wakeWeight) {
+    const x=p.x[i],z=p.z[i],g=this.grid,out=this._point??={};
     const blend=g?smoothstep(.5-Math.max(Math.abs(x-g.x),Math.abs(z-g.z))/g.span,0,.08):0;
     const depth=blend===1?Infinity:Math.max(0,-this.bedHeight(x,z));
-    if(!depth&&!blend){
-      out.h=out.vx=out.vy=out.vz=0;
-      return out;
-    }
-    let h=0, vx=0, vy=0, vz=0;
-    if(blend<1 && this.localHs>0) {
-      // The SDK applies the final lateral displacement. Undo it before
-      // solving the optional Gerstner overlays at the same material point.
-      const ww=this.waveworks?.active?this.waveworks:null;
-      const d=ww?.read(this.time,x,z);
-      const px=d?x-d[0]:x,pz=d?z-d[1]:z;
-      let qx=px,qz=pz;
-      const share=this._share(x,z);
-      const Q=this.chop*share,C=this.components,bias=this.crestBias,scale=this.crestScale;
-      const pack=this.crestPack,coupling=this.crestCoupling,norm=this.crestNorm;
-      let h2=0,hv=0;
-      // Keep errors in *phase* small on short, steep waves where the
-      // orbital velocity changes appreciably over a millimetre.
-      const epsilon=1.e-10/Math.max(1,this.shortest**2);
-      // Recover material coordinates q for the requested world point by
-      // Newton iteration, using the same Jacobian as the surface shader.
-      for(let it=0;it<8;it++) {
-        let rx=qx-px, rz=qz-pz, jxx=1, jxz=0, jzz=1;
-        h=vx=vy=vz=h2=hv=0;
-        for(let i=0;i<C.length;i++) {
-          const c=C[i], t=(c.kx*qx+c.kz*qz+c.phase)*(8192/TAU);
-          const base=Math.floor(t), f=t-base, si=base&8191, ci=(base+2048)&8191;
-          const cosine=SINE[ci]+f*(SINE[ci+1]-SINE[ci]);
-          const a=c.a*cosine,b=c.a*(SINE[si]+f*(SINE[si+1]-SINE[si]));
-          let swing=b,rate=a;
-          if(bias){
-            const inv=1/(1+bias*bias-2*bias*cosine);
-            const line=c.a*scale*inv*(cosine-bias);
-            const speed=b*c.omega*scale*scale*scale*inv*inv;
-            h+=line;vy+=speed;h2+=line*line;hv+=line*speed;
-            swing*=1+pack*(scale*inv-1);
-            rate+=pack*(c.a*scale*inv*inv*((1+bias*bias)*cosine-2*bias)-a);
-          }else{
-            h+=a;vy+=b*c.omega;
-          }
-          vx+=rate*c.omega*c.dx*c.orbit; vz+=rate*c.omega*c.dz*c.orbit;
-          const q=Q*c.orbit;
-          rx-=q*swing*c.dx; rz-=q*swing*c.dz;
-          jxx-=q*rate*c.kx*c.dx; jxz-=q*rate*c.kx*c.dz; jzz-=q*rate*c.kz*c.dz;
-        }
-        if(rx*rx+rz*rz<epsilon) break;
-        const inv=1/(jxx*jzz-jxz*jxz);
-        qx-=(jzz*rx-jxz*rz)*inv;
-        qz-=(jxx*rz-jxz*rx)*inv;
-      }
-      vy=share*norm*(vy+2*coupling*(h*vy-hv));
-      h=share*norm*(h+coupling*(h*h-h2));
-      vx*=Q; vz*=Q;
-      if(d){
+    if(!depth&&!blend){p.h[i]=p.vx[i]=p.vy[i]=p.vz[i]=0;return}
+    let h=0,vx=0,vy=0,vz=0;
+    if(blend<1&&this.localHs>0){
+      h=p.h[i];vx=p.vx[i];vy=p.vy[i];vz=p.vz[i];
+      if(ww){
+        const d=ww.read(this.time,x,z);
         h+=ww.limit*d[2];
         vx+=60*ww.limit*d[3];vz+=60*ww.limit*d[4];vy+=60*ww.limit*d[5];
       }
       if(depth<Infinity){
-        const gain=Math.min(1,breaker*depth/Math.max(.000001,this.localHs*share));
+        const gain=this._gain(x,z,depth);
         h*=gain;vx*=gain;vy*=gain;vz*=gain;
       }
     }
@@ -863,7 +854,7 @@ export class Ocean {
     out.h=h; out.vx=vx; out.vy=vy; out.vz=vz;
     if(wakeWeight)this.interaction.add(x,z,out,wakeWeight);
     if(depth<Infinity)out.h=lerp(clamp(out.h,-.95*depth,depth),out.h,blend);
-    return out;
+    p.h[i]=out.h;p.vx[i]=out.vx;p.vy[i]=out.vy;p.vz[i]=out.vz;
   }
 
   _sunlight() {
@@ -1085,7 +1076,7 @@ export class Ocean {
     this.interaction.dispose();this.cutout.dispose();
     this.waves.dispose();this.swellField.dispose();this.reflectedSky.dispose();this.passes?.dispose();
     this.uniforms.foamMap.value.dispose();
-    this.demoBed?.dispose();this.bed?.map.dispose();
+    this.demoBed?.dispose();this.bedMap?.dispose();
     this.target?.dispose(); this.light.shadow.dispose();
     this.probe?.dispose(); this.uniforms.detailMap.value.dispose();
     this.setGrid(null);

@@ -9,6 +9,7 @@
  */
 import {HydroplaneFoils} from './foils.js';
 import {prepareBottom, depthLoads} from './grounding.js';
+import {WaterPoints, sampleSea} from './wave-query.js';
 import { Vector3, Quaternion, MathUtils } from 'three';
 
 const G = 9.80665;
@@ -151,6 +152,7 @@ export class Hydro {
       bottom=Math.min(bottom,a.ly,b.ly,c.ly);
     }
     if (!this.faces.length) throw new Error('No usable hull panels.');
+    this._sea=new WaterPoints(this.vertices.length);
     this.capacity = this.volumeAt(top);
     if (this.capacity<=0) throw new Error('Hull requires outward-facing panels enclosing positive volume.');
     const target = mass/rho;
@@ -489,7 +491,7 @@ export class Hydro {
   }
 
   _evaluate(sea,dt,external) {
-    const p=this.pos, sample=this._wave, r=this._r, s=this.stats;
+    const p=this.pos, r=this._r, s=this.stats;
     s.draft=s.wetted=s.buoyancy=s.friction=s.pressure=s.slamming=0;
     s.sideArea=s.gripN=s.gripYaw=s.gripHeel=this._flowX=this._flowZ=0;
     this._waterplane=this._wpX=this._wpZ=0;
@@ -518,12 +520,18 @@ export class Hydro {
     if (external?.force) this.force.add(external.force);
     if (external?.torque) this.torque.add(external.torque);
     const feedback=this._runningConditions(sea);
-    for (const v of this.vertices) {
+    const water=this._sea,corners=this.vertices;
+    for (let i=0;i<corners.length;i++) {
+      const v=corners[i];
       r.set(v.lx,v.ly,v.lz).sub(this.cg).applyQuaternion(this.q);
       v.x=r.x; v.y=r.y; v.z=r.z;
-      sea.sample(p.x+r.x,p.z+r.z,sample,feedback);
-      v.d=sample.h-(p.y+r.y);
-      v.vx=sample.vx; v.vy=sample.vy; v.vz=sample.vz;
+      water.x[i]=p.x+r.x; water.z[i]=p.z+r.z;
+    }
+    sampleSea(sea,water,corners.length,feedback);
+    for (let i=0;i<corners.length;i++) {
+      const v=corners[i];
+      v.d=water.h[i]-(p.y+v.y);
+      v.vx=water.vx[i]; v.vy=water.vy[i]; v.vz=water.vz[i];
       if (v.d>s.draft) s.draft=v.d;
     }
     for (const f of this.faces) this._panel(f,dt);

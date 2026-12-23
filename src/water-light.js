@@ -25,7 +25,7 @@ uniform vec3 sun,keyDir,keyRGB,sunPower,skyPower;
 uniform float time,day,dusk,night,wind,rainRate,overcast,flash;
 uniform sampler2D foamMap;
 varying vec3 world;
-varying vec2 localXZ,materialXZ,foamVelocity,hullSlope;
+varying vec2 localXZ,materialXZ,rippleXZ,foamVelocity,hullSlope;
 varying vec4 resolvedSwell,reprojection,cameraClip;
 varying vec3 hullWave;
 varying float swellGain,waterSpeed;
@@ -132,7 +132,7 @@ void main(){
   }
   // How much water one pixel covers. Take all derivatives before any branch.
   vec2 pdx=dFdx(localXZ),pdy=dFdy(localXZ);
-  vec2 q=toWind(localXZ),dx=toWind(pdx),dy=toWind(pdy);
+  vec2 q=toWind(rippleXZ),dx=toWind(dFdx(rippleXZ)),dy=toWind(dFdy(rippleXZ));
   float major=max(length(dx),length(dy)),pixel=sqrt(max(length(dx)*length(dy),1e-10));
   vec4 swell=swellAt(localXZ,pdx,pdy);
   vec2 shell=vec2(0.);

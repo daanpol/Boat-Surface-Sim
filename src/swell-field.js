@@ -17,7 +17,7 @@ uniform float side,texel;
 ${swellGLSL(count)}
 void main(){
   Swell w=sumSwell(centre+(uv0-.5)*side,1.15*texel);
-  sea=vec4(worldSlope(w,1.),w.height);
+  sea=vec4(worldSlope(w),w.height);
 }`;
 
 export class SwellField{
