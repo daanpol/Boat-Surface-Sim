@@ -7,6 +7,7 @@ import {Ground,Terrain,readTiles} from './terrain.js';
 import {WorldScene} from './scene.js';
 import {loadPlants} from './plants.js';
 import {growWoods,joinPlants} from './woods.js';
+import {loadStructures} from './structures.js';
 
 // The shelter map is coarse and smooth. The sea wants one value per bed cell.
 function enlarge(small,m,n){
@@ -70,10 +71,15 @@ export async function loadWorld(course,renderer,progress=()=>{}){
   const ground=new Ground(tiles,facts.tiles.n,bed&&((x,z)=>sampleGrid(bed,bed.heights,x,z)));
   const terrain=await Terrain.load(renderer,facts,tiles,at,f=>progress(.4+.4*f));
   const lists=hasAsset(at('lists.bin'))?await openPack(await assetBytes(at('lists.bin'))).json('lists'):{};
-  const trees=hasAsset(at('trees.bin'))?await readTrees(await assetBytes(at('trees.bin')),(x,z)=>ground.height(x,z)):null;
+  let trees=hasAsset(at('trees.bin'))?await readTrees(await assetBytes(at('trees.bin')),(x,z)=>ground.height(x,z)):null;
+  // A tree that does not stand on the ground: Fred grows on the old bridge.
+  const odd=lists.fred;
+  if(odd)trees=joinPlants(trees,{species:[odd.kind],data:Float32Array.of(odd.x,odd.y,odd.z,odd.height,.8,.6),kind:Uint8Array.of(0)});
   const flora=trees?.kind.length?await loadPlants(renderer,trees.species):null;
+  progress(.9);
+  const built=await loadStructures(renderer,course.id);
   progress(1);
-  const world={course,facts,renderer,bed,ground,terrain,lists,trees,flora,
+  const world={course,facts,renderer,bed,ground,terrain,lists,trees,flora,built,
     height:(x,z)=>ground.height(x,z),
     scene:(c,ghost,context)=>new WorldScene(world,c,ghost,context),
     dispose(){terrain.dispose();flora?.dispose();bed?.kind.dispose()}};

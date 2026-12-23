@@ -7,7 +7,7 @@ import json
 import numpy as np
 from rasterio.enums import Resampling
 from scipy import ndimage as ndi
-from lib import chart as C, plants as P, raster as R, shelter as S, tiles as T
+from lib import chart as C, photo as F, plants as P, raster as R, shelter as S, tiles as T
 
 ID, TITLE = 'keys', 'Marathon, Florida Keys'
 # UTM 17N on NAD83, the grid of the lidar and of the aerial photos. The origin is the middle of the start line,
@@ -139,10 +139,42 @@ def bed_heights():
     return np.load(file)
 
 
+CALM = ('2021-09-27', '2023-11-01', '2025-05-14')     # Sentinel-2 passes over a quiet sea
+
+
+def bed_kinds():
+    """Sand, weed, rock and mud on 4 m cells: the satellite knows the level, the aerial photo the fine pattern."""
+    file = AT['work'] / 'kinds4.npy'
+    if file.exists():
+        return np.load(file)
+    depth = np.maximum(0, -bed_heights())
+    scenes = [R.read(AT['raw'] / f's2_{day}_10m.tif', FRAME, BED, 4.0, (3, 2, 1), how=Resampling.cubic).data / 1e4 for day in CALM]
+    sea = np.nanmedian(np.stack(scenes), 0)
+    sea = ndi.median_filter(sea, (5, 5, 1))
+    green = .6 * sea[..., 1] + .4 * sea[..., 2]
+    # North of the bridges lies the green bay, south of them the clearer Hawk Channel.
+    x, z = R.Grid(BED[0], BED[1], 4.0, depth).centres()
+    side = R.smoothstep(z[:, None] - (1130 - .27 * x[None]), -500, 500)
+    tone = F.bed_brightness(green, depth, side)
+    photo = R.to_linear(R.read(AT['raw'] / 'naip_core_0p6m_2025_wide.tif', FRAME, BED, 4.0, (1, 2, 3), nodata=0, fill=0).data)
+    grain = np.log(photo[..., 1] + photo[..., 2] + .02)
+    seen = photo.sum(-1) > 0
+    fine = np.where(seen, grain - R.blur(np.where(seen, grain, 0), 9) / np.maximum(R.blur(seen.astype(np.float32), 9), .2), 0)
+    tone = np.clip(tone + np.clip(fine * 3.2, -.5, .5) * R.smoothstep(4.5 - depth, 0, 2.5), 0, 1)
+    tone = R.smoothstep(tone, .08, .92)
+    # Brown flats that nearly fall dry are limestone with a skin of algae.
+    red = R.smoothstep(sea[..., 0] / np.maximum(sea[..., 1], .01), .55, .85)
+    rock = red * R.smoothstep(1.3 - depth, 0, .7) * .75
+    mud = .35 * (1 - side) * R.smoothstep(depth, 2, 4)
+    sand = tone * (1 - rock) * (1 - mud)
+    weed = (1 - tone) * (1 - rock) * (1 - .5 * mud)
+    kinds = np.stack([sand, weed, rock, np.maximum(0, 1 - sand - weed - rock)], -1).astype(np.float32)
+    np.save(file, kinds)
+    return kinds
+
+
 def bed():
-    kind = np.zeros((2048, 2048, 4), np.float32)
-    kind[..., 0], kind[..., 1] = .55, .45
-    return {'x': (BED[0] + BED[2]) / 2, 'z': (BED[1] + BED[3]) / 2, 'span': BED[2] - BED[0], 'heights': bed_heights(), 'kind': kind,
+    return {'x': (BED[0] + BED[2]) / 2, 'z': (BED[1] + BED[3]) / 2, 'span': BED[2] - BED[0], 'heights': bed_heights(), 'kind': bed_kinds(),
             'shelter': sea_share()}
 
 
