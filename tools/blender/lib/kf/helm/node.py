@@ -257,14 +257,14 @@ def occlude(root, reach=.30, rays=40, floor=.08, blockers=None):
 
 # ---- export ----------------------------------------------------------------------------------------------------
 
-def build(roots, out, ao=True, reach=.30, limits=(), objects=None):
+def build(roots, out, ao=True, reach=.30, rays=40, limits=(), objects=None):
     """Write near and far into one GLB and pack it. roots: Nodes. Returns the root objects (for a preview)."""
     out = Path(out) if os.path.isabs(out) else REPO / out
-    tops = objects or scene(roots)
+    tops = objects or scene(list(roots.values()) if isinstance(roots, dict) else list(roots))
     if ao:
         for t in tops:
             with hz.timer(f'occlusion of {t.name}'):
-                occlude(t, reach)
+                occlude(t, reach, rays)
     looks = {m.name for t in tops for o in [t, *hz.scene.descendants(t)] if o.type == 'MESH' for m in o.data.materials if m.name in mats.FINISH or m.name.startswith(tuple(mats.FINISH))}
     for name in looks:
         mats.plain(name)
