@@ -74,7 +74,7 @@ function kitOf(names){
   const kit={species:new Map(),variants:[]};
   for(const name of names){
     const info=head.species[name],variants=info.variants.map(e=>{
-      const v={id:kit.variants.length,name,height:e.height,crown:e.radius,near:hasNear(readPlant(raw,e))};
+      const v={id:kit.variants.length,name,height:e.height,crown:e.radius,base:e.height*info.base,near:hasNear(readPlant(raw,e))};
       kit.variants.push(v);return v;
     });
     kit.species.set(name,{...info,variants});
@@ -118,6 +118,18 @@ test('a tree at the edge of a wood gets its light from the open side',()=>{
   assert.ok(side(edge,1,0)<.35,'towards the wood '+side(edge,1,0));
   assert.ok(side(middle,1,0)<.3&&side(middle,-1,0)<.3);
   assert.ok(p.canopy[10*20+10]>9);
+});
+
+test('shrubs under palms keep their light, under oaks they do not',()=>{
+  const under=name=>{
+    const kit=kitOf([name,'tropic_shrub']),data=[],kind=[];
+    for(let a=0;a<6;a++){data.push(5*Math.cos(a),0,5*Math.sin(a),13,0,.5);kind.push(0)}
+    data.push(0,0,0,2.4,0,.5);kind.push(1);
+    const p=surroundings(chooseVariants(kit,{species:[name,'tropic_shrub'],data:Float32Array.from(data),kind:Uint8Array.from(kind)}));
+    return side(p.stand[6],1,0);
+  };
+  assert.ok(under('coconut_palm')>.6,'palms '+under('coconut_palm'));
+  assert.ok(under('oak')<.45,'oaks '+under('oak'));
 });
 
 test('a lone tree is open all round',()=>{

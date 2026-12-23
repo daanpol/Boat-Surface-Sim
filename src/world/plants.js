@@ -16,7 +16,7 @@ import {shaders,DRAWS,LIST,PER_ROW,AZIMUTHS,ELEVATIONS} from './plant-shaders.js
 import {arrange,chooseVariants,surroundings,LEVELS,MIRROR} from './plant-layout.js';
 
 const {floor,ceil,min,max,sqrt}=Math;
-const PHOTO=128,SCRATCH=2048,ATLAS=4096;
+const PHOTO=128,SCRATCH=2048,ATLAS=4096,KIND=5;
 const smallest=T.NearestFilter;
 
 async function inflate(bytes){
@@ -181,7 +181,7 @@ function shelves(items,width){
 
 function takePhotos(renderer,kit,textures){
   const rows=ELEVATIONS.length,{variants}=kit;
-  for(const v of variants){v.photo={size:v.low||v.height<4?PHOTO/2:PHOTO};v.photo.w=AZIMUTHS*v.photo.size;v.photo.h=rows*v.photo.size}
+  for(const v of variants){v.photo={size:v.height<1.2?PHOTO/2:PHOTO};v.photo.w=AZIMUTHS*v.photo.size;v.photo.h=rows*v.photo.size}
   const height=2**ceil(Math.log2(max(64,shelves(variants.map(v=>v.photo),ATLAS))));
   const make=(w,h,depthBuffer,minFilter,magFilter)=>new T.WebGLRenderTarget(w,h,{count:3,depthBuffer,generateMipmaps:false,minFilter,magFilter});
   const atlas=make(ATLAS,height,false,T.LinearMipmapLinearFilter,T.LinearFilter),scratch=make(SCRATCH,SCRATCH,true,smallest,smallest);
@@ -229,14 +229,14 @@ function takePhotos(renderer,kit,textures){
       const {photo:p}=v,w=2*p.w,h=2*p.h;
       if(w>SCRATCH)throw Error('A plant picture does not fit.');
       if(x+w>SCRATCH){x=0;y+=row;row=0}
-      const need=AZIMUTHS*rows*v.members.length;
+      const need=AZIMUTHS*rows;
       if(y+h>SCRATCH||parts[0].ranges.count+need>1024){flush(batch);x=y=row=0}
       batch.push({...p,sx:x,sy:y});
-      for(let e=0;e<rows;e++)for(let a=0;a<AZIMUTHS;a++)for(const m of v.members){
+      for(let e=0;e<rows;e++)for(let a=0;a<AZIMUTHS;a++){
         const s=4*p.size/SCRATCH,cx=-1+2*x/SCRATCH+s*(a+.5),cy=-1+2*y/SCRATCH+s*(e+.5);
         let i;
-        for(const {key,ranges} of parts){const [first,length]=m.variant.levels[m.level][key];i=ranges.add(first,length,1)}
-        list.set([cx,cy,s*.5,a, m.x,0,m.z,m.yaw, e,v.radius,v.middle,m.scale, ...m.stand,m.tint],16*i);
+        for(const {key,ranges} of parts){const [first,length]=v.levels[1][key];i=ranges.add(first,length,1)}
+        list.set([cx,cy,s*.5,a, 0,0,0,0, e,v.height,v.crown,v.depth, 1,0,0,.5],16*i);
       }
       x+=w;row=max(row,h);
     }
@@ -253,7 +253,7 @@ function takePhotos(renderer,kit,textures){
   }
   ['photoColour','photoShape','photoOpen'].forEach((name,i)=>{atlas.textures[i].name=name});
   for(const v of variants){
-    const o=4*(4*v.id+2),k=kit.kinds.image.data;
+    const o=4*(KIND*v.id+2),k=kit.kinds.image.data;
     k[o]=v.photo.x/ATLAS;k[o+1]=v.photo.y/height;k[o+2]=v.photo.size/ATLAS;k[o+3]=v.photo.size;
   }
   kit.kinds.needsUpdate=true;
@@ -275,21 +275,22 @@ export async function loadPlants(renderer,species){
     const variants=info.variants.map(entry=>{
       const plant=readPlant(raw,entry),near=hasNear(plant),levels=[];
       for(let level=near?0:1;level<LEVELS;level++)levels[level]=expand(plant,level,leaf,bark,atlas,barks);
-      const {height,radius}=entry,wide=max(radius,.2);
-      // The picture shows the sphere round the part above ground.
-      const v={id:kit.variants.length,name,entry,levels,near,height,crown:radius,low:info.low,middle:height*.5,radius:1.03*sqrt((height*.5)**2+wide*wide)};
-      v.members=[{variant:v,level:1,x:0,z:0,yaw:0,scale:1,stand:[1,0,0],tint:.5}];
+      const {height,radius}=entry;
+      const v={id:kit.variants.length,name,levels,near,height,crown:radius,base:height*info.base,low:info.low,depth:Math.hypot(height*.5,radius)};
       kit.variants.push(v);
       return v;
     });
     kit.species.set(name,{...info,name,variants});
   }
-  const k=new Float32Array(16*max(1,kit.variants.length));
+  const k=new Float32Array(4*KIND*max(1,kit.variants.length)),{columns,rows}=maps.leaf;
   for(const v of kit.variants){
-    const {tint,gloss,vary}=kit.species.get(v.name);
-    k.set([...tint,gloss, v.height,v.radius,v.middle,vary, 0,0,0,0, v.crown*.9,v.height*(v.low?0:.25),v.low?1:0,0],16*v.id);
+    const {tint,gloss,vary,fine}=kit.species.get(v.name),t=atlas.tiles.find(t=>t.name===fine);
+    k.set([...tint,gloss, v.height,v.crown,v.depth,vary, 0,0,0,0, v.crown*.9,v.base,v.low,0],4*KIND*v.id);
+    // The middle half of one cell of the leaf tile, without its ragged rim.
+    if(t)k.set([(t.u0+t.u1)/2,(t.v0+t.v1)/2,.25/columns,head.tiles[fine][2]/t.w],4*(KIND*v.id+4));
   }
-  kit.kinds=dataTexture(k,4,max(1,kit.variants.length));
+  kit.leafStretch=columns/rows;
+  kit.kinds=dataTexture(k,KIND,max(1,kit.variants.length));
   kit.leaf=geometryOf(leaf.trim());kit.bark=geometryOf(bark.trim());
   kit.triangles={leaf:leaf.indices/3,bark:bark.indices/3};
   const [a,b]=await Promise.all([leafTextures(renderer,maps.leaf),barkTextures(renderer,head.barks.length)]);
@@ -375,11 +376,11 @@ export class Plants{
     quad.instanceCount=0;
     const [colour,shape,open]=kit.photos.textures;
     add(this.far,quad,lit('Distant plants',shaders.farVertex,shaders.farFragment,{draws:U(this.farDraws),photoColour:U(colour),photoShape:U(shape),
-      photoOpen:U(open),photoStretch:U(kit.photoAspect),nearest:U(0),pixels:U(1000)}),3);
+      photoOpen:U(open),leafColour:kit.textures.leafColour,photoStretch:U(kit.photoAspect),leafStretch:U(kit.leafStretch),nearest:U(0),pixels:U(1000)}),3);
     const caster=this.far.mesh;
     caster.castShadow=true;caster.userData.coast=true;
     caster.customDepthMaterial=new T.ShaderMaterial({name:'Plant shadows',vertexShader:shaders.casterVertex,fragmentShader:shaders.casterFragment,
-      uniforms:{...shared,draws:U(this.shadeDraws)},side:T.DoubleSide,...multi(renderer)});
+      uniforms:{...shared,draws:U(this.shadeDraws),photoColour:U(colour),photoStretch:U(kit.photoAspect)},side:T.DoubleSide,...multi(renderer)});
     caster.onAfterShadow=r=>this.far.shade.draw(r,caster.customDepthMaterial);
     this.stats={plants:n,near:0,ranges:0};
   }

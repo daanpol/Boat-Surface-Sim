@@ -211,7 +211,7 @@ function feather(sink,f,i,level,atlas){
       // The leaflet leaves the midrib upwards and hangs at its end. Its width lies along the midrib.
       const pair=(q,up,k)=>[put(p,out*l*q,up*l+half*.35*k,ahead*l*q-half*k*sin(sweep),na+side*.2*q,.9,nc,u0,v(q),q,.4*t),
         put(p,out*l*q,up*l-half*.35*k,ahead*l*q+half*k*sin(sweep),na+side*.2*q,.9,nc,u1,v(q),q,.4*t)];
-      const [a,b]=pair(0,0,.75),[c,d]=pair(.46,lift*.30,1),e=put(p,out*l,(lift*.2-.34)*l,ahead*l,na+side*.45,.8,nc,(u0+u1)/2,v(1),1,.4*t);
+      const [a,b]=pair(0,0,.75),[c,d]=pair(.46,lift*.30,1),e=put(p,out*l*.88,(lift*.2-.46-.12*noise(id+17))*l,ahead*l,na+side*.45,.8,nc,(u0+u1)/2,v(1),1,.4*t);
       if(side>0){sink.quad(a,b,d,c);sink.tri(c,d,e)}else{sink.quad(b,a,c,d);sink.tri(d,c,e)}
     }
     const u=tile.u0+w*(age>.5?5.5:3.5);
@@ -226,13 +226,15 @@ function feather(sink,f,i,level,atlas){
   // Two wings with the leaflets as a picture, folded like a roof.
   const tile=atlas.tiles[atlas.frond],seg=level===1?7:4,cross=level===1?2:1;
   sink.room(2*(seg+1)*(cross+1),2*seg*cross*6);
+  // Across a wing: the leaflets rise a little from the midrib and then hang.
+  const shape=level===1?[[0,0],[.50,.09],[.82,-.40]]:[[0,0],[.86,-.26]];
   for(const side of [-1,1])for(let k=0;k<=seg;k++){
     const t=k/seg,p=at(t);
-    for(let c=0;c<=cross;c++){
-      const q=c/cross,up=level===1?(c===1?.14*(1-.3*t):-.12*q):-.05*q;
-      const v=put(p,side*reach*.94*q,up*reach,0,side*(.15+.6*q),1,0,tile.u0+(tile.u1-tile.u0)*(.012+.976*t),tile.v0+(tile.v1-tile.v0)*(.025+.955*q),q,.4*t);
+    shape.forEach(([away,up],c)=>{
+      const q=c/cross,v=put(p,side*reach*away,up*reach*(1-.25*t),0,side*(.15+.65*q),1,0,
+        tile.u0+(tile.u1-tile.u0)*(.012+.976*t),tile.v0+(tile.v1-tile.v0)*(.025+.955*q),q,.4*t);
       if(k&&c){const o=v-cross-1;side>0?sink.quad(o-1,v-1,v,o):sink.quad(o,v,v-1,o-1)}
-    }
+    });
   }
 }
 
