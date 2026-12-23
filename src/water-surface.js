@@ -15,7 +15,7 @@ export const windFrameGLSL=/* glsl */`
 uniform vec2 windDir;
 uniform vec4 bandGain;
 uniform vec2 bandOrigin[8];
-uniform float crossRipples;
+uniform float crossRipples,crossTurn;
 vec2 toWind(vec2 p){return vec2(dot(p,windDir),windDir.x*p.y-windDir.y*p.x);}
 vec2 fromWind(vec2 w){return windDir*w.x+vec2(-windDir.y,windDir.x)*w.y;}
 ${waveMapGLSL}`;

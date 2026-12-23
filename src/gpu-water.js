@@ -247,10 +247,11 @@ uniform vec4 bandSpan,bandTurn,bandAlong,bandAcross,bandFrom,bandTo;
 uniform float bareSlope;
 // Rotate the plane by -angle. Slopes come back with v*turnAway(angle).
 mat2 turnAway(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
-vec4 waveTile(int i,vec2 q,vec2 dx,vec2 dy,float extra){
-  mat2 r=turnAway(bandTurn[i]+extra)*bandSpan[i];
-  vec4 w=textureGrad(seaWaves,vec3(r*q+float(i)*.37+extra*1.7,float(i)),r*dx,r*dy);
-  w.xy=w.xy*turnAway(bandTurn[i]+extra);
+// RG slope along and across the wind, B height, A squeeze.
+vec4 waveTile(int i,vec2 q,vec2 dx,vec2 dy,float angle,vec2 origin){
+  mat2 r=turnAway(angle);
+  vec4 w=textureGrad(seaWaves,vec3(r*q*bandSpan[i]+origin,float(i)),r*dx*bandSpan[i],r*dy*bandSpan[i]);
+  w.xy=w.xy*r;
   return w;
 }
 `;

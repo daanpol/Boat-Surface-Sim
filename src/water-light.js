@@ -1,3 +1,4 @@
+import {depthGLSL} from './scene-depth.js';
 import {hullReflectionGLSL} from './ray-reflections.js';
 import {dryInteriorGLSL} from './dry-interior.js';
 import {bankGLSL} from './sandbanks.js';
@@ -13,14 +14,14 @@ import {windFrameGLSL} from './water-surface.js';
 // the sun, foam and the bed.
 export const waterFragment=()=>/* glsl */`
 #include <common>
-#include <packing>
+${depthGLSL}
 ${dryInteriorGLSL}
 #ifdef KEEL_WATER_SHADOWS
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
 #include <shadowmask_pars_fragment>
 #endif
-uniform vec3 sun,keyDir,keyRGB,sunPower;
+uniform vec3 sun,keyDir,keyRGB,sunPower,skyPower;
 uniform float time,day,dusk,night,wind,rainRate,overcast,flash;
 uniform sampler2D foamMap;
 varying vec3 world;
@@ -78,7 +79,8 @@ vec4 inspection(float dist){
 
 // Distance along the view axis to what the opaque pass has drawn.
 float sceneDistance(vec2 uv){
-  return -perspectiveDepthToViewZ(textureLod(underDepth,uv,0.).x,cameraRange.x,cameraRange.y);
+  float ratio=cameraRange.x/(cameraRange.y-cameraRange.x);
+  return cameraRange.y*ratio/(nearness(textureLod(underDepth,uv,0.).x)+ratio);
 }
 float insideFrame(vec2 uv){
   vec2 edge=min(uv,1.-uv);
@@ -193,7 +195,7 @@ void main(){
   #ifdef KEEL_WATER_SHADOWS
     shade=getShadowMask();
   #endif
-  vec3 skyIn=1.5708*(textureLod(skyMirror,vec2(.25,.82),7.).rgb+textureLod(skyMirror,vec2(.75,.82),7.).rgb);
+  vec3 skyIn=skyPower;
   vec3 longNormal=normalize(vec3(-swell.x-hullSlope.x,1.,-swell.y-hullSlope.y));
   float sunHeight=max(0.,dot(longNormal,keyDir));
   vec3 sunIn=sunPower*(sunHeight*(1.-waterReflectance(sunHeight,1./waterIOR))*mix(.35,1.,shade));

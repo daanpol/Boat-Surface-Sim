@@ -24,6 +24,7 @@ import {WaterCutout} from './cutout.js';
 import {waterFragment} from './water-light.js';
 import {resolutionDefaults,waterProfile,mapDefaults,mapSizes} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
+import {matchDepth} from './scene-depth.js';
 
 // The rounded corner near the camera from which the shader counts metres.
 const anchorStep=32;
@@ -184,6 +185,9 @@ void main(){
   dir=position;
   clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
   gl_Position=clip.xyww;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    gl_Position.z=0.;
+  #endif
 }
 `;
 
@@ -299,7 +303,7 @@ export class Ocean {
       ...this.weather.uniforms,skyRadiance:U(this.air.texture),solarBeam:U(this.air.sunlight),
       sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
-      sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),sunPower:U(new THREE.Vector3()),
+      sun:U(new THREE.Vector3()), keyDir:U(new THREE.Vector3()), keyRGB:U(new THREE.Vector3()),sunPower:U(new THREE.Vector3()),skyPower:U(new THREE.Vector3()),
       foamShutter:U(0),normalFlow:U(new THREE.Vector4()),trailFoam:U(new THREE.Vector3()),
       causticGain:U(1),crossRipples:U(1),normalIntensity:U(1),shoreFoam:U(1),peakPeriod:U(4.7),crestBias:U(0),nearCrest:U(new THREE.Vector4()),swellDir:U(new THREE.Vector2()),
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture(this.sizes.detailResolution)),
@@ -343,6 +347,9 @@ export class Ocean {
     this.water.frustumCulled=false;
     scene.add(this.water,this.sky);
     this.reflectionCam=new THREE.PerspectiveCamera();
+    // Reflected spray and the stand-ins of distant coast and plants.
+    this.reflectionCam.layers.enable(3);
+    matchDepth(renderer,this.reflectionCam,this.light.shadow.camera);
     this.plane=new THREE.Plane();
     this.clip=new THREE.Vector4();
     this.corner=new THREE.Vector4();
@@ -940,10 +947,12 @@ export class Ocean {
     u.mirrorVP.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
     const plane=this.plane.setComponents(0,side,0,.032-side*level).applyMatrix4(cam.matrixWorldInverse);
     const clip=this.clip.set(...plane.normal,plane.constant);
-    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(cam.projectionMatrixInverse);
-    clip.multiplyScalar(2/clip.dot(far));
+    // The far corner opposite the plane keeps the far end of the depth range.
+    const reversed=renderer.capabilities?.reversedDepthBuffer===true;
+    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),reversed?0:1,1).applyMatrix4(cam.projectionMatrixInverse);
+    clip.multiplyScalar((reversed?-1:2)/clip.dot(far));
     const projection=cam.projectionMatrix.elements;
-    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)-projection[4*i+3];
+    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)+(reversed?1:-1)*projection[4*i+3];
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     const target=renderer.getRenderTarget(), automatic=renderer.shadowMap.autoUpdate;
     const alpha=renderer.getClearAlpha(), background=scene.background;
@@ -1018,7 +1027,11 @@ export class Ocean {
     this.weather.update(this.time,this.conditions.xray);
     this.skyLight.intensity=this.skyBase+3.1*u.flash.value;
     this.light.intensity=this.directBase+1.1*u.flash.value;
+    // The display pipeline balances sun, sky and probe in one place.
+    this.relight?.();
     u.sunPower.value.copy(this.light.color).multiplyScalar(this.light.intensity);
+    if(this.daylight)u.skyPower.value.copy(this.daylight.sky);
+    else u.skyPower.value.copy(this.skyLight.color).multiplyScalar(this.skyLight.intensity);
     if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
     this._reflect(camera,renderer);
     u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);
