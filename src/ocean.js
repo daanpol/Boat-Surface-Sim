@@ -27,6 +27,7 @@ import {waterFragment} from './water-light.js';
 import {resolutionDefaults,waterProfile,mapDefaults,mapSizes} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
 import {matchDepth} from './scene-depth.js';
+import {sunPosition} from './daylight.js';
 import {WaveQuery,WaterPoints,SINE} from './wave-query.js';
 
 // The rounded corner near the camera from which the shader counts metres.
@@ -886,14 +887,12 @@ export class Ocean {
   _sunlight() {
     const {hour,xray}=this.conditions;
     const u=this.uniforms;
-    const t=(hour-12)*Math.PI/12;
-    const elevation=.96*Math.cos(t), h=Math.sin(elevation);
+    const at=sunPosition(hour,this.sunPath),h=at.y;
     u.cloudAir.value.z=h;
     const day=u.day.value=smoothstep(h,-.21,.38);
     const dusk=u.dusk.value=1-smoothstep(Math.abs(h),.018,.366);
     const night=u.night.value=1-smoothstep(h,-.21,-.055);
-    const a=-2.24*clamp(Math.sin(t)*1.13,-1,1);
-    const sun=u.sun.value.set(Math.sin(a)*Math.cos(elevation),h,Math.cos(a)*Math.cos(elevation));
+    const sun=u.sun.value.set(at.x,h,at.z);
     const key=u.keyDir.value.copy(sun);
     if(h<0) key.y=-h;
     key.y=Math.max(.055,key.y); key.normalize();
@@ -925,7 +924,7 @@ export class Ocean {
     sky.intensity=this.skyBase;
     if(this.scene.environment===this.probe) {
       this.scene.environmentIntensity=xray?.12:.046+(.69-.22*cover)*day;
-      this.scene.environmentRotation.y=a;
+      this.scene.environmentRotation.y=Math.atan2(at.x,at.z);
     }
   }
 

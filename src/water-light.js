@@ -8,7 +8,7 @@ import {skyMirrorGLSL} from './sky-mirror.js';
 import {swellFieldGLSL} from './swell-field.js';
 import {foamGLSL} from './whitecaps.js';
 import {foamLookGLSL} from './foam-look.js';
-import {sunVisibility} from './sun-mask.js';
+import {sunFieldGLSL} from './sun-field.js';
 import {windFrameGLSL} from './water-surface.js';
 
 // The visible sea. Lengths are metres, light is linear RGB radiance, the sun
@@ -51,7 +51,7 @@ ${swellFieldGLSL}
 ${windFrameGLSL}
 ${foamGLSL}
 ${foamLookGLSL}
-${sunVisibility}
+${sunFieldGLSL}
 ${bankGLSL}
 ${rainWater}
 ${hullReflectionGLSL}
@@ -228,7 +228,7 @@ void main(){
   #ifdef KEEL_WATER_SHADOWS
     shade=getShadowMask();
   #endif
-  if(cloudShadow)shade*=mix(.06,1.,incidentSun(world-cameraPosition,cameraPosition.y));
+  shade*=sunOpen(world);
   vec3 skyIn=skyPower;
   vec3 longNormal=normalize(vec3(-swell.x-hullSlope.x,1.,-swell.y-hullSlope.y));
   float sunHeight=max(0.,dot(longNormal,keyDir));
