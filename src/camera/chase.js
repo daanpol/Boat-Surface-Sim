@@ -8,10 +8,10 @@ import {rigOf} from './rigs.js';
 
 const {clamp,lerp,smoothstep,degToRad}=MathUtils;
 const rigs={
-  // width: share of the picture that the beam fills at rest. eye: height of the
-  // lens above the water in boat heights. lens: at rest and at full pace.
-  near:{width:.30,extra:0,eye:1.45,lens:[50,69],horizon:.405},
-  far:{width:.17,extra:.18,eye:1.95,lens:[46,63],horizon:.39}
+  // width: share of the picture that the beam fills at rest. slope: how steeply
+  // the lens looks down on the stern. lens: at rest and at full pace.
+  near:{width:.29,extra:0,slope:.35,lens:[50,69],horizon:.405},
+  far:{width:.17,extra:.18,slope:.29,lens:[46,63],horizon:.39}
 };
 
 // The side away from the rooster tail: windward, or the outside of a steady
@@ -54,7 +54,7 @@ export function chase(pilot,camera,group,body,boat,aspect,sea,env,far){
   // keeps most of its size and the water near the edges runs faster.
   const rest=rig.lens[0],fov=lerp(rest,rig.lens[1],open)*(env.chaseLens??1);
   const half=Math.tan(degToRad(rest)/2),squeeze=(half/Math.tan(degToRad(fov)/2))**.55;
-  const gap=boat.beam/(2*rig.width*half*Math.max(.6,aspect))+rig.extra*boat.length;
+  const gap=boat.beam/(2*rig.width*(own.width??1)*half*Math.max(.6,aspect))+rig.extra*boat.length;
 
   // Length: acceleration leaves the camera behind, braking brings it up.
   s.lag.step(clamp(track.surge/7.3,-.2*gap,.3*gap),dt,2.7);
@@ -62,9 +62,9 @@ export function chase(pilot,camera,group,body,boat,aspect,sea,env,far){
 
   // Bearing: a loose spring round the bend, at most 20 degrees behind.
   if(dt)s.yaw.turn(track.path,dt,4.4,0);
-  s.yaw.x=wrap(track.path+soft(wrap(s.yaw.x-track.path),.36));
-  const back=pilot.held('lookBack')?Math.PI:0,bearing=s.yaw.x+pilot.yaw+back;
-  s.look.step(back?0:lookAhead(track,s.yaw.x,pilot.trial),dt,2.6);
+  const trail=wrap(track.path+soft(wrap(s.yaw.x-track.path),.36));
+  const back=pilot.down('lookBack')?Math.PI:0,bearing=trail+pilot.yaw+back;
+  s.look.step(back?0:lookAhead(track,trail,pilot.trial),dt,2.6);
 
   // Beside the tail, once there is one.
   const out=own.tail*(.42*boat.beam+.9)*smoothstep(track.speed,6,18)*(far?1.35:1);
@@ -72,7 +72,8 @@ export function chase(pilot,camera,group,body,boat,aspect,sea,env,far){
   const look=s.look.x-.6*Math.atan2(aside,arm);
 
   const sin=Math.sin(bearing),cos=Math.cos(bearing),lift=pilot.pitch;
-  const eye=air*rig.eye*Math.min(1.6,Math.max(.75,pilot.distance));
+  // 1.2 to 2.2 boat heights above the water, higher from farther away.
+  const eye=clamp(.6*boat.height+gap*rig.slope,1.15*air,2.2*air)*clamp(pilot.distance,.75,1.6);
   const flat=arm*Math.cos(lift)-eye*Math.sin(lift),rise=eye*Math.cos(lift)+arm*Math.sin(lift);
   let x=track.x-flat*sin+aside*cos,z=track.z+flat*cos+aside*sin;
   const free=around.reach(track.x,track.z,x,z,track.level.x+rise);

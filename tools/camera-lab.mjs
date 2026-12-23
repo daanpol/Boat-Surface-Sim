@@ -38,11 +38,10 @@ async function buildPage(){
   const t=Date.now();process.chdir(root);
   const text=await fs.readFile('build.mjs','utf8'),a=text.indexOf('const cloudPlugin='),b=text.indexOf('// Models, textures, maps');
   const plugin=new Function('fs','gzipSync','path',text.slice(a,b)+';return cloudPlugin')(fs,()=>new Uint8Array(1),path);
-  const worker=async(file,entry)=>existsSync('src/'+file+'.js')?JSON.stringify((await build({alias:{three:'./node_modules/three/build/three.core.js'},
-    stdin:{contents:`import {${entry}} from './src/${file}.js';${entry}()`,resolveDir:root},bundle:true,format:'iife',target:'es2022',write:false})).outputFiles[0].text):'""';
   const names=[...new Set(text.match(/__KEEL_\w+__/g))],define=Object.fromEntries(names.map(n=>[n,'undefined']));
-  define.__KEEL_SPECTRAL_WORKER__=await worker('spectral','startSpectralWorker');
-  define.__KEEL_WAKE_WORKER__=await worker('wake-worker','startWakeWorker');
+  for(const [,name,file,entry] of text.matchAll(/(__KEEL_\w+__):await workerSource\('([^']+)','([^']+)'\)/g))
+    define[name]=JSON.stringify((await build({alias:{three:'./node_modules/three/build/three.core.js'},
+      stdin:{contents:`import {${entry}} from './src/${file}.js';${entry}()`,resolveDir:root},bundle:true,format:'iife',target:'es2022',write:false})).outputFiles[0].text);
   // Camera files come from this checkout.
   const mine={name:'mine',setup(k){k.onLoad({filter:/[\\/]src[\\/](pilot\.js|race-cameras\.js|camera[\\/].*\.js|ui[\\/]keymap\.js)$/},async({path:p})=>{
     const q=path.join(here,path.relative(root,p));
