@@ -125,34 +125,43 @@ export class Echo{
   constructor(seed=1){this.seed=seed;this.t=0;this.fish=[]}
   random(){this.seed=Math.imul(this.seed^this.seed>>>15,2246822519)+3266489917|0;this.seed^=this.seed>>>13;return (this.seed>>>0)/4294967296}
   ping(rows,{depth,range,speed=0,shake=0}){
-    const n=rows.length,t=++this.t,metre=n/range;
-    const wander=.5+.5*sin(t*.061+2*sin(t*.017)),bubbles=(.9+1.6*min(1,speed/40)*wander+3*shake)*(.75+.5*this.random());
-    // Hard ground gives a thick red line and a long tail. Weed stands on it.
-    const hard=.55+.45*sin(t*.023+sin(t*.007)*3),thick=max(5,metre*(.35+.3*hard));
-    const bottom=depth*metre+2.2*(this.random()-.5)+1.5*sin(t*.41)*sin(t*.13),weed=hard<.35&&this.random()<.5?metre*.5*this.random():0;
+    const n=rows.length,t=++this.t,metre=n/range,rush=min(1,speed/40);
+    this.water(rows,metre,(.9+1.6*rush*(.5+.5*sin(t*.061+2*sin(t*.017)))+3*shake)*(.75+.5*this.random()),rush);
+    this.ground(rows,metre,depth);
     if(this.random()<.012&&depth>3)this.fish.push({at:t+14,y:(.3+.6*this.random())*min(depth,range),r:9+6*this.random()});
     this.fish=this.fish.filter(f=>t<f.at+16);
-    const layer=(.42+.03*sin(t*.03))*n;
+    for(const f of this.fish)this.arch(rows,metre,f,depth*metre-6);
+    return rows;
+  }
+  // Ringing of the transducer, a cloud of bubbles with ragged ends, specks.
+  water(rows,metre,bubbles,rush){
+    const n=rows.length,layer=(.42+.03*sin(this.t*.03))*n;
     for(let y=0;y<n;y++){
-      const m=y/metre,r=this.random();
-      // Ringing of the transducer, then a cloud of bubbles with ragged ends.
-      let v=y<5?1:.98*exp(-max(0,m-.18*bubbles)*3.2/bubbles)*(.55+.6*r);
-      if(r>.985-.02*min(1,speed/40))v=max(v,.14+.2*this.random()*(1-.6*y/n));
-      if(abs(y-layer)<n*.012&&r>.62)v=max(v,.2);
-      if(y>=bottom){
-        const d=y-bottom;
-        v=max(v,d<thick?1:.95*exp(-(d-thick)/(metre*(1.2+1.7*hard)))*(.5+.7*r));
-      }else if(bottom-y<4+weed)v=max(v,.35+.3*r);
-      const again=y-2*bottom;
-      if(again>0)v=max(v,(again<thick*1.5?.62:.5*exp(-(again-thick*1.5)/(metre*1.6)))*(.5+.6*r));
+      const r=this.random();
+      let v=y<5?1:.98*exp(-max(0,y/metre-.18*bubbles)*3.2/bubbles)*(.55+.6*r);
+      if(r>.985-.02*rush)v=max(v,.14+.2*this.random()*(1-.6*y/n));
+      if(abs(y-layer)<n*.012&&r>.72)v=max(v,.17);
       rows[y]=min(1,v);
     }
-    // A fish that passes the cone draws an arch.
-    for(const f of this.fish){
-      const x=(t-f.at)/f.r,y=round(f.y*metre+x*x*7);
-      if(abs(x)<1&&y<bottom-6)for(let k=0;k<4;k++)if(y+k<n)rows[y+k]=max(rows[y+k],(.86-.12*k)*(1-.5*x*x));
+  }
+  // Hard ground gives a thick red line and a long tail, soft ground with weed a
+  // thin one. The sound that bounces twice paints the bottom again, weaker.
+  ground(rows,metre,depth){
+    if(!Number.isFinite(depth))return;
+    const n=rows.length,t=this.t,hard=.55+.45*sin(t*.023+sin(t*.007)*3),thick=max(5,metre*(.35+.3*hard));
+    const bottom=depth*metre+2.2*(this.random()-.5)+1.5*sin(t*.41)*sin(t*.13),weed=hard<.35&&this.random()<.5?metre*.5*this.random():0;
+    for(let y=max(0,floor(bottom-4-weed));y<n;y++){
+      const d=y-bottom,again=y-2*bottom,r=this.random();
+      let v=d<0?.35+.3*r:d<thick?1:.95*exp(-(d-thick)/(metre*(1.2+1.7*hard)))*(.5+.7*r);
+      if(again>0)v=max(v,(again<thick*1.5?.62:.5*exp(-(again-thick*1.5)/(metre*1.6)))*(.5+.6*r));
+      rows[y]=min(1,max(rows[y],v));
     }
-    return rows;
+  }
+  // A fish that passes the cone of sound draws an arch.
+  arch(rows,metre,f,deepest){
+    const x=(this.t-f.at)/f.r,y=round(f.y*metre+x*x*7);
+    if(abs(x)>=1||y>=deepest)return;
+    for(let k=y;k<min(rows.length,y+4);k++)rows[k]=max(rows[k],(.86-.12*(k-y))*(1-.5*x*x));
   }
 }
 export const raymarineSonar={

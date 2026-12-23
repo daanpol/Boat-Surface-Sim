@@ -7,6 +7,7 @@ import {instantiate} from './parts.js';
 import {Levels} from './lod.js';
 import {MaterialKit} from './material-kit.js';
 import {powertrain} from '../powertrain.js';
+import {tagSurface,tags} from '../surface-tag.js';
 
 // The equipment each boat can leave the yard with, the first one is fitted.
 // A unit of another type or power falls back to the procedural hardware,
@@ -53,12 +54,12 @@ function blurMaterial(source){
       diffuseColor.a*=.55+.2*sin(r*310.)+.14*sin(r*733.+1.3)+.1*cos(3.*atan(disc.y,disc.x));`);
   };
   mat.customProgramCacheKey=()=>'keel-blur-1';
-  return mat;
+  return tagSurface(mat,tags.live);
 }
 
 export class DriveSkin{
   constructor(tree,item,boat){
-    this.kit=new MaterialKit(boat.group?.name??'drive',boat.group?.weather);
+    this.kit=new MaterialKit(boat.group?.name??'drive',boat.group?.weather,boat.group?.flow);
     const nodes=this.nodes=new Map(),port=item.x<-.01;
     this.root=new Group();this.root.name='hifi drive';
     this.model=instantiate(tree,(part,node)=>/_blur/.test(part.name)?this.kit.once('blur '+node.name,()=>blurMaterial(part.material)):this.kit.make(part,node),nodes);

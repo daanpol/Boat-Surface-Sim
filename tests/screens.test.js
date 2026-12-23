@@ -11,6 +11,8 @@ import {sonarRange,echoColours,Echo} from '../src/hifi/screens/raymarine.js';
 import {lapClock,egtCode} from '../src/hifi/screens/aim.js';
 import {segmentShapes} from '../src/hifi/screens/small.js';
 import {HelmSignals} from '../src/hifi/signals.js';
+import {Chart,chartData} from '../src/hifi/chart.js';
+import {adventures,onLand} from '../src/courses.js';
 
 const none=[NaN,Infinity,-Infinity,undefined,null];
 
@@ -151,12 +153,52 @@ test('Every part can read a boat at rest, without a chart and without a sounder'
   }
 });
 
-// A page without artwork is enough to test the clockwork of the screens.
-const canvases=[];
-globalThis.document??={createElement:()=>{
-  const g=new Proxy({},{get:(o,k)=>o[k]??(()=>g),set:(o,k,v)=>(o[k]=v,true)}),c={width:0,height:0,getContext:()=>g};
-  canvases.push(c);return c;
-}};
+// A canvas that paints nothing. It notes every text and refuses numbers that no
+// canvas can draw, because those leave holes in a real picture.
+const written=[];
+const context=()=>{
+  const g=new Proxy({},{get:(o,k)=>{
+    if(k in o||typeof k==='symbol')return o[k];
+    if(k==='measureText')return str=>({width:String(str).length*9,actualBoundingBoxAscent:72});
+    if(k==='getImageData'||k==='createImageData')return (...a)=>{const [w,h]=a.slice(-2);return {data:new Uint8ClampedArray(w*h*4)}};
+    if(k.startsWith('create'))return ()=>({addColorStop:(at,c)=>assert.ok(at>=0&&at<=1&&typeof c==='string')});
+    return (...a)=>{
+      for(const v of a)if(typeof v==='number'&&!Number.isFinite(v))assert.fail(`${k}(${a})`);
+      if(k==='fillText'||k==='strokeText'){assert.doesNotMatch(String(a[0]),/NaN|undefined|null|Infinity/);written.push(String(a[0]))}
+    };
+  },set:(o,k,v)=>{assert.ok(v!==undefined&&v===v,k+' = '+v);o[k]=v;return true}});
+  return g;
+};
+globalThis.document??={createElement:()=>{const g=context();return {width:0,height:0,getContext:()=>g}}};
+globalThis.Path2D??=class{constructor(){return context()}};
+
+const keys=adventures.find(c=>c.id==='keys');
+const chart=new Chart(chartData({course:keys,depthAt:(x,z)=>onLand(keys,x,z)?1:-2-Math.abs(x)/90,onLand:(x,z)=>onLand(keys,x,z),cells:96}));
+// Readings at rest, on a hard run, and with every sensor lost.
+function readings(id,count,state){
+  const s=new HelmSignals(id,count);
+  if(state==='rest')return s;
+  Object.assign(s,{time:75,since:75,knots:62.4,maxKnots:80,cog:359.7,heading:2.1,turn:-7,steer:-.4,throttle:.9,trim:4,depth:state==='run'?5.2:Infinity,x:120,z:-700,hour:23.99,
+    racing:true,lap:2,laps:3,raceTime:73.2,lastLap:61.5,bestLap:61.5,delta:state==='run'?-.35:null,gateRange:180,gateBearing:35,gear:'F',flow:210,fuel:state==='run'?.5:.03,impact:.4});
+  s.engines.forEach((e,i)=>Object.assign(e,{on:true,rpm:s.profile.max*(1.04-.01*i),rev:1.04,load:.97,oil:4.2,oilT:99,coolT:state==='run'?77:120,boost:.8,fuelP:3,flow:100,egt:690,n1:98,n2:112,trim:5+i,volts:13.9}));
+  return s;
+}
+for(const state of ['rest','run','lost'])test('Every page paints a boat '+{rest:'at rest without a chart',run:'at full speed on the course',lost:'with a dead sounder, an empty tank and hot engines'}[state],()=>{
+  for(const [id,count] of fleet)for(const name of Object.keys(pages)){
+    const screen=createScreen(name,{id,side:count-1}),s=readings(id,count,state);
+    written.length=0;
+    for(const [k,night] of [0,1].entries())assert.equal(screen.draw(s,{chart:state==='rest'?null:chart,night,now:100+k}),true,`${name} on ${id}`);
+    // The next tick has nothing new, except on the fish finder that scrolls.
+    if(name!=='raymarine_sonar')assert.equal(screen.draw(s,{chart:state==='rest'?null:chart,night:1,now:101.01}),false,`${name} on ${id} repaints without need`);
+    screen.dispose();
+  }
+});
+test('Boats read their own units',()=>{
+  const words=(page,id,count)=>{written.length=0;createScreen(page,{id}).draw(readings(id,count,'run'),{chart,night:0,now:1});return written};
+  assert.ok(words('garmin_nav','cat',2).includes('mph')&&words('garmin_nav','aster',2).includes('kn'));
+  assert.ok(words('simrad','offshore',2).includes('gal')&&words('simrad','aster',2).includes('L'));
+  assert.ok(words('vesselview','cat',2).includes('S')&&!words('vesselview','sport',1).includes('S'),'one engine, one tachometer');
+});
 test('A screen reports a change only when a value moved, and keeps the rate of each part',()=>{
   const seen=[],page={px:[100,50],hz:10,themes:{day:{back:'#000'},night:{back:'#000'}},layout:()=>({fast:[0,0,50,50],slow:[50,0,50,50]}),
     parts:()=>({fast:{hz:10,value:s=>Math.round(s.a),draw:()=>seen.push('fast')},slow:{hz:1,value:s=>Math.round(s.b),draw:()=>seen.push('slow')}})};

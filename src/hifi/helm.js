@@ -9,6 +9,7 @@ import {createScreen} from './screens/index.js';
 import {Chart,chartData} from './chart.js';
 import {onLand} from '../courses.js';
 import {nearHelm} from './lod.js';
+import {Wetness,airOver,sprayOnBoard} from './wetness.js';
 
 const {clamp,degToRad}=MathUtils;
 const X=new Vector3(1,0,0),Y=new Vector3(0,1,0),Z=new Vector3(0,0,1);
@@ -44,8 +45,9 @@ function depthUnder(body,sea){
 export class HelmRig{
   // nodes: Map(name -> nodes) of both cockpits. near and far: their roots.
   // lamps: [{signal,material,day,night}]. screens: [{page,px,id,side,material}].
-  constructor(id,group,{nodes,near,far,station,lamps=[],screens=[],weather,eye}){
-    Object.assign(this,{id,group,nodes,station,weather,lamps,screens,close:near,distant:far});
+  constructor(id,group,{nodes,near,far,station,lamps=[],screens=[],weather,flow,eye}){
+    Object.assign(this,{id,group,nodes,station,weather,flow,lamps,screens,close:near,distant:far});
+    this.wetness=new Wetness();
     this.eye=eye.slice();
     const list=name=>nodes.get(name)??[],travelOf=name=>station?.levers?.find(l=>l.name===name)?.travel;
     const pivots=(name,axis=X)=>new Pivots(list(name),axis);
@@ -96,7 +98,7 @@ export class HelmRig{
     if(this.distant)this.distant.visible=!this.near;
   }
   reset(){
-    this.signals.reset();
+    this.signals.reset();this.wetness.reset();
     for(const g of this.gauges)g.needle.reset();
     for(const c of this.cards)c.card.reset();
   }
@@ -112,8 +114,16 @@ export class HelmRig{
     this.controls(dt,input);
     this.dials(dt,s);
     this.weather.value.z=s.night;
+    this.soak(dt,s,body,env);
     for(const lamp of this.lamps)lamp.material.emissiveIntensity=lampState(lamp.signal,s)?lamp.day+(lamp.night-lamp.day)*s.night:0;
     if(this.near)this.paintScreens(s,sea,trial);
+  }
+  // Rain and spray on board. The materials read two small vectors.
+  soak(dt,s,body,env){
+    const w=this.wetness,speed=s.knots*.5144,air=airOver(body.v.x,body.v.z,env.wind??0,env.windDirection??env.direction??0);
+    w.step(dt,{rain:(env.rain??0)/100,air,sun:1-s.night,spray:sprayOnBoard({impact:s.impact,speed,wave:env.wave??0,headwind:air-speed})});
+    this.weather.value.x=w.film;this.weather.value.y=w.beads;
+    this.flow.value.set(w.run,w.streak,this.near?1:0,w.slide<0?-1:1);
   }
   // Everything the powertrain knows about one engine, in the terms of signals.js.
   readEngine(engine,input){

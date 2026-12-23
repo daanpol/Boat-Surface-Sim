@@ -19,7 +19,7 @@ export function yardMaterial(color,roughness,metalness,{surface,contact=false,si
   if(!surface)return new MeshStandardMaterial({color:tint,roughness,metalness,...(side===undefined?{}:{side}),...options});
   if(!Object.hasOwn(finishes,surface))throw new RangeError('Unknown marine finish '+surface);
   if(surface==='glass'&&options.transparent)
-    return glassMaterial('glass',finishOf('glass').look,{color:tint,opacity:options.opacity,roughness,side:side??DoubleSide});
+    return glassMaterial('glass',finishOf('glass').look,{color:tint,opacity:options.opacity,roughness,side:side??DoubleSide,box:true});
   return finishMaterial(variantOf(surface,roughness),{color:tint,roughness,metalness,contact,box:true,side:side??DoubleSide,...options});
 }
 export {setFinish};

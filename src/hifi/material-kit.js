@@ -1,15 +1,18 @@
 // One set of materials per boat or drive. User edits, wetness and X-ray belong
 // to one boat, textures and programs are shared by all.
-import {Color,DoubleSide,FrontSide,MeshBasicMaterial,MeshPhysicalMaterial} from 'three';
+import {Color,CustomBlending,OneFactor,OneMinusSrcAlphaFactor,SrcAlphaFactor,ZeroFactor,DoubleSide,FrontSide,MeshBasicMaterial,MeshPhysicalMaterial} from 'three';
 import {finishMaterial,weatherState} from './materials.js';
-import {glassMaterial} from './glass.js';
+import {flowState,glassMaterial} from './glass.js';
 import {finishOf} from './surfaces.js';
 
 const lampColours={red:0xff2a18,green:0x1dff62,white:0xfff1d6,amber:0xffa21a,blue:0x2f7dff};
 
+// Ink must not disturb the surface tag in the alpha of the frame.
+const keepTag={blending:CustomBlending,blendSrc:SrcAlphaFactor,blendDst:OneMinusSrcAlphaFactor,blendSrcAlpha:ZeroFactor,blendDstAlpha:OneFactor};
+
 export class MaterialKit{
-  constructor(id,weather=weatherState()){
-    this.id=id;this.weather=weather;this.made=new Map();this.lamps=[];this.screens=[];
+  constructor(id,weather=weatherState(),flow=flowState()){
+    this.id=id;this.weather=weather;this.flow=flow;this.made=new Map();this.lamps=[];this.screens=[];
     this.make=this.make.bind(this);
   }
   // Material for one merged part of a model under one node.
@@ -27,13 +30,13 @@ export class MaterialKit{
   }
   finish(name,look,source,contact,box){
     const s=source??new MeshPhysicalMaterial(),side=s.side===DoubleSide?DoubleSide:FrontSide;
-    if(look.glass)return glassMaterial(name,look,{color:s.color.clone(),opacity:s.opacity,roughness:s.roughness,side});
+    if(look.glass)return glassMaterial(name,look,{color:s.color.clone(),opacity:s.opacity,roughness:s.roughness,side,weather:this.weather,flow:this.flow,box});
     const maps={};
     for(const key of ['map','normalMap','aoMap','roughnessMap','metalnessMap'])if(s[key])maps[key]=s[key];
     if(s.normalMap)maps.normalScale=s.normalScale.clone();
     const mat=finishMaterial(name,{color:s.color.clone(),roughness:s.roughness,metalness:s.metalness,...maps,side,contact,box,weather:this.weather});
     // Print that lies on another surface: ink only, no depth of its own.
-    if(look.ink||s.transparent)Object.assign(mat,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+    if(look.ink||s.transparent)Object.assign(mat,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,...keepTag});
     return mat;
   }
   lamp(signal,colour,source){

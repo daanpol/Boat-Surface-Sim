@@ -19,45 +19,38 @@ const abyss=1000;
 // Repeatable noise for places of soundings.
 const hash=(i,j)=>{let h=Math.imul(i,374761393)+Math.imul(j,668265263);h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296};
 
+// Ways through a cell with corners a b c d (bits 0 to 3, clockwise from the
+// upper left). A walk keeps the region at its right hand: it enters by one edge
+// and leaves by another. Edges: 0 top, 1 right, 2 bottom, 3 left. Two opposite
+// corners give two ways, which depend on whether the corners are connected.
+const ways={1:[[0,3]],2:[[1,0]],3:[[1,3]],4:[[2,1]],6:[[2,0]],7:[[2,3]],8:[[3,2]],9:[[0,2]],11:[[1,2]],12:[[3,1]],13:[[0,1]],14:[[3,0]]};
+const saddle={5:{joined:[[0,1],[2,3]],apart:[[0,3],[2,1]]},10:{joined:[[1,2],[3,0]],apart:[[1,0],[3,2]]}};
+
 // Closed rings [x,z,x,z,...] in grid units around the region above level.
 // Whatever lies outside the grid counts as below, so every ring closes.
 // refine(ia,ja,ib,jb) may return the exact place of a crossing, 0..1.
 export function traceRings(field,nx,nz,level,refine){
   const w=nx+2,h=nz+2,inside=new Uint8Array(w*h),next=new Int32Array(2*w*h).fill(-1);
+  const at=(i,j)=>i<0||j<0||i>=nx||j>=nz?-Infinity:field[j*nx+i];
   for(let j=0;j<nz;j++)for(let i=0;i<nx;i++)if(field[j*nx+i]>level)inside[(j+1)*w+i+1]=1;
-  // Edge 2k runs from node k to the right, edge 2k+1 from node k down. Walk
-  // with the region at the right hand: each edge ends one step, starts one.
+  // Edge 2k runs from node k to the right, edge 2k+1 from node k down.
   for(let j=0;j<h-1;j++)for(let i=0;i<w-1;i++){
-    const k=j*w+i,a=inside[k],b=inside[k+1],c=inside[k+w+1],d=inside[k+w];
-    const code=a|b<<1|c<<2|d<<3;
+    const k=j*w+i,code=inside[k]|inside[k+1]<<1|inside[k+w+1]<<2|inside[k+w]<<3;
     if(!code||code===15)continue;
-    const top=2*k,left=2*k+1,right=2*(k+1)+1,low=2*(k+w);
-    if(code===5||code===10){
-      // Two opposite corners. The mean decides whether they are connected.
-      const at=(i,j)=>i<1||j<1||i>nx||j>nz?-Infinity:field[(j-1)*nx+i-1];
-      const joined=at(i,j)+at(i+1,j)+at(i,j+1)+at(i+1,j+1)>4*level;
-      if(code===5){next[top]=joined?right:left;next[low]=joined?left:right}
-      else{next[right]=joined?low:top;next[left]=joined?top:low}
-      continue;
-    }
-    const from=a&&!b?top:c&&!d?low:d&&!a?left:right;
-    next[from]=b&&!a?top:d&&!c?low:a&&!d?left:right;
+    const edge=[2*k,2*(k+1)+1,2*(k+w),2*k+1];
+    const joined=()=>at(i-1,j-1)+at(i,j-1)+at(i-1,j)+at(i,j)>4*level;
+    for(const [from,to] of ways[code]??saddle[code][joined()?'joined':'apart'])next[edge[from]]=edge[to];
   }
+  const cross=e=>{
+    const k=e>>1,ia=k%w-1,ja=floor(k/w)-1,ib=ia+(e&1?0:1),jb=ja+(e&1),p=at(ia,ja),q=at(ib,jb);
+    const t=p===-Infinity?0:q===-Infinity?1:refine?refine(ia,ja,ib,jb):clamp((level-p)/(q-p),0,1);
+    return [ia+t*(ib-ia),ja+t*(jb-ja)];
+  };
   const rings=[];
   for(let start=0;start<next.length;start++){
     if(next[start]<0)continue;
     const ring=[];
-    for(let e=start;next[e]>=0;){
-      const k=e>>1,ia=k%w-1,ja=floor(k/w)-1,ib=ia+(e&1?0:1),jb=ja+(e&1);
-      const out=(i,j)=>i<0||j<0||i>=nx||j>=nz;
-      let t;
-      if(out(ia,ja))t=0;
-      else if(out(ib,jb))t=1;
-      else if(refine)t=refine(ia,ja,ib,jb);
-      else{const p=field[ja*nx+ia],q=field[jb*nx+ib];t=clamp((level-p)/(q-p),0,1)}
-      ring.push(ia+t*(ib-ia),ja+t*(jb-ja));
-      const after=next[e];next[e]=-1;e=after;
-    }
+    for(let e=start;next[e]>=0;){ring.push(...cross(e));const after=next[e];next[e]=-1;e=after}
     rings.push(Float32Array.from(ring));
   }
   return rings;
@@ -85,20 +78,25 @@ function shoreDistance(land,nx,nz){
   return d;
 }
 
-// Everything a chart shows, sampled once. depthAt(x,z) is the height of the
-// bed in metres (negative under water, -Infinity without a bottom), onLand(x,z)
-// a boolean. Depth is stored positive down.
-export function chartData({course=null,depthAt=null,onLand=null,cells=512}={}){
-  const bounds=areaOf(course),{x0,z0}=bounds;
-  const cell=max(bounds.x1-x0,bounds.z1-z0)/(cells-1);
-  const nx=ceil((bounds.x1-x0)/cell)+1,nz=ceil((bounds.z1-z0)/cell)+1;
+// Depth and land at every node. Depth is positive down, land lies above water.
+function survey({x0,z0},cell,nx,nz,depthAt,isLand){
   const depth=new Float32Array(nx*nz),land=new Uint8Array(nx*nz);
-  const isLand=onLand?(x,z)=>!!onLand(x,z):depthAt?(x,z)=>depthAt(x,z)>0:()=>false;
   for(let j=0,k=0;j<nz;j++)for(let i=0;i<nx;i++,k++){
     const x=x0+i*cell,z=z0+j*cell,bed=depthAt?depthAt(x,z):-Infinity;
     land[k]=isLand(x,z)?1:0;
     depth[k]=land[k]?min(-.3,-bed):clamp(-bed,.02,abyss);
   }
+  return {depth,land};
+}
+// Everything a chart shows, sampled once. depthAt(x,z) is the height of the
+// bed in metres (negative under water, -Infinity without a bottom), onLand(x,z)
+// a boolean.
+export function chartData({course=null,depthAt=null,onLand=null,cells=512}={}){
+  const bounds=areaOf(course),{x0,z0}=bounds;
+  const cell=max(bounds.x1-x0,bounds.z1-z0)/(cells-1);
+  const nx=ceil((bounds.x1-x0)/cell)+1,nz=ceil((bounds.z1-z0)/cell)+1;
+  const isLand=onLand?(x,z)=>!!onLand(x,z):depthAt?(x,z)=>depthAt(x,z)>0:()=>false;
+  const {depth,land}=survey(bounds,cell,nx,nz,depthAt,isLand);
   const hasLand=land.includes(1),off=hasLand?shoreDistance(land,nx,nz):null;
   // Without a survey the chart only hints at a shelf along the coast.
   if(!depthAt&&off)for(let k=0;k<depth.length;k++)if(!land[k])depth[k]=min(abyss,.045*cell*off[k]);
@@ -113,12 +111,11 @@ export function chartData({course=null,depthAt=null,onLand=null,cells=512}={}){
     }
     return (lo+hi)/2;
   };
-  const coast=hasLand?traceRings(land,nx,nz,.5,shore).map(world):[];
-  const shoal=depth.map(d=>-d);
-  const contours=contourDepths.map(d=>({depth:d,rings:traceRings(shoal,nx,nz,-d).map(world)}));
-  const flats=depthAt?traceRings(shoal,nx,nz,-flat).map(world):[];
+  const shoal=depth.map(d=>-d),shallower=d=>traceRings(shoal,nx,nz,-d).map(world);
   const gates=(course?.gates??[]).map((g,n)=>({...g,n}));
-  const data={bounds,size:[nx,nz],cell,depth,land,coast,contours,flats,gates,laps:course?.laps??0,
+  const data={bounds,size:[nx,nz],cell,depth,land,gates,laps:course?.laps??0,
+    coast:hasLand?traceRings(land,nx,nz,.5,shore).map(world):[],
+    contours:contourDepths.map(d=>({depth:d,rings:shallower(d)})),flats:depthAt?shallower(flat):[],
     outside:landAtEdge(land,nx,nz)?'land':'water',fence:fenceOf(gates)};
   data.soundings=depthAt?soundingsOf(data,depthAt,isLand):[];
   data.names=course?.names??(course?.location?[{text:course.location,...roomiest(data,off)}]:[]);
@@ -355,16 +352,18 @@ export class Chart{
       g.beginPath();g.moveTo(view.cx,view.cy);g.lineTo(...p);g.strokeStyle=style.leg;g.lineWidth=em*.34;g.stroke();
     }
     if(plain)return;
-    for(const m of gates){
-      project(view,m.x-m.dz*m.half,m.z+m.dx*m.half,p);project(view,m.x+m.dz*m.half,m.z-m.dx*m.half,q);
-      g.beginPath();g.moveTo(...p);g.lineTo(...q);g.strokeStyle=style.gate;g.lineWidth=em*.1;g.stroke();
-      const r=em*(m.n===next?.42:.32);
-      g.fillStyle=style.mark;g.strokeStyle=style.edge;g.lineWidth=em*.12;
-      for(const [a,b] of [p,q]){g.beginPath();g.moveTo(a,b-r*1.35);g.lineTo(a+r,b);g.lineTo(a,b+r*1.35);g.lineTo(a-r,b);g.closePath();g.fill();g.stroke()}
-      project(view,m.x,m.z,p);
-      if(m.n===next){g.beginPath();g.arc(p[0],p[1],em*.62,0,7);g.strokeStyle=style.leg;g.lineWidth=em*.2;g.stroke()}
-      this.tag(g,m.n?String(m.n):laps?'S/F':'',p[0],p[1]-em*1.15,em*1.02,style.name,style.halo,700);
-    }
+    for(const m of gates)this.gate(g,view,style,em,m,m.n===next,m.n?String(m.n):laps?'S/F':'');
+  }
+  // Two buoys, the line between them and the number.
+  gate(g,view,style,em,m,active,name){
+    project(view,m.x-m.dz*m.half,m.z+m.dx*m.half,p);project(view,m.x+m.dz*m.half,m.z-m.dx*m.half,q);
+    g.beginPath();g.moveTo(...p);g.lineTo(...q);g.strokeStyle=style.gate;g.lineWidth=em*.1;g.stroke();
+    const r=em*(active?.42:.32);
+    g.fillStyle=style.mark;g.strokeStyle=style.edge;g.lineWidth=em*.12;
+    for(const [a,b] of [p,q]){g.beginPath();g.moveTo(a,b-r*1.35);g.lineTo(a+r,b);g.lineTo(a,b+r*1.35);g.lineTo(a-r,b);g.closePath();g.fill();g.stroke()}
+    project(view,m.x,m.z,p);
+    if(active){g.beginPath();g.arc(p[0],p[1],em*.62,0,7);g.strokeStyle=style.leg;g.lineWidth=em*.2;g.stroke()}
+    this.tag(g,name,p[0],p[1]-em*1.15,em*1.02,style.name,style.halo,700);
   }
   tag(g,str,x,y,size,color,halo,weight=600){
     if(!str)return;

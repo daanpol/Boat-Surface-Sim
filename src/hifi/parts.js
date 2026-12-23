@@ -3,6 +3,7 @@
 // one index list, so a pass picks a level by moving the draw range. Pivots,
 // empties and named moving parts keep their own nodes.
 import {BufferAttribute,BufferGeometry,Group,Matrix3,Mesh,Quaternion,Vector3} from 'three';
+import {orientPane} from './glass.js';
 
 export const nodeName=node=>String(node.userData?.name??node.name??'');
 const levelOf=name=>{const m=/^(.*)_LOD([12])$/.exec(name);return m?[m[1],+m[2]]:[name,0]};
@@ -147,7 +148,11 @@ export function describe(root){
     for(const item of found.values())item.geometries[0]??=item.geometries[1]??item.geometries[2];
     return found;
   }
-  const finish=groups=>[...groups].map(([name,{material,items}])=>({name,material,...mergeLevels(items)}));
+  const finish=groups=>[...groups].map(([name,{material,items}])=>{
+    const part={name,material,...mergeLevels(items)};
+    if(/^glass/.test(name))orientPane(part.geometry);
+    return part;
+  });
   const batch=levels=>{
     const groups=new Map();
     for(const [key,item] of levelItems(levels,null))groups.set(key,{material:item.material,items:[item]});

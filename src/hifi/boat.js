@@ -22,8 +22,8 @@ export function installHifi(id,group,{exterior,helm,station},fill){
   const old=exterior&&helm?null:fill?.({helm:!helm,exterior:!exterior,station});
   const eye=station?.eye??exterior?.extras?.eye??old?.eye??[0,1.5,0];
   group.crewStation=station??undefined;
-  group.weather=kit.weather;
-  group.helmRig=helm?new HelmRig(id,group,{nodes,near,far,station,eye,lamps:kit.lamps,screens:kit.screens,weather:kit.weather}):old.rig;
+  group.weather=kit.weather;group.flow=kit.flow;
+  group.helmRig=helm?new HelmRig(id,group,{nodes,near,far,station,eye,lamps:kit.lamps,screens:kit.screens,weather:kit.weather,flow:kit.flow}):old.rig;
   const running=kit.lamps.filter(l=>/^(port|starboard|white|anchor|nav)/.test(l.signal));
   group.lightsAtDusk=night=>{
     old?.lamps?.(night);
