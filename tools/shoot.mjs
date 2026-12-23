@@ -14,6 +14,8 @@
 //   env      trial settings merged through the developer hook, if the build has one
 //   eval     JavaScript evaluated in the page after the run and before the capture
 //   timing   number of extra frames to time after the capture
+//
+// --keep lets shots that follow each other in the same scene, boat and size share one page. The race goes on between them.
 import {chromium} from 'playwright-core';
 import {pathToFileURL} from 'node:url';
 import fs from 'node:fs/promises';
@@ -43,11 +45,16 @@ const browser=await chromium.launch({executablePath:chrome,headless:args.headed=
     '--disable-gpu-vsync','--disable-frame-rate-limit','--mute-audio','--autoplay-policy=no-user-gesture-required',
     '--allow-file-access-from-files']});
 const report=[];
+let page=null,open='',errors=[];
 try{
   for(const shot of plan){
     const {width=1920,height=1080}=shot;
-    const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
-    const errors=[];
+    const setting=[shot.scene,shot.boat,width,height].join(),fresh=!args.keep||open!==setting;
+    const t0=Date.now();
+    if(fresh){
+    await page?.close();
+    page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
+    open=setting;errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,600))});
     // Take over the simulator's own frame callback and leave others alone.
@@ -61,9 +68,9 @@ try{
       };
       window.trialIndex=0;
     });
-    const t0=Date.now();
     await page.goto(pathToFileURL(html).href+'#'+shot.scene,{timeout:240000});
-    await page.waitForFunction(()=>window.trialFrame,{timeout:240000,polling:100});
+    await page.waitForFunction(()=>window.trialFrame,null,{timeout:240000,polling:100});
+    }else await page.evaluate(()=>{window.KEEL.free=null;window.KEEL.pause(false)});
     const loadMs=Date.now()-t0;
     const run=frames=>page.evaluate(async frames=>{
       const gl=document.querySelector('#scene').getContext('webgl2'),one=new Uint8Array(4),cpu=[];
@@ -80,8 +87,8 @@ try{
       return {ms:(performance.now()-start)/frames,p50:cpu[frames>>1],p95:cpu[Math.floor(frames*.95)],
         w:gl.drawingBufferWidth,h:gl.drawingBufferHeight,error:gl.getError()};
     },frames);
-    if(shot.boat)await page.evaluate(id=>window.KEEL.boatOnly(id),shot.boat);
-    if(!shot.hud)await page.keyboard.press('h');
+    if(fresh&&shot.boat)await page.evaluate(id=>window.KEEL.boatOnly(id),shot.boat);
+    if(fresh&&!shot.hud)await page.keyboard.press('h');
     if(shot.view!==undefined){
       await page.evaluate(v=>{
         if(window.KEEL?.view)return window.KEEL.view(v);
@@ -110,7 +117,6 @@ try{
     const row={name:shot.name,file,loadMs,gpu,timing,errors};
     report.push(row);
     console.log(JSON.stringify(row));
-    await page.close();
   }
 }finally{await browser.close();release()}
 await fs.writeFile(path.join(out,'report.json'),JSON.stringify(report,null,1));
