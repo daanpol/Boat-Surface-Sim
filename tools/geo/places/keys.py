@@ -19,7 +19,8 @@ GROUND = {'base': 'grass', 'cover': ['litter', 'asphalt', 'sand', 'mud'], 'steep
 CREDITS = ['Topography and bathymetry: NOAA National Geodetic Survey, NOAA NCEI CUDEM. Charts: NOAA Office of Coast Survey',
            'Aerial photography: USDA NAIP. Contains modified Copernicus Sentinel data',
            'Map data: OpenStreetMap contributors, ODbL']
-EXTRA = {'water': {'color': 'gulfstream', 'inshore': 'bay'}}
+# Race day is the second Sunday of November, when the circuit is in the Keys. Eastern standard time.
+EXTRA = {'water': {'color': 'gulfstream', 'inshore': 'bay'}, 'sun': {'lat': 24.71, 'lon': -81.15, 'day': '2025-11-09', 'zone': -5}}
 
 SWELL_FROM = 120.0                               # compass degrees
 BED = (-4608.0, -2880.0, 3584.0, 5312.0)          # the square of the sea bed, 8192 m
@@ -151,6 +152,15 @@ def bed_kinds():
     scenes = [R.read(AT['raw'] / f's2_{day}_10m.tif', FRAME, BED, 4.0, (3, 2, 1), how=Resampling.cubic).data / 1e4 for day in CALM]
     sea = np.nanmedian(np.stack(scenes), 0)
     sea = ndi.median_filter(sea, (5, 5, 1))
+    # The decks of both bridges lie over the water in every picture. Close the water below them from the sides.
+    span = np.ones(depth.shape, bool)
+    for name, reach in (('new', 20), ('old', 17)):
+        for (x0, _, z0), (x1, _, z1) in zip((surveyed('bridges') or {}).get(name, {}).get('line', []), surveyed('bridges')[name]['line'][1:]):
+            k = [int((v - o) / 4) for v, o in ((min(x0, x1) - reach, BED[0]), (max(x0, x1) + reach, BED[0]), (min(z0, z1) - reach, BED[1]), (max(z0, z1) + reach, BED[1]))]
+            k = np.clip(k, 0, len(depth) - 1)
+            span[k[2]:k[3] + 1, k[0]:k[1] + 1] = False
+    span |= depth <= 0
+    sea = R.fill_nearest(sea, span)
     green = .6 * sea[..., 1] + .4 * sea[..., 2]
     # North of the bridges lies the green bay, south of them the clearer Hawk Channel.
     x, z = R.Grid(BED[0], BED[1], 4.0, depth).centres()
@@ -158,10 +168,11 @@ def bed_kinds():
     tone = F.bed_brightness(green, depth, side)
     photo = R.to_linear(R.read(AT['raw'] / 'naip_core_0p6m_2025_wide.tif', FRAME, BED, 4.0, (1, 2, 3), nodata=0, fill=0).data)
     grain = np.log(photo[..., 1] + photo[..., 2] + .02)
-    seen = photo.sum(-1) > 0
+    seen = (photo.sum(-1) > 0) & span
     fine = np.where(seen, grain - R.blur(np.where(seen, grain, 0), 9) / np.maximum(R.blur(seen.astype(np.float32), 9), .2), 0)
     tone = np.clip(tone + np.clip(fine * 3.2, -.5, .5) * R.smoothstep(4.5 - depth, 0, 2.5), 0, 1)
-    tone = R.smoothstep(tone, .08, .92)
+    # Keep a share of the other kind everywhere: no meadow is closed and no sand is bare.
+    tone = .06 + .86 * (.5 * tone + .5 * R.smoothstep(tone, .05, .95))
     # Brown flats that nearly fall dry are limestone with a skin of algae.
     red = R.smoothstep(sea[..., 0] / np.maximum(sea[..., 1], .01), .55, .85)
     rock = red * R.smoothstep(1.3 - depth, 0, .7) * .75
@@ -236,7 +247,53 @@ def surveyed(name):
 
 def lists():
     surveyed('bridges')
-    return {k: v for k, v in AT['survey'].items() if k not in ('version', 'frame', 'notes') and v}
+    out = {k: v for k, v in AT['survey'].items() if k not in ('version', 'frame', 'notes') and v}
+    return {**out, 'floats': fleet()}
+
+
+# Length and beam of the boats that lie at anchor, for collisions.
+HULLS = {'center_console': (9.8, 3.0), 'sport_fisher': (16, 5.0), 'sailing_yacht': (13, 4.0), 'trawler': (14, 4.6), 'pontoon': (8, 2.6),
+         'rescue_rib': (7.5, 2.7), 'patrol_boat': (10, 3.1), 'catamaran': (13.4, 7.2)}
+SPECTATORS = (209, -205), (3891, -1047)           # official buoys SP1 and SP6, the boats lie north of this line
+
+
+def fleet():
+    """[kind, x, z, heading, scale]: spectators in the official zone, locals who watch from the lee, and the officials.
+    Everybody lies with the bow to the trade wind and swings a little."""
+    if 'fleet' in AT:
+        return AT['fleet']
+    rng = np.random.default_rng(1935)
+    placed, kinds = [], ['center_console'] * 9 + ['sport_fisher'] * 3 + ['sailing_yacht'] * 3 + ['trawler'] * 2 + ['pontoon'] * 3 + ['catamaran'] * 2
+
+    def anchor(kind, x, z, room=1.15, swing=14):
+        reach = HULLS[kind][0] * room
+        if any(np.hypot(x - a, z - b) < reach + HULLS[k][0] * room * .55 for k, a, b, *_ in placed):
+            return False
+        if float(-AT['coarse'].sample(x, z)) < (2.0 if kind in ('sport_fisher', 'sailing_yacht', 'trawler') else 1.2):
+            return False
+        placed.append([kind, round(float(x), 1), round(float(z), 1), round(float(np.radians(118 + rng.normal(0, swing))), 3), 1])
+        return True
+
+    # Officials first: committee boat at the starboard end of the line, rescue at the turns and at the bridges.
+    for kind, x, z in (('trawler', -14, -112), ('patrol_boat', 40, -128), ('rescue_rib', -3010, 1180), ('rescue_rib', 415, 60), ('rescue_rib', 860, 1700),
+                       ('patrol_boat', -2660, 1560), ('patrol_boat', 640, 1240), ('rescue_rib', -2320, 2830), ('rescue_rib', 430, 2890)):
+        anchor(kind, x, z, swing=8)
+    a, b = np.array(SPECTATORS[0], float), np.array(SPECTATORS[1], float)
+    along = (b - a) / np.linalg.norm(b - a)
+    north = np.array([along[1], -along[0]])
+    north = north if north[1] < 0 else -north
+    while len(placed) < 9 + 46:
+        # Rafted up close to the start, thinner towards Marathon.
+        s, off = rng.exponential(420) if rng.random() < .8 else rng.uniform(0, 3400), 12 + rng.exponential(38)
+        p = a + along * min(s, 3500) + north * off
+        anchor(rng.choice(kinds), *p)
+    for x0, z0, n in ((-700, -330, 5), (-1450, -190, 4), (-2050, 60, 3), (-1650, 860, 3), (-1330, 1010, 3), (-700, 2520, 2)):
+        todo, tries = n, 0
+        while todo and tries < 60:
+            tries += 1
+            todo -= anchor(rng.choice(kinds), x0 + rng.normal(0, 90), z0 + rng.normal(0, 45))
+    AT['fleet'] = placed
+    return placed
 
 
 # Outlines of the piers: across the road and along it, metres. Taken from the lidar and the 0.3 m photo.
@@ -269,6 +326,7 @@ def solids(reach=420):
         if near(p['x'], p['z']):
             out.append({'x': p['x'], 'z': p['z'], 'r': 1.9})
     out += [{'x': m['x'], 'z': m['z'], 'r': .35, 'name': 'Hit a channel mark'} for m in surveyed('marks') or [] if near(m['x'], m['z'])]
+    out += [{'x': x, 'z': z, 'w': HULLS[kind][1], 'l': HULLS[kind][0], 'heading': heading, 'name': 'Collision'} for kind, x, z, heading, _ in fleet() if near(x, z)]
     return [{k: round(v, 2) if isinstance(v, float) else v for k, v in o.items()} for o in out]
 
 
@@ -276,6 +334,26 @@ def outlines():
     data = surveyed('bridges')
     thin = lambda line: [[round(p[0]), round(p[-1])] for p in line[::12] + line[-1:]]
     return [{'kind': 'bridge', 'points': thin(data[k]['line'])} for k in ('new', 'old')] if data else []
+
+
+def cameras():
+    """Places where a television crew would really stand. y = height of the lens above the water."""
+    out = [{'name': 'Pigeon Key dock', 'x': -1501, 'z': 1162, 'y': 3.4, 'kind': 'shore'}, {'name': 'Turn mark 5', 'x': 244, 'z': 96, 'y': 2.2, 'kind': 'buoy'},
+           {'name': 'Start mark', 'x': 0, 'z': -70, 'y': 2.2, 'kind': 'buoy'}, {'name': 'Spectator fleet', 'x': 209, 'z': -216, 'y': 4.2, 'kind': 'boat'},
+           {'name': 'Pigeon Key south beach', 'x': -1440, 'z': 1398, 'y': 2.6, 'kind': 'shore'}, {'name': 'Atlantic turn mark', 'x': -1163, 'z': 3040, 'y': 2.2, 'kind': 'buoy'}]
+    data = surveyed('bridges')
+    # Name, bridge, a point near it, metres to the side of the middle of the road (positive = Atlantic side), height over the crown.
+    for name, bridge, x, z, side, up in (('High arch, Gulf side', 'new', -2850, 1830, -5.4, 1.7), ('High arch, Atlantic side', 'new', -2900, 1846, 5.4, 1.7),
+                                         ('Old swing span', 'old', -2880, 1690, -3.2, 1.7), ('Knights Key Channel bridge', 'old', 470, 1060, 3.2, 1.7)):
+        if data:
+            line = np.array(data[bridge]['line'])
+            i = int(np.clip(np.argmin(np.hypot(line[:, 0] - x, line[:, 2] - z)), 1, len(line) - 2))
+            dx, dz = line[i + 1, [0, 2]] - line[i - 1, [0, 2]]
+            south = np.array([-dz, dx]) / np.hypot(dx, dz)
+            south = south if south[1] > 0 else -south
+            out.append({'name': name, 'x': round(float(line[i, 0] + side * south[0]), 1), 'z': round(float(line[i, 2] + side * south[1]), 1),
+                        'y': round(float(line[i, 1] + up), 1), 'kind': 'bridge'})
+    return out
 
 
 def buoyage(reach=1500):
@@ -296,5 +374,5 @@ def chart():
             'names': [[-1470, 1280, 'Pigeon Key', 'island'], [2000, 1000, 'Knight Key', 'island'], [-2873, 1839, 'Moser Channel', 'channel'],
                       [3700, 2300, 'Boot Key', 'island'], [500, 1700, 'Knights Key Channel', 'channel'], [4300, 200, 'Marathon', 'town'],
                       [-700, 1240, 'Seven Mile Bridge', 'bridge']],
-            'marks': buoyage(), 'solids': solids(), 'lines': outlines(), 'cameras': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
+            'marks': buoyage(), 'solids': solids(), 'lines': outlines(), 'cameras': cameras(), 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
             'heights': R.Grid(BED[0], BED[1], 16.0, R.shrink(bed_heights(), 4))}
