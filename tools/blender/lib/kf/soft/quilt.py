@@ -504,8 +504,11 @@ class Skin:
             closed = np.concatenate([r, r[:1]])
             mark = _thin(np.unique(np.mod(np.round(mark, 6), c[-1])), .00055)
             loop = []
+            on = lambda x: self.surface(*(np.interp(np.mod(x, c[-1]), c, closed[:, i]) for i in range(2)))
             for a, b in zip(mark, np.r_[mark[1:], c[-1] + mark[0]]):
-                m = max(1, int(math.ceil((b - a) / step)))
+                x = on(np.array([a, (a + b) / 2, b]))
+                sag = np.linalg.norm(x[1] - (x[0] + x[2]) / 2)             # the rim bends with the surface
+                m = max(1, int(math.ceil((b - a) / step)), int(math.ceil(math.sqrt(sag / d.pick(.0007, .002, .006)))))
                 loop += [a + (b - a) * j / m for j in range(m)]
             loop = np.mod(np.array(loop), c[-1])
             ids = [add(p, 1e-5) for p in np.column_stack([np.interp(loop, c, closed[:, i]) for i in range(2)])]
@@ -684,13 +687,14 @@ class Skin:
         n = normal_of(self.surface, q[:, 0], q[:, 1])
         return -n if self.flip else n
 
-    def wall(self, shell, detail, height, cover=None, bulge=.004, welt=0., cord_finish=None, foot=0., which=0, floor=None):
+    def wall(self, shell, detail, height, cover=None, bulge=.004, welt=0., cord_finish=None, foot=0., which=0, floor=None, down=None):
         """Side band from a rim down (against the base normal), a little fuller in the middle. foot > 0 draws the
-        lower edge in. which = 1.. lines a hole. floor: height (z) at which the band ends, for cushions that lie flat."""
+        lower edge in. which = 1.. lines a hole. floor: height (z) at which the band ends, for cushions that lie flat.
+        down: one direction for the whole band, for covers whose rim tilts."""
         d = detail_of(detail)
         # A cord hides the little steps between the notched cloth and a clean band.
         P, N, q = self.smooth_rim(d, which) if welt or d.far else self.rim_ring(which)
-        n = self.lining(q)
+        n = self.lining(q) if down is None else np.tile(-unit(np.asarray(down, float)), (len(q), 1))
         out = unit(N - n * (N * n).sum(1, keepdims=True))
         t = np.linspace(0, 1, (d.pick(5, 3, 2) if height > .04 else 1) + 1)
         swell = bulge * np.sin(math.pi * t) - foot * t

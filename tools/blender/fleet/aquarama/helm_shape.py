@@ -21,7 +21,7 @@ FINISH = {
     'cream': ('leather_vinyl_cream', '#e6e0ce', .45, 0.), 'turq': ('leather_vinyl_turquoise', '#4db2bc', .42, 0.),
     'cloth': ('fabric_weave_cream', '#d9d4c6', .62, 0.), 'piping': ('leather_vinyl_piping', '#3f9ea9', .42, 0.),
     'face': ('mahogany_face', '#96562c', .2, 0.), 'nose': ('mahogany_nosing', '#a85a26', .2, 0.), 'shelf': ('mahogany_shelf', '#a8743f', .2, 0.),
-    'wall': ('mahogany_wall', '#7a2a0c', .2, 0.), 'dark': ('mahogany_dark', '#5c220d', .22, 0.), 'cane_frame': ('mahogany_frame', '#7d3517', .2, 0.),
+    'wall': ('mahogany_wall', '#7a2a0c', .2, 0.), 'dark': ('mahogany_dark', '#4a1b0b', .22, 0.), 'cane_frame': ('mahogany_frame', '#7d3517', .2, 0.),
     'ivory': ('plastic_gloss_ivory', '#f0ecdf', .12, 0.), 'turq_gloss': ('plastic_gloss_turquoise', '#4fb3cc', .1, 0.), 'knob_black': ('plastic_gloss_black', '#101113', .12, 0.),
     'skirt': ('rubber_cream', '#e4dcc8', .55, 0.), 'boot': ('rubber_boot', '#141415', .62, 0.), 'cone': ('plastic_satin_cone', '#0b0c0d', .42, 0.),
     'brass': ('alloy_brass', '#c9a24e', .2, 1.), 'float': ('plastic_satin_float', '#1746a8', .4, 0.), 'needle_ivory': ('plastic_satin_needle', '#e8e2cc', .4, 0.),
@@ -77,7 +77,7 @@ def level(y):
 
 
 # Lower edge of the face from port to starboard: arch at the pad, belly round the wheel, S-curve, shallow band.
-LOWER = Curve([(-.470, level(1.350)), (-.415, level(1.372)), (-.355, level(1.386)), (-.318, level(1.378)), (-.288, level(1.350)), (-.262, level(1.318)),
+LOWER = Curve([(-.475, level(1.350)), (-.415, level(1.372)), (-.355, level(1.386)), (-.318, level(1.378)), (-.288, level(1.350)), (-.262, level(1.318)),
                (-.225, level(1.298)), (-.17, level(1.2925)), (-.09, level(1.292)), (.0, level(1.292)), (.12, level(1.294)), (.185, level(1.300)), (.226, level(1.320)),
                (.279, level(1.372)), (.34, level(1.422)), (.402, level(1.453)), (.495, level(1.466)), (.651, level(1.468)), (.87, level(1.463)), (1.042, level(1.450)),
                (1.20, level(1.429)), (1.357, level(1.404)), (1.474, level(1.382)), (1.60, level(1.356)), (1.70, level(1.336))])
@@ -110,15 +110,17 @@ def both(rows):
 GLASS_FOOT = both([(0, 1.655, -1.910), (.24, 1.650, -1.888), (.46, 1.634, -1.830), (.65, 1.608, -1.748), (.80, 1.578, -1.660), (.92, 1.553, -1.595), (1.030, 1.523, -1.541)])
 _ft = M['curves']['windscreen_frame_top']
 FRAME_TOP = both([(0, 2.040, -1.555), (.116, 2.0375, -1.552), (.287, 2.029, -1.536), (.480, 2.013, -1.502), (.649, 1.982, -1.456), (.745, 1.958, -1.425),
-                  (.841, 1.922, -1.390), (.937, 1.881, -1.350), (1.018, 1.812, -1.312)])
-TAIL = np.array([1.088, 1.404, -.480])          # aft end of the frame, starboard
+                  (.841, 1.922, -1.390), (.937, 1.884, -1.350), (.996, 1.853, -1.325)])
+# Frame from the side post to its aft end, starboard: straight in profile (photo 13), bowed out in plan (10 and 11).
+TAIL_LINE = np.array([(1.042, 1.800, -1.24), (1.060, 1.752, -1.15), (1.072, 1.700, -1.05), (1.080, 1.606, -.87), (1.084, 1.507, -.68), (1.086, 1.404, -.480)])
+TAIL = TAIL_LINE[-1]
 POST_FOOT = np.array([1.030, 1.523, -1.541])
 CORNER = np.array([1.018, 1.812, -1.312])
 
 
 # ---- coaming ------------------------------------------------------------------------------------------------
 # Top edge of the turquoise pads, starboard half from the dash round to the middle of the rear bench ("photos").
-PAD_TOP = Curve([(1.032, 1.479, -1.262), (1.037, 1.452, -1.05), (1.038, 1.424, -.80), (1.033, 1.393, -.50), (1.018, 1.362, -.18), (.985, 1.340, .08), (.930, 1.330, .28),
+PAD_TOP = Curve([(1.043, 1.478, -1.254), (1.047, 1.452, -1.05), (1.048, 1.424, -.80), (1.043, 1.393, -.50), (1.026, 1.362, -.18), (.992, 1.340, .08), (.936, 1.330, .28),
                  (.840, 1.336, .455), (.700, 1.360, .580), (.50, 1.388, .640), (.25, 1.402, .662), (0, 1.406, .668)])
 PAD_HEIGHT = .138
 

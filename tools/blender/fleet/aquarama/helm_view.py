@@ -22,8 +22,10 @@ VIEWS = {
     'helm': (None, None, 64, (1920, 1080)),
     'dash': ((-.45, 1.74, -.62), (-.40, 1.46, -1.42), 46, (1800, 1100)),
     'wheel': ((-.35, 1.72, -.80), (-.64, 1.46, -1.30), 40, (1600, 1200)),
+    'pad': ((-.50, 1.62, -1.00), (-1.05, 1.42, -1.16), 34, (1500, 1100)),
     'gas': ((-.55, 1.62, -.72), (-1.04, 1.28, -1.16), 38, (1400, 1100)),
-    'seats': ((.02, 2.05, -1.62), (-.05, 1.15, -.35), 62, (1800, 1200)),
+    'seats': ((-.02, 1.92, -1.30), (-.12, 1.10, -.40), 72, (1800, 1200)),
+    'port': ((.55, 1.95, .35), (-.70, 1.15, -.75), 52, (1800, 1200)),
     'shelf': ((.30, 1.95, -.95), (-.10, 1.62, -1.65), 48, (1600, 1100)),
     'aft': ((.10, 2.15, .95), (0, 1.25, -1.0), 58, (1600, 1200)),
 }
@@ -48,7 +50,7 @@ def deck():
         N *= np.sign(N[..., 1:2].mean())
         x, zc = P[:-1, :-1, 0], P[:-1, :-1, 2]
         foot = np.interp(np.abs(x), [0, .46, .80, .92, 1.03, 1.05], [-1.96, -1.88, -1.71, -1.64, -1.55, 9])
-        hole = (zc > foot) & (zc < .62) & (np.abs(x) < np.interp(zc, [-1.5, -.5, 0, .4, .62], [1.045, 1.055, 1.0, .92, .6]))
+        hole = (zc > foot) & (zc < .62) & (np.abs(x) < np.interp(zc, [-1.5, -.5, 0, .4, .62], [1.09, 1.085, 1.03, .95, .7]))
         i = np.arange(P.shape[0] * P.shape[1]).reshape(P.shape[:2])
         F = np.stack([i[:-1, :-1], i[1:, :-1], i[1:, 1:], i[:-1, 1:]], -1)[~hole]
         s.add(P.reshape(-1, 3), N.reshape(-1, 3), P[..., [0, 2]].reshape(-1, 2), F, 'deck_wood')
@@ -78,8 +80,8 @@ def standin():
     ins[1].default_value = (.62, .36, .06, 1)
     t.links.new(next(o for o in mix.outputs if o.type == 'RGBA'), b.inputs['Base Color'])
     bpy.ops.object.light_add(type='AREA', location=(0, 1.95, 1.40))          # daylight through the two deck lights
-    bpy.context.object.data.energy, bpy.context.object.data.size = 9, .3
-    bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, .55))
+    bpy.context.object.data.energy, bpy.context.object.data.size = 4, .3
+    bpy.ops.mesh.primitive_plane_add(size=400, location=(0, 0, .38))
     w = bpy.context.object
     m = bpy.data.materials.new('water_standin')
     q = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED')

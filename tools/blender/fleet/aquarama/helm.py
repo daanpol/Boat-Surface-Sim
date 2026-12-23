@@ -75,7 +75,9 @@ def pivot(p, axis, arm):
 def dash(near, d):
     """Mahogany face with its holes, chrome edge, nosing with the step, shelf, cream lip."""
     a = np.concatenate([np.linspace(-.470, -.355, 6), np.linspace(-.340, .52, d.pick(60, 34, 18)), np.linspace(.56, 1.70, d.pick(26, 14, 8))])
-    s_ = np.linspace(0, A.LOWER.length, d.pick(110, 60, 26))
+    fine = np.linspace(0, A.LOWER.length, 400)
+    bend = float(np.interp(.52, A.LOWER.at(fine)[:, 0], fine))          # arch, belly and S-curve get most points
+    s_ = np.r_[np.linspace(0, bend, d.pick(82, 44, 20)), np.linspace(bend, A.LOWER.length, d.pick(18, 11, 8))[1:]]
     low = A.LOWER.at(s_)
     top = [(x, float(level_top(x))) for x in np.linspace(1.70, -.470, d.pick(60, 30, 12))]
     outline = np.concatenate([low[:, :2], top])
@@ -93,9 +95,9 @@ def dash(near, d):
     side = np.cross(n, t)                        # away from the panel
     side *= np.sign(-side[len(side) // 2, 1])
     from kf.soft.glazing import extrude
-    bead = fillet([(-.0045, -.0052), (.0050, -.0052), (.0050, .0040), (-.0045, .0040)], [.0008, .004, .004, .0008], d, True)
+    bead = fillet([(-.0045, -.0052), (.0050, -.0052), (.0050, .0040), (-.0045, .0040)], [.0008, .004, .004, .0008], 'far' if d.far else 'mid', True)
     extrude(s, bead, P + side * .0012, n, side, 'chrome')
-    lip = fillet([(-.052, -.004), (-.012, -.004), (-.008, .006), (-.014, .018), (-.052, .016)], [.001, .002, .006, .006, .002], d, True)
+    lip = fillet([(-.052, -.004), (-.012, -.004), (-.008, .006), (-.014, .018), (-.052, .016)], [.001, .002, .006, .006, .002], 'far' if d.far else 'mid', True)
     k = (low[:, 0] > .20) & (low[:, 0] < 1.12) if d.far is False else np.zeros(len(low), bool)
     if k.any():
         extrude(s, lip, P[k], n[k], side[k], 'cream')
@@ -113,11 +115,11 @@ def level_top(a):
 
 def nosing(s, d):
     """Rounded wood nosing over the face: 55 mm proud and 40 mm high over the instruments, slimmer to starboard."""
-    a = np.unique(np.concatenate([np.linspace(-.40, .20, d.pick(26, 14, 7)), np.linspace(.20, .33, d.pick(17, 9, 4)), np.linspace(.33, 1.62, d.pick(34, 18, 9))]))
+    a = np.unique(np.concatenate([np.linspace(-.475, -.41, d.pick(4, 3, 2)), np.linspace(-.40, .20, d.pick(22, 14, 7)), np.linspace(.20, .33, d.pick(15, 9, 4)), np.linspace(.33, 1.62, d.pick(26, 16, 9))]))
     lo, hi = A.brow(a)
     k = A.step(a)
     y1 = lo * (1 - k) + hi * k
-    end = np.clip((a + .405) / .075, 0, 1)            # the thick part ends in a rounded nose at the port side
+    end = np.clip((a + .405) / .075, 0, 1)            # the thick part ends in a rounded nose, a slim edge runs on to the pad
     end = np.sqrt(1 - (1 - end) ** 2)
     out = (.052 * (1 - k) + .034 * k) * (.30 + .70 * end)
     deep = (.044 * (1 - k) + .034 * k)
@@ -190,7 +192,7 @@ def shelf(s, d):
 
 
 # ---- instruments ------------------------------------------------------------------------------------------------
-MINT, DIAL, PALE = '#5fa88a', '#14201e', '#8fb8a4'
+MINT, DIAL, PALE = '#74c09f', '#121c1a', '#a5cdb9'
 
 
 def tach_face(c, R):
@@ -273,9 +275,9 @@ def instrument(near, kind, side, M, D, d):
     R = D / 2
     big = D > .1
     face, w = (.044 if big else .030), -.024
-    n = d.pick(52 if big else 44, 26, 16)
-    ring = H.lathe([(R, 0), (R, .0030, .0016), (R - .0034, .0036, .0010), (R - .0040, .0010)], 'chrome', n, pseg=4 if d.near else 2)
-    cone = H.lathe([(R - .0038, .0014), (R - .0060, .0004, .0010), (face + .0016, w + .0030, .0016), (face, w)], 'plastic_satin_cone', n)
+    n = d.pick(42 if big else 32, 24, 14)
+    ring = H.lathe([(R, 0), (R, .0030, .0016), (R - .0034, .0036, .0010), (R - .0040, .0010)], 'chrome', n, pseg=3 if d.near else 2)
+    cone = H.lathe([(R - .0038, .0014), (R - .0060, .0004, .0010), (face + .0016, w + .0030, .0016), (face, w)], 'plastic_satin_cone', n, pseg=2)
     near.add(ring, M), near.add(cone, M)
     R1 = face / MM
     paint = {'rpm': tach_face, 'hours': hour_face,
@@ -395,11 +397,14 @@ def switches(near, d):
     q.add(H.lathe([(.0074, .0028), (.0058, .0048), (.0030, .0058), (0, .0061)], 'light_green', 18, smooth=70))
     # gold script on the starboard side, laid on the curved face
     def script(c):
-        gold = '#c79a3f'
-        c.text('Aquarama', 4, -1, 17, gold, 'scriptb', sx=1.45)
-        c.text('SPECIAL', 26, 1, 8.5, '#d8ad55', 'gothicb', sx=1.1, track=.12)
-        c.line([(-112, -5), (-84, -5)], 1.5, gold), c.line([(-103, -12), (-99, 3)], 1.5, gold)
-        c.line([(78, -10), (112, -10)], 1.5, gold), c.line([(112, -10), (104, -6)], 1.3, gold)
+        for dx, dy, gold, pale in ((.7, -.8, '#3a1a08', '#3a1a08'), (0, 0, '#d9a945', '#e8c36a')):      # raised metal throws a small shadow
+            letters(c, dx, dy, gold, pale)
+
+    def letters(c, x, y, gold, pale):
+        c.text('Aquarama', 4 + x, -1 + y, 17, gold, 'scriptb', sx=1.45)
+        c.text('SPECIAL', 26 + x, 1 + y, 8.5, pale, 'gothicb', sx=1.1, track=.12)
+        c.line([(-112 + x, -5 + y), (-84 + x, -5 + y)], 1.7, gold), c.line([(-103 + x, -12 + y), (-99 + x, 3 + y)], 1.7, gold)
+        c.line([(78 + x, -10 + y), (112 + x, -10 + y)], 1.7, gold), c.line([(112 + x, -10 + y), (104 + x, -6 + y)], 1.5, gold)
     near.add(SW.printed('riva_script', .235, .045, script, surf=(A.DASH, 1.080, .095), lift=.0008))
 
 
@@ -412,7 +417,7 @@ def wheel(near, d):
     node = near.child('Steering', M)
     s = Shell()
     joint = math.radians(16)
-    sides = d.pick(16, 10, 7)
+    sides = d.pick(14, 10, 7)
     phi = np.linspace(0, 2 * math.pi, sides + 1)
 
     def rim(a0, a1, n, mat, shape):
@@ -438,7 +443,7 @@ def wheel(near, d):
     def ivory(t):
         """Boss at the joint, ribbed grip below it, then the plain slim rim."""
         g = min(abs(math.remainder(t - joint, 2 * math.pi)), abs(math.remainder(t - (math.pi - joint), 2 * math.pi)))
-        boss = math.exp(-(g / .085) ** 4) * min(1., .05 + g / .022)         # rises out of the turquoise rim
+        boss = math.exp(-(g / .085) ** 4) * min(1., .40 + g / .07)          # a clean step out of the turquoise rim
         grip = np.clip((g - .10) / .03, 0, 1) * np.clip((.50 - g) / .10, 0, 1)
         rib = grip * .0011 * (.5 - .5 * math.cos(g * RIM * 2 * math.pi / .0036)) if d.near else 0.
         return .0128 + .0052 * boss + .0022 * grip - rib, .0135 + .0030 * boss + .0018 * grip - rib, 0.
@@ -460,6 +465,11 @@ def wheel(near, d):
     G = unit(np.cross(du, dv))
     G *= np.sign((G * N_).sum(-1, keepdims=True))
     s.grid(P_, G, np.stack(np.meshgrid(keep * RIM, phi * .0135, indexing='ij')[::-1], -1), 'ivory')
+    for i in (0, -1):                  # the step itself: a flat ring
+        c = np.array([math.cos(keep[i]), math.sin(keep[i]), 0]) * RIM
+        q = np.stack([P_[i], c + (P_[i] - c) * .6])
+        t = np.array([-math.sin(keep[i]), math.cos(keep[i]), 0]) * (1 if i == 0 else -1)
+        s.grid(q, np.broadcast_to(t, q.shape), q[..., :2], 'ivory')
     # Spokes: an ivory shoulder at the rim, then a flat tapered chrome bar down to the hub.
     n = d.pick(11, 7, 4)
     for k in (-1, 1):
@@ -471,9 +481,10 @@ def wheel(near, d):
              'chrome')
         c = a + (b - a) * np.linspace(-.02, .24, d.pick(8, 5, 3))[:, None] + AFT * .001
         w = np.linspace(1, 0, len(c)) ** .7
+        c = c - np.array([0, .0165, 0]) * w[:, None] ** 1.5              # its top is flush with the step in the rim
         loft(s, [p + np.array([0, 1., 0]) * sec[:, :1] * (.012 + .024 * q) + AFT * sec[:, 1:2] * (.010 + .015 * q) for p, q in zip(c, w)], 'ivory')
     q = Shell()
-    a = np.linspace(0, math.pi / 2, d.pick(12, 7, 4))
+    a = math.pi / 2 * (1 - np.linspace(1, 0, d.pick(16, 9, 5)) ** 1.5)
     r, h = .0425, .030
     dome = np.column_stack([r * np.cos(a), -.050 + h * np.sin(a) ** 1.0, np.cos(a) / r, np.sin(a) / h, r * a])
     dome[:, 2:4] = unit(dome[:, 2:4])

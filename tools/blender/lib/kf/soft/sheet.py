@@ -1,12 +1,15 @@
 """Contact sheet of all parts with triangle counts: one scene, one render.
 
     node tools/blender/run.mjs tools/blender/lib/kf/soft/sheet.py -- --out <folder> [--only cleat_flush,latch_round]
-        [--module hardware] [--columns 8] [--cell 420] [--no-render]
+        [--module hardware] [--columns 8] [--cell 420] [--no-render] [--readme]
+
+--readme writes the part tables of README.md (between its two marks) from the code and the counts.
 
 Checks every part at three detail levels (finite numbers, normals that agree with the faces), prints triangles
 near / mid / far and the size in mm, writes counts.json and <module>.jpg. Parts are scaled to one size.
 """
 import importlib
+import inspect
 import json
 import math
 from pathlib import Path
@@ -28,6 +31,7 @@ ap.add_argument('--cell', type=int, default=420)
 ap.add_argument('--samples', type=int, default=96)
 ap.add_argument('--turn', type=float, default=28, help='degrees the parts are turned; 208 shows the front of seats')
 ap.add_argument('--no-render', action='store_true')
+ap.add_argument('--readme', action='store_true')
 a = ap.parse()
 out = Path(a.out)
 out.mkdir(parents=True, exist_ok=True)
@@ -74,6 +78,31 @@ for name in names:
     counts[name] = row
     print(f"{name:18s} near {row['near']:6d}  mid {row['mid']:6d}  far {row['far']:5d}  size {row['mm']} mm", flush=True)
 (out / 'counts.json').write_text(json.dumps(counts, indent=1))
+
+
+def readme():
+    """Part tables: call, first sentence of the description, triangles, size."""
+    rows = []
+    for m in home:
+        mod = importlib.import_module(m)
+        rows += [f"\n### {m.split('.')[-1]}.py\n", '| Part | What | near / mid / far | mm |', '| --- | --- | --- | --- |']
+        for n in names:
+            if PARTS[n].__module__ != m:
+                continue
+            f = PARTS[n]
+            args = [p for p in list(inspect.signature(f, follow_wrapped=True).parameters.values())[2:]]
+            call = ', '.join(p.name for p in args)
+            text = ' '.join((f.__doc__ or '').split()).split('. ')[0].rstrip('.')
+            c = counts[n]
+            rows.append(f"| `{n}({call})` | {text} | {c['near']:,} / {c['mid']:,} / {c['far']:,} | {' x '.join(map(str, c['mm']))} |".replace('|)', ')'))
+    p = Path(__file__).with_name('README.md')
+    a, b = '<!-- parts -->', '<!-- /parts -->'
+    head, rest = p.read_text(encoding='utf8').split(a)
+    p.write_text(head + a + '\n' + '\n'.join(rows) + '\n\n' + b + rest.split(b)[1], encoding='utf8', newline='\n')
+
+
+if a.readme:
+    readme()
 
 if not a.no_render:
     tilt = math.radians(38)

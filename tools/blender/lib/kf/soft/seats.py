@@ -306,17 +306,18 @@ def slot_ring(s, d, f, u, v, width, height):
 # ---- stand-up pockets and coamings ----------------------------------------------------------------------
 
 @part
-def coaming(s, d, path=((0, -.8, 0), (0, 0, 0), (0, .8, 0)), height=.20, bulge=.028, pitch=.085, roll=.018, cover='vinyl_grey', side=1, seams=True,
+def coaming(s, d, path=((0, -.8, 0), (0, 0, 0), (0, .8, 0)), height=.20, bulge=.014, pitch=.085, roll=.018, cover='vinyl_grey', side=1, seams=True,
             section=None, seed=21, edge='gasket'):
-    """Pleated pad along a cockpit side. It hangs down from `path` (its top edge) and faces to the right of the walk
-    (side=1) or to the left (-1). `section` replaces the gentle bulge: points (out, up) from the bottom to the top."""
-    sec = section or [(.004, -height), (bulge * .75, -height * .72), (bulge, -height * .40), (bulge * .80, -height * .12), (bulge * .35, 0)]
+    """Pleated pad along a cockpit side. It hangs down from `path` (its top edge, on the wall) and faces to the right of
+    the walk (side=1) or to the left (-1). It is roll + bulge thick; the edge rolls back onto the wall. `section`
+    replaces the gentle bulge: points (out from the wall, up) from the bottom to the top."""
+    sec = section or [(roll, -height), (roll + bulge * .75, -height * .74), (roll + bulge, -height * .42), (roll + bulge * .80, -height * .16), (roll + bulge * .2, 0)]
     f = along(path, sec, flip=side < 0)
     L, H = f.length, f.height
     lines = channel(np.arange(1, round(L / pitch)) * L / round(L / pitch), -.02, H + .02) if seams else ()
     skin = Skin(f, [(0, 0), (L, 0), (L, H), (0, H)], list(lines), cover, roll, .0010, seed=seed, flip=side > 0)
     skin.sew(s, d)
-    skin.wall(s, d, .012, foot=.004)
+    skin.wall(s, d, .010, foot=.002)
 
 
 @part
