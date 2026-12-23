@@ -47,11 +47,13 @@ def segs(n, least=5):
 # ---- triangles -----------------------------------------------------------------------------------------------
 
 class Chunk:
-    """One batch of triangles. uv is in metres, or 0..1 of a label or a screen."""
-    __slots__ = ('mat', 'P', 'N', 'uv', 'F', 'label')
+    """One batch of triangles. uv is in metres, or 0..1 of a label or a screen. C (optional): colour per point, rgb
+    tints the material (dirt in a seam), alpha is occlusion (1 = open)."""
+    __slots__ = ('mat', 'P', 'N', 'uv', 'F', 'label', 'C')
 
-    def __init__(self, mat, P, N, uv, F, label=None):
+    def __init__(self, mat, P, N, uv, F, label=None, C=None):
         self.mat, self.label = mat, label
+        self.C = None if C is None else np.asarray(C, float).reshape(-1, 4)
         self.P = np.asarray(P, float).reshape(-1, 3)
         self.N = np.asarray(N, float).reshape(-1, 3)
         self.uv = np.asarray(uv, float).reshape(-1, 2)
@@ -76,7 +78,7 @@ class Geo:
         for c in self.chunks:
             N = c.N @ back.T
             N /= np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-12)
-            out.append(Chunk(c.mat, c.P @ R.T + M[:3, 3], N, c.uv, c.F[:, ::-1] if turn else c.F, c.label))
+            out.append(Chunk(c.mat, c.P @ R.T + M[:3, 3], N, c.uv, c.F[:, ::-1] if turn else c.F, c.label, c.C))
         return Geo(out)
 
     def mirrored(self):
@@ -85,7 +87,7 @@ class Geo:
 
     def painted(self, mat, only=None):
         """The same shape in another material (only: a material name to replace)."""
-        return Geo(Chunk(mat if only in (None, c.mat) else c.mat, c.P, c.N, c.uv, c.F, c.label) for c in self.chunks)
+        return Geo(Chunk(mat if only in (None, c.mat) else c.mat, c.P, c.N, c.uv, c.F, c.label, c.C) for c in self.chunks)
 
     def tris(self):
         return sum(len(c.F) for c in self.chunks)
@@ -95,7 +97,7 @@ class Geo:
         return P.min(0), P.max(0)
 
 
-def chunk(mat, P, N, uv, F, label=None):
+def chunk(mat, P, N, uv, F, label=None, C=None):
     """Geo of one batch: drops triangles without area and turns every face to the side of its normals."""
     P, N, F = np.asarray(P, float).reshape(-1, 3), np.asarray(N, float).reshape(-1, 3), np.asarray(F, int).reshape(-1, 3)
     cross = np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]])
@@ -103,7 +105,7 @@ def chunk(mat, P, N, uv, F, label=None):
     F, cross = F[keep].copy(), cross[keep]
     wrong = np.einsum('ij,ij->i', cross, N[F].sum(1)) < 0
     F[wrong] = F[wrong][:, ::-1]
-    return Geo([Chunk(mat, P, N, uv, F, label)])
+    return Geo([Chunk(mat, P, N, uv, F, label, C)])
 
 
 def grid_faces(rows, cols, wrap_rows=False, wrap_cols=False):

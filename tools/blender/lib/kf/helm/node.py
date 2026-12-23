@@ -84,11 +84,16 @@ def from_object(obj):
     me.loop_triangles.foreach_get('loops', tri)
     me.loop_triangles.foreach_get('material_index', slot)
     names = [m.name if m else 'plastic_black' for m in me.materials] or ['plastic_black']
+    tint = me.color_attributes.get('Color')
+    if tint:
+        C = np.empty(len(tint.data) * 4)
+        tint.data.foreach_get('color', C)
+        C = C.reshape(-1, 4) if tint.domain == 'CORNER' else C.reshape(-1, 4)[vi]
     P, N, uv, tri = co.reshape(-1, 3)[vi], no.reshape(-1, 3), uv.reshape(-1, 2), tri.reshape(-1, 3)
     g = Geo()
     for s in np.unique(slot):
         used, F = np.unique(tri[slot == s], return_inverse=True)
-        g.chunks.append(Chunk(names[s], P[used], N[used], uv[used], F.reshape(-1, 3)))
+        g.chunks.append(Chunk(names[s], P[used], N[used], uv[used], F.reshape(-1, 3), C=C[used] if tint else None))
     ev.to_mesh_clear()
     back = np.linalg.inv(TURN)
     return g.moved(back @ np.array(obj.matrix_world))
@@ -100,7 +105,7 @@ def _mesh(name, geo, boxes, print_image):
     by = {}
     for c in geo.chunks:
         by.setdefault(c.mat, []).append(c)
-    P, N, uv, F, slot, k = [], [], [], [], [], 0
+    P, N, uv, F, slot, C, k = [], [], [], [], [], [], 0
     for i, (mat, chunks) in enumerate(by.items()):
         for c in chunks:
             w = c.uv
@@ -108,12 +113,13 @@ def _mesh(name, geo, boxes, print_image):
                 u0, v0, u1, v1 = boxes[c.label]
                 w = np.stack([u0 + (u1 - u0) * c.uv[:, 0], v0 + (v1 - v0) * c.uv[:, 1]], 1)
             P.append(c.P), N.append(c.N), uv.append(w), F.append(c.F + k), slot.append(np.full(len(c.F), i))
+            C.append(np.ones((len(c.P), 4)) if c.C is None else c.C)
             k += len(c.P)
-    P, N, uv, F, slot = (np.concatenate(x) for x in (P, N, uv, F, slot))
+    P, N, uv, F, slot, C = (np.concatenate(x) for x in (P, N, uv, F, slot, C))
     # weld equal corners, so that the engine gets no vertex twice
-    key = np.round(np.concatenate([P * 2e5, N * 400, uv * 1e5], 1)).astype(np.int64)
+    key = np.round(np.concatenate([P * 2e5, N * 400, uv * 1e5, C * 200], 1)).astype(np.int64)
     _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True)
-    P, N, uv, F = P[first], N[first], uv[first], inv.reshape(-1)[F]
+    P, N, uv, C, F = P[first], N[first], uv[first], C[first], inv.reshape(-1)[F]
     ok = (F[:, 0] != F[:, 1]) & (F[:, 1] != F[:, 2]) & (F[:, 0] != F[:, 2])
     F, slot = F[ok], slot[ok]
     P, N = P @ TURN[:3, :3].T, N @ TURN[:3, :3].T
@@ -132,7 +138,31 @@ def _mesh(name, geo, boxes, print_image):
     me.update(calc_edges=True)
     me.shade_smooth()
     me.normals_split_custom_set_from_vertices(N.astype(np.float32))
+    if (C < 1).any():
+        _tint(me, C)
     return me
+
+
+def _tint(me, C=None):
+    """Write the point colours of a mesh, or read them (white and open when there are none)."""
+    c = me.color_attributes.get('Color')
+    if C is None:
+        if not c:
+            return np.ones((len(me.vertices), 4))
+        C = np.empty(len(c.data) * 4)
+        c.data.foreach_get('color', C)
+        C = C.reshape(-1, 4)
+        if c.domain == 'CORNER':
+            vi, out = np.empty(len(me.loops), int), np.ones((len(me.vertices), 4))
+            me.loops.foreach_get('vertex_index', vi)
+            out[vi] = C
+            C = out
+        return C
+    if c:
+        me.color_attributes.remove(c)
+    c = me.color_attributes.new('Color', 'FLOAT_COLOR', 'POINT')
+    me.color_attributes.active_color = c
+    c.data.foreach_set('color', np.asarray(C, np.float32).ravel())
 
 
 def to_blender(node, boxes, print_image, parent=None):
@@ -174,8 +204,8 @@ def scene(roots):
 # ---- occlusion -------------------------------------------------------------------------------------------------
 
 def occlude(root, reach=.30, rays=40, floor=.08, blockers=None):
-    """Baked ambient occlusion in the alpha of COLOR_0 (1 = open), one value per vertex. Moving parts are darkened
-    by their surroundings in the rest pose. Glass and lamps let light through."""
+    """Baked ambient occlusion in the alpha of COLOR_0 (1 = open), one value per vertex, times the finer shadow a part
+    may bring along. Moving parts are darkened by their surroundings in the rest pose. Glass lets light through."""
     from mathutils.bvhtree import BVHTree
     obs = [o for o in [root, *hz.scene.descendants(root)] if o.type == 'MESH']
     V, F = [], []
@@ -220,9 +250,9 @@ def occlude(root, reach=.30, rays=40, floor=.08, blockers=None):
                 if q[0] is not None:
                     hit += 1 - (q[3] / reach) ** 1.5
             ao[j] = seen[key] = max(floor, 1 - hit / rays)
-        c = me.color_attributes.new('Color', 'BYTE_COLOR', 'POINT')
-        me.color_attributes.active_color = c
-        c.data.foreach_set('color', np.stack([np.ones(n)] * 3 + [ao], 1).astype(np.float32).ravel())
+        C = _tint(me)
+        C[:, 3] *= ao
+        _tint(me, C)
 
 
 # ---- export ----------------------------------------------------------------------------------------------------
