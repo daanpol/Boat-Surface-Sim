@@ -1,6 +1,7 @@
 """What each outfit consists of. Colours, cuts and gear are decided here, the craft is in garment.py."""
 import numpy as np
 
+import cloth
 import figure
 import garment
 import hz
@@ -29,14 +30,44 @@ def lighten(obj, share):
     return obj
 
 
-def suit(fig, ease=.011):
-    """One-piece race suit from collar to ankles."""
-    ankle, wrist = .115, None
-    o = garment.cut(fig, 1, parts('torso', 'belly', 'pelvis', 'upper_R', 'upper_L', 'lower_R', 'lower_L', 'thigh_R', 'thigh_L',
-                                  'shin_R', 'shin_L'), 'suit', keep=lambda c: c[:, 2] > ankle)
-    garment.relax(o, 14, ease)
+UNDER_SUIT = parts('torso', 'belly', 'pelvis', 'upper_R', 'upper_L', 'lower_R', 'lower_L', 'thigh_R', 'thigh_L',
+                   'shin_R', 'shin_L')
+
+
+def suit_cut(fig, ease=.019):
+    """The pattern of a one-piece race suit in the rest pose, and what of it is held: collar, cuffs, ankles, belt."""
+    def keep(c):
+        neck = (c[:, 2] > 1.44) & (np.hypot(c[:, 0], c[:, 1] - .01) < .10)
+        return (c[:, 2] > .115) & (~neck | (c[:, 2] < 1.522 - .12 * c[:, 1]))
+    o = garment.cut(fig, 1, UNDER_SUIT + parts('head'), 'suit', lambda c: keep(c) & (c[:, 2] < 1.55))
+    co = figure.coordinates(o.data)
+    side = np.where(co[:, 0] > 0, 'R', 'L')
+    along = {n: np.zeros(len(co)) for n in ('forearm', 'shin')}
+    for s in 'LR':
+        m = side == s
+        j = fig.joints
+        for n, a, b in (('forearm', j['forearm_' + s].head, j['hand_' + s].head), ('shin', j['shin_' + s].head, j['foot_' + s].head)):
+            along[n][m] = ((co[m] - a) @ (b - a)) / ((b - a) @ (b - a))
+    arm = np.abs(co[:, 0]) > .30
+    cuff = np.where(arm, np.clip((along['forearm'] - .84) / .08, 0, 1), 0)
+    ankle = np.where(co[:, 2] < .45, np.clip((along['shin'] - .78) / .08, 0, 1), 0)
+    collar = np.clip((co[:, 2] - 1.478 + .25 * np.maximum(co[:, 1], 0)) / .02, 0, 1) * (np.hypot(co[:, 0], co[:, 1]) < .11)
+    waist = np.where(arm, 0, np.exp(-((co[:, 2] - 1.045) / .018) ** 2)) * .8
+    pin = np.maximum.reduce([cuff, ankle, collar, waist])
+    # Loose at elbows, knees and seat, snug at the waist.
+    loose = ease + .010 * np.where(arm, np.exp(-((along['forearm'] - .05) / .35) ** 2), 0) \
+        + .012 * np.exp(-((co[:, 2] - .50) / .16) ** 2) - .55 * ease * np.maximum(waist, .7 * pin)
+    garment.relax(o, 14, loose)
+    return o, pin
+
+
+def suit(fig, draft):
+    o, pin = suit_cut(fig)
+    if draft:
+        garment.settle(fig, o)
+    else:
+        cloth.drape(fig, o, pin, UNDER_SUIT)
     garment.hem(o)
-    garment.settle(fig, o)
     return lighten(o, .22)
 
 
@@ -84,7 +115,7 @@ def shoes(fig):
 
 def racer(suit_colour, glove_colour='#1a1b1d'):
     def make(fig, draft):
-        body = [dress(suit(fig), flat('suit_cloth', suit_colour, .82)), dress(gloves(fig), flat('suit_glove', glove_colour, .7)),
+        body = [dress(suit(fig, draft), flat('suit_cloth', suit_colour, .82)), dress(gloves(fig), flat('suit_glove', glove_colour, .7)),
                 dress(shoes(fig), flat('suit_shoe', '#17181a', .75))]
         return [hz.scene.join(body, 'body'), head(fig)]
     return make

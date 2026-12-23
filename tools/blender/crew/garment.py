@@ -127,6 +127,12 @@ def relax(obj, rounds, ease, keep_border=.6):
     return obj
 
 
+def evaluated(obj):
+    """Vertex positions with all modifiers, in the same order."""
+    ev = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    return figure.coordinates(ev.data)
+
+
 def put(obj, co):
     obj.data.vertices.foreach_set('co', np.asarray(co, float).ravel())
     obj.data.update()

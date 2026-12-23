@@ -10,7 +10,7 @@ import {BodyMotion,riseAhead} from './body.js';
 import {Helmsman} from './hands.js';
 import {Rig} from './rig.js';
 import {MotionPass} from './motion.js';
-import {finishCrew} from './material.js';
+import {finishCrew,crewAttributes,crewUniforms} from './material.js';
 
 const asset=outfit=>'crew/'+outfit+'.glb';
 const figures=new Map();
@@ -44,7 +44,7 @@ function readFigure(gltf){
     }
   });
   if(!inverse)throw Error('A crew figure has no skin.');
-  for(const {geometry} of parts){geometry.boundingBox=reach.clone();geometry.boundingSphere=reachSphere.clone()}
+  for(const {geometry} of parts){crewAttributes(geometry);geometry.boundingBox=reach.clone();geometry.boundingSphere=reachSphere.clone()}
   return {parts,inverse,materials:new Map()};
 }
 
@@ -117,7 +117,7 @@ class Person{
 
 export class Crew{
   constructor(boat){
-    this.boat=boat;this.people=[];
+    this.boat=boat;this.time=0;this.people=[];
     this.group=new T.Group();this.group.name='crew';
     this.view={position:new T.Vector3(),rotation:new T.Quaternion()};
     this.motionPass=null;
@@ -139,7 +139,7 @@ export class Crew{
 
   // One step of 1/60 s, after body.neck.step().
   step(dt,body,input,sea){
-    this.body=body;
+    this.body=body;this.time+=dt;
     if(!this.people.length)return;
     const {neck}=body,ahead=riseAhead(sea,body,this.boat.length);
     const drive={neck,body,steer:input.steer,ahead},hands={steer:input.steer,throttle:input.throttle,trim:input.trim,
@@ -153,6 +153,10 @@ export class Crew{
     const {body,view}=this;
     if(!this.visible||!body)return;
     const {neck}=body,strength=env.crewMotion??1;
+    // Air over the boat in hull axes: the wind of the trial minus own speed.
+    const from=T.MathUtils.degToRad(env.windDirection??env.direction??0),wind=env.wind??0;
+    crewUniforms.crewWind.value.set(-wind*Math.sin(from),0,wind*Math.cos(from)).sub(body.v).applyQuaternion(q0.copy(body.q).invert());
+    crewUniforms.crewTime.value=(this.time+alpha/60)%1000;
     neck.pose(body,env,view.position,view.rotation);
     const driver=this.people.find(q=>q.man),wheel=this.boat.group.helmRig?.wheelAngle??driver?.man.wheel??0;
     if(this.oldWheel){
