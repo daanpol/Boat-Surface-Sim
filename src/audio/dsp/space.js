@@ -8,6 +8,8 @@ export function space(K){
   const radius=.0875;               // head, metres
   const shelf=rate*radius/343;      // bilinear constant of the head shadow
   const tmp=K.fresh();
+  // Ripples scatter the short waves, so the image in the water is dull.
+  const rough=K.pole(1900);
 
   // One way from source to listener. It follows the distance with a second
   // order glide, so the pitch moves smoothly at any frame rate. Distances
@@ -17,7 +19,7 @@ export function space(K){
       this.d=1;this.v=0;this.live=false;
       this.gain=new K.Glide(0);this.cut=20000;this.air=new K.Svf(20000,.62);
       this.x=0;this.y=0;this.z=-1;
-      this.mirror=new K.Glide(0);this.extra=0;
+      this.mirror=new K.Glide(0);this.extra=0;this.image=0;
       this.ears=new Float32Array(EARS);this.at=0;
       this.itd=0;this.aL=1;this.aR=1;this.tL=1;this.tR=1;
       this.xl=this.yl=this.xr=this.yr=0;
@@ -65,7 +67,7 @@ export function space(K){
       const d=min(limit,from*scale+2),dr=1-(min(limit,this.d*scale+2)-d)/N;
       // Cubic read of the direct sound, linear read of the mirror image.
       const e=min(limit-d,this.extra*scale);
-      let r=w-d,m=m0;
+      let r=w-d,m=m0,image=this.image;
       for(let i=0;i<N;i++){
         const j=Math.floor(r),f=r-j;
         const a=ring[(j-1)&MASK],b=ring[j&MASK],q=ring[(j+1)&MASK],h=ring[(j+2)&MASK];
@@ -73,10 +75,12 @@ export function space(K){
         let y=((s3*f+s2)*f+s1)*f+b;
         if(m>1e-4){
           const t=r-e,k=Math.floor(t),o=ring[k&MASK];
-          y+=m*(o+(ring[(k+1)&MASK]-o)*(t-k));
+          image+=rough*(o+(ring[(k+1)&MASK]-o)*(t-k)-image);
+          y+=m*image;
         }
         x[i]=y;r+=dr;m+=dm;
       }
+      this.image=abs(image)>1e-15?image:0;
       this.air.set(this.cut);this.air.low(x);
       if(send&&sendGain>1e-6)K.mix(send,x,g0*sendGain,g1*sendGain);
       const itd=this.aim(),i0=this.itd,di=(itd-i0)/N;

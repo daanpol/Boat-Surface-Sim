@@ -38,7 +38,7 @@ export function core(K){
       this.crew=new K.Crew(clips);this.cues=new K.Cues(clips);this.cueGain=1;this.idle=99;
       this.room=new K.Room();this.echo=new K.Echo();
       this.helmet=new Helmet();this.lid=[0,1].map(()=>new K.Svf(20000,.6));this.lidHz=20000;
-      this.ear=new K.Ear();this.limiter=new K.Limiter();
+      this.floor=[0,1].map(()=>new K.Svf(27,.72));this.ear=new K.Ear();this.limiter=new K.Limiter();
       this.queue=[];this.frame=null;this.asleep=true;
       // Levels in dB re 20 Pa per bus, the gain of the ear, the least gain of the limiter.
       this.stats={level:-99,ear:0,limit:1};this.meter=Object.fromEntries([...buses,'room'].map(k=>[k,0]));this.tick=0;
@@ -146,6 +146,8 @@ export function core(K){
       this.ear.level+=10*Math.log10(max(1e-5,this.loss));
       const from=this.ear.db;this.ear.adapt();
       this.crew.render(ui[0],ui[1]);
+      // Nothing below 27 Hz. No speaker plays it and the limiter would work for it.
+      this.floor[0].high(L);this.floor[1].high(R);
       const a0=K.gain((from??this.ear.db))*this.loud.step()*p0,a1=K.gain(this.ear.db)*this.loud.next*p1;
       // Breath and radio are inside the helmet and pass the ear as well.
       K.mix(L,ui[0],1,1);K.mix(R,ui[1],1,1);

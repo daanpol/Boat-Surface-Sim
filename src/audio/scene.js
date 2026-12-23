@@ -25,7 +25,7 @@ export function airCorner(metres){
 export const windLevel=v=>v>.5?20+57*Math.log10(v):0;
 
 // Water running along a hull, dB SPL at 1 m from the spray root.
-export const rushLevel=v=>v>.3?62+48*Math.log10(v/4):0;
+export const rushLevel=v=>v>.3?62+44*Math.log10(v/4):0;
 
 // Exhausts and jets are loud behind them and dull in front of them.
 export function aim(cosine,front=.4,dull=1500){
@@ -69,7 +69,7 @@ export class Scene{
   reset(){this.listener.reset();this.far.fill(-1);this.wetMean=0;this.wetLast=0;this.gush=0;this.scale=1;this.rough=0;this.clock=0;this.lastCut=-9}
 
   // A sound at a point of the hull or of the world, on its way to the ear.
-  put(slot,point,{gain,cut=20000,aimed,front,dull,onHull=true,height,room=0,loss=1,still=false,moves}){
+  put(slot,point,{gain,cut=20000,aimed,front,dull,onHull=true,height,room=0,loss=1,still=false,moves,broad=1}){
     const {ear,body,env}=this,o=slot*slots.width,v=this.values;
     if(!(gain>1e-7)){v[o]=0;v[o+6]=cut;return}
     const p=world.copy(point);
@@ -110,7 +110,7 @@ export class Scene{
     if(ear.inside||ear.under){v[o+7]=0;v[o+8]=0}
     else{
       const m=mirror(near,(height??above)-this.surface,this.eye.y-this.surface,this.sea);
-      v[o+7]=m.gain;v[o+8]=m.extra;
+      v[o+7]=m.gain*broad;v[o+8]=m.extra;
     }
     v[o+9]=room;
   }
@@ -196,9 +196,12 @@ export class Scene{
     else if(l.shell==='canopy'){loss=.12;cut=900;room=.8}
     else if(l.shell==='screen'){loss=.45;cut=4200;room=.25}
     else if(l.shell==='bare'){loss=.7;cut=8000;room=.08}
-    const rush=spl(rushLevel(U))*flow*(1+.7*gush)*moving;
+    // A short hull wets and throws less.
+    const rush=spl(rushLevel(U))*Math.min(1.15,(L/9)**.6)*flow*(1+.7*gush)*moving;
     const sharp=smoothstep(U,5,13);
     const side=.43*B,mid=lerp(front,.5*L,.4),out={loss,cut,room};
+    // Spray is a wide source, its image in the water is a blur.
+    out.broad=.35;
     this.put(slots.bow,local.set(0,keel,front+.06*L),{gain:1,...out});
     this.put(slots.chineP,local.set(-side,keel,mid),{gain:1,...out});
     this.put(slots.chineS,local.set(side,keel,mid),{gain:1,...out});

@@ -30,8 +30,10 @@ export function master(K){
       const top=-9;                    // full power at the helm, dB re 120 dB SPL
       const over=this.level-top,slope=over>0?.22:.3*this.range;
       const want=-17.2+over*slope-this.level;
-      if(this.db===null)this.db=want;
-      const k=want<this.db?K.ease(.34):K.ease(1.9);
+      // At the start the ear is half closed and finds its place quickly.
+      if(this.db===null){this.db=-8;this.age=0}
+      this.age+=N/rate;
+      const k=this.age<.7?K.ease(.09):want<this.db?K.ease(.34):K.ease(1.9);
       this.db+=(min(want,44)-this.db)*k;
       return this.db;
     }
