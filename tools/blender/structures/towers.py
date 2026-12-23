@@ -121,7 +121,7 @@ def strips_of(lo, hi, look, level):
             rows += [(y, y1 - 1.6, glass, None), (y1 - 1.6, y1, FACE, colour)]
             y = y1
         return rows
-    n = max(1, int(round(H / (storey * {0: 1.0, 1: 2.4}[level]))))
+    n = max(1, int(round(H / (storey * {0: .62, 1: 2.4}[level] * (1.5 if look[1] == 'dark' else 1)))))
     h = H / n
     # Panels are never as hard against the glass as their own colour says: blinds, dirt and reflections even them out.
     k = {0: .30, 1: .62}[level]
@@ -269,12 +269,25 @@ def space_needle(level):
     return g.add(up, rot('x', -90))
 
 
+def fill_in(level):
+    """The other 150 houses of 24 to 175 m between the towers, one part: prisms with a few belts of windows."""
+    d, g = json.loads((Path(__file__).parent / 'seattle-fill.json').read_text()), Geo()
+    stones = ['#b9ae9c', '#a08672', '#c9c5ba', '#8d7b6c', '#d6d1c4', '#93989a', '#a9a49a', '#7f6656', '#bfc6c8']
+    for i, (y, h, pts) in enumerate(d['rows']):
+        rng = np.random.default_rng(i)
+        look = ('bands', ('grey', 'blue', 'pale', 'bronze')[i % 4], stones[i * 5 % 9], {0: 8.5, 1: 16.}.get(level, 9.), .48, 0)
+        g.add(block_of(pts, 0, h, look, level, rng), move(0, y, 0))
+    return g
+
+
 def tower(name, level):
     """Geo of one tower. A fixed seed per name keeps the glass the same between levels and runs."""
     rng = np.random.default_rng(sum(map(ord, name)))
     special = {'rainier': rainier, 'smith': smith, '1201third': third1201}
     if name == 'needle':
         return space_needle(level)
+    if name == 'fill':
+        return fill_in(level)
     if name in special:
         return special[name](level, rng)
     t, look, g = TOWERS[name], LOOK[name], Geo()
@@ -292,4 +305,4 @@ def tower(name, level):
     return g
 
 
-PLACES = {**{n: t['at'] for n, t in TOWERS.items()}, 'needle': [-5486, 36.0, -4910]}
+PLACES = {**{n: t['at'] for n, t in TOWERS.items()}, 'needle': [-5486, 36.0, -4910], 'fill': [-4450, 0, -3700]}

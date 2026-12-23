@@ -16,7 +16,10 @@ CONC = mat('concrete_bridge', '#beb8aa', .88, 0)
 PONT = mat('concrete_pontoon', '#aaa496', .9, 0)
 ROAD = mat('asphalt_i90', '#84827d', .9, 0)
 STEEL_ = mat('steel_girder', '#a3a79f', .55, 0)
-WHITE_ = mat('steel_arch', '#e4e4de', .45, 0)
+ARCH = mat('concrete_arch', '#cfc9b9', .85, 0)
+TRUSS = mat('steel_truss', '#6f7a74', .55, 0)
+GANTRY = mat('steel_gantry', '#8b7562', .5, 0)
+SIGN = mat('plain_signback', '#8d9294', .5, 0)
 MARK = mat('plain_mark', '#e6e4d8', .7, 0)
 MAST = mat('metal_mast', '#8d9295', .5, 1)
 LAMP_ = mat('light_road', '#ffe9c4', .3, 0)
@@ -80,14 +83,14 @@ def dashes(way, r, on=3., every=12.2, w=.14, solid=False):
     return g
 
 
-def murrow_deck(way, lv, on_pontoon):
-    """Four lanes between barriers. on_pontoon: no girders below."""
+def murrow_deck(way, lv, on_pontoon, girders=True):
+    """Four lanes between barriers. on_pontoon: nothing below. girders: plate girders, else a truss comes there."""
     g = ribbon(way, [(-9.05, 0, 9.05, 0, ROAD, 'u')] + (barrier(-9.4) + barrier(9.4, inner=-1) if lv < 2 else [(-9.4, 0, -9.4, .86, CONC, 'l'), (-9.1, .86, -9.05, 0, CONC, 'r'), (9.4, 0, 9.4, .86, CONC, 'r'), (9.1, .86, 9.05, 0, CONC, 'l')]))
     if not on_pontoon:
         g.add(ribbon(way, [(-9.4, -.38, -9.4, 0, CONC, 'l'), (9.4, -.38, 9.4, 0, CONC, 'r'), (-9.4, -.38, 9.4, -.38, CONC, 'd')]))
-        for r in (-6.6, 6.6):
+        for r in (-6.6, 6.6) if girders else ():
             g.add(ribbon(way, [(r - .3, -2.6, r - .3, -.38, STEEL_, 'l'), (r + .3, -2.6, r + .3, -.38, STEEL_, 'r'), (r - .3, -2.6, r + .3, -2.6, STEEL_, 'd')]))
-        if lv < 2:
+        if lv < 2 and girders:
             for r in (-2.2, 2.2):
                 g.add(ribbon(way, [(r - .15, -1.5, r - .15, -.38, STEEL_, 'l'), (r + .15, -1.5, r + .15, -.38, STEEL_, 'r')]))
     if lv == 0:
@@ -129,15 +132,17 @@ def tracks(way, r, lv, h=0.):
 
 
 def catenary(way, stations, r, h, lv):
-    """Masts with arms over both tracks. Returns the Geo and the wires as lists of points."""
+    """Portals over both tracks, 7 m high: two posts and a beam with round corners."""
     g = Geo()
     for s in stations:
-        a = way.at(s, r, h)
-        g.add(tube([a, a + (0, 7.2, 0)], [.15, .10] if lv < 2 else [.2, .2], MAST, {0: 6, 1: 4, 2: 3}[lv]))
-        if lv < 2:
-            for y, reach_ in ((6.7, 9.2), (5.5, 9.2)):
-                g.add(rod(a + (0, y, 0), way.at(s, r + reach_, h + y - .1), .045, MAST, 4 if lv == 0 else 3))
-            g.add(rod(a + (0, 7.1, 0), way.at(s, r + 6.0, h + 6.65), .025, MAST, 3))
+        w = 13.1
+        if lv == 2:
+            g.add(bar(way.at(s, r, h), way.at(s, r, h + 7), .3, .3, MAST, up=way.T[0], caps=False))
+            continue
+        P = [way.at(s, r, h), way.at(s, r, h + 6.3), way.at(s, r + .7, h + 7.0), way.at(s, r + w - .7, h + 7.0), way.at(s, r + w, h + 6.3), way.at(s, r + w, h)]
+        g.add(sweep(rect(.26, .26), P, MAST, up=way.T[0], caps=False))
+        for q in (3.85, 9.45) if lv == 0 else ():                    # what holds the wires
+            g.add(rod(way.at(s, r + q, h + 6.9), way.at(s, r + q, h + 5.4), .035, MAST, 3, caps=False))
     return g
 
 
@@ -193,9 +198,7 @@ def hadley_module(lv):
     g.add(catenary(road, (25.1, 75.4), 9.75, .1, lv))
     if lv < 2:
         g.add(joint(road, .3, 16.6, .115, 6.5))
-        if lv == 0:                                                  # hand rail on the wall beside the path
-            for h in (1.15, 1.35):
-                g.add(rod((-10.12, ROW_H + h, 0), (-10.12, ROW_H + h, -HADLEY), .025, MAST, 3, caps=False))
+        g.add(ribbon(road, [(-10.12, .95, -10.12, 1.75, mat('grid_rail', '#4a4b4a', .6, 0), 'l'), (-10.10, .95, -10.10, 1.75, mat('grid_rail'), 'r')]))
     return g
 
 
@@ -225,45 +228,108 @@ END = {   # which line, from x to x, the pontoons below it, columns, arch, wide 
 RAIL_WEST = [(-893, 15.9), (-653, 15.5), (-585, 15.3), (-480, 14.9), (-420, 14.2), (-380, 13.3)]
 
 
-def bent(way, s, columns, base, lv, cap, depth, radius=1.0, square=False):
-    """Pier under the deck: cross beam and columns. cap: (r0, r1) of the beam, depth of the girders above it."""
-    g = Geo()
+def _across(way, s):
+    """Axes at a place of the way: x to the right, z back along it."""
+    M, r, t = np.eye(4), unit(np.array([np.interp(s, way.s, way.R[:, k]) for k in range(3)])), None
+    M[:3, 0], M[:3, 2] = r, np.cross(r, (0, 1, 0))
     p = way.at(s)
-    top = p[1] - depth
+    M[:3, 3] = p[0], 0, p[2]
+    return M
+
+
+def bent(way, s, columns, base, lv, cap, depth, radius=1.0, square=False):
+    """Pier under the deck. On the pontoons a frame of thin posts, else columns that widen towards the girders and
+    stand on a long footing in the water; the girders get haunches there."""
+    g = Geo()
+    top = way.at(s)[1] - depth
     if top - base < 1.2:
         return g
-    n = {0: 10, 1: 6, 2: 4}[lv]
-    beam = min(1.6, (top - base) * .5)
-    g.add(bar(way.at(s, cap[0], -depth - beam / 2), way.at(s, cap[1], -depth - beam / 2), 1.5 if not square else .9, beam, CONC))
+    if square:
+        beam = min(1.6, (top - base) * .5)
+        g.add(bar(way.at(s, cap[0], -depth - beam / 2), way.at(s, cap[1], -depth - beam / 2), .9, beam, CONC))
+        for r in columns:
+            c = way.at(s, r)
+            g.add(bar((c[0], base, c[2]), (c[0], top - beam + .02, c[2]), radius * 1.6, radius * 1.6, CONC, up=way.T[0], caps=False))
+        return g
+    M = _across(way, s)
     for r in columns:
-        c = way.at(s, r)
-        a, b = np.array((c[0], base, c[2])), np.array((c[0], top - beam + .02, c[2]))
-        g.add(bar(a, b, radius * 1.6, radius * 1.6, CONC, up=way.T[0], caps=False) if square else rod(a, b, radius, CONC, n, caps=False))
-        if base < 0 and lv < 2:
-            g.add(block(radius * 3.4, 2.2, radius * 3.4, PONT, .1 if lv == 0 else 0), move(c[0], -1.2, c[2]))
+        h = top - base
+        g.add(block(radius * 2.2, h, radius * 1.7, CONC, .25 if lv == 0 else 0, taper=(1.35, 2.3)), M @ move(r, base, 0))
+        if lv < 2:                                                   # haunch: the girder grows towards the pier
+            for m in (-1, 1):
+                w = radius * 2.6
+                a, b, c, d = (r - w, top, m * 9.), (r + w, top, m * 9.), (r + w, top - 1.9, m * radius * 1.7), (r - w, top - 1.9, m * radius * 1.7)
+                q = Geo().add(quad(*((a, b, c, d) if m > 0 else (b, a, d, c)), CONC))
+                for x, n in ((r - w, -1), (r + w, 1)):
+                    T = np.array([(x, top, m * 9.), (x, top - 1.9, m * radius * 1.7), (x, top, m * radius * 1.7)])
+                    q.add(st.chunk(CONC, T, np.tile((n, 0, 0), (3, 1)), T[:, [2, 1]], [[0, 1, 2]]))
+                if q.chunks[0].N[0][1] > 0:
+                    q.chunks[0].N *= -1
+                    q.chunks[0].F = q.chunks[0].F[:, ::-1]
+                g.add(q, M)
+    lo, hi = min(columns), max(columns)
+    g.add(block(hi - lo + radius * 4.4, 2.9, radius * 4.0, PONT, .2 if lv == 0 else 0), M @ move((lo + hi) / 2, -1.3, 0))
     return g
 
 
-def arch_over(way, a, b, lv, rise=17.5, half=10.1):
-    """Two white ribs beside the road with hangers and cross bracing."""
-    g, n = Geo(), {0: 15, 1: 9, 2: 6}[lv]
-    s = np.linspace(a, b, n)
-    y = lambda t: rise * (1 - (2 * (t - a) / (b - a) - 1) ** 2)
-    ribs = {}
+def arch_over(way, a, b, lv, rise=11.2, half=10.0):
+    """The concrete arch over the road: two ribs that lean towards each other, flat on top, dense hangers, and eye
+    shaped braces between them."""
+    g, n = Geo(), {0: 19, 1: 11, 2: 7}[lv]
+    f = lambda t: 1 - abs(2 * (t - a) / (b - a) - 1) ** 2.5
+    rib = lambda t, m, h=0.: way.at(t, m * (half - 3.4 * f(t)), rise * f(t) - .9 + h)
+    s = a + (b - a) * (.5 - .5 * np.cos(np.linspace(0, math.pi, n)))
     for m in (-1, 1):
-        path = [way.at(t, m * half, y(t) - .8) for t in s]
-        ribs[m] = path
-        g.add(sweep(rect(1.1, 1.7), path, WHITE_, up=(0, 1, 0)))
-        if lv < 2:
-            for t in np.linspace(a, b, 10)[1:-1]:
-                g.add(rod(way.at(t, m * half, y(t) - 1.4), way.at(t, m * half, -.3), .07, WHITE_, 4 if lv == 0 else 3, caps=False))
-        g.add(bar(way.at(a, m * half, -.9), way.at(b, m * half, -.9), .8, 1.5, WHITE_))
-    k = np.linspace(a + (b - a) * .20, b - (b - a) * .20, {0: 6, 1: 4, 2: 3}[lv])
-    q = {m: [way.at(t, m * half, y(t) - .8) for t in k] for m in (-1, 1)}
-    for i in range(len(k)):
-        g.add(bar(q[-1][i], q[1][i], .8, .9, WHITE_))
-        if i and lv < 2:
-            g.add(bar(q[-1][i - 1], q[1][i], .35, .35, WHITE_)), g.add(bar(q[1][i - 1], q[-1][i], .35, .35, WHITE_))
+        g.add(sweep(rect(1.5, 1.5), [rib(t, m) for t in s], ARCH, up=(0, 1, 0)))
+        for t in np.linspace(a, b, {0: 19, 1: 10}.get(lv, 2))[1:-1]:
+            if f(t) * rise > 2.2:
+                g.add(rod(rib(t, m, -.6), way.at(t, m * half, -.2), .10, TRUSS, 4 if lv == 0 else 3, caps=False))
+    for u in (.24, .41, .59, .76) if lv < 2 else (.3, .7):           # each brace is a ring stretched across the road
+        t0 = a + (b - a) * u
+        k = {0: 7, 1: 4, 2: 2}[lv]
+        for side in (-1, 1):
+            P = []
+            for x in np.linspace(-1, 1, k):
+                t = t0 + side * 2.6 * math.sqrt(max(0, 1 - x * x)) if k > 2 else t0
+                e = rib(t0, 1)
+                c = way.at(t, x * (half - 3.4 * f(t0)), rise * f(t0) - .7)
+                P.append((c[0], e[1] + .2, c[2]))
+            g.add(sweep(rect(.9, .8), P, ARCH, up=(0, 1, 0), caps=False))
+            if k == 2:
+                break
+    return g
+
+
+def deck_truss(way, a, b, lv, half=7.6, top=-.40, deep=5.2, bay=7.2):
+    """Steel trusses under the road between the shore and the arch."""
+    g = Geo()
+    n = max(2, int(round((b - a) / bay)))
+    if lv == 2:
+        return ribbon(way.part(a, b), [(m * half, top - deep, m * half, top - deep + .8, TRUSS, 'l' if m < 0 else 'r') for m in (-1, 1)] + [(m * half, top - .8, m * half, top, TRUSS, 'l' if m < 0 else 'r') for m in (-1, 1)])
+    s = np.linspace(a, b, n + 1)
+    for m in (-1, 1):
+        w = way.part(a, b)
+        for h in (top - .35, top - deep):
+            g.add(ribbon(w, [(m * half - .3, h - .35, m * half - .3, h + .35, TRUSS, 'l'), (m * half + .3, h - .35, m * half + .3, h + .35, TRUSS, 'r'), (m * half - .3, h - .35, m * half + .3, h - .35, TRUSS, 'd')]))
+        for i in range(n):
+            lo, hi = way.at(s[i], m * half, top - deep), way.at(s[i], m * half, top - .3)
+            lo1, hi1 = way.at(s[i + 1], m * half, top - deep), way.at(s[i + 1], m * half, top - .3)
+            g.add(bar(*((lo, hi1) if i % 2 else (hi, lo1)), .34, .34, TRUSS, caps=False))
+            if lv == 0:
+                g.add(bar(lo, hi, .26, .26, TRUSS, up=(1, 0, 0), caps=False))
+    for i in range(0, n + 1, 1 if lv == 0 else 3):
+        g.add(bar(way.at(s[i], -half, top - deep), way.at(s[i], half, top - deep), .3, .3, TRUSS, caps=False))
+    return g
+
+
+def sign_gantry(way, s, r0, r1, lv, h=.8):
+    """Brown portal over the lanes with one large and one small sign."""
+    if lv == 2:
+        return Geo()
+    g = sweep(rect(.5, .6), [way.at(s, r0, h), way.at(s, r0, 7.3), way.at(s, r1, 7.3), way.at(s, r1, h)], GANTRY, up=way.T[0], caps=False)
+    for r, w, t in ((r0 + (r1 - r0) * .36, 8.4, 2.8), (r0 + (r1 - r0) * .82, 3.6, 2.2)):
+        a, b = way.at(s + .5, r - w / 2, 7.6 - t / 2), way.at(s + .5, r + w / 2, 7.6 - t / 2)
+        g.add(quad(a, b, b + (0, t, 0), a + (0, t, 0), SIGN)), g.add(quad(b, a, a + (0, t, 0), b + (0, t, 0), mat('plain_signgreen', '#1f6b45', .4, 0)).moved(move(*(way.T[0] * .06))))
     return g
 
 
@@ -297,7 +363,10 @@ def bridge_end(name, lv):
     g.add(deck(level_, True))
     skirt = (9.4, 9.4) if murrow else (10.3, 23.3)
     g.add(ribbon(level_, [(-skirt[0], -.45, -skirt[0], 0, CONC, 'l'), (skirt[1], -.45, skirt[1], 0, CONC, 'r')]))
-    if murrow or not west:
+    if murrow and west:                                             # trusses from the shore to the arch
+        cut = s_of(e['arch'][0])
+        g.add(murrow_deck(way.part(0, cut), lv, False, False)), g.add(murrow_deck(way.part(cut, b), lv, False)), g.add(deck_truss(way, 0, cut, lv))
+    elif murrow or not west:
         g.add(deck(high, False))
     else:                                                            # the tracks leave the road and run lower
         cut = s_of(-380)
@@ -323,7 +392,12 @@ def bridge_end(name, lv):
     shore = (0, f0) if west else (f1, way.s[-1])
     for s in np.arange(shore[0] + 14, shore[1] - 8, 43.):
         c, w = narrow if (not murrow and west) else (cols, beam)
-        g.add(bent(way, s, c, -3., lv, w, depth, 1.15))
+        g.add(bent(way, s, c, -3., lv, w, 5.8 if murrow and west and s < s_of(e['arch'][0]) else depth, 1.15))
+    if not murrow:
+        for x in (-790, -640, -470) if west else (1700,):
+            g.add(sign_gantry(way, s_of(x), -7.2, 9.2, lv))
+        rail_top = [(-10.12, .95, -10.12, 2.35, mat('grid_rail', '#4a4b4a', .6, 0), 'l'), (-10.10, .95, -10.10, 2.35, mat('grid_rail'), 'r')]
+        g.add(ribbon(way, rail_top) if lv < 2 else Geo())
     if e['arch']:
         g.add(arch_over(way, s_of(e['arch'][0]), s_of(e['arch'][1]), lv))
     if not murrow:

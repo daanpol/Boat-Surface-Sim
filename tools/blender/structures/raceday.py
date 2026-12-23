@@ -150,9 +150,10 @@ def hydro_trailer(lv):
     boat = hydroplane(lv)
     g.add(boat, move(-.10, 2.42, .2) @ rot('z', -58) @ move(0, -.62, 0))
     L = 11.2
-    g.add(tone(block(2.45, .34, L, PLAIN, .03 if lv == 0 else 0), '#e6e7e5'), move(0, .62, 0))
-    for s in (-1, 1):                                                # boxes along the sides
-        g.add(tone(block(.42, .55, 3.0, PLAIN, .03 if lv == 0 else 0), '#dcdedd'), move(s * 1.02, .94, 3.9))
+    g.add(slot(block(2.45, .52, L, PLAIN, .04 if lv == 0 else 0), 1), move(0, .44, 0))
+    for s in (-1, 1):                                                # painted boxes along the sides, a stripe in the second colour
+        g.add(slot(block(.42, .55, 3.0, PLAIN, .03 if lv == 0 else 0), 1), move(s * 1.02, .94, 3.9))
+        g.add(slot(quad(*[(s * 1.232, y, z) for y, z in ((.62, -L / 2 + .2), (.62, L / 2 - .2), (.76, L / 2 - .2), (.76, -L / 2 + .2))][::-s], PLAIN), 2))
     g.add(axle(.75, 1.18, .39, .24, lv, .60, 6, ALLOY)), g.add(axle(1.62, 1.18, .39, .24, lv, .60, 6, ALLOY))
     g.add(bar((-.75, .70, -L / 2), (0, .62, -L / 2 - 1.9), .10, .14, STEEL)), g.add(bar((.75, .70, -L / 2), (0, .62, -L / 2 - 1.9), .10, .14, STEEL))
     for z in (-3.0, 0, 3.0) if lv < 2 else (0,):                     # struts that carry the high side
