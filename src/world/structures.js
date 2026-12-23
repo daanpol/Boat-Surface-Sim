@@ -9,10 +9,12 @@ import {assetBytes,hasAsset,releaseAsset} from '../assets.js';
 import {Store,Batch,modes} from './structures/batch.js';
 import {drawSurfaces} from './structures/surfaces.js';
 import {makeMaterials} from './structures/material.js';
-import {addPackage,readPackage,Signs} from './structures/kit.js';
+import {addPackage,addVariant,readPackage,Signs} from './structures/kit.js';
 import {Wires} from './structures/wires.js';
 import {buildHouses} from './structures/houses.js';
 import {buildWaterfront,chartMarks} from './structures/waterfront.js';
+import {trafficOn,drive,crowd} from './structures/life.js';
+import pigeonKey from './structures/pigeon-key.js';
 import {newBridge,oldBridge,fenders,poles,quaternion,hash} from './structures/bridges.js';
 
 // Packages by place. Missing files are skipped, so a list may run ahead of the models.
@@ -50,9 +52,11 @@ export class Structures{
   constructor(kit,lists={},{sea=null,ground=()=>0,course=[]}={}){
     this.kit=kit;this.sea=sea;this.ground=ground;this.course=course;
     this.root=new T.Group();this.root.name='Structures';
-    this.blocks=[];this.missing=new Set();
+    this.blocks=[];this.missing=new Set();this.traffic=[];
     const store=this.store=new Store(),signs=this.signs=new Signs();
     for(const k of kit.kits)addPackage(store,k,signs);
+    // The bridge from Knights Key to Pigeon Key was repaired in 2022: new asphalt, pale edges.
+    for(const k of kit.kits)addVariant(store,k,'old_span','old_span_fresh',{asphalt_old:'#45464a',boardcon_slab:'#c9c3b4',rust_rail:'#6d6f6e'});
     this.rows=[];this.wires=new Wires();
     this.furnish(lists);
     const U=value=>({value});
@@ -73,6 +77,16 @@ export class Structures{
 
   // ---- lists to rows ------------------------------------------------------------
 
+  // Cars get their seat from the clock, every frame.
+  drivers(line,options){
+    const road=trafficOn(line,options);
+    road.cars=road.cars.filter(c=>{
+      const made=this.put(c.kind,{x:0,y:-50,z:0,q:[0,0,0,1],seed:c.seed});
+      c.item=this.rows.length-1;
+      return made;
+    });
+    if(road.cars.length)this.traffic.push(road);
+  }
   put(name,row){
     const part=typeof name==='string'?this.store.byName.get(name):name;
     if(!part){
@@ -99,6 +113,7 @@ export class Structures{
     for(const [a,b,sag,radius] of wires)this.wires.hang(a,b,sag,radius,[.10,.105,.11]);
   }
   furnish(lists){
+    if(this.kit.place==='keys')for(const [name,x,z,heading] of pigeonKey)this.put(name,{x,y:this.ground(x,z),z,q:quaternion(heading)});
     const b=lists.bridges;
     if(b&&!Array.isArray(b)){
       if(b.new)this.take(newBridge(b.new));
@@ -110,6 +125,9 @@ export class Structures{
       if(b.fenders)this.take(fenders(b.fenders));
       if(b.poles)this.take(poles(b.poles));
     }
+    for(const line of [b?.new?.line,...(Array.isArray(b)?b.filter(x=>x.traffic!==0).map(x=>x.line):[])])if(line)this.drivers(line,{perKm:9});
+    for(const r of lists.roads??[])if(r.traffic&&r.line[0].length>2)this.drivers(r.line,{perKm:r.traffic,lane:(r.width??7)*.25,speed:15});
+    (lists.crowds??[]).forEach((c,i)=>{for(const [kind,x,y,z,heading] of crowd(c,i))this.put(kind,{x,y:y??this.ground(x,z),z,q:quaternion(heading)})});
     if(lists.poles)this.take(poles(lists.poles.filter(p=>!p.kind||p.kind==='transmission')));
     // A square of houses shows its windows in depth within 260 m of the eye.
     for(const t of buildHouses(this.store,lists.buildings??[],this.kit.place,{palette:lists.palette,near:(x,z,row)=>(row.d??this.toCourse(x,z))<320}))
@@ -177,7 +195,9 @@ export class Structures{
     if(wind)u.breeze.value.set(...normal(wind),clamp(Math.hypot(...wind)/7,.15,2));
     const h=hour??sea?.conditions?.hour??14;
     u.nightLights.value=clamp((h>12?h-18.1:6.4-h)/.8,0,1);
-    this.batch.update(camera,1440,dt);
+    const {batch}=this;
+    for(const road of this.traffic)drive(road,time,(c,x,y,z,q)=>batch.move(c.item,x,y,z,q));
+    batch.update(camera,1440,dt);
   }
   dispose(){
     this.root.removeFromParent();

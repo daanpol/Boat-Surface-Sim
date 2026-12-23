@@ -4,6 +4,7 @@ import * as T from 'three';
 import {loadStructures,Structures} from '../../src/world/structures.js';
 import {mainView} from '../../src/surface-tag.js';
 import '../../src/sun-shadow.js';
+import {matchDepth} from '../../src/scene-depth.js';
 
 const canvas=document.querySelector('canvas');
 const renderer=new T.WebGLRenderer({canvas,antialias:false,reversedDepthBuffer:true,powerPreference:'high-performance'});
@@ -47,7 +48,8 @@ window.lab={async shoot(o){
   light.position.copy(dir).multiplyScalar(400).add(new T.Vector3(...look));light.target.position.set(...look);
   light.castShadow=true;light.shadow.mapSize.set(4096,4096);
   const span=o.span??Math.max(30,Math.min(260,1.2*Math.hypot(...eye.map((v,i)=>v-look[i]))));
-  Object.assign(light.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:10,far:900,reversedDepth:renderer.capabilities.reversedDepthBuffer});
+  Object.assign(light.shadow.camera,{left:-span,right:span,top:span,bottom:-span,near:10,far:900});
+  matchDepth(renderer,light.shadow.camera);
   light.shadow.camera.updateProjectionMatrix();
   light.shadow.normalBias=span/2048;scene.add(light,light.target);
   const ground=new T.Mesh(new T.PlaneGeometry(24000,24000).rotateX(-Math.PI/2),land?new T.MeshStandardMaterial({color:0x9c9379,roughness:.95}):water(dir));

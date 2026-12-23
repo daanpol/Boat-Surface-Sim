@@ -75,7 +75,9 @@ export function oldBridge({line,piers,gaps=[]},{fresh=()=>false,oval=()=>false}=
   const open=i=>gaps.some(([a,b])=>run[i+1]>a+2&&run[i]<b-2);
   const tint=p=>fresh(p)?FRESH:FADED[Math.floor(hash(p.x,p.z)*4)];
   const arch=i=>piers[i].kind==='arch'&&piers[i+1]?.kind==='arch';
-  rows.push(...spans(at,OLD.part,OLD.length,{skip:i=>open(i)||arch(i),tint:i=>tint(piers[i])}),
+  const repaired=i=>fresh(piers[i]);
+  rows.push(...spans(at,OLD.part,OLD.length,{skip:i=>open(i)||arch(i)||repaired(i),tint:i=>tint(piers[i])}),
+    ...spans(at,OLD.part+'_fresh',OLD.length,{skip:i=>open(i)||arch(i)||!repaired(i),tint:i=>tint(piers[i])}),
     ...spans(at,ARCH.part,ARCH.length,{skip:i=>!arch(i)}));
   piers.forEach((p,i)=>{
     if(p.kind==='arch'){blocks.push({x:p.x,z:p.z,w:7.2,l:2.4,heading:p.heading,y0:-4,y1:8});return}
