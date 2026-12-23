@@ -9,13 +9,15 @@ in side view (y, z) and brought to surface coordinates with `on_surface`. Then:
     gap_walls(S, gap)               rolled edges, walls and the dark floor of the gap
     panel(S, curve, lift=.006)      a raised pad (EVA, badge plate) or, with a negative lift, a recess
     rim(S, curve, profile)          a profile swept along a curve on the surface (coaming, rolled edge)
+    offset(S, curve, distance)      parallel curve in metres along the surface
     sweep(path, profile)            a profile along any 3D path with a fixed up vector (rub rail, tube)
     tube(path, radius)
     closed(sections)                the closed low mesh for `proxy`
 
 Why it never facets or ripples: vertices lie on S and normals are the normals of S, so triangles only carry the shape
 between them. Meshes follow opening curves point by point (constrained Delaunay), nothing is cut with booleans.
-Everything is made for the starboard side (x > 0). `both(mesh)` adds the port side.
+Everything is made for the starboard side (x > 0). `both(mesh)` adds the port side. u may be in any unit, all widths,
+depths and offsets are metres on the surface.
 """
 from dataclasses import dataclass
 
@@ -59,9 +61,9 @@ class Gap:
     round: float = .003     # rolled edge on both sides
     depth: float = .018
 
-    def edge(self, side):
+    def edge(self, S, side):
         """The curve where the flat surface ends. side 1: outside of the gap, -1: the lid."""
-        return fair.offset(self.curve, side * (self.width / 2 + self.round))
+        return offset(S, self.curve, side * (self.width / 2 + self.round))
 
 
 @dataclass
@@ -125,7 +127,7 @@ def sheet(S, us, zs, holes=(), gaps=(), splits=None, lines=(), keep=None, flip=F
     us, zs = np.asarray(us, float), np.asarray(zs, float)
     nu, nz = len(us), len(zs)
     splits = dict(splits or {})
-    closed = [np.asarray(h, float) for h in holes] + [g.edge(s) for g in gaps for s in (1, -1)] \
+    closed = [np.asarray(h, float) for h in holes] + [g.edge(S, s) for g in gaps for s in (1, -1)] \
         + [np.asarray(c, float) for c in splits.values()] + ([np.asarray(keep, float)] if keep is not None else [])
     curves = [np.vstack([c, c[:1]]) for c in closed] + [np.asarray(c, float) for c in lines]
     grid = np.stack(np.meshgrid(us, zs), -1).reshape(-1, 2)
@@ -148,8 +150,8 @@ def sheet(S, us, zs, holes=(), gaps=(), splits=None, lines=(), keep=None, flip=F
     for h in holes:
         gone |= inside(middle, h)
     for g in gaps:
-        within = inside(middle, g.edge(-1))
-        gone |= inside(middle, g.edge(1)) & ~within
+        within = inside(middle, g.edge(S, -1))
+        gone |= inside(middle, g.edge(S, 1)) & ~within
         label[within] = g.name
     for name, c in splits.items():
         label[inside(middle, c) & (label == '')] = name
@@ -290,17 +292,29 @@ def strip(rows, normals, closed, material='paint', flip=False, slots=None, mater
     return mesh.flipped() if flip else mesh.oriented()
 
 
+def sideways(S, curve, flip=False, closed=True):
+    """Frame of a curve on S with the sideways vector pointing out of a closed curve (left of the walk, seen from
+    outside the boat, for an open one), and the (u, z) step of one metre in that direction."""
+    P, t, n, b = frame(S, curve, flip=flip, closed=closed)
+    step = _tangent_step(S, curve, b)
+    if closed and inside(curve + 1e-4 * step, curve).mean() > .5:
+        b, step = -b, -step
+    return P, t, n, b, step
+
+
+def offset(S, curve, distance, flip=False):
+    """Parallel curve at a distance in metres along the surface, positive outwards. The curve is closed, in (u, z)."""
+    c = np.asarray(curve, float)
+    return c + sideways(S, c, flip)[4] * distance
+
+
 def rim(S, curve, profile, side=1, closed=True, flip=False, scale=None, **kw):
-    """Sweep a profile [(sideways, up), ...] along a curve on S. sideways > 0 points into the curve for side=1
-    (counter-clockwise curves in (u, z) are turned round when needed), up is the surface normal.
+    """Sweep a profile [(sideways, up), ...] along a curve on S. For a closed curve sideways > 0 points into it with
+    side=1 and out of it with side=-1. For an open curve it points left of the walk with side=1. up is the surface normal.
     scale: optional function of the running index 0..1 for the profile height (a coaming that fades out)."""
     c = np.asarray(curve, float)
-    P, t, n, b = frame(S, c, flip=flip, closed=closed)
-    if closed:
-        probe = c + 1e-4 * _tangent_step(S, c, b)
-        if inside(probe, c).mean() < .5:
-            b = -b
-    b = b * side
+    P, t, n, b, _ = sideways(S, c, flip, closed)
+    b = b * (-side if closed else side)
     p, q = np.asarray(profile, float), profile_normals(profile)
     h = np.ones(len(c)) if scale is None else np.asarray(scale(np.linspace(0, 1, len(c))), float)
     rows = P[None] + p[:, None, :1] * b[None] + (p[:, 1:, None].reshape(-1, 1, 1) * h[None, :, None]) * n[None]
@@ -327,9 +341,9 @@ def roll(radius, depth, n=2):
 def gap_walls(S, gap, material='paint', floor='rubber_seal', flip=False, bends=2):
     """The rolled edges of a panel gap, on the hull side and on the lid, and the dark floor between them."""
     p = roll(gap.round, gap.depth, bends)
-    out = rim(S, gap.edge(1), p, 1, flip=flip, material=material)
-    lid = rim(S, gap.edge(-1), p, -1, flip=flip, material=material)
-    bottom = rim(S, gap.edge(1), [(gap.round, -gap.depth), (gap.round + gap.width, -gap.depth)], 1, flip=flip, material=floor)
+    out = rim(S, gap.edge(S, 1), p, 1, flip=flip, material=material)
+    lid = rim(S, gap.edge(S, -1), p, -1, flip=flip, material=material)
+    bottom = rim(S, gap.edge(S, 1), [(gap.round, -gap.depth), (gap.round + gap.width, -gap.depth)], 1, flip=flip, material=floor)
     return Mesh.join([out, lid, bottom])
 
 
@@ -346,12 +360,11 @@ def panel(S, curve, lift=.006, round=.002, us=None, zs=None, material='rubber_ev
     lo, hi = c.min(0), c.max(0)
     us = _within(us, lo[0], hi[0])
     zs = _within(zs, lo[1], hi[1])
+    T, inner = lifted(S, lift, flip), offset(S, c, -round, flip)
     if lift >= 0:
-        T, inner = lifted(S, lift, flip), fair.offset(c, -round)
         side = rim(T, inner, roll(round, drop or lift + .001, bends), -1, flip=flip, material=edge or material)
     else:
-        T, inner = lifted(S, lift, flip), fair.offset(c, -round)
-        side = rim(S, fair.offset(c, round), roll(round, -lift, bends), 1, flip=flip, material=edge or material)
+        side = rim(S, offset(S, c, round, flip), roll(round, -lift, bends), 1, flip=flip, material=edge or material)
     top = sheet(T, us, zs, keep=inner, flip=flip, lines=lines, gaps=gaps, holes=holes)
     parts = [top.part(n, material, girth) for n in top.names()]
     return Mesh.join(parts + [side])

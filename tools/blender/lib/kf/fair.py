@@ -62,7 +62,7 @@ class Curve:
         out = B[d] @ self.c
         if d == 0:
             out = out + (B[1] @ self.c) * (flat - inside).reshape(-1, *[1] * (self.c.ndim - 1))
-        return out.reshape(*t.shape, *self.c.shape[1:])
+        return out.reshape(t.shape + self.c.shape[1:])
 
 
 def batten(t, values, tolerance=.002, spans=None, weights=None, pinned=()):
@@ -118,7 +118,7 @@ class _Hermite:
             v = v + np.where(before, m0 * s, 0) + np.where(after, m1 * (s - 1), 0)
         else:
             v = ((y1 - y0) * 6 * q * (1 - q) + m0 * (1 - q) * (1 - 3 * q) + m1 * q * (3 * q - 2)) / h
-        return v.reshape(*t.shape, *self.y.shape[1:])
+        return v.reshape(t.shape + self.y.shape[1:])
 
 
 def spline(t, values):
