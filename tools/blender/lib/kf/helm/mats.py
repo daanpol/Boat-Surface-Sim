@@ -10,7 +10,7 @@ import os
 import bpy
 import numpy as np
 
-from .draw import linear
+from .draw import linear, srgb
 
 # name: (sRGB colour, roughness, metalness[, alpha])
 FINISH = {
@@ -36,7 +36,39 @@ FINISH = {
     'light_red': ('#d01414', .2, 0), 'light_green': ('#12b23c', .2, 0), 'light_amber': ('#ff9a14', .2, 0), 'light_blue': ('#1c6cff', .2, 0),
     'light_white': ('#f4f1e6', .2, 0),
 }
+VARIANTS = ('matte', 'plain', 'kevlar', 'hide', 'vinyl', 'alcantara', 'perforated', 'twill', 'weave', 'webbing', 'braid', 'carpet', 'neoprene', 'eva', 'ribbed', 'gloss', 'satin',
+            'brushed', 'cast', 'polished', 'anodised', 'machined', 'pebble', 'diamond', 'star', 'thread')     # words the engine draws (design/materials.md)
+TINTED = ('leather', 'fabric', 'rubber', 'plastic', 'alloy', 'nonskid')
 PRINT = ('plastic_dial', 'plastic_label', 'plastic_label_clear')       # these carry the print of the helm
+
+
+def shared(names):
+    """Which finishes can be one draw call: {name: (common name, tint)}. Finishes with the same surface, the same variant
+    words and nearly the same gloss become one material with the brightest colour, the rest is a tint per point."""
+    groups = {}
+    for n in sorted(names):
+        words = n.split('_')
+        f = FINISH.get(n) or next((FINISH[k] for k in sorted(FINISH, key=len, reverse=True) if n.startswith(k)), None)
+        if f is None or words[0] not in TINTED or n in PRINT or len(f) > 3:          # None: a material of kf.soft
+            continue
+        kind = [w for w in words if w in VARIANTS]
+        for key, members in groups.items():
+            if key[:2] == (words[0], tuple(kind)) and f[2] == key[2] and abs(f[1] - members[0][1][1]) <= .17:
+                members.append((n, f))
+                break
+        else:
+            groups[words[0], tuple(kind), f[2], n] = [(n, f)]
+    out = {}
+    for (surface, kind, metal, first), members in groups.items():
+        if len(members) < 2:
+            continue
+        c = np.array([linear(f[0]) for _, f in members])
+        top = c.max(0)
+        name = '_'.join([surface, *kind, 'mix', first.split('_')[-1]])
+        use(name, tuple(np.asarray(srgb(top)).tolist()), float(np.mean([f[1] for _, f in members])), metal)
+        for (n, _), v in zip(members, c):
+            out[n] = (name, tuple(np.clip(v / np.maximum(top, 1e-6), 0, 1)))
+    return out
 
 
 def use(name, color, roughness, metalness=0., alpha=None):

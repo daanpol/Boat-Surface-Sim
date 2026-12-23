@@ -184,6 +184,18 @@ def to_blender(node, boxes, print_image, parent=None):
     return ob
 
 
+def merge(roots):
+    """Fewer draw calls: finishes that differ only in colour become one material with a tint per point."""
+    chunks = [c for r in roots for n in r.walk() for c in n.geo.chunks]
+    to = mats.shared({c.mat for c in chunks})
+    for c in chunks:
+        if c.mat in to:
+            c.mat, tint = to[c.mat]
+            C = np.ones((len(c.P), 4)) if c.C is None else np.array(c.C, float)
+            C[:, :3] *= tint
+            c.C = C
+
+
 def scene(roots):
     """Put parts trees into the scene, with their print. Returns the root objects."""
     names = [c.label for r in roots for n in r.walk() for c in n.geo.chunks if c.label]
@@ -260,6 +272,8 @@ def occlude(root, reach=.30, rays=40, floor=.08, blockers=None):
 def build(roots, out, ao=True, reach=.30, rays=40, limits=(), objects=None):
     """Write near and far into one GLB and pack it. roots: Nodes. Returns the root objects (for a preview)."""
     out = Path(out) if os.path.isabs(out) else REPO / out
+    if not objects:
+        merge(list(roots.values()) if isinstance(roots, dict) else list(roots))
     tops = objects or scene(list(roots.values()) if isinstance(roots, dict) else list(roots))
     if ao:
         for t in tops:

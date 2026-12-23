@@ -28,8 +28,8 @@ def vent(d=.090, blades=9, mat='alloy_satin', depth=.022, turn=0.):
     """Two-step billet ring with thin twisted blades round a small hub, dark throat behind them."""
     R, r = d / 2, d * .385
     g = lathe([(R * .965, 0), (R * .965, .0045, .0004), (R * .93, .0050, .0003), (R * .93, .0058, .0003), (R, .0064, .0005), (R, .0125, .0016),
-               (r, .0125, .0014), (r * .985, .0095)], mat, 44, pseg=3)
-    g.add(lathe([(r * .985, .0096), (r * .93, -depth * .35), (r * .55, -depth), (0, -depth)], 'plastic_black_throat', 32, smooth=50))
+               (r, .0125, .0014), (r * .985, .0095)], mat, 40, pseg=2)
+    g.add(lathe([(r * .985, .0096), (r * .93, -depth * .35), (r * .55, -depth), (0, -depth)], 'plastic_black_throat', 20, smooth=50))
     hub = d * .048
     g.add(lathe([(hub, -.008), (hub, .0085, .0008), (hub * .55, .0085, .0004), (hub * .5, .003), (0, .003)], mat, 14, pseg=2))
     n = segs(4, 1)
