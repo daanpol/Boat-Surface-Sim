@@ -78,7 +78,7 @@ def _sky(D):
     return np.where(D[:, 1:2] < 0, np.array([.05, .12, .16]), c)
 
 
-def draft(out, items, view, size=(1200, 700), water=True, scale=2):
+def draft(out, items, view, size=(1000, 583), water=True, scale=1):
     """Picture of parts or (part, matrix) pairs. y = 0 is water."""
     items = items if isinstance(items, list) else [items]
     P, N, C, F = _gather(items)
@@ -101,7 +101,7 @@ def draft(out, items, view, size=(1200, 700), water=True, scale=2):
     boat = P[:P.shape[0] - (1681 if water else 0)]
     q = boat @ np.stack([r, u, -SUN], 1)
     lo, span = q.min(0), (q.max(0) - q.min(0)).max() + .2
-    m = 1500
+    m = 700
     faces = F[(F < len(boat)).all(1)]
     sm = _raster((q[:, :2] - lo[:2]) / span * m, np.exp((q[:, 2] - lo[2]) / span), faces, (m, m), lambda *a: None)
     sm = np.log(sm) * span + lo[2]
@@ -130,7 +130,7 @@ def draft(out, items, view, size=(1200, 700), water=True, scale=2):
     sx, sy = ((s[:, k] - lo[k]) / span * m for k in (0, 1))
     ok = (sx >= 0) & (sx < m - 1) & (sy >= 0) & (sy < m - 1)
     lit = np.ones(len(p))
-    lit[ok] = s[ok, 2] < sm[sy[ok].astype(int), sx[ok].astype(int)] + .035
+    lit[ok] = s[ok, 2] < sm[sy[ok].astype(int), sx[ok].astype(int)] + .05
     sun = np.maximum(n @ SUN, 0) * lit
     amb = .5 + .5 * n[:, 1]
     light = sun[:, None] * np.array([1.9, 1.8, 1.65]) + amb[:, None] * np.array([.42, .52, .66]) + (1 - amb[:, None]) * np.array([.10, .14, .17])

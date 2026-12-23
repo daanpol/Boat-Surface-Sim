@@ -217,12 +217,12 @@ def carve(geo, *fields):
 
 
 def repaint(geo, where, mat):
-    """Other material for the triangles whose middle fulfils where(points)."""
+    """Other material for the triangles whose middle fulfils where(points). None takes them away."""
     g = Geo()
     for c in geo.chunks:
         on = where(c.P[c.F].mean(1))
         for k, m in ((on, mat), (~on, c.mat)):
-            if k.any():
+            if k.any() and m:
                 g.add(chunk(m, c.P, c.N, c.uv, c.F[k], c.label, c.C))
     return g
 
@@ -389,10 +389,10 @@ class Hull:
         n = unit(np.cross(a, b))
         return f(t, v)[0] + n * out, n
 
-    def on_side(self, z0, z1, y0, y1, mat, out=.006, nz=None, ny=2, slope=0., unit_uv=False):
+    def on_side(self, z0, z1, y0, y1, mat, out=None, nz=None, ny=2, slope=0., unit_uv=False):
         """A pane, a name or a stripe on the starboard topsides, z0 aft and z1 ahead of it. slope: how far its top
         leans ahead. Returns (starboard, port): text must not be mirrored."""
-        nz = nz or pick(4, 2, 2)
+        nz, out = nz or pick(4, 2, 2), out or pick(.008, .02, .05)
         g = []
         for flip in (False, True):
             P, N, uv = [], [], []
@@ -494,6 +494,34 @@ def planing(L, B, draft, free, deadrise=22., chine=.86, rake=.95, meet=.35, flar
     return Hull(L, [(bottom, (4, 3, 2)), (step, (2, 2, 2)), (topsides, (6, 4, 3))], sheer, corner)
 
 
+def rounded(L, B, draft, free, stern_y=-.03, foot=-.12, rake=.25, wide=.45, hold=2.1, bow=1.12, stern=.14, bilge=(.86, .92, .16),
+            wall_=(.45, .5, .62), lean=-14., crown=.05, sweep_=0.):
+    """Round bilge hull (sailing yacht, launch, trawler). stern_y: height of the hull bottom at the transom, foot: where
+    the stem starts. bilge: fullness of the bottom at the transom, amidships and ahead (1 = flat and wide).
+    wall_: how far down the sides stay upright. sweep_: hollow of the stem."""
+    knots = [(0, free[0]), (.5, free[1]), (1, free[2])] if np.isscalar(free[0]) else list(free)
+    zt, zb, low = L / 2, -L / 2, knots[0][1]
+    yk = fair((0, stern_y), (.22, stern_y - (draft + stern_y) * .62), (.5, -draft), (.8, foot - (draft + foot) * .72), (1, foot))
+    ys = fair(*knots)
+    k1, k2 = fair((0, bilge[0]), (.42, bilge[1]), (.8, .55 * bilge[1] + .2 * bilge[2]), (1, bilge[2])), fair((0, wall_[0]), (.5, wall_[1]), (1, wall_[2]))
+    tan = math.tan(math.radians(lean))
+
+    def f(t, v):
+        x1, y0, y1 = breadth(t, B / 2, wide, hold, bow, stern), yk(t), ys(t)
+        a, b, c, e = (1 - v) ** 3, 3 * v * (1 - v) ** 2, 3 * v * v * (1 - v), v ** 3
+        x = b * x1 * k1(t) + c * x1 * (1 + .015 * (1 - t)) + e * x1
+        y = a * y0 + b * (y0 + .06 * (y1 - y0)) + c * (y1 - (y1 - y0) * k2(t)) + e * y1
+        h_ = (y - y0) / (y1 - y0)
+        z = zt + (zb + rake * (1 - h_) + sweep_ * h_ * (1 - h_) - zt) * t
+        k = np.clip(1 - t / .2, 0, 1) ** 2
+        return np.stack([x, y, z - (low - y) * tan * k + crown * (1 - (x / (B / 2)) ** 2) * k], -1)
+
+    def sheer(t):
+        t = np.atleast_1d(np.asarray(t, float))
+        return f(t, np.ones(len(t)))
+    return Hull(L, [(f, (10, 6, 4))], sheer)
+
+
 # ---- a boat on three levels ----------------------------------------------------------------------------------
 
 class Draw:
@@ -502,7 +530,10 @@ class Draw:
     def __init__(self):
         self.geo, self.wires, self.extras, self.cost = Geo(), [], {}, {}
 
-    def add(self, g, M=None, sides=False):
+    def add(self, g, M=None, sides=False, upto=2):
+        """sides: also the mirror image. upto: coarsest level that still has this piece."""
+        if lv() > upto:
+            return self
         g = g if M is None else g.moved(M)
         g = both(g) if sides else g
         f = sys._getframe(1)
@@ -515,7 +546,8 @@ class Draw:
         """A thin line: antenna, stay, rope, fishing rod. sides: also its mirror image."""
         points = np.asarray(points, float)
         for m in ((1, 1, 1), (-1, 1, 1))[:2 if sides else 1]:
-            self.wires.append((points * m, r, colour))
+            if lv() == 0:
+                self.wires.append((points * m, r, colour))
         return self
 
     def spot(self, kind, *places):
@@ -527,15 +559,16 @@ class Draw:
 def boat(name, draw, **extras):
     """Part of the kit from draw(Draw): the same description built three times with less detail."""
     p = part(name, float=True, **extras)
+    p.cost = []                                             # triangles per line of the boat function, per level
     for i, k in enumerate(LEVELS):
         d = Draw()
         with kernel.detail(k):
             draw(d)
+        p.cost.append(d.cost)
         if i:
             p.lod(i, d.geo)
             continue
         p.add(d.geo)
-        p.cost = d.cost                                     # triangles per line of the boat function
         for w in d.wires:
             p.wire(*w)
         p.extras.update(d.extras)
@@ -551,8 +584,8 @@ for name_, *look in (
         ('plain_foul_blue', '#1c3552', .8), ('plain_foul_black', '#17191b', .8), ('plain_foul_red', '#6a2820', .8),
         ('plain_boot', '#14181c', .3), ('plain_cowl', '#e8eaea', .2), ('plain_cowl_black', '#15171a', .22),
         ('plain_vinyl', '#e3ded2', .5), ('plain_vinyl_tan', '#b59a78', .5), ('plain_vinyl_grey', '#7e8184', .5),
-        ('plain_teak', '#a07b52', .7), ('plain_void', '#0c0f11', .9), ('plain_varnish', '#7c3a14', .12), ('plain_orange', '#e2571e', .5),
-        ('fabric_navy', '#1d2c47', .85), ('fabric_tint', '#e9e9e6', .85), ('fabric_sand', '#b9a684', .85), ('metal_steel', '#c9cdd0', .22, 1), ('metal_alu', '#b4b8bb', .42, 1), ('metal_gold', '#a98544', .35, 1),
+        ('plain_teak', '#a07b52', .7), ('plain_void', '#0c0f11', .9), ('plain_varnish', '#7c3a14', .12), ('plain_orange', '#e2571e', .5), ('plain_stripe_tint', '#e9e9e6', .3), ('plain_panel_tint', '#eceded', .25),
+        ('fabric_navy', '#1d2c47', .85), ('fabric_tint', '#e9e9e6', .85), ('fabric_sand', '#b9a684', .85), ('plain_mast', '#d3d6d8', .35), ('metal_tube', '#c6cacc', .38, 1), ('plain_carpet', '#77746f', .9), ('plain_vinyl_dark', '#3a3d41', .5), ('metal_steel', '#c9cdd0', .22, 1), ('metal_alu', '#b4b8bb', .42, 1), ('metal_gold', '#a98544', .35, 1),
         ('glass_dark', '#10191f', .05), ('glass_smoke', '#1b2327', .05)):
     mat(name_, *look)
 
@@ -774,6 +807,12 @@ def cleat(pos, yaw=0., mat='metal_steel', size=.24):
     return g.moved(move(*pos) @ rot('y', yaw))
 
 
+def pipes(d, lines, r=.025, colour='#c3c7ca', bend=0., sides=True):
+    """Thin pipe work as lines: rails, towers, frames. The engine draws them as round bars that never flicker."""
+    for p in lines if lv() == 0 else ():
+        d.wire(bent(p, bend, 3) if bend else p, r, colour, sides)
+
+
 def seat(w=.52, mat='plain_vinyl', back=.62, depth=.5, lean=14, base=None, arms=True):
     """Helm chair or bench: cushion and back rest, origin at the front edge of the cushion's underside, facing -z."""
     g = slab([(-w / 2, 0), (w / 2, 0), (w / 2, depth), (-w / 2, depth)], .13, .13, mat, .07, .035, seg=pick(2, 1))
@@ -831,25 +870,22 @@ def anchor(pos, tilt=20.):
     return g.moved(move(*pos) @ rot('x', tilt))
 
 
-def rail(path, height, posts, mat='metal_steel', r=.0145, lean=0., ends=True, mid=()):
-    """Hand rail on posts above a curve on deck. posts: number of posts. lean: how far the top stands inboard.
-    mid: heights of further lines as shares of the height."""
+def rail(d, path, height, posts, r=.0145, lean=0., mid=(), colour='#d3d6d8', sides=True, ends=True):
+    """Hand rail or guard line on posts above a curve on deck, as lines. lean: how far the top stands inboard. mid:
+    further lines at these shares of the height. ends: the rail comes down to the deck at both ends."""
+    if lv():
+        return                                              # lines exist once for all levels
     P = np.asarray(path, float)
-    up = np.array([-lean, height, 0])
-    m = pick(16, 9, 5)
-    S = np.linspace(0, 1, min(max(int(lengths(P)[-1] / .35), 3), m))
-    T = along(P, S) + up * np.where(along(P, S)[:, :1] < .02, [0, 1, 0], 1)
-    n = pick(5, 3, 3)
-    ring_ = np.concatenate([[along(P, [0.])[0]], T, [along(P, [1.])[0]]]) if ends else T
-    g = tube(bent(ring_, .1, 1) if ends and lv() == 0 else ring_, r if lv() == 0 else r * 1.15, mat, n, caps=None)
-    if lv() < 2:
-        for h in mid:
-            g.add(tube(along(P, S) + (T - along(P, S)) * h, r * .6, mat, 3, caps=None))
-        for s in np.linspace(0, 1, posts)[1:-1] if ends else np.linspace(0, 1, posts):
-            a = along(P, [s])[0]
-            b = np.array([np.interp(s, S, T[:, k]) for k in range(3)])
-            g.add(tube([a, b], r * .85, mat, pick(5, 3), caps=None))
-    return g
+    m = min(max(int(lengths(P)[-1] / .45), 2), 14)
+    S = np.linspace(0, 1, m)
+    A = along(P, S)
+    T = A + np.where(A[:, :1] < .02, [0, height, 0], [-lean, height, 0])
+    d.wire(np.concatenate([A[:1], T, A[-1:]]) if ends else T, r, colour, sides)
+    for k in mid:
+        d.wire(A + (T - A) * k, r * .7, colour, sides)
+    for s in np.linspace(0, 1, posts)[1:-1] if ends else np.linspace(0, 1, posts):
+        a, b = along(P, [s])[0], along(T, [s])[0]
+        d.wire([a, b], r * .9, colour, sides and a[0] > .03)
 
 
 def cooler(pos, w=.75, yaw=0., mat='plain_gel', lid=None):
@@ -865,6 +901,12 @@ def rub_rail(h, z0=None, r=.026, mat='plain_black', drop=.012):
     return tube(P + [.004, -drop, 0], r if lv() < 2 else r * 1.3, mat, pick(5, 3, 3), caps=None)
 
 
+def side_line(d, h, z0, z1, drop, r=.006, colour='#30363b', n=10):
+    """Fine line along the topsides, `drop` below the sheer: a knuckle, a pinstripe."""
+    if lv() == 0:
+        d.wire([h.side(z, float(h.top(z)) - drop, r * .5)[0] for z in np.linspace(z0, z1, n)], r, colour, sides=True)
+
+
 def fender_spots(d, h, stations, y=.42):
     """Places for fenders, clear of the side of the hull."""
     for z in stations:
@@ -874,12 +916,13 @@ def fender_spots(d, h, stations, y=.42):
 
 # ---- whole parts of a boat -----------------------------------------------------------------------------------
 
-def gunwale(h, width, sole, z0, z1, deck=.065, cap='plain_gel', top='plain_deck', inner='plain_gel', floor='plain_sole', edge=.045):
+def gunwale(h, width, sole, z0, z1, deck=.065, cap='plain_gel', top='plain_deck', inner='plain_gel', floor='plain_sole', edge=.045, only=False):
     """Cap on the sheer with side decks `width` wide, and the well inside from station z0 (aft) to z1 (ahead): its
-    sides down to the sole and the sole."""
+    sides down to the sole and the sole. only: no side deck ahead of z1, where another deck lies."""
     S = h.stations()
     a, b, c = h.inset(edge / 3, deck * .75), h.inset(edge, deck), h.inset(width, deck)
-    g = bands([h.fine, a, b, c], [cap, cap, top], S, [(1, .3, 0), (1, 1, 0), (0, 1, 0)])
+    g = bands([h.fine, a, b], [cap, cap], S, [(1, .3, 0), (1, 1, 0)]) if lv() < 2 else bands([h.fine, b], [cap], S, [(1, 1, 0)])
+    g.add(bands([between(b, h.L / 2, z1), between(c, h.L / 2, z1)], [top], runs()) if only else bands([b, c], [top], S))
     e, f = between(h.inset(width + .015, deck - .02), z0, z1), between(h.liner(width + .015, sole), z0, z1)
     g.add(bands([between(c, z0, z1), e, f], [cap, inner], runs(), [(-1, 1, 0), (-1, 0, 0)]))
     return both(g).add(plate(full(f), sole, floor, step=1.2))
@@ -890,7 +933,9 @@ def foredeck(h, width, z1, sole, deck=.065, mat='plain_deck', step='plain_gel', 
     f = between(h.inset(width, deck), z1, -h.L / 2)
     w, y = f[0, 0], f[0, 1]
     g = plate(full(f), lambda x, z: h.top(z) + deck + camber * (1 - (x / np.maximum(h.half(z), .05)) ** 2), mat, step=.7 if camber else None)
-    return g.add(wall((-w, z1), (w, z1), sole, y, step, (0, 0, 1)))
+    foot = between(h.liner(width + .015, sole), h.L / 2 - .5, z1)[-1, 0]
+    P = [(-foot, sole, z1), (foot, sole, z1), (w, y, z1), (-w, y, z1)]
+    return g.add(chunk(step, P, [(0, 0, 1)] * 4, [p[:2] for p in P], [[0, 1, 2], [0, 2, 3]]))
 
 
 def wall(a, b, y0, y1, mat, face):
@@ -912,12 +957,22 @@ def canopy(z0, z1, w, y, mat, crown=.16, sag=.02, hoops=3, skirt=.05):
     return double(patch(G[:, ::-1], mat, flip=True))
 
 
-def bimini(z0, z1, w, y, foot, mat='fabric_navy', pipe_='metal_steel', crown=.16):
+def bimini(d, z0, z1, w, y, foot, mat='fabric_navy', crown=.16, colour='#c3c7ca'):
     """Folding canvas top: three hoops from a foot (x, y, z) on each side."""
-    g = canopy(z0, z1, w, y, mat, crown)
-    if lv() < 2:
-        for z in (z0 + .02, (z0 + z1) / 2, z1 - .02):
-            g.add(both(tube([foot, (w * .985, y - .06, z)], .0135, pipe_, pick(4, 3), caps=None)))
+    d.add(canopy(z0, z1, w, y, mat, crown))
+    pipes(d, [[foot, (w * .985, y - .05, z)] for z in (z0 + .02, (z0 + z1) / 2, z1 - .02)], .0135, colour)
+
+
+def aft_deck(h, z1, mat, deck=.065, crown=0., inner=None, sole=0.):
+    """Deck from station z1 to the transom, which bows aft by `crown`; with the wall down to the sole ahead of it."""
+    P = between(h.inset(.01), h.L / 2, z1)
+    n, w = pick(7, 5, 2), P[0, 0]
+    x = np.linspace(w, 0, n)
+    back = np.stack([x, 0 * x, h.L / 2 - .01 + crown * (1 - (x / w) ** 2)], 1)[::-1]
+    g = plate(full(np.concatenate([back[:-1], along(P, np.linspace(0, 1, 4))])), h.top(z1) + deck, mat)
+    if inner:
+        foot = between(h.liner(.2, sole), h.L / 2, z1)[-1, 0]
+        g.add(wall((-foot, z1), (foot, z1), sole, h.top(z1) + deck, inner, (0, 0, -1)))
     return g
 
 
@@ -937,3 +992,40 @@ def frame_(points, r, mat, sides=True, seg=None, bend=.1):
     for p in points:
         g.add(pipe(p, r, mat, bend, seg))
     return both(g) if sides else g
+
+
+def fin(y0, y1, z0, z1, z2, z3, x, mat='plain_foul_blue'):
+    """Keel or rudder blade: from its root at y1 (z0 to z1) down to y0 (z2 to z3), half as thick there."""
+    return tower([egg(y0, z2, z3, x * .6, 2, pick(8, 6, 4)), egg(y1, z0, z1, x, 2, pick(8, 6, 4))], mat, top=False, bottom=True)
+
+
+def inflatable(L=2.7, B=1.45, r=.19, mat='plain_grey', floor='plain_dark'):
+    """Tender: a tube round the bow, a transom and a floor. Origin amidships at the waterline."""
+    k = pick(5, 3, 2)
+    side = [(B / 2 - r, r * .7, L / 2), (B / 2 - r, r * .7, -L / 2 + B * .55)]
+    turn = [((B / 2 - r) * math.cos(a), r * .7 + .16 * math.sin(a) ** 2, -L / 2 + B * .55 - (B * .55 - r) * math.sin(a)) for a in np.linspace(0, math.pi, 2 * k + 1)[1:-1]]
+    path = [*side, *turn, *[(-x, y, z) for x, y, z in side[::-1]]]
+    g = tube(path, r, mat, pick(8, 5, 4))
+    w = B / 2 - 1.5 * r
+    g.add(plate([(-w, L / 2 - .15), (w, L / 2 - .15), (w, -L / 2 + B * .5), (.2, -L / 2 + .4), (-.2, -L / 2 + .4), (-w, -L / 2 + B * .5)], .04, floor))
+    g.add(plate([(-w, L / 2 - .15), (w, L / 2 - .15), (w, -L / 2 + B * .5), (.2, -L / 2 + .4), (-.2, -L / 2 + .4), (-w, -L / 2 + B * .5)], -.08, mat, down=True))
+    return g.add(box(0, -.08, L / 2 - .17, 2 * w + .1, .42, .05, floor, 0))
+
+
+def hood(z0, z1, z2, w, y0, y1, h, mat='fabric_tint', window='glass_smoke'):
+    """Spray hood: from its low front edge at z0 over a hoop at z1 to the open back at z2. h: height of the hoops."""
+    a = np.linspace(0, math.pi, pick(13, 7, 5))
+
+    def arch(z, y, half, up, lean_):
+        s = np.sin(a) ** .62
+        return np.stack([-half * np.cos(a), y + up * s, z + lean_ * s], 1)
+    A, B_, C = arch(z0, y0, w * .96, .10, 0), arch(z1, y1, w, h * .92, .06), arch(z2, y1, w * .99, h, .12)
+    g = Geo()
+    for P, Q, m in ((A, B_, window), (B_, C, mat)):
+        q = patch(np.stack([P, Q], 1), m, flip=True)
+        g.add(q)
+    n = g.chunks[0]
+    if np.mean(n.N[:, 1]) < 0:
+        g = Geo([Chunk(c.mat, c.P, -c.N, c.uv, c.F[:, ::-1]) for c in g.chunks])
+    g = repaint(g, lambda M: (M[:, 2] < (z1 + z0) / 2 + 9) & (np.abs(M[:, 0]) > w * .72) & (M[:, 2] < z1), mat)
+    return double(g)
