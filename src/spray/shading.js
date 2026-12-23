@@ -10,7 +10,7 @@ float radiusOf(int kind,vec4 c,float age){
   float seed=seedOf(c);
   if(kind==MIST)return c.x+.34*sqrt(age)+.034*age;
   if(kind==CREST)return c.x+(.35+.5*seed)*age;
-  return c.x*(.5+.5*smoothstep(0.,.07,age))+(.065+.095*seed)*pow(age,.8);
+  return c.x*(.75+.75*smoothstep(0.,.07,age))+(.085+.12*seed)*pow(age,.8);
 }
 // A sheet is clear water at first. Its cross section grows as it shatters.
 float areaOf(int kind,vec4 c,float age){
@@ -86,10 +86,12 @@ vec2 sprayGlow(vec3 ray,vec2 depth,float bulk){
   // Thin spray shows single scattering: dim with the sun behind you, a glow
   // against it. In thick spray light bounces from drop to drop and comes out
   // white on every side, with a slow fall towards the shaded side.
-  float thick=1.-exp(-.75*max(depth.y,bulk));
-  float once=3.14159*dropPhase(mu)*exp(-.85*depth.x);
-  float often=thick*(.90-.16*mu)/(1.+.50*depth.x+.045*depth.x*depth.x);
-  float open=mix(1.,.42+.58*exp(-.30*depth.x),thick);
+  float thick=1.-exp(-.62*max(depth.y,bulk));
+  // The layer that holds the parcel counts half of it as cover. Take it off.
+  float deep=max(0.,depth.x-.30);
+  float once=3.14159*dropPhase(mu)*exp(-.85*deep);
+  float often=thick*(1.48-.18*mu)/(1.+1.0*deep+.10*deep*deep);
+  float open=mix(1.,.36+.64*exp(-.36*deep),thick);
   return vec2(once+often,open);
 }`;
 

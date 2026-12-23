@@ -69,7 +69,8 @@ void main(){
   vec3 v=mat3(viewMatrix)*course;
   vec2 flow=v.xy-p.xy*(v.z/p.z);
   float speed=length(course);
-  float spread=kind==CREST?1.8:min(1.1,(.006+.022*age)*speed/r);
+  // Older water tumbles. It keeps no direction of its own.
+  float spread=kind==CREST?1.8:min(1.1,(.006+.024*age)*speed/r)*(1.-.8*smoothstep(.25,.9,age));
   vec2 along=flow*(spread*r/max(1.,speed));
   vec2 blur=.28*exposure(a.xyz,b.xyz,now,z);
   // Add the ellipse of the parcel and the streak of the exposure as spreads
@@ -80,7 +81,7 @@ void main(){
   float yy=r*r+fine*fine+grow*way.y*way.y+blur.y*blur.y/3.;
   float xy=grow*way.x*way.y+blur.x*blur.y/3.;
   float mid=.5*(xx+yy),swing=sqrt(max(0.,.25*(xx-yy)*(xx-yy)+xy*xy));
-  vec2 axis=swing>1e-7?normalize(xx>=yy?vec2(.5*(xx-yy)+swing,xy):vec2(xy,.5*(yy-xx)+swing)):vec2(0.,1.);
+  vec2 axis=swing>.08*r*r?normalize(xx>=yy?vec2(.5*(xx-yy)+swing,xy):vec2(xy,.5*(yy-xx)+swing)):vec2(cos(seed*201.),sin(seed*201.));
   if(dot(axis,flow)<0.)axis=-axis;
   float longer=1.5*sqrt(mid+swing),shorter=1.5*sqrt(max(.2*fine*fine,mid-swing));
 
@@ -143,7 +144,7 @@ void main(){
   if(dot(spot,spot)>=1.)discard;
   // Density, slopes across and along, soft thickness.
   vec4 drop=texture(dropAtlas,tile,body.z);
-  float density=drop.r;
+  float density=pow(drop.r,.72)*.62;
   float grain=texture(grainAtlas,speck).r;
   // Thick water saturates to a closed white. Where it thins out the same
   // product leaves separate drops.

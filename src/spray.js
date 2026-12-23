@@ -27,7 +27,7 @@ export function splashTip(entry,deadrise,out={}){
 // Rates at full load and High quality. Areas are the summed cross sections of
 // the drops thrown per second, so opacity does not depend on the parcel count.
 const parcels={sheet:46000,burst:98000,fin:23000};
-const sideArea=2.5;      // m² of drops per m² of water swept by the wet edge
+const sideArea=1.9;      // m² of drops per m² of water swept by the wet edge
 const burstArea=1500;    // m²/s in a hard landing of a 3.5 m wide hull
 const finArea=620;       // m²/s for a fully loaded skid fin
 const edgeLimit=14;      // emitters per side and kind

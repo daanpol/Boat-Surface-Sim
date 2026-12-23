@@ -135,7 +135,8 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   float surge=.58*ripple3(vec2(q*.42+113.,t*8.5)).x+.42*ripple3(vec2(q*1.25+57.,t*25.)).y;
   surge=smoothstep(.34,.67,surge);
   float pace=mix(row_slow,1.,sqrt(b.z))*(1.+.30*row_ragged*fold.z)*mix(1.-.34*row_ragged,1.+.10*row_ragged,surge);
-  float share=mix(1.,.03+1.9*surge,min(1.,1.25*row_streaks));
+  float lane=opening(q,t);
+  float share=mix(1.,(.03+1.9*surge)*(.12+3.2*lane*lane*lane*lane*2.2),min(1.,1.25*row_streaks));
   if(row_beat>0.)pace*=1.+.028*cos(6.2831853*(t-clock+row_phase)/row_beat);
 
   vec3 away=row_side*mix(row_side0,row_side1,w)+row_run*mix(row_run0,row_run1,v)+row_rise*mix(row_rise0,row_rise1,u);
