@@ -7,7 +7,7 @@ const {clamp}=MathUtils;
 
 const special={
   unlimited:[
-    {name:'Cowl',at:[0,2.08,-.35],look:[0,1.15,-9],fov:70},
+    {name:'Cowl',at:[0,2.06,-1.12],look:[0,1.05,-9],fov:72},
     {name:'Tail',at:[.62,1.75,1.3],look:[-.25,1.15,6.5],fov:76},
     {name:'Sponson',at:[1.72,1.18,-3.9],look:[-.1,1.05,.2],fov:68}],
   f1:[

@@ -5,7 +5,7 @@
 //
 //   node tools/camera-lab.mjs --root <checkout to build> --dir <folder>
 //   job <folder>/<name>.json: {build, runs:[{name, scene, course, boat, view, env, cam, width, height, before,
-//       script:[[seconds,[keys]],...], shots:[seconds,...], end, eval, png}]}
+//       script:[[seconds,[keys]],...], acts:[[seconds,code],...], shots:[seconds,...], end, eval, png}]}
 //   answer <folder>/<name>.done, pictures <folder>/<name>/<run>-<seconds>.jpg, numbers <run>.json
 // The key "Auto" switches the attract mode on, so the boat drives itself.
 import {createRequire} from 'node:module';
@@ -155,8 +155,11 @@ async function serve(name){
         },run);
         if(run.before)await page.evaluate(run.before);
         const hz=run.hz??60,shots=[...run.shots??[]].sort((a,b)=>a-b),end=run.end??shots.at(-1)??1,script=run.script??[[0,['KeyW']]];
-        const stops=[...new Set([...shots,...script.map(s=>s[0]),end])].sort((a,b)=>a-b).filter(t=>t<=end);
+        const stops=[...new Set([...shots,...script.map(s=>s[0]),...(run.acts??[]).map(a=>a[0]),end])].sort((a,b)=>a-b).filter(t=>t<=end);
         const rows=[];let at=0;
+        const acts=[...run.acts??[]];
+        const act=async t=>{while(acts.length&&acts[0][0]<=t+1e-6)await page.evaluate(acts.shift()[1])};
+        await act(0);
         for(const stop of stops){
           const keys=[...script].reverse().find(s=>s[0]<=at+1e-6)?.[1]??[];
           const frames=Math.round((stop-at)*hz);
@@ -168,6 +171,7 @@ async function serve(name){
             if(!frames)await page.evaluate(drive,{frames:1,keys,hz});
             await page.screenshot({path:path.join(out,run.name+'-'+stop.toFixed(2).padStart(5,'0')+(run.png?'.png':'.jpg')),...(run.png?{}:{type:'jpeg',quality:90})});
           }
+          await act(stop);
         }
         if(run.eval)row.value=await page.evaluate(run.eval);
         await fs.writeFile(path.join(out,run.name+'.json'),JSON.stringify({columns,rows}));

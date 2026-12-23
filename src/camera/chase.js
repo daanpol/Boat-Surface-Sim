@@ -10,8 +10,8 @@ const {clamp,lerp,smoothstep,degToRad}=MathUtils;
 const rigs={
   // width: share of the picture that the beam fills at rest. slope: how steeply
   // the lens looks down on the stern. lens: at rest and at full pace.
-  near:{width:.32,extra:0,slope:.35,lens:[50,69],horizon:.405},
-  far:{width:.18,extra:.18,slope:.29,lens:[46,63],horizon:.39}
+  near:{width:.32,extra:0,slope:.30,lens:[50,69],horizon:.405},
+  far:{width:.18,extra:.18,slope:.26,lens:[46,63],horizon:.39}
 };
 
 // The side away from the rooster tail: windward, or the outside of a steady
@@ -73,7 +73,7 @@ export function chase(pilot,camera,group,body,boat,aspect,sea,env,far){
 
   const sin=Math.sin(bearing),cos=Math.cos(bearing),lift=pilot.pitch;
   // 1.2 to 2.2 boat heights above the water, higher from farther away.
-  const eye=clamp(.6*boat.height+gap*rig.slope,1.15*air,2.2*air)*clamp(pilot.distance,.75,1.6);
+  const eye=clamp(.6*boat.height+gap*rig.slope,(own.low??1.2)*air,2.2*air)*clamp(pilot.distance,.75,1.6);
   const flat=arm*Math.cos(lift)-eye*Math.sin(lift),rise=eye*Math.cos(lift)+arm*Math.sin(lift);
   let x=track.x-flat*sin+aside*cos,z=track.z+flat*cos+aside*sin;
   const free=around.reach(track.x,track.z,x,z,track.level.x+rise);
@@ -94,6 +94,13 @@ export function chase(pilot,camera,group,body,boat,aspect,sea,env,far){
   s.height.step(want,dt,want>s.height.x?6.5:3.2);
   const y=Math.max(s.height.x,around.floor(x,z,sea)+.3+.08*air);
 
+  // The boat may slide off the middle, but not to the edge.
+  let turned=bearing+look;
+  if(!back){
+    const off=wrap(Math.atan2(track.x-x,z-track.z)-turned),limit=Math.atan(.34*aspect*Math.tan(degToRad(fov)/2));
+    if(Math.abs(off)>limit)turned+=off-Math.sign(off)*limit;
+  }
+
   // Engine, wind and blows. Small, and gone at rest.
   const t=track.time,gain=env.cameraShake??1,rough=gain*(.0011*pace*pace+.0003*Math.abs(pilot.input?.throttle??0));
   const hit=gain*track.jolt,ring=Math.sin(58*t)*hit;
@@ -108,8 +115,8 @@ export function chase(pilot,camera,group,body,boat,aspect,sea,env,far){
     s.tilt=dt&&s.tilt!==undefined?lerp(s.tilt,tilt,ease(9,dt)):tilt;tilt=s.tilt;
   }else s.tilt=undefined;
   camera.position.set(x,y+.02*boat.height*ring,z);
-  camera.rotation.set(-(tilt+lift)+tremble(1)+.011*ring,-(bearing+look)+.6*tremble(2),
-    -.3*track.bank-.05*track.turn*pace+.004*noise(1.1*t,5)*pace*gain+.006*hit*noise(17*t,6),'YXZ');
+  camera.rotation.set(-(tilt+lift)+tremble(1)+.011*ring,-turned+.6*tremble(2),
+    -soft(.3*track.bank+.05*track.turn*pace,.07)+.004*noise(1.1*t,5)*pace*gain+.006*hit*noise(17*t,6),'YXZ');
   pilot.focus.set(track.x,track.level.x+.5*air,track.z);
   return fov;
 }

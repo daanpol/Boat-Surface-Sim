@@ -3,6 +3,7 @@
 //
 // pace  top speed in the simulator with stock engines, m/s. The lens is fully open there
 // top   highest thing that must stay in the picture, crew included, above the keel
+// low   lowest place of the chase lens in boat heights, where 1.2 is too high
 // width correction of the chase distance for slim or tiny boats
 // tail  0 to 1, how far the chase camera steps out of the rooster tail
 const rigs={
@@ -11,7 +12,7 @@ const rigs={
   b24:{pace:25,top:1.55,tail:.35},
   aquarama:{pace:25,top:1.95,tail:0},
   sport:{pace:15,top:1.9,tail:.15},
-  pwc:{pace:44,top:1.8,tail:0,width:.8},
+  pwc:{pace:44,top:1.8,tail:0,width:.6,low:.85},
   offshore:{pace:35,top:2.35,tail:.35},
   cat:{pace:25,top:1.95,tail:.35},
   unlimited:{pace:58,top:2.15,tail:1},
