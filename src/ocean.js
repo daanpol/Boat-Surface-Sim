@@ -24,6 +24,7 @@ import {waterFragment} from './water-light.js';
 import {spectralDomain,gridShader} from './sea-distance.js';
 import {resolutionDefaults,waterProfile,mapDefaults,mapSizes} from './water-resolution.js';
 import {WaterColumn} from './submerged.js';
+import {matchDepth} from './scene-depth.js';
 
 const TAU = Math.PI * 2;
 const G = 9.80665;
@@ -212,6 +213,9 @@ void main(){
   dir=position;
   clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
   gl_Position=clip.xyww;
+  #ifdef USE_REVERSED_DEPTH_BUFFER
+    gl_Position.z=0.;
+  #endif
 }
 `;
 
@@ -588,6 +592,7 @@ export class Ocean {
     this.water.frustumCulled=false;
     scene.add(this.water,this.sky);
     this.reflectionCam=new THREE.PerspectiveCamera();
+    matchDepth(renderer,this.reflectionCam,this.light.shadow.camera);
     this.plane=new THREE.Plane();
     this.clip=new THREE.Vector4();
     this.corner=new THREE.Vector4();
@@ -1181,10 +1186,12 @@ export class Ocean {
     u.mirrorVP.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
     const plane=this.plane.setComponents(0,side,0,.032-side*level).applyMatrix4(cam.matrixWorldInverse);
     const clip=this.clip.set(...plane.normal,plane.constant);
-    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),1,1).applyMatrix4(cam.projectionMatrixInverse);
-    clip.multiplyScalar(2/clip.dot(far));
+    // The far corner opposite the plane keeps the far end of the depth range.
+    const reversed=renderer.capabilities?.reversedDepthBuffer===true;
+    const far=this.corner.set(Math.sign(clip.x),Math.sign(clip.y),reversed?0:1,1).applyMatrix4(cam.projectionMatrixInverse);
+    clip.multiplyScalar((reversed?-1:2)/clip.dot(far));
     const projection=cam.projectionMatrix.elements;
-    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)-projection[4*i+3];
+    for(let i=0;i<4;i++) projection[4*i+2]=clip.getComponent(i)+(reversed?1:-1)*projection[4*i+3];
     cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     const target=renderer.getRenderTarget(), automatic=renderer.shadowMap.autoUpdate;
     const alpha=renderer.getClearAlpha(), background=scene.background;
@@ -1197,7 +1204,8 @@ export class Ocean {
       if(!renderer.autoClear) renderer.clear();
       renderPlanar(scene,renderer,cam,this.planarParts);
       u.mirrorOn.value=true;
-      if(Math.abs(camera.position.y-level)<95){
+      // The display pipeline copies the solid scene before the water draws.
+      if(!this.sceneCopy&&Math.abs(camera.position.y-level)<95){
         u.cameraRange.value.set(camera.near,camera.far);
         renderer.setRenderTarget(this.underwater);
         if(!renderer.autoClear)renderer.clear();
@@ -1264,6 +1272,8 @@ export class Ocean {
     this.weather.update(this.time,this.conditions.xray);
     this.skyLight.intensity=this.skyBase+3.1*u.flash.value;
     this.light.intensity=this.directBase+1.1*u.flash.value;
+    // The display pipeline balances sun, sky and probe in one place.
+    this.relight?.();
     if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
     this._reflect(camera,renderer);
     u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);
