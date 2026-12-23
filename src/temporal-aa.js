@@ -148,7 +148,7 @@ void main(){
   float change=length(history-curr)/(.05+curr.x+history.x);
   float reactive=smoothstep(.14,.8,change);
   float keep=water?.80:isLeaf(tag)?.86:.93;
-  keep*=1.-reactive*(water?.55:mix(.30,.08,still));
+  keep*=1.-reactive*(water?.70:mix(.30,.08,still));
   keep*=1.-(water?.35:.20)*smoothstep(3.,40.,speed);
   gl_FragColor.rgb=max(vec3(0.),expand(mix(curr,stable,keep*trust)));
 }`;

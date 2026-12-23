@@ -174,7 +174,7 @@ if(process.env.CHROME)test('WebGL temporal samples reduce shimmer and reject dis
     assert.ok(staticShore[0]>25,'Shore samples use camera motion');
     assert.deepEqual(revealed,[0,0,0]);
     assert.deepEqual(receded,[255,255,255]);
-    assert.ok(sea[0]>150,'Sea stays reactive '+sea);
+    assert.ok(sea[0]>180,'Sea stays reactive '+sea);
     if(result.hdr)for(const [i,v] of [17,2,.75].entries())assert.ok(Math.abs(result.hdr[i]-v)<.02*v,JSON.stringify(result.hdr));
     assert.equal(err,0);
   }finally{await browser.close()}
