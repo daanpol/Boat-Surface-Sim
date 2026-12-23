@@ -148,6 +148,16 @@ class Mesh:
             out.append(f if n @ self.N[list(f)].sum(0) >= 0 else f[::-1])
         return self.moved(faces=out)
 
+    def compact(self):
+        """Without vertices that no face uses."""
+        used = np.unique(np.fromiter((i for f in self.faces for i in f), int))
+        if len(used) == len(self.P):
+            return self
+        index = np.zeros(len(self.P), int)
+        index[used] = np.arange(len(used))
+        return Mesh(self.P[used], self.N[used], [tuple(index[list(f)]) for f in self.faces], self.slots, self.materials,
+                    **{k: v[used] for k, v in self.channels().items()})
+
     @staticmethod
     def join(meshes):
         """One mesh from many. Channels that only some of them have are filled with zeros (colour with ones)."""
@@ -174,6 +184,7 @@ class Mesh:
 
     def object(self, name, origin=(0, 0, 0), parent=None, collection=None, **props):
         """A Blender object with exactly these normals. `origin` (hull-local) becomes the pivot."""
+        self = self.compact()
         me = bpy.data.meshes.new(name)
         me.from_pydata(to_blender(self.P - np.asarray(origin, float)).tolist(), [], self.faces)
         corners = np.fromiter((i for f in self.faces for i in f), int)
@@ -214,6 +225,11 @@ class Mesh:
                 uv = np.empty(n * 2, np.float32)
                 me.uv_layers[layer].data.foreach_get('uv', uv)
                 extra[key] = uv.reshape(-1, 2)
+        colour = me.color_attributes.get('Color')
+        if colour is not None:
+            c = np.empty(len(colour.data) * 4, np.float32)
+            colour.data.foreach_get('color', c)
+            extra['color'] = c.reshape(-1, 4)[index if colour.domain == 'POINT' else slice(None)]
         faces = [tuple(range(p.loop_start, p.loop_start + p.loop_total)) for p in me.polygons]
         slots = [p.material_index for p in me.polygons]
         materials = [m for m in me.materials] or ['paint']

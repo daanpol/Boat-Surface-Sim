@@ -233,7 +233,7 @@ def offset(points, distance):
 
 @dataclass
 class Knot:
-    line: Callable          # z -> (x, y)
+    line: Callable          # z -> (n, 2) array or a pair (x, y)
     smooth: bool = False
     round: object = .004    # metres from the corner to where the rounding starts, number or function of z
     name: str = ''
@@ -281,8 +281,11 @@ class Section:
     def controls(self, z):
         """Points of all lines at the stations: (n, knots, 2)."""
         z = np.atleast_1d(np.asarray(z, float))
-        return np.stack([np.stack(np.broadcast_arrays(*np.moveaxis(np.asarray(k.line(z), float), -1, 0)), -1)
-                         for k in self.knots], 1)
+
+        def point(line):
+            p = line(z)         # an (n, 2) array or a pair (x, y)
+            return np.stack(np.broadcast_arrays(*(p if isinstance(p, tuple) else np.moveaxis(p, -1, 0)), z)[:2], -1)
+        return np.stack([point(k.line) for k in self.knots], 1).astype(float)
 
     def _run(self, r, s, C):
         """Point and derivative on run r at its own parameter s."""
