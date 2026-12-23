@@ -27,7 +27,7 @@ export function splashTip(entry,deadrise,out={}){
 // Rates at full load and High quality. Areas are the summed cross sections of
 // the drops thrown per second, so opacity does not depend on the parcel count.
 const parcels={sheet:46000,burst:98000,fin:23000};
-const sideArea=1.9;      // m² of drops per m² of water swept by the wet edge
+const sideArea=2.6;      // m² of drops per m² of water swept by the wet edge
 const burstArea=1500;    // m²/s in a hard landing of a 3.5 m wide hull
 const finArea=620;       // m²/s for a fully loaded skid fin
 const edgeLimit=14;      // emitters per side and kind
@@ -153,7 +153,7 @@ export class BowSpray{
     s.riseY=Math.min(13*root,push*(1+1.2*this.intensity));s.rise0=.05;s.rise1=.62;s.slow=.34;
     // Slow boats fold a clear, heavy sheet over. Fast ones shred it.
     const torn=smoothstep(speed/root,4,20);
-    s.chaos=.02*speed+.25;s.ragged=.34+.30*torn;s.streaks=.45+.35*torn;
+    s.chaos=.011*speed+.2;s.ragged=.52+.30*torn;s.streaks=.45+.35*torn;
     s.size=scale*lerp(.036,.050,torn);s.bead=lerp(.013,.010,torn);
     s.drag=.30/root;s.aero=lerp(.055,.105,torn);
     this._add(s,n,area);
@@ -254,7 +254,9 @@ export class BowSpray{
     for(const e of kept){
       const sheets=flowSum?whole(total*steady*e.flow/flowSum):0;
       const swept=e.forward*boat.beam*flow*e.flow/Math.max(1e-6,flowSum);
-      if(sheets)this._sheet(e,sheets,line,fx,fz,scale,root,sideArea*swept*dt);
+      // Slow water leaves in large drops, which hide less for the same volume.
+      const fine=.30+.70*smoothstep(e.forward,8,32);
+      if(sheets)this._sheet(e,sheets,line,fx,fz,scale,root,sideArea*fine*swept*dt);
       const share=hitSum?e.hit/hitSum:0,bursts=whole(total*(1-steady)*share);
       if(bursts)this._burst(e,bursts,line,fx,fz,scale,root,burstArea*scale*severity*share*dt,
         Math.min(1.2,severity*(.62+.38*Math.sqrt(share*kept.length))));

@@ -56,9 +56,12 @@ ${layerGLSL}
 // Spray between the sun and p, and along the whole ray.
 vec2 sunDepth(vec3 p){
   vec3 s=sunPlace(p);
-  if(any(greaterThan(abs(s.xy-.5),vec2(.5))))return vec2(0.);
+  // Spray beyond the border of the map is missing in it. Fade out before.
+  vec2 edge=smoothstep(.5,.43,abs(s.xy-.5));
+  float inside=edge.x*edge.y;
+  if(inside<=0.)return vec2(0.);
   vec4 a=textureLod(sunNear,s.xy,0.),b=textureLod(sunFar,s.xy,0.);
-  return vec2(depthBefore(a,b,s.z),dot(a+b,vec4(1.)));
+  return inside*vec2(depthBefore(a,b,s.z),dot(a+b,vec4(1.)));
 }`;
 
 export const viewGLSL=/* glsl */`
@@ -86,7 +89,7 @@ vec2 sprayGlow(vec3 ray,vec2 depth,float bulk){
   // Thin spray shows single scattering: dim with the sun behind you, a glow
   // against it. In thick spray light bounces from drop to drop and comes out
   // white on every side, with a slow fall towards the shaded side.
-  float thick=1.-exp(-.62*max(depth.y,bulk));
+  float thick=1.-exp(-.50*max(depth.y,.6*bulk));
   // The layer that holds the parcel counts half of it as cover. Take it off.
   float deep=max(0.,depth.x-.30);
   float once=3.14159*dropPhase(mu)*exp(-.85*deep);

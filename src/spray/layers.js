@@ -118,7 +118,8 @@ void main(){
     body=vec4(tau*clear,r,kind==MIST?3.5:1.,kind==MIST?-1.:1.);
   #else
     // Clearness of the air scales coverage, visibility scales only the light.
-    body=vec4(tau,.5*r,kind==MIST?3.2:kind==CREST?1.:-.35,viewClear(.5+.5*now.xy/now.w,z)*(kind==MIST?-1.:1.));
+    // Ligaments show up close. From afar they would only look like cotton.
+    body=vec4(tau,.5*r,kind==MIST?3.2:kind==CREST?1.:mix(-.4,1.7,smoothstep(.004,.016,unit)),viewClear(.5+.5*now.xy/now.w,z)*(kind==MIST?-1.:1.));
     glow*=clear;
   #endif
   gl_Position=projectionMatrix*vec4(q,1.);
@@ -144,7 +145,7 @@ void main(){
   if(dot(spot,spot)>=1.)discard;
   // Density, slopes across and along, soft thickness.
   vec4 drop=texture(dropAtlas,tile,body.z);
-  float density=pow(drop.r,.72)*.62;
+  float density=pow(drop.r,.78)*.68;
   float grain=texture(grainAtlas,speck).r;
   // Thick water saturates to a closed white. Where it thins out the same
   // product leaves separate drops.

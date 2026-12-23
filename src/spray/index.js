@@ -28,6 +28,7 @@ export class SprayField{
     this.eye=new T.PerspectiveCamera();
     this.eye.matrixAutoUpdate=this.eye.matrixWorldAutoUpdate=false;
     this.box={ahead:8,astern:20,side:8,top:3};
+    this.path=Array.from({length:120},()=>new T.Vector2());this.walked=0;
     this.place=new T.Vector4(0,0,0,1);this.course=new T.Vector4(0,-1,0,10);this.wind=new T.Vector2();
     this.heading=new T.Vector2(0,-1);this.point=new T.Vector3();this.forward=new T.Vector3();
     this.active=false;this.mode='high';
@@ -48,7 +49,7 @@ export class SprayField{
   reset(){
     this.bow.reset();this.drive.reset();this.parcels.reset();
     Object.assign(this.box,{ahead:8,astern:20,side:8,top:3});
-    this.clock=0;this.quiet=Infinity;
+    this.clock=0;this.quiet=Infinity;this.walked=0;
   }
 
   // One physics step. Emitters only, nothing is drawn.
@@ -78,10 +79,23 @@ export class SprayField{
     const follow=(key,value)=>{box[key]+=(value-box[key])*(value>box[key]?grow:shrink)};
     follow('astern',clamp(.6*boat.length+speed*(.35+.8*list.airtime),12,115));
     follow('top',clamp(1.2+.85*list.crown,2.5,24));
-    follow('side',clamp(.5*boat.beam+2+.20*speed,4,17));
+    follow('side',clamp(.5*boat.beam+2+.20*speed+this._swerve(),4,26));
     box.ahead=.55*boat.length+1;
     // Seconds since the last water left a source. The longest mist lives 31.
     this.quiet=list.count?0:this.quiet+dt;
+  }
+
+  // In a turn the plume lies beside the axis of the boat. How far, over the
+  // last two seconds of its path.
+  _swerve(){
+    const {path,place,heading}=this;
+    path[this.walked++%path.length].set(place.x,place.z);
+    let far=0;
+    for(let i=Math.max(0,this.walked-path.length);i<this.walked;i+=6){
+      const p=path[i%path.length];
+      far=Math.max(far,Math.abs((p.x-place.x)*-heading.y+(p.y-place.z)*heading.x));
+    }
+    return .8*far;
   }
 
   _crests(dt,env,sea){
@@ -118,7 +132,7 @@ export class SprayField{
     colour(u.sunWhite,light.color,light.intensity);
     colour(u.skyWhite,skyLight.color,1.7*(sea.skyIrradiance??skyLight.intensity));
     // Shaded spray is lit by the blue dome alone, without the warm horizon.
-    u.skyWhite.value.multiply(this.shade??=new T.Vector3(.84,.98,1.12));
+    u.skyWhite.value.multiply(this.shade??=new T.Vector3(.74,.97,1.20));
     u.seaBody.value.copy(s.seaTint.value).multiplyScalar(.2*(.06+.94*s.day.value));
   }
 

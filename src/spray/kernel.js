@@ -125,23 +125,25 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   vec3 fold=.40*ripple3(vec2(q*.55,t*6.1))+.27*ripple3(vec2(q*1.7+9.,t*19.))
            +.20*ripple3(vec2(q*4.6+23.,t*53.))+.13*ripple3(vec2(q*11.+41.,t*139.));
   fold=clamp((fold-.5)*2.6,-1.,1.);
-  bool core=c.x<row_core,stray=c.x>.86;
-  float loose=stray?1.:core?.35:.62;
-  float w=clamp(.5+(a.z-.5)*loose+.55*row_ragged*fold.x,0.,1.08);
-  float u=clamp(.5+(b.x-.5)*loose+.62*row_ragged*fold.y,0.,1.12);
-  float v=mix(clamp(.5+(b.y-.5)*(core?.45:1.),0.,1.),w,row_bond);
+  // Neighbours on the sheet leave with almost the same velocity. That is what
+  // makes rims, ridges and fingers. Only strays scatter around it.
+  bool core=c.x<row_core,stray=c.x>.90;
+  float loose=stray?.85:core?.10:.20;
   // Water leaves in surges a few metres long. The strong ones carry most of
   // the water and fly farthest, so dark gaps open between bright fingers.
   float surge=.58*ripple3(vec2(q*.42+113.,t*8.5)).x+.42*ripple3(vec2(q*1.25+57.,t*25.)).y;
   surge=smoothstep(.34,.67,surge);
-  float pace=mix(row_slow,1.,sqrt(b.z))*(1.+.30*row_ragged*fold.z)*mix(1.-.34*row_ragged,1.+.10*row_ragged,surge);
+  float w=clamp(.5+(a.z-.5)*loose+.62*row_ragged*fold.x,0.,1.08);
+  float u=clamp(.44+(b.x-.5)*1.5*loose+.80*row_ragged*fold.y,0.,1.12);
+  float v=mix(clamp(.5+(b.y-.5)*(core?.45:1.),0.,1.),w,row_bond);
+  float pace=mix(row_slow,1.,clamp(.46+.62*row_ragged*fold.z+.52*(surge-.45)+(b.z-.5)*1.5*loose,0.,1.));
   float lane=opening(q,t);
-  float share=mix(1.,(.03+1.9*surge)*(.12+3.2*lane*lane*lane*lane*2.2),min(1.,1.25*row_streaks));
+  float share=mix(1.,(.03+1.9*surge)*(.12+7.*lane*lane*lane*lane),min(1.,1.25*row_streaks))*(stray?.45:1.);
   if(row_beat>0.)pace*=1.+.028*cos(6.2831853*(t-clock+row_phase)/row_beat);
 
   vec3 away=row_side*mix(row_side0,row_side1,w)+row_run*mix(row_run0,row_run1,v)+row_rise*mix(row_rise0,row_rise1,u);
   vec3 velocity=row_base+pace*away;
-  velocity+=(random3(id,salt+4u)+random3(id,salt+5u)-1.)*row_chaos*(core?.6:stray?1.9:1.);
+  velocity+=(random3(id,salt+4u)+random3(id,salt+5u)-1.)*row_chaos*(core?.6:stray?2.4:1.);
 
   A=vec4(row_origin+best.x*row_edge+(velocity-row_source)*age,age);
   C.w=float(4*int(row_family)+kind)+min(d.z,.9999);
@@ -159,7 +161,7 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
     C.xyz=vec3(row_size*(4.6+4.2*d.x),row_area*share*(10.+6.*d.y),26.+5.*d.x);
     D.w=.10+1.05*d.y*max(.25,velocity.y/9.80665);
   }else{
-    aero=row_aero*exp2(2.5*(d.x-.5))*(core?.62:1.);
+    aero=row_aero*exp2(1.7*(d.x-.5))*(core?.62:1.);
     C.xyz=vec3(row_size*(.62+.85*d.y),row_area*share*(.55+.9*d.x),row_life);
   }
   B=vec4(velocity,floor(32.*drag+.5)+min(aero,.98));
