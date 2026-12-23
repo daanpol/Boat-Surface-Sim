@@ -53,11 +53,12 @@ def camera(eye, look, fov=40., roll=0.):
     return cam
 
 
-def shot(out, eye, look, fov=40., size=(1600, 1000), samples=96, roll=0., exposure=0., light=None, hide=()):
-    """Render what is in the scene. light: arguments for sky()."""
+def shot(out, eye=None, look=None, fov=40., size=(1600, 1000), samples=96, roll=0., exposure=0., light=None, hide=()):
+    """Render what is in the scene. light: arguments for sky(). Without `eye` the camera of the scene stays."""
     out = Path(out)
     sky(**(light or {}))
-    camera(eye, look, fov, roll)
+    if eye is not None:
+        camera(eye, look, fov, roll)
     sc = bpy.context.scene
     r = sc.render
     r.resolution_x, r.resolution_y, r.resolution_percentage = *size, 100
