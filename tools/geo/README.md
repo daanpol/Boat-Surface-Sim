@@ -80,8 +80,8 @@ continues. `height.bin` section `bed` (n x n heights) and `shelter` (256 x 256 v
 
 ### 2.5 Trees
 
-Section `trees` of `trees.bin`, one record of 12 bytes per plant, little endian: `uint16 x, uint16 z` (cell/65535 inside its cell),
-`int16 y` (ground, cm), `uint16 height` (cm), `uint8 yaw` (256 = full turn), `uint8 tint`, `uint8 species`, `uint8 0`.
+Section `trees` of `trees.bin`, columns one after the other (all x, then all z ...), little endian: `uint16 x, uint16 z`
+(1/65535 of its cell), `int16 y` (ground, cm), `uint16 height` (cm), `uint8 yaw` (256 = full turn), `uint8 tint`, `uint8 species`.
 Header facts: `species` (names of the plants kit, see design/log/plants.md), `cell` (128 m), `cells` = `[[x, z, first, count], ...]`.
 Order: by cell, inside a cell by species, then random, so the first part of a run is a valid thinner wood.
 
@@ -92,7 +92,7 @@ JSON object, every key optional, fields as agreed with structures (metres, world
 
 ### 2.7 Chart
 
-`export default {id, origin, crs, start:{x,z,heading}, laps, gates:[[x,z,half],...], line:[[x,z],...], grid:{x,z,cell,cols,rows}, depth:'...',
+`export default {id, origin, crs, start:{x,z,heading}, laps, gates:[[x,z,heading,half],...], line:[[x,z],...], grid:{x,z,cell,cols,rows}, depth:'...',
 marks:[...], names:[[x,z,'Pigeon Key'],...]}`. `depth` is run length text over the classes land, 0, .5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15,
 25 m. `src/world/chart.js` opens it: `openChart(table).depth(x,z)`.
 
