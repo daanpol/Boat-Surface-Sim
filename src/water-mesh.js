@@ -80,13 +80,20 @@ export class SeaGrid{
   // high bounds the wave crests and
   // their sideways movement. Without a matrix all directions are drawn.
   update(eye,hull,high,anchor,viewProjection){
-    this._aim(eye,hull);
     if(viewProjection)this._frustum(viewProjection,anchor);
+    // A full list would leave holes in the sea. Coarsen the whole sea instead.
+    while(!this._fill(eye,hull,high,!!viewProjection))eye.w*=1.3;
+    this.tiles.clearUpdateRanges();this.tiles.addUpdateRange(0,4*this.geometry.instanceCount);this.tiles.needsUpdate=true;
+    return this.geometry.instanceCount;
+  }
+  _fill(eye,hull,high,culled){
+    this._aim(eye,hull);
     const out=this.tiles.array,n=segments;
-    let count=0;
+    let count=0,full=false;
     const visit=(x,z,level)=>{
+      if(full)return;
       const pitch=finest*2**level,size=n*pitch;
-      if(viewProjection&&!this._visible(x,z,size,high))return;
+      if(culled&&!this._visible(x,z,size,high))return;
       if(level>0&&this._distance(x,z,size,eye)<this.range(level-1)){
         const half=size/2,right=eye.x>x+half?1:0,low=eye.z>z+half?1:0;
         // Nearest quarter first. Hidden water behind a crest is then skipped.
@@ -96,7 +103,7 @@ export class SeaGrid{
         visit(x+(1-right)*half,z+(1-low)*half,level-1);
         return;
       }
-      if(count===this.capacity)return;
+      if(count===this.capacity){full=true;return}
       out.set([x,z,pitch,this.range(level)],4*count++);
     };
     const size=n*finest*2**(levels-1);
@@ -106,8 +113,7 @@ export class SeaGrid{
     roots.sort((a,b)=>this._distance(...a,size,eye)-this._distance(...b,size,eye));
     for(const [x,z] of roots)visit(x,z,levels-1);
     this.geometry.instanceCount=count;
-    this.tiles.clearUpdateRanges();this.tiles.addUpdateRange(0,4*count);this.tiles.needsUpdate=true;
-    return count;
+    return !full;
   }
   dispose(){this.geometry.dispose()}
 }

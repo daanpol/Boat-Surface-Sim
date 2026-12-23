@@ -1017,8 +1017,8 @@ export class Ocean {
   _place(eye,hull,radius,camera){
     const u=this.uniforms,a=u.anchor.value;
     a.set(Math.round(eye.x/anchorStep)*anchorStep,Math.round(eye.z/anchorStep)*anchorStep);
-    const lens=camera?.isPerspectiveCamera?2.145*Math.tan(camera.getEffectiveFOV()*Math.PI/360):1;
-    const near=u.gridEye.value.set(eye.x-a.x,eye.y,eye.z-a.y,clamp(lens,.06,1));
+    const lens=camera?.isPerspectiveCamera?Math.sqrt(2.145*Math.tan(camera.getEffectiveFOV()*Math.PI/360)):1;
+    const near=u.gridEye.value.set(eye.x-a.x,eye.y,eye.z-a.y,clamp(lens,.2,1));
     let view=null;
     if(camera?.projectionMatrix)view=(this.viewProjection??=new THREE.Matrix4())
       .multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);

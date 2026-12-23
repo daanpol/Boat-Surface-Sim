@@ -15,14 +15,17 @@ const distance=(g,eye,x,z)=>Math.min(eye.w*Math.hypot(x-eye.x,eye.y,z-eye.z),
   Math.max(0,Math.hypot(x-g.focus.x,z-g.focus.y)-g.focus.z)+g.focus.w);
 
 test('The patches cover the whole sea once, out to a horizon beyond 20 km',()=>{
-  const g=new SeaGrid(401408),eye={x:4,y:2,z:-9,w:1};
-  g.update(eye,{x:0,z:0,radius:8},1,new Vector2());
-  const all=patches(g);
-  const area=all.reduce((s,p)=>s+p.size**2,0),reach=Math.max(...all.map(p=>p.x+p.size));
-  assert.ok(reach>20000);
-  const span=reach-Math.min(...all.map(p=>p.x));
-  assert.ok(Math.abs(area/span**2-1)<1e-6);
-  g.dispose();
+  // A lens of any length: too long a list has to coarsen, never to break off.
+  for(const w of [1,.3,.1]){
+    const g=new SeaGrid(401408),eye={x:4,y:2,z:-9,w};
+    g.update(eye,{x:0,z:0,radius:8},1,new Vector2());
+    const all=patches(g);
+    const area=all.reduce((s,p)=>s+p.size**2,0),reach=Math.max(...all.map(p=>p.x+p.size));
+    assert.ok(reach>20000);
+    const span=reach-Math.min(...all.map(p=>p.x));
+    assert.ok(Math.abs(area/span**2-1)<1e-6);
+    g.dispose();
+  }
 });
 
 test('Neighbours of different size meet on the same points, so the sea has no cracks',()=>{

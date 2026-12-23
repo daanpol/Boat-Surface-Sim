@@ -32,14 +32,18 @@ test('The mesh follows the eye and leaves physics, X-ray and external grids alon
     sea.setResolution({waterTriangles});
     sea.draw(null,hull);
     const away=finest(82,-47);
+    camera.lookAt(0,0,0);camera.updateMatrixWorld();
     sea.draw(camera,hull);
     // About seven pixels at most beside a hull 94 m away. A long lens wants more.
     const wide=finest(0,0);
     assert.ok(wide<=.65,`${waterTriangles} ${wide}`);
-    camera.fov=8;sea.draw(camera,hull);
-    assert.ok(finest(0,0)<=Math.max(.081,wide/2));
-    camera.fov=50;sea.draw(camera,hull);
-    assert.ok(away===Infinity||finest(82,-47)<=away);
+    camera.fov=8;camera.updateProjectionMatrix();sea.draw(camera,hull);
+    assert.ok(finest(0,0)<=Math.max(.081,wide/2),`${waterTriangles} ${finest(0,0)}`);
+    camera.fov=50;camera.updateProjectionMatrix();
+    // Back over the eye itself, looking down.
+    camera.position.y=30;camera.lookAt(82,0,-47.1);camera.updateMatrixWorld();sea.draw(camera,hull);
+    assert.ok(finest(82,-47)<=away);
+    camera.position.y=3;
     assert.deepEqual(sea.sample(1,2,{}),reference);
   }
 });
