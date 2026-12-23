@@ -55,13 +55,14 @@ export class Blows{
 
 // One blow in the terms of the audio thread. Pressures at 1 m, unit 120 dB.
 export function slamEvent(b,length,delay){
-  const s=b.strength,big=(b.mass/3500)**.22;
+  // Water gives way under a hard blow, so the pressure grows ever slower.
+  const s=b.strength/(1+.35*b.strength),big=(b.mass/3500)**.22;
   // Steep and fast blows are sharp, a hull that settles into a swell thuds.
   const bright=unit(.1+.85*unit(b.edge/.95)+b.speed/140+.25*unit(b.flight/.5));
-  const crack=.8*big*s**1.2*(.35+.65*bright);
-  const heavy=unit((s-.55)/1.6);
+  const crack=.82*big*s**1.2*(.35+.65*bright);
+  const heavy=unit((b.strength-.7)/3);
   return {type:'slam',delay:Math.max(0,delay),crack,bright,in:1,
-    boom:.95*big*s**1.02,hz:clamp(520/(length+2.2),30,92),length:.17+.05*Math.min(4,s),
+    boom:.72*big*s**1.1,hz:clamp(520/(length+2.2),30,92),length:.17+.09*s,
     splash:heavy>0?(.12+.75*heavy)*big:0,fall:heavy>0?.1+.26*heavy:0,
-    tools:s>1.5?.05*Math.min(3,s-1):0,weight:unit(s/2.1),strength:s,x:b.x,z:b.z};
+    tools:b.strength>1.8?.03*Math.min(4,b.strength):0,weight:unit(s/1.5),strength:b.strength,x:b.x,z:b.z};
 }

@@ -255,16 +255,32 @@ export class Scene{
     };
   }
 
+  // The camera helicopter. Without a simulated one the camera of view 11 is
+  // the cabin, and its bank and speed stand in for the state of the aircraft.
+  flying(frame,s,l){
+    const h=s.helicopter,aboard=l.place==='heli'&&h?.aboard!==false;
+    const main={blades:3,rpm:394,...h?.main},tail={blades:2,rpm:2086,...h?.tail};
+    const bank=Math.abs(h?.bank??l.bank*.35),speed=h?.airspeed??l.airspeed,climb=h?.climb??0;
+    const thrust=h?.thrust??1/Math.max(.5,Math.cos(bank)),load=unit(.45+.5*(thrust-.6));
+    // Blades meet their own wake in a descent, in a hard turn and in a pull
+    // up. In a fast dash the advancing blade adds its own crack.
+    const slap=unit(-climb/4.5)*smoothstep(speed,8,24)*(1-smoothstep(speed,52,75))+.9*unit((thrust-1.06)/.45)+.35*unit(bank/.6)+.5*smoothstep(speed,52,72);
+    const near=aboard&&!l.under?1:0;
+    frame.heli={inside:near,outside:0,blades:main.blades,bladeHz:main.blades*main.rpm/60,tailHz:tail.blades*tail.rpm/60,
+      load,slap:.10+.95*slap,whine:.85+.45*(h?.torque??load),turn:this.scale**.7};
+    if(!h?.pos||near||!(main.rpm>5))return;
+    const at=h.pos,to=local.copy(this.eye).sub(at),d=Math.max(1,to.length());
+    // Slap goes forward and down, the tail rotor and the exhaust to the back.
+    const ahead=h.forward?to.dot(h.forward)/d:0,below=-to.y/d;
+    frame.heli.outside=1;frame.heli.slap*=.45+.75*unit(.3+.7*ahead+.3*below);
+    const loss=(l.under?.004:1)*(l.shell==='canopy'?.13:l.inside?.75:1),cut=l.shell==='canopy'?820:20000,room=l.room*.6;
+    this.put(slots.rotor,at,{gain:spl(125)*(.6+.55*load),onHull:false,height:at.y,loss,cut,room});
+    this.put(slots.turbine,at,{gain:spl(125)*(1-.35*ahead),onHull:false,height:at.y,loss,cut,room});
+  }
+
   others(frame,s,l,{Hs,wind}){
     const {env,sea}=s,rain=unit((env.rain??0)/100),wet=Math.sqrt(rain);
-    const heli=l.place==='heli'&&!l.under,load=unit(.5*Math.abs(l.bank)+.35*unit(l.airspeed/50));
-    frame.heli={inside:heli?1:0,outside:0,load:.72+.5*load,slap:.12+1.5*Math.abs(l.bank)**1.3+.25*load,whine:1+.25*load,turn:(1-.012*load)*this.scale**.7};
-    if(s.place?.helicopter&&!heli&&!l.under){
-      frame.heli.outside=spl(112);
-      const p=s.place.helicopter;
-      this.put(slots.rotor,world.set(p.x,p.y,p.z).clone(),{gain:1,onHull:false,height:p.y});
-      this.put(slots.turbine,world.set(p.x,p.y,p.z).clone(),{gain:1,onHull:false,height:p.y});
-    }
+    this.flying(frame,s,l);
     const roof=l.shell==='canopy',near=l.inside||l.place==='deck';
     frame.weather={
       shell:rain?spl(roof?62+24*wet:near?48+22*wet:20+20*wet):0,sea:rain?spl((l.under?58:50)+24*wet)*(roof?.25:1):0,

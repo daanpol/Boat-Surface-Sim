@@ -9,7 +9,7 @@ const unit=x=>clamp(x,0,1);
 //
 // A course with map data can hand over the real spots as `place`:
 //   {crowd:{x,z}, speakers:[{x,z}], bridge:[[x,z],...], bell:{x,z},
-//    helicopter:{x,y,z}, shore:(x,z)=>metres, forest:0..1}
+//    shore:(x,z)=>metres, forest:0..1}
 const lives={
   keys:{calls:[
     {clips:['gull-0','gull-1','gull-2','gull-3','gull-6'],every:[6,17],level:97,range:[22,95],high:[5,26],fly:7,wet:true},

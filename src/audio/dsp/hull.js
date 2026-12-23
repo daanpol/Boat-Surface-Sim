@@ -113,7 +113,7 @@ export function hull(K){
           p.i??=0;
           for(let i=max(0,p.at);i<N&&p.i<p.len;i++,p.i++){
             const u=sin(Math.PI*p.i/p.len);
-            hit[i]+=p.g*u*u*(1+.5*dice.span(-1,1))*3/p.len*4;
+            hit[i]+=p.g*u*u*(1+.5*dice.span(-1,1))*8.5/p.len;
           }
           p.at=0;if(p.i>=p.len)p.done=true;
         }

@@ -109,7 +109,7 @@ export class MarineSound{
     this.voices=[];
   }
 
-  update({body,boat,drives,sea,env,camera,pilot,dt,paused,rate=1,course,place}){
+  update({body,boat,drives,sea,env,camera,pilot,dt,paused,rate=1,course,place,helicopter}){
     this.boat=boat;
     this.primaryType=drives.items.find(d=>d.enabled&&d.type!=='electric'&&engineProfile(d.type,boat))?.type;
     this.clock+=dt;
@@ -125,7 +125,7 @@ export class MarineSound{
     const {ctx,node}=this,now=ctx.currentTime,train=powertrain(drives);
     if(this.boatSent!==boat){this.boatSent=boat;node.post({boat:hullSound(boat)})}
     this.plug(train,boat);
-    this.fetch(env,course,pilot,place);
+    this.fetch(env,course,pilot,helicopter);
 
     // Blows keep their spacing within the picture, one picture late.
     const hits=this.blows.take(),from=this.simulated||this.blows.time;
@@ -136,16 +136,16 @@ export class MarineSound{
     const life=this.places.step({course,place,env,eye:camera.position,right:this.right,dt:real});
     events.push(...life.events,...this.mask.step(real,this.scene.ear?.mask,body.neck?.loads));
     const frame=this.scene.frame({body,boat,drives,sea,env,camera,pilot,powertrain:train,real,rate,events,
-      calls:life.calls,beds:life.beds,echo:life.echo,place,blow:hits.reduce((m,b)=>Math.max(m,b.strength),0)},now);
+      calls:life.calls,beds:life.beds,echo:life.echo,helicopter,blow:hits.reduce((m,b)=>Math.max(m,b.strength),0)},now);
     this.on=true;
     node.post({frame});
     for(const v of this.voices)if(v.voice){v.voice.sleep?.(false);v.voice.update(v.engine,now,rate)}
   }
   // Recordings of a place or of the weather load when they are first needed.
-  fetch(env,course,pilot,place){
+  fetch(env,course,pilot,helicopter){
     const need=g=>this.node.need(g);
     for(const g of groupsOf[course?.id]??['sea-birds'])need(g);
-    if(pilot.mode===11||place?.helicopter)need('heli');
+    if(pilot.mode===11||helicopter)need('heli');
     if(env.rain>0)need('rain');
     if(env.lightning>0){need('storm');need('rain')}
   }

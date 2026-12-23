@@ -1,6 +1,6 @@
-// Audio thread. The camera helicopter from inside with the door open, and a
-// distant one from outside. Three blades at 394 turns a minute, two blades at
-// the tail, one turboshaft behind the seats.
+// Audio thread. The helicopter that carries the camera: from the cabin with
+// the door open, and from anywhere else. Rotor speed, blade loading and the
+// strength of the blade slap come from the simulated aircraft.
 export function heli(K){
   const {exp,sin,max,min}=Math;
   const rate=K.rate,N=K.block;
@@ -41,18 +41,18 @@ export function heli(K){
       const i0=this.inside.step(),i1=this.inside.next,o0=this.outside.step(),o1=this.outside.next;
       const near=i0>1e-6||i1>1e-6,far=o0>1e-6||o1>1e-6;
       if(!near&&!far)return;
-      const {n,b,e,dice}=this,turn=f.turn*(1+.004*this.sway.step());
-      // One event per blade. The three blades never track quite alike.
-      const step=3*394/60*turn/rate;let {phase,env}=this;
+      const {n,b,e,dice}=this,turn=f.turn*(1+.003*this.sway.step());
+      // One event per blade. The blades never track quite alike.
+      const step=f.bladeHz*turn/rate;let {phase,env}=this;
       const fade=exp(-1/(rate*.017));
       for(let i=0;i<N;i++){
         phase+=step;
         if(phase>=1){
-          phase-=1;this.blade=(this.blade+1)%3;
-          const uneven=[1,.86,.94][this.blade]*dice.span(.94,1.06);
+          phase-=1;this.blade=(this.blade+1)%f.blades;
+          const uneven=[1,.87,.95,.9,.97][this.blade%5]*dice.span(.94,1.06);
           env+=uneven;
           const h=this.hits.find(h=>!h.on)??this.hits[0];
-          Object.assign(h,{on:true,at:-i,g:uneven,c:uneven*f.slap*dice.span(.45,1.35)});
+          Object.assign(h,{on:true,at:-i,g:uneven,c:uneven*f.slap*dice.span(.4,1.4)});
         }
         e[i]=env;env*=fade;
       }
@@ -79,14 +79,18 @@ export function heli(K){
         }
       }
       if(far){
-        K.mix(rotor,b,.5*o0,.5*o1);
-        this.over.add(rotor,.8*o0,.8*o1,turn);
-        this.far.add(engine,.24*o0,.24*o1,turn);
-        // Tail rotor, a buzz of 69 Hz and its harmonics.
-        const w=K.TAU*2*2086/60*turn/rate;let p=this.tail;
+        K.mix(rotor,b,.62*o0,.62*o1);
+        this.over.add(rotor,.42*o0,.42*o1,turn);
+        // The blades chop the air: a swish at every passage.
+        dice.noise(n);this.chuff[0].set(900+700*f.load);this.chuff[0].band(n);
+        for(let j=0;j<N;j++)n[j]*=e[j];
+        K.mix(rotor,n,.42*o0*f.load,.42*o1*f.load);
+        this.far.add(engine,.30*o0*f.whine,.30*o1*f.whine,turn);
+        // Tail rotor, a buzz of short pulses.
+        const w=K.TAU*f.tailHz*turn/rate;let p=this.tail;
         for(let i=0;i<N;i++){
           p+=w;const s=sin(p);
-          engine[i]+=o1*.12*(s+.7*sin(2*p+.4)+.5*sin(3*p+1)+.3*s*s*s);
+          engine[i]+=o1*.085*(s+.7*sin(2*p+.4)+.5*sin(3*p+1)+.3*s*s*s);
         }
         this.tail=p%K.TAU;
       }

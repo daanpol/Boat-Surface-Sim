@@ -32,6 +32,9 @@ const boats={
   offshore:{shell:'screen',shelter:.6,skin:'glass',panel:[.95,.4,.017],box:[2,1,2.1],cover:[17,850],loose:['latch','lid']},
   cat:{shell:'screen',shelter:.56,skin:'carbon',panel:[.95,.42,.021],box:[2.4,.95,2.3],cover:[10,2600],loose:['buckle','latch']},
   unlimited:{shell:'canopy',helmet:1,mask:true,skin:'carbon',panel:[.9,.45,.026],box:[.92,.86,1.7],cover:[13,1300],loose:['buckle','latch']},
+  geico:{shell:'canopy',helmet:1,mask:true,skin:'carbon',panel:[1.05,.5,.034],box:[1.7,.95,2.1],cover:[13,1000],loose:['buckle','latch']},
+  cat500:{shell:'canopy',helmet:1,mask:true,skin:'carbon',panel:[.95,.44,.026],box:[1.7,.9,2],cover:[15,1500],loose:['buckle','latch']},
+  vector:{shell:'canopy',helmet:1,mask:true,skin:'sandwich',panel:[.9,.4,.032],box:[1.6,.95,2.1],cover:[13,900],loose:['buckle','latch','lid']},
   f1:{shell:'canopy',helmet:1,mask:true,skin:'carbon',panel:[.55,.34,.013],box:[.74,.72,1.45],cover:[12,1500],loose:['buckle','plastic']}
 };
 const other={shell:'screen',shelter:.5,skin:'glass',panel:[.8,.4,.012],box:[2.2,1.1,2.4],cover:[14,1100],loose:['lid','latch']};
