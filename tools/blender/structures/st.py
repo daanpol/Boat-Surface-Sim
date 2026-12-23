@@ -348,7 +348,7 @@ def objects(p):
     extras = {**p.extras, **({'wires': p.wires} if p.wires else {})}
     top = to_object(p.name, p, **extras)
     out = [top]
-    missing = [s for i, s in enumerate(p.shares, 1) if i not in p.levels]
+    missing = [s for i, s in enumerate(p.shares or (), 1) if i not in p.levels]
     if missing and p.levels:
         hz.fail(f'{p.name}: make both levels by hand or none')
     if missing:

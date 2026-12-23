@@ -15,9 +15,8 @@ import {tagSurface,tags} from './surface-tag.js';
 const declarations=/* glsl */`
 ${sunFieldGLSL}
 uniform highp sampler3D hullVolume;
-uniform sampler2D marineWaves;
+uniform highp sampler2DArray marineWaves;
 uniform vec2 marineWind;
-uniform vec3 marineSpectrum;
 uniform mat4 worldToHull;
 uniform vec3 volumeCorner, volumeSize, marineSun, marineBeam, marineDome, marineBody;
 uniform vec2 hullGains;
@@ -101,14 +100,14 @@ vec3 seaMirror(vec3 point,vec3 ray,float rough,vec3 average){
   vec2 hit=point.xz+ray.xz*travel,axis=vec2(-marineWind.y,marineWind.x);
   vec2 along=vec2(dot(hit,marineWind),dot(hit,axis));
   float mip=log2(1.+travel*(.6+9.*rough));
-  vec4 swell=textureLod(marineWaves,along/41.,mip)-128./255.;
-  vec4 chop=textureLod(marineWaves,along.yx*vec2(-1.,1.)/11.3+.37,mip+1.)-128./255.;
-  vec2 g=(swell.rg*1.+chop.rg*.8)*marineSpectrum.x;
+  vec4 swell=2.*textureLod(marineWaves,vec3(along/29.,1.),mip);
+  vec4 chop=textureLod(marineWaves,vec3(along.yx*vec2(-1.,1.)/11.3+.37,2.),mip+1.);
+  vec2 g=(swell.rg*1.+chop.rg*.8);
   g=marineWind*g.x+axis*g.y;
   vec3 n=normalize(vec3(-g.x,1.,-g.y)),up=reflect(ray,n);
   up.y=abs(up.y)+.02;
   float f=.02+.98*pow(1.-clamp(dot(-ray,n),0.,1.),5.);
-  vec3 colour=mix(marineBody*(1.+1.6*swell.b*marineSpectrum.x),textureCubeUV(envMap,up,max(.11,rough)).rgb,f);
+  vec3 colour=mix(marineBody*(1.+1.6*swell.b),textureCubeUV(envMap,up,max(.11,rough)).rgb,f);
   float a=.08+rough,nh=max(0.,dot(normalize(up),marineSun)),d=nh*nh>.5?nh:0.;
   colour+=marineBeam*sunHere*f*min(6.,.5*pow(d,2./(a*a))/(a*a));
   return mix(average,colour,live);
@@ -180,7 +179,7 @@ export class HullLighting {
       hullVolume:{value:null},worldToHull:{value:new Matrix4()},cellSize:{value:1},
       volumeCorner:{value:null},volumeSize:{value:null},hullGains:{value:new Vector2(1,1)},
       marineSun:u.keyDir,marineBeam:{value:new Vector3(3,3,3)},marineDome:{value:new Vector3(1,1,1)},marineBody:{value:new Vector3(.01,.05,.08)},
-      marineWaves:u.swellMap,marineWind:u.windDir,marineSpectrum:u.spectrumGain,
+      marineWaves:u.seaWaves,marineWind:u.windDir,
       marineTime:u.time,waterLevel:u.mirrorLevel,marineEnergy:{value:0}
     };
   }
