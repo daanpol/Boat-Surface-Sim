@@ -118,6 +118,7 @@ export function chartData({course=null,depthAt=null,onLand=null,cells=512}={}){
     contours:contourDepths.map(d=>({depth:d,rings:shallower(d)})),flats:depthAt?shallower(flat):[],
     outside:landAtEdge(land,nx,nz)?'land':'water',fence:fenceOf(gates)};
   data.soundings=depthAt?soundingsOf(data,depthAt,isLand):[];
+  data.dangers=depthAt?dangersOf(data):[];
   data.names=course?.names??(course?.location?[{text:course.location,...roomiest(data,off)}]:[]);
   return data;
 }
@@ -144,6 +145,26 @@ function soundingsOf({bounds:{x0,z0,x1,z1}},depthAt,isLand){
       const kind=hash(i*3+seed,j*5+1);
       list.push({x,z,depth,rank,bottom:kind<.16?depth<3?'Grs':depth<8?'S':'S Co':kind<.2?'Sh':''});
     }
+  }
+  return list;
+}
+
+// Small shoals that stand alone in deeper water: coral heads and rocks. A chart
+// puts a dotted circle around them, because their contour is easy to miss.
+function dangersOf({contours,land,cell,size:[nx,nz],bounds:{x0,z0}}){
+  const list=[];
+  for(const {rings} of contours.slice(0,2))for(const ring of rings){
+    let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity,turn=0;
+    for(let i=0;i<ring.length;i+=2){
+      const j=(i+2)%ring.length;
+      l=min(l,ring[i]);r=max(r,ring[i]);t=min(t,ring[i+1]);b=max(b,ring[i+1]);turn+=ring[i]*ring[j+1]-ring[j]*ring[i+1];
+    }
+    // A ring of the other sense is a hole, a large one speaks for itself.
+    if(turn<=0||max(r-l,b-t)>14*cell)continue;
+    const x=(l+r)/2,z=(t+b)/2;
+    let dry=false;
+    for(let j=max(0,floor((t-z0)/cell));j<=min(nz-1,ceil((b-z0)/cell));j++)for(let i=max(0,floor((l-x0)/cell));i<=min(nx-1,ceil((r-x0)/cell));i++)dry||=!!land[j*nx+i];
+    if(!dry&&!list.some(d=>hypot(d.x-x,d.z-z)<16*cell))list.push({x,z});
   }
   return list;
 }
@@ -300,6 +321,7 @@ export class Chart{
       g.restore();
     }else this.grid(g,view,box,style);
     if(soundings)this.soundings(g,view,box,style,em,unit);
+    if(!plain)this.dangers(g,view,box,style,em);
     this.course(g,view,style,em,plain?-1:next,plain);
     // An overview shows the lines only: its middle is not the boat.
     if(plain){this.wake(g,view,style,em*1.6,track);g.restore();return view}
@@ -333,6 +355,17 @@ export class Chart{
     }
     if(tail.length){g.font=small;g.textAlign='left';for(let i=0;i<tail.length;i+=3)g.fillText(tail[i],tail[i+1],tail[i+2])}
     if(kinds.length){g.font='italic 400 '+round(em*.8)+'px Arial,sans-serif';g.textAlign='center';for(let i=0;i<kinds.length;i+=3)g.fillText(kinds[i],kinds[i+1],kinds[i+2])}
+  }
+  dangers(g,view,[bx,by,bw,bh],style,em){
+    g.strokeStyle=g.fillStyle=style.text;g.font='italic 400 '+round(em*.8)+'px Arial,sans-serif';g.textAlign='left';g.textBaseline='middle';
+    for(const d of this.data.dangers){
+      project(view,d.x,d.z,p);
+      const [x,y]=p.map(round),r=em*.3;
+      if(x<bx-em||y<by-em||x>bx+bw+em||y>by+bh+em)continue;
+      g.lineWidth=em*.13;g.beginPath();g.moveTo(x-r,y);g.lineTo(x+r,y);g.moveTo(x,y-r);g.lineTo(x,y+r);g.stroke();
+      g.lineCap='round';g.setLineDash([.1,em*.3]);g.beginPath();g.arc(x,y,em*.62,0,7);g.stroke();g.setLineDash([]);g.lineCap='butt';
+      g.fillText('Rk',x+em*.85,y);
+    }
   }
   course(g,view,style,em,next,plain){
     const {gates,laps,fence}=this.data;

@@ -5,6 +5,7 @@
 import {reading,shiftLights} from '../signals.js';
 import {text,digits,strokeFace} from './type.js';
 import {keyOf,quant} from './screen.js';
+import {trimUnits} from './garmin.js';
 import {fixed,lapText,deltaText,fraction,gallon} from './format.js';
 const {ceil,floor,hypot,max,min,round}=Math;
 
@@ -75,6 +76,14 @@ function figure(read,{places=0,hz=2,size=38,unit='',pad=14,tail=0,colour}){
     if(unit)text(g,unit,w-pad-tail+6,h/2+size/2,{size:20,family:'din',weight:600,color:t.unit,wide:1.1});
   }};
 }
+// Name and figure over a thin bar that grows from zero.
+const slider=(name,read,lo,hi,places,unit)=>({hz:5,value:s=>quant(read(s),20),draw(g,w,h,t,s){
+  const v=read(s),x=v=>12+(w-24)*fraction(v,lo,hi);
+  caps(g,name,12,22,14,t.label,'left');
+  digits(g,fixed(v,places),w-(unit?28:12),25,{face:slim,size:19,color:t.value,align:'right'});text(g,unit,w-24,25,{size:15,family:'din',weight:600,color:t.unit});
+  g.fillStyle=t.off;g.fillRect(12,31,w-24,5);g.fillStyle=t.blue;g.fillRect(min(x(0),x(v)),31,max(2,Math.abs(x(v)-x(0))),5);
+  g.fillStyle=t.rim;g.fillRect(x(0)-1,29,2,9);
+}});
 // Time of the running lap. The signals give the race time and the last lap.
 export function lapClock(){
   let done=0,lap=0,before=0;
@@ -106,11 +115,11 @@ export const egtCode=t=>['#ffffff','#23d5c8','#ff63c8','#2f8cff','#2ed23c','#ffd
 export const aimF1={
   px:[800,480],hz:20,themes,
   layout:()=>({lamps:[48,6,704,26],...bandBoxes,speed:[206,140,124,72],rpm:[366,132,278,96],lapno:[668,136,132,104],
-    lap:[222,262,330,66],delta:[570,262,216,66],water:[14,356,184,58],egt:[208,356,206,58],fuel:[424,356,172,58],volts:[606,356,180,58],info:[0,452,800,28]}),
+    trim:[14,290,194,40],lap:[222,262,330,66],delta:[570,262,216,66],water:[14,356,184,58],egt:[208,356,206,58],fuel:[424,356,172,58],volts:[606,356,180,58],info:[0,452,800,28]}),
   backdrop(g,L,t){
     g.fillStyle=t.panel;strip(g,.02,1);g.fill();
     g.beginPath();band.forEach((b,i)=>i?g.lineTo(...b.in):g.moveTo(...b.in));g.lineTo(800,448);g.lineTo(0,448);g.closePath();g.fill();
-    for(const name of ['lap','delta','water','egt','fuel','volts']){const [x,y,w,h]=L[name];box(g,t,x,y,w,h)}
+    for(const name of ['trim','lap','delta','water','egt','fuel','volts']){const [x,y,w,h]=L[name];box(g,t,x,y,w,h)}
     g.fillStyle=t.rim;g.fillRect(664,132,136,112);g.fillStyle=t.card;g.fillRect(668,136,132,104);
     caps(g,'km/h',328,232,17,t.unit);caps(g,'rpm',642,250,17,t.unit);
     for(const [name,str] of [['lap','LAP TIME'],['delta','GAP'],['water','WATER TEMP'],['egt','EXHAUST'],['fuel','FUEL'],['volts','BATTERY']]){const [x,y,w,h]=L[name];caps(g,str,x+w-4,y+h+19,15,t.label)}
@@ -140,6 +149,8 @@ export const aimF1={
       }),
       speed:figure(s=>s.kmh,{hz:5,size:36,pad:2}),
       rpm:{hz:5,value:s=>round(s.port.rpm/10),draw(g,w,h,t,s){digits(g,fixed(round(s.port.rpm/10)*10),w,h-10,{face,size:58,color:t.value,align:'right'})}},
+      // Lift of the engine: the second thing a tunnel boat driver watches.
+      trim:slider('TRIM',s=>trimUnits(s.port.trim),0,10,1,''),
       lapno:{hz:1,value:s=>s.lap*10+s.laps,draw(g,w,h,t,s){
         digits(g,s.racing?String(s.lap):'-',w/2-16,84,{face,size:62,color:t.value,align:'center'});
         caps(g,s.racing?'/'+s.laps:'',w-6,84,22,t.unit);caps(g,'LAP',w-6,102,14,t.info);
@@ -178,14 +189,6 @@ export const aimH1={
   parts(L){
     const running=lapClock(),scale={at:v=>.015+.965*fraction(v,40,125),marks:[50,60,70,80,90,100,110,120].map(v=>[v,String(v)])};
     const level=s=>s.check?.015+.965*s.sweep:scale.at(s.port.n2),limit=4.2,gallons=s=>s.flow*gallon/60;
-    // Name and figure over a thin bar that grows from zero.
-    const slider=(name,read,lo,hi,places,unit)=>({hz:5,value:s=>quant(read(s),20),draw(g,w,h,t,s){
-      const v=read(s),x=v=>12+(w-24)*fraction(v,lo,hi);
-      caps(g,name,12,22,14,t.label,'left');
-      digits(g,fixed(v,places),w-28,25,{face:slim,size:19,color:t.value,align:'right'});text(g,unit,w-24,25,{size:15,family:'din',weight:600,color:t.unit});
-      g.fillStyle=t.off;g.fillRect(12,31,w-24,5);g.fillStyle=t.blue;g.fillRect(min(x(0),x(v)),31,max(2,Math.abs(x(v)-x(0))),5);
-      g.fillStyle=t.rim;g.fillRect(x(0)-1,29,2,9);
-    }});
     return {
       ...bandParts(s=>round(level(s)*700),(g,t,s)=>{
         const f=max(.004,min(1,level(s)));

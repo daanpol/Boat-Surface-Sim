@@ -73,6 +73,14 @@ test('Deep water without a bed has no soundings, land has none either',()=>{
   for(const s of d.soundings){assert.ok(s.x<=500);assert.ok(!onLand(c,s.x,s.z));assert.equal(s.depth,6)}
 });
 
+test('A lone shoal gets a danger mark, an island and a wide bank do not',()=>{
+  const c={gates:[{x:0,z:0,dx:0,dz:-1,half:20},{x:900,z:-900,dx:0,dz:-1,half:20}]},bump=(x,z,cx,cz,r,top)=>Math.max(0,1-Math.hypot(x-cx,z-cz)/r)*top;
+  const bed=(x,z)=>-12+bump(x,z,200,-300,26,11.6)+bump(x,z,600,-200,60,15)+(Math.hypot(x-500,z+750)<150?11:0);
+  const d=chartData({course:c,depthAt:bed});
+  assert.equal(d.dangers.length,1,JSON.stringify(d.dangers));
+  assert.ok(Math.hypot(d.dangers[0].x-200,d.dangers[0].z+300)<6);
+});
+
 test('The track keeps the newest points in order and starts again after a jump',()=>{
   const t=new Track(8,5);
   assert.equal(t.length,0);

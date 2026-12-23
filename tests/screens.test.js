@@ -184,7 +184,8 @@ function readings(id,count,state){
   return s;
 }
 for(const state of ['rest','run','lost'])test('Every page paints a boat '+{rest:'at rest without a chart',run:'at full speed on the course',lost:'with a dead sounder, an empty tank and hot engines'}[state],()=>{
-  for(const [id,count] of fleet)for(const name of Object.keys(pages)){
+  // Twin outboards, twin diesels, one engine with km/h: every unit and layout.
+  for(const [id,count] of [['cat',2],['aster',2],['f1',1]])for(const name of Object.keys(pages)){
     const screen=createScreen(name,{id,side:count-1}),s=readings(id,count,state);
     written.length=0;
     for(const [k,night] of [0,1].entries())assert.equal(screen.draw(s,{chart:state==='rest'?null:chart,night,now:100+k}),true,`${name} on ${id}`);

@@ -36,8 +36,8 @@ export function steadyState(p,rev,load,throttle){
   const work=clamp(load)*clamp(rev,0,1.1);
   return {
     // Main gallery: pump flow rises with speed until the relief valve opens.
-    // Hot oil is thinner. The curve is nearly flat above 45 percent speed.
-    oil:rev<=0?0:mix(p.oil[0],p.oil[1],pow(clamp((rev-.1)/.55),.62)),
+    // The curve is nearly flat above half speed and falls off below idle.
+    oil:clamp(rev/.05)*mix(p.oil[0],p.oil[1],pow(clamp((rev-.1)/.55),.62)),
     oilT:p.oilT?p.oilT-27+34*work:0,
     coolT:p.coolT?p.coolT+13*work*work:0,
     // Manifold pressure follows the butterfly first and the speed second.

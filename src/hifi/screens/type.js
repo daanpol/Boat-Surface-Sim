@@ -51,7 +51,8 @@ export function glyphStrokes(ch,{w=.6,t=.14,r=.2,hook=.27,lean=false}={}){
     case '2':return lean?[[...end(a,top),[b,top,r],[b,.43,r],[a*.8,low,0],[w,low,0]]]:
       [[...end(a,top),[b,top,r],[b,mid,r],[a,mid+.03,r],[a,low,0],[w,low,0]]];
     case '3':return [[...end(a,top),[b,top,r],[b,mid,r*.8],[.3*w,mid,0]],[[.3*w,mid,0],[b,mid,r*.8],[b,low,r],...end(a,low).reverse()]];
-    case '4':return [[[.56*w,0,0],[a*1.35,.72,0],[w,.72,0]],[[w-t*1.3,.36,0],[w-t*1.3,1,0]]];
+    // A heavy 4 would close its counter: it stays open on top instead.
+    case '4':return w<2.7*t+.2?[[[a,0,0],[a,.72,0],[w,.72,0]],[[w-t*1.15,.3,0],[w-t*1.15,1,0]]]:[[[.56*w,0,0],[a*1.35,.72,0],[w,.72,0]],[[w-t*1.3,.36,0],[w-t*1.3,1,0]]];
     case '5':return [[[w*.95,top,0],[a,top,0],[a,mid-.03,0],[b,mid-.03,r],[b,low,r],...end(a,low).reverse()]];
     case '6':return [[...end(b,top),[a,top,r],[a,low,r],[b,low,r],[b,mid-.03,r],[a,mid-.03,0]]];
     case '7':return [lean?[[.02*w,top,0],[b,top,0],[.34*w,1,0]]:[[0,top,0],[b,top,r*.35],[b,.24,r*.5],[.36*w,1,0]]];

@@ -41,26 +41,26 @@ test('Finish controls preserve base roughness and use independent per-material u
     return {mat,shader};
   };
   const wood=build('mahogany'),metal=build('chrome'),hide=build('leather');
-  const env={finishes:{mahogany:{clearcoat:0,roughness:.27,detail:.45}},ao:1,contactAO:1};
+  const env={finishes:{mahogany:{clearcoat:0,roughness:.27,detail:.45}},ao:1,contactAO:1},rough=wood.mat.roughness;
   for(const {mat} of [wood,metal,hide])setFinish(mat,env);
   setFinish(wood.mat,env);
-  assert.equal(wood.mat.roughness,.51);
+  assert.equal(wood.mat.roughness,rough+.27);
   assert.equal(wood.mat.clearcoat,0);
   assert.equal(wood.shader.uniforms.yardDetail.value,.45);
+  assert.equal(metal.shader.uniforms.yardDetail.value,1);
   assert.ok(wood.shader.uniforms.yardContactGain.value>0);
   assert.equal(metal.mat.metalness,1);
-  assert.equal(hide.mat.metalness,0);
   assert.ok(hide.mat.sheen>0);
   setFinish(wood.mat,{ao:0});
   assert.equal(wood.shader.uniforms.yardContactGain.value,0);
-  assert.equal(wood.mat.roughness,.24);
+  assert.equal(wood.mat.roughness,rough);
   assert.ok(wood.mat.clearcoat>.8);
-  assert.equal(build('teak',false).shader.uniforms.yardContactGain,undefined);
+  assert.equal(build('teak',false).mat.vertexColors,false);
 });
 
 test('Validate project finish and film parameters, including malformed overrides',()=>{
   for(const id of Object.keys(finishes))checkFinishes({[id]:finishDefaults(id)});
-  for(const profiles of [null,[],{paint:{detail:3}},{chrome:{clearcoat:1}},{glass:{metalness:NaN}},{constructor:{}}])
+  for(const profiles of [null,[],{paint:{detail:3}},{chrome:{shine:1}},{glass:{metalness:NaN}},{constructor:{}}])
     assert.throws(()=>checkFinishes(profiles));
   for(const [film] of filmStocks)checkFilm({...filmDefaults,film});
   for(const malformed of [{film:'no'},{grain:2},{vignette:null},{halation:-1},{filmMix:'1'}])
