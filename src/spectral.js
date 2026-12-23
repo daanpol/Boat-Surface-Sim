@@ -86,7 +86,7 @@ export function density(sea){
     mean[i]=s.B*tail*smooth(Math.log(k/sea.low),-.55,.35)/k**4;
     // Gravity waves of the tail keep more order than the original fit gives
     // them, as wave buoys and stereo photographs show.
-    const order=Math.max(s.contrast,.46*(1-smooth(Math.log(k/20),0,2)));
+    const order=Math.max(s.contrast,.38+.16*(1-smooth(Math.log(k/20),0,2)));
     contrast[i]=Math.tanh(Math.atanh(Math.min(.98,order))/sea.fan);
   }
   // cos is the cosine between the wave vector and the wind. Six percent of the
