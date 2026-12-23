@@ -98,7 +98,7 @@ export class Rig{
 
   // The resting trunk of this seat: the neck lies behind and below the eyes.
   settle(){
-    const {eye,torsoLean}=this.person,hip=this.hipRest;
+    const {eye,lean:leanGiven}=this.person,hip=this.hipRest;
     this.neckTurn=Q();
     const root=V();
     if(eye){
@@ -112,7 +112,7 @@ export class Rig{
       }
       this.leanRest=lean;
     }else{
-      this.leanRest=degToRad(torsoLean);
+      this.leanRest=leanGiven;
       const {length,pitch}=chord(.18);
       root.set(0,Math.cos(this.leanRest),-Math.sin(this.leanRest)).multiplyScalar(length).applyQuaternion(this.facing).add(hip);
       this.neckTurn.copy(this.facing).multiply(Q().setFromAxisAngle(X,-this.neckPitch(this.leanRest)));
