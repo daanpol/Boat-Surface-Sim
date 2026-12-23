@@ -25,7 +25,7 @@ from mathutils.bvhtree import BVHTree
 import hz
 from .core import Mesh, hull, to_blender, tris, unit
 
-REFERENCES = Path('C:/ChatGPT/Boat Sim/References/KEEL35')
+REFERENCES = (Path('C:/ChatGPT/Boat Sim/References/KEEL35'), Path('C:/Claude Scratch/BoatSim/refs'))
 TAG = 'kf_view'
 # Direction from the boat to the camera (azimuth from the bow towards starboard, elevation) and vertical lens angle.
 VIEWS = {'bow_quarter': (38, 14, 24), 'stern_quarter': (142, 16, 24), 'side': (90, 3, 22), 'side_port': (-90, 3, 22),
@@ -280,8 +280,9 @@ def helm(out, station, objs=None, fov=75, pitch=-8, yaw=0, size=(1920, 1080), **
 # ---- photos ---------------------------------------------------------------------------------------
 
 def find_photo(boat, key):
-    for f in (REFERENCES / boat).rglob(key + '.*'):
-        return f
+    for folder in REFERENCES:
+        for f in (folder / boat).rglob(key + '.*'):
+            return f
     hz.fail(f'no reference photo {key} for {boat}')
 
 
