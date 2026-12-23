@@ -12,7 +12,7 @@ const extra={waveEnabled:true,waveResolution:16,waveScale:1,waveSpeed:1,waveDept
 export const singleLayer={...extra,waveEnabled2:false,waveEnabled3:false};
 const appearanceDefaults={waveTopColor:'auto',waveTopThreshold:.27,waveTopGain:1,foamBlur:1,foamHeight:.35};
 export const waveDefaults={...extra,...appearanceDefaults,waveFPS:30,normalSpeed:1,normalScale:1,normalDirection:0,normalCross:1,
-  crestLife:.75,crestThreshold:1,crestAmount:1,crestDrift:1,crestBreakup:1};
+  crestLife:3.5,crestThreshold:1,crestAmount:1,crestDrift:1,crestBreakup:1};
 for(const [i,profile] of [
   [1,{wave:.45,period:7.6,direction:116,wind:3,spread:.55,swell:.4,choppiness:.25,steepness:.55,waveSeed:173}],
   [2,{wave:.12,period:2.4,direction:248,wind:6,spread:1.2,swell:0,choppiness:.78,steepness:.7,waveSeed:391}]
