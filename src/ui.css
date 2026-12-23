@@ -222,6 +222,10 @@ body[data-screen=race] #hud{visibility:visible}
 #say.on{transform:translate(-50%,0);transition:transform var(--in) var(--slide)}
 #say em{font-style:normal;color:var(--caution);margin-left:1.4rem}#say em:empty{display:none}
 #say:is([data-kind=lap],[data-kind=record],[data-kind=mark]) em{color:var(--ghost)}#say[data-kind=finish] em{color:var(--gel)}
+#title-card{left:var(--edge-x);bottom:var(--edge-y);padding:1.6rem 2.8rem 1.8rem;border-left:.8rem solid var(--buoy);transform:translateX(calc(-110% - var(--edge-x)));transition:transform var(--out) var(--leave)}
+#title-card.on{transform:none;transition:transform .22s var(--slide)}
+#title-card b{display:block;font-size:4.4rem;font-weight:800;line-height:1.05;letter-spacing:-.02em;white-space:nowrap}#title-card span{font-size:2.2rem;font-weight:600;color:var(--gel2)}#title-card span:empty{display:none}
+#h-chart p span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:1rem}
 #lamps{position:absolute;left:50%;top:var(--edge-y);transform:translateX(-50%);display:flex;gap:1.2rem;padding:1.6rem 2rem;background:var(--plate-hud);border-radius:.3rem}
 #lamps i{width:6rem;height:6rem;border-radius:50%;background:#2A1512;box-shadow:inset 0 0 0 .3rem #000}
 #lamps i.lit{background:radial-gradient(circle at 42% 38%,#FFB199,#FF2B12 45%,#C01404)}

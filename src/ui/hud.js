@@ -92,19 +92,20 @@ export class Hud{
       <div class="hud plain" id="h-line"><span data-is="lineLap"></span><span class="num" data-is="lineClock"></span><span class="num ghost" data-is="lineGap"></span></div>
       <div class="hud" id="h-read"><span data-is="readSpeed"><span class="num" data-is="knots2"></span><span data-is="unit2"></span></span><span data-is="readTrim">Trim <span class="num" data-is="trim2"></span></span></div>
       <div id="lamps" hidden></div><div id="wait" hidden><b></b><span></span></div>
-      <div id="say" role="status"><span></span><em></em></div><div class="hud" id="keysHint" hidden></div>`;
+      <div id="say" role="status"><span></span><em></em></div><div class="hud" id="keysHint" hidden></div>
+      <div id="title-card" class="hud" role="status"><b></b><span></span></div>`;
     this.at=pick(root);
     const get=id=>root.querySelector('#'+id);
     this.plates={race:get('h-race'),chart:get('h-chart'),ride:get('h-ride'),drive:get('h-drive'),line:get('h-line'),read:get('h-read')};
     this.canvas=root.querySelector('canvas');this.map=root.querySelector('.map');
     this.ride=new RidePlate(this.plates.ride.firstChild);this.drive=new DrivePlate(this.plates.drive.firstChild);
     this.mark=new MarkBracket(root);
-    this.lamps=get('lamps');this.wait=get('wait');this.said=get('say');this.hint=get('keysHint');
+    this.lamps=get('lamps');this.wait=get('wait');this.said=get('say');this.hint=get('keysHint');this.card=get('title-card');
     this.queue=null;
     this.resize();
   }
-  setup({boat,trial,course,drives,input}){
-    this.boat=boat;this.trial=trial;this.course=course;
+  setup({boat,trial,course,drives,input,tour=null}){
+    this.boat=boat;this.trial=trial;this.course=course;this.tour=tour;
     const id=boat.fleetId??'aster';
     this.facts=boatOf(id)??{dash:{},unit:'kn'};
     const motors=this.#motors(drives,input);
@@ -116,7 +117,7 @@ export class Hud{
     this.clear();this.resize();this.plan();
   }
   clear(){
-    this.queue=null;this.said.classList.remove('on');this.lamps.hidden=this.wait.hidden=this.hint.hidden=true;this.mark.hide();
+    this.queue=null;this.cardUntil=0;this.said.classList.remove('on');this.card.classList.remove('on');this.lamps.hidden=this.wait.hidden=this.hint.hidden=true;this.mark.hide();
   }
   #motors(drives,input){
     return drives.items.filter(d=>d.enabled&&d.type!=='ducktail'&&d.type!=='electric').map((d,i)=>{
@@ -129,7 +130,8 @@ export class Hud{
     this.helm=helm;
     const want=this.prefs.get(helm?'helm':'chase'),race=want==='race',dash=this.facts?.dash??{},p=this.plates;
     const timed=!!this.trial?.course.laps;
-    p.race.hidden=!race||!timed;p.chart.hidden=!race||!this.model;p.ride.hidden=p.drive.hidden=!race;
+    // A cruise wants the view: only speed and the chart.
+    p.race.hidden=!race||!timed;p.chart.hidden=!race||!this.model;p.drive.hidden=!race;p.ride.hidden=!race||(!!this.course&&!this.course.laps);
     p.line.hidden=want!=='lacks'||!timed;
     this.at.readSpeed.hidden=!!dash.speed;this.at.readTrim.hidden=!!dash.trim||!this.boat||!this.canTrim();
     p.read.hidden=want!=='lacks'||(this.at.readSpeed.hidden&&this.at.readTrim.hidden);
@@ -210,6 +212,7 @@ export class Hud{
     if(g){
       setMove(at.next,put(g.x,g.z));
       setText(at.mark,trial.next?'Mark '+trial.next:'Line');setText(at.far,range(Math.hypot(g.x-r.east_m,g.z+r.north_m)));
+    }else if(this.tour?.next){setText(at.mark,'Next: '+this.tour.next.name);setText(at.far,range(this.tour.far))
     }else{setText(at.mark,'Heading');setText(at.far,String(Math.round(r.heading_deg)%360).padStart(3,'0')+'°')}
   }
   // One call at a time. A more important one takes the place at once.
@@ -221,7 +224,14 @@ export class Hud{
     text.textContent=call.text;note.textContent=call.note??'';
     this.said.dataset.kind=call.kind;this.said.classList.add('on');
   }
+  // The name of a place, like a title in a film.
+  caption(place,time){
+    const [name,note]=this.card.children;
+    name.textContent=place.name;note.textContent=place.note;
+    this.card.classList.add('on');this.cardUntil=time+6;
+  }
   hush(time){
+    if(this.cardUntil&&time>=this.cardUntil){this.cardUntil=0;this.card.classList.remove('on')}
     if(!this.queue||time<this.queue.until)return;
     this.queue=null;this.said.classList.remove('on');
   }

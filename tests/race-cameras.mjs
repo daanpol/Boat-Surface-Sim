@@ -69,7 +69,7 @@ try{
     return state;
   }
   await page.goto(new URL('../Keel.html#spray',import.meta.url).href);
-  assert.equal(await page.textContent('#buildNo'),'41');
+  assert.equal(await page.title(),'KEEL 42');
   await key('h');
   await shot(2,'Orbit camera','spray');
   await key('2');

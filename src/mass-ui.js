@@ -82,7 +82,7 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
   const validEye=point=>point.every(v=>Number.isFinite(v)&&Math.abs(v)<=limit);
   const eyeIssue=`Enter three pilot eye coordinates between −${fmt(limit)} and +${fmt(limit)} m.`;
   editor.innerHTML=`
-    <button class="soft" id="chooseBoat" style="width:100%">Choose boat</button>
+    <button class="soft" id="chooseBoat">Choose boat</button>
     <dl>
       ${row('Length × beam',fmt(boat.length,2)+' × '+fmt(boat.beam,2)+' m')}
       ${row('Level draft',body.stats.overloaded?'Overloaded':fmt(body.designDraft)+' m')}
@@ -97,7 +97,7 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
     <h3>Centre of gravity</h3>
     ${xyz('vCg',['X · m','Y · m','Z · m'],boat.cg)}
     <p>${axisKey}</p>
-    <label class="check" style="font-size:12px">Override inertia · kg·m²<input type="checkbox" id="customI" ${boat.inertia?'checked':''}></label>
+    <label class="check">Override inertia · kg·m²<input type="checkbox" id="customI" ${boat.inertia?'checked':''}></label>
     <div id="momentInputs" ${boat.inertia?'':'hidden'}>${xyz('vI',inertiaNames,boat.inertia || boxInertia(boat.mass),'min="0.000000001"')}</div>
     <hr>
     <div class="split">
@@ -168,17 +168,7 @@ export function massEditor({boat,body,apply,showDialog,closeDialog,notify,escape
       name:'Base boat',mass:validNumber(m.mass)?m.mass:boat.mass,x:cg[0],y:cg[1],z:cg[2]
     }];
     showDialog('Weight list',`
-      <style>
-        #loadRows{display:grid;gap:10px;max-height:38vh;overflow:auto;scrollbar-width:thin;padding:2px}
-        #loadRows .field{gap:4px;min-width:0}
-        #loadRows input[type=number]{appearance:textfield;-moz-appearance:textfield}
-        #loadRows input::-webkit-inner-spin-button{appearance:none}
-        #loadRows button{padding:0;width:30px;font-size:19px;color:var(--muted)}
-        @media(max-width:490px) {
-          #loadRows .loadrow{grid-template-columns:repeat(4,minmax(0,1fr)) 30px}
-          #loadRows .field:first-child{grid-column:1/-1}
-        }
-      </style>
+      <style>#loadRows{display:grid;gap:1rem;max-height:38vh;overflow:auto;scrollbar-width:thin}#loadRows input::-webkit-inner-spin-button{appearance:none}</style>
       <p>Include the hull, machinery, fuel and payload once each. ${axisKey}</p>
       <div id="loadRows"></div>
       <button id="addLoad" class="soft wide">+ Add item</button>

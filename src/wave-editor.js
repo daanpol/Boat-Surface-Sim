@@ -60,7 +60,7 @@ export function wavePanels(env,slider,option,check,ww){
       slider(key(k),i&&k==='wind'?'Spectrum wind':label,min,max,step,env[key(k)])).join('');
     if(ww&&!i)return `<div id="layerPanel0" class="wavePanel" hidden>
       <div class="split">${check('waveEnabled','Enabled',env.waveEnabled)}
-        <small style="color:var(--a)">4 × 128² cascades</small></div>
+        <small>4 × 128² cascades</small></div>
       <output id="wwStatus"></output>
       ${controls(windMain)}
       <details><summary>Scale, swell &amp; animation</summary>

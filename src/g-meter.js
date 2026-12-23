@@ -3,13 +3,13 @@
 function createMeter(card){
   card.innerHTML=`
     <svg viewBox="-36 -36 72 72" aria-hidden="true">
-      <g fill="none" stroke="#718fa7" stroke-width=".8">
+      <g fill="none" stroke="var(--gel3)" stroke-width=".8">
         <circle r="30"/><circle r="15" opacity=".8"/>
         <path d="M-30 0H30M0 -30V30" opacity=".6"/>
       </g>
-      <path d="M-4 -29.5L0 -35L4 -29.5Z" fill="#d4e5ee"/>
-      <g fill="var(--a)" id="gTrail"></g>
-      <circle id="gBall" r="3.7" fill="var(--a)" stroke="#071a27" stroke-width="1.1"/>
+      <path d="M-4 -29.5L0 -35L4 -29.5Z" fill="var(--gel)"/>
+      <g fill="var(--gel2)" id="gTrail"></g>
+      <circle id="gBall" r="3.7" fill="var(--buoy)" stroke="#101312" stroke-width="1.1"/>
     </svg>
     <div class="gTotals">
       <span>Head <b id="gHead"></b></span>

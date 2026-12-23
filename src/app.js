@@ -46,7 +46,7 @@ import {waves,lights,dataEditor,renderOptions} from './editors.js';
 import {waterProfile,mapSizes} from './water-resolution.js';
 import {mirrorScale} from './ray-reflections.js';
 import {originalFoam,defaults,pilotDefaults,audioDefaults,exportProject,importProject,resolutionDefaults} from './storage.js';
-import {Survey,createDials,instruments,readings,Recorder} from './instruments.js';
+import {Survey,instruments,readings,Recorder} from './instruments.js';
 
 const $=id=>document.getElementById(id);
 // The import dialog is the only place that still asks for a drawn symbol.
@@ -196,7 +196,6 @@ function install(next,config,settings){
   setContours(false);flybyReturn=null;
   group.add(boat.group);survey.setup(boat);
   pilot.hasFlap=!!body.foils;
-  createDials(body.foils?150:boat.tunnel?120:60);
   $('flapControl').hidden=!pilot.hasFlap;
   $('name').textContent=boat.name;$('project').title=boat.name+', project menu';
   items=config??[];

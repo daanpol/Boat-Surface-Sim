@@ -4,6 +4,10 @@ import {chromium} from 'playwright-core';
 import {strFromU8,strToU8,unzipSync,zipSync} from 'three/addons/libs/fflate.module.js';
 import {waterProbe} from './water-probe.js';
 import {designs} from '../src/fleet.js';
+import {boats} from '../src/ui/boats.js';
+
+const names=Object.fromEntries(designs.map(([id,name])=>[id,name]));
+names.b24='Mannerfelt B24 · V-13';
 
 const browser=await chromium.launch({executablePath:process.env.CHROME||'/usr/bin/chromium',
   args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
@@ -25,23 +29,19 @@ try{
   };
   const previews=new Set();
   for(const [id] of designs){
+    // The boat screen shows the real boat on the water and hands it back.
     await click('#project');await menu('Choose boat');
-    if(id!=='warpath')await click('[data-boat='+id+']');
-    const info=await page.evaluate(()=>{
-      const canvas=document.getElementById('boatPreview');
-      const img=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
-      let solid=0,hash=0;
-      for(let i=0;i<img.length;i+=4){
-        if(img[i+3]===255)solid++;
-        hash=(hash*31+img[i]+img[i+1]*7+img[i+2]*19)|0;
-      }
-      return {solid,hash,title:document.getElementById('fleetName').textContent};
-    });
-    assert.ok(info.solid>5000);previews.add(info.hash);
-    await click('#launchBoat');
+    await click('#s-boats [data-boat='+id+']');
+    const title=boats.find(b=>b.id===id).name;
+    await page.waitForFunction(([id,title])=>document.body.dataset.screen==='boats'&&document.querySelector('#s-boats h1').textContent===title&&
+      document.querySelector('#s-boats [aria-selected=true]').dataset.boat===id,[id,title],{polling:100});
+    await page.waitForFunction(name=>document.getElementById('name').textContent===name,names[id],{polling:100,timeout:90000});
+    const solid=await page.evaluate(()=>document.querySelectorAll('#s-boats .tick.me').length);
+    assert.equal(solid,5,'five scales');previews.add(id);
+    await click('#s-boats .go');
     await click('#play');
     await capture();
-    assert.equal(await page.textContent('#name'),info.title);
+    assert.equal(await page.textContent('#name'),names[id]);
     const bytes=await save();
     const cfg=JSON.parse(strFromU8(unzipSync(bytes)['keel.json']));
     assert.equal(cfg.fleetId,id);
@@ -60,8 +60,8 @@ try{
     assert.equal(again.fleetId,id);
     assert.deepEqual(again.cg,cfg.cg);
     assert.deepEqual(errors,[]);
-    console.log(id,info.solid,hp,draft);
+    console.log(id,hp,draft);
   }
   assert.equal(previews.size,designs.length);
-  console.log('All selectable previews, launches, propulsion readouts, saves and reloads passed.');
+  console.log('All boats of the screen, launches, propulsion readouts, saves and reloads passed.');
 } finally {await browser.close()}

@@ -188,7 +188,7 @@ export function boatsScreen(ui){
   return {id:'boats',root,frame:()=>({left:52*ui.rem,top:0,right:0,bottom:24.8*ui.rem}),
     enter({fleet:only,boat:first}={}){
       shown=only?boats.filter(b=>only.includes(b.id)):boats;
-      list.fill(shown.map(b=>option('line',hull(b.id)+`<span><b>${b.short}</b><span class="label">${b.cls}</span></span>`)),
+      list.fill(shown.map(b=>option('line',hull(b.id)+`<span><b>${b.short}</b><span class="label">${b.cls}</span></span>`,'data-boat="'+b.id+'"')),
         Math.max(0,shown.findIndex(b=>b.id===(first??ui.prefs.get('boat')))));
       words();load();ui.focus(list);
     },

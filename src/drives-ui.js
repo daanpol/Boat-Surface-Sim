@@ -88,8 +88,8 @@ export function drivesEditor({boat,body,items,drives,notify,pilot}) {
     const mount = `<div class="grid3">${['x','y','z'].map(k=>number(d,k,k.toUpperCase()+' (m)',0.01,-posLimit,posLimit)).join('')}</div>`;
     const shaft=d.type==='shaft',mercury=d.type==='mercury';
     const rating = plate?'':`
-      <div style="display:grid;gap:8px">
-        <div class="split"><h3>Drive rating</h3><span data-rating style="font-size:11px;color:var(--a)"></span></div>
+      <div style="display:grid;gap:1rem">
+        <div class="split"><h3>Drive rating</h3><span data-rating class="label"></span></div>
         ${mercury?`<label class="field">Mercury power preset
           <select data-mercury><option value="">Custom</option>
             ${mercuryRatings.map(hp=>`<option value="${hp}">${hp} hp</option>`).join('')}
@@ -98,17 +98,17 @@ export function drivesEditor({boat,body,items,drives,notify,pilot}) {
           ${number({hp:round(ratedHorsepower(d))},'hp','Shaft power (hp)','any',0,1e5)}
           ${number({thrust:staticN(d)},'thrust','Bollard pull (N)','any',0,1e9)}
         </div>
-        <div class="split" style="font-size:12px">
+        <div class="split" >
           <div><h3>Power now</h3><span data-drive-watts></span></div>
-          <div><h3>Thrust now</h3><span data-load style="color:var(--a)">0 N</span></div>
+          <div><h3>Thrust now</h3><span data-load>0 N</span></div>
         </div>
         <p>Enter hp to estimate thrust from power, immersion and speed through water. Enter N to use the original thrust curve. The other field shows an estimate.</p>
       </div>`;
     const steering = number(d,'steer','Steer limit (°)',1,0,65);
     const heading = number(d,'heading','Heading (°)',1,-360,360);
     panel.insertAdjacentHTML('beforeend',`
-      <div style="display:grid;gap:7px"><div class="split"><h3>Installed · ${items.length}</h3>
-        <label class="check" style="font-size:12px"><input type="checkbox" data-enable ${d.enabled?'checked':''}>Enabled</label>
+      <div style="display:grid;gap:1rem"><div class="split"><h3>Installed · ${items.length}</h3>
+        <label class="check" ><input type="checkbox" data-enable ${d.enabled?'checked':''}>Enabled</label>
       </div>
       <select aria-label="Installed hardware" data-current>
         ${items.map((item,i)=>`<option value="${i}" ${i===index?'selected':''}>${i+1} · ${names[item.type] || 'Drive'} · ${side(item.x)}</option>`).join('')}
@@ -120,7 +120,7 @@ export function drivesEditor({boat,body,items,drives,notify,pilot}) {
         <div class="split">
           <label for="jetRoll">Installation roll (°)</label>
           <input type="number" id="jetRoll" data-num="roll" min="-180" max="180" step="0.1"
-            value="${Number(d.roll)}" aria-describedby="rollHint" style="width:82px">
+            value="${Number(d.roll)}" aria-describedby="rollHint" style="width:11rem">
         </div>
         <label class="slider"><input type="range" aria-label="Installation roll" aria-describedby="rollHint"
           data-slider="roll" min="-180" max="180" step="0.1" value="${Number(d.roll)}"></label>
@@ -136,12 +136,12 @@ export function drivesEditor({boat,body,items,drives,notify,pilot}) {
       <p data-hint></p>
       <div class="grid2"><button class="soft" data-copy>${mirror}Mirror</button>
         <button class="soft" data-remove>${cross}Remove</button></div>
-      <div class="split" style="border-top:1px solid var(--line);padding-top:10px;font-size:12px">
-        ${plate?'<div><h3>Plate load</h3><span data-load style="color:var(--a)">0 N</span></div>':''}
+      <div class="split" style="border-top:1px solid var(--track);padding-top:1rem">
+        ${plate?'<div><h3>Plate load</h3><span data-load>0 N</span></div>':''}
         <div><h3>${jet?'Intake':'Immersion'}</h3><span data-wet>0%</span></div>
         ${plate || electric ? '' : `<div><h3>Steer · ${jet?'bucket':shaft?'shaft':'trim'}</h3><span data-angle></span></div>`}
       </div>
-      ${hasLeg(d)?`<div class="split" style="font-size:12px">
+      ${hasLeg(d)?`<div class="split" >
         <div><h3>${shaft?'Rudder side force':'Leg side force'}</h3><span data-leg>0 kN</span></div>
         <div><h3>Drive yaw</h3><span data-turn>0 kN·m</span></div>
         <div><h3>Wet ${shaft?'rudder':'leg'}</h3><span data-leg-wet>0%</span></div>
@@ -155,8 +155,8 @@ export function drivesEditor({boat,body,items,drives,notify,pilot}) {
       ratingMode.textContent=powered?'Set by hp':'Set by N';
       powerField.value=powered?d.hp:round(ratedHorsepower(d));
       forceField.value=powered?staticN(d):d.thrust;
-      powerField.style.color=powered?'var(--a)':'';
-      forceField.style.color=powered?'':'var(--a)';
+      powerField.style.color=powered?'var(--gel)':'var(--gel2)';
+      forceField.style.color=powered?'var(--gel2)':'var(--gel)';
       if(preset)preset.value=mercuryRatings.includes(d.hp)?d.hp:'';
     }
     showRating();

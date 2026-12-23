@@ -13,16 +13,16 @@ const errorText = err => (err?.message || String(err)).slice(0,350);
 function silhouettes(canvas,model) {
   const ctx=canvas.getContext('2d',{willReadFrequently:true}), {length,beam,height,triangles}=model;
   const scale=Math.min(424/length,110/Math.max(beam,height));
-  ctx.fillStyle='#091622'; ctx.fillRect(0,0,canvas.width,canvas.height);
-  ctx.strokeStyle='#263a49'; ctx.lineWidth=1;
+  ctx.fillStyle='#0A0E10'; ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.strokeStyle='#1C211F'; ctx.lineWidth=1;
   for (let x=0;x<canvas.width;x+=32) ctx.strokeRect(x,0,32,canvas.height);
   for (let y=0;y<canvas.height;y+=32) ctx.strokeRect(0,y,canvas.width,32);
-  ctx.fillStyle='#10212e'; ctx.fillRect(478,0,4,canvas.height);
+  ctx.fillStyle='#101312'; ctx.fillRect(478,0,4,canvas.height);
   for (const [cx,axis,label,offset] of [[240,1,'PORT',height/2],[720,0,'PLAN',0]]) {
-    ctx.fillStyle='#a7c3d4'; ctx.font='550 19px Inter, sans-serif';
+    ctx.fillStyle='#B9C0BA'; ctx.font='600 19px Inter, sans-serif';
     ctx.fillText(label,cx-220,27); ctx.fillText('←  BOW',cx+137,27);
     ctx.save(); ctx.translate(cx,100); ctx.scale(scale,-scale); ctx.translate(0,-offset);
-    ctx.fillStyle='#20616a'; ctx.strokeStyle='#80e6deab'; ctx.lineWidth=.85/scale;
+    ctx.fillStyle='#8D9690'; ctx.strokeStyle='#F4F2EB66'; ctx.lineWidth=.85/scale;
     const t=triangles;
     ctx.beginPath();
     for(let i=0;i<t.length;i+=9) {
@@ -39,7 +39,7 @@ function silhouettes(canvas,model) {
     ctx.putImageData(clean,0,0);
     for(const [cx,d] of [[240,y-height/2],[720,x]]) {
       const u=cx+z*scale,v=100-d*scale;
-      ctx.fillStyle='#ffce88'; ctx.strokeStyle='#10212e'; ctx.lineWidth=2;
+      ctx.fillStyle='#FF5E1A'; ctx.strokeStyle='#10212e'; ctx.lineWidth=2;
       if (u>cx-232 && u<cx+232 && v>28 && v<canvas.height-4) {
         ctx.beginPath(); ctx.arc(u,v,8,0,Math.PI*2); ctx.fill(); ctx.stroke();
       }

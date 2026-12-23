@@ -1,4 +1,5 @@
 import {seaState} from './wave-settings.js';
+import {setText} from './ui/dom.js';
 import {PilotLog} from './pilot-log.js';
 import {ratedHorsepower,bollardThrust,HP_WATTS} from './drives.js';
 import * as T from 'three';
@@ -8,31 +9,9 @@ import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 
 const $=id=>document.getElementById(id);
 const deg=180/Math.PI;
-const polar=(cx,cy,r,angle)=>[cx+r*Math.sin(angle/deg),cy-r*Math.cos(angle/deg)];
-const line=(a,b)=>'<line x1="'+a[0]+'" y1="'+a[1]+'" x2="'+b[0]+'" y2="'+b[1]+'"/>';
-const text=(a,v)=>'<text x="'+a[0]+'" y="'+a[1]+'">'+v+'</text>';
 export const pad=x=>String(x).padStart(2,'0');
 export const clock=t=>pad(Math.floor(t/3600))+':'+pad(Math.floor(t/60)%60)+':'+pad(Math.floor(t)%60);
 export const hours=h=>pad(Math.floor(h)%24)+':'+pad(Math.floor(h*60+1e-6)%60);
-let fullScale=60;
-export function createDials(knots=60){
-  fullScale=knots;
-  const gauge=(r,a)=>polar(110,110,r,a);
-  const arc='M'+gauge(100,-117)+'A100,100 0 1 1 '+gauge(100,117);
-  for(const id of ['arc','arcBack'])$(id).setAttribute('d',arc);
-  let ticks='',rose='';
-  for(let i=0;i<=60;i++){
-    const a=234*i/60-117;
-    ticks+=line(gauge(92,a),gauge(i%10?(i%5?88:84):81,a));
-    if(i%10===0)ticks+=text(gauge(68,a),i*fullScale/60);
-  }
-  for(let i=0;i<72;i++){
-    const p=r=>polar(91,91,r,i*5);
-    rose+=line(p(84),p(i%3?80:74));
-    if(i%18===0)rose+=text(p(62),'NESW'[i/18]);
-  }
-  $('ticks').innerHTML=ticks;$('rose').innerHTML=rose;
-}
 const fwd=new T.Vector3(),side=new T.Vector3(),up=new T.Vector3();
 // Sum signed propulsor loads along their individual axes. Foils, rudders
 // and appendage drag are excluded. Compare static and running thrust
@@ -100,27 +79,21 @@ export function readings(body,input,time,drives,env){
       fin_drag_N:s.finDrag,fin_yaw_Nm:s.finYaw
     }:{})};
 }
+// The data strip of the workshop.
 export function instruments(r,pilot,env){
-  const n=r.speed_kn;
-  $('knots').textContent=n.toFixed(1);
-  $('arc').style.strokeDasharray=Math.min(100,Math.max(1.25,100*n/fullScale))+' 100';
-  $('gear').textContent=pilot.held!==null?'HOLD':pilot.input.bucket?'BUCKET DOWN':r.throttle_pct>1?'FORWARD':r.throttle_pct< -1?'REVERSE':'NEUTRAL';
-  $('regime').textContent=r.length_froude==null||!r.wetted_m2?'':r.on_plane?'PLANING':
-    r.length_froude>.4?'PRE-PLANING':'DISPLACEMENT';
-  $('power').textContent=Math.round(r.throttle_pct);
-  $('shaftPower').textContent=(r.direct_force_drives?'≈ ':'')+Math.round(r.shaft_hp).toLocaleString('en-GB')+' hp';
-  $('driveForce').textContent=Math.round(r.thrust_N).toLocaleString('en-GB')+' N';
-  $('bar').firstElementChild.style.width=Math.abs(r.throttle_pct)+'%';
-  $('draft').textContent=r.draft_m.toFixed(2);
-  $('pitch').textContent=(Math.round(10*r.pitch_deg)/10).toFixed(1);
-  $('roll').textContent=(Math.round(10*r.roll_deg)/10).toFixed(1);
-  $('trim').textContent=r.trim_offset_deg.toFixed(1);
-  $('rose').setAttribute('transform','rotate('+(-r.heading_deg)+' 91 91)');
-  $('hdg').textContent=String(Math.round(r.heading_deg)%360).padStart(3,'0')+'°';
-  $('wind').textContent=env.wind.toFixed(1)+' m/s';
-  $('wave').textContent=r.Hs_m.toFixed(2)+' m';
-  $('tod').textContent=hours(env.hour);
-  $('clock').textContent=clock(r.time_s);
+  const put=(id,text)=>setText($(id),text),whole=v=>Math.round(v).toLocaleString('en-GB');
+  put('knots',r.speed_kn.toFixed(1));
+  put('gear',pilot.held!==null?'Throttle held':pilot.input.bucket?'Bucket down':r.throttle_pct>1?'Ahead':r.throttle_pct< -1?'Astern':'Neutral');
+  put('regime',r.length_froude==null||!r.wetted_m2?'—':r.on_plane?'Planing':r.length_froude>.4?'Pre-planing':'Displacement');
+  put('power',String(Math.round(r.throttle_pct)));
+  put('shaftPower',(r.direct_force_drives?'≈ ':'')+whole(r.shaft_hp)+' hp');
+  put('driveForce',whole(r.thrust_N)+' N');
+  put('draft',r.draft_m.toFixed(2));
+  const tenth=v=>(Math.round(10*v)/10||0).toFixed(1);
+  put('pitch',tenth(r.pitch_deg));put('roll',tenth(r.roll_deg));put('trim',tenth(r.trim_offset_deg));
+  put('hdg',String(Math.round(r.heading_deg)%360).padStart(3,'0')+'°');
+  put('wind',env.wind.toFixed(1)+' m/s');put('wave',r.Hs_m.toFixed(2)+' m');put('tod',hours(env.hour));
+  put('clock',clock(r.time_s));
   const bed=$('groundReadout');
   bed.hidden=r.water_depth_m==null;
   if(!bed.hidden){
@@ -178,7 +151,7 @@ export async function exportWakeGrid(sea,time,{notify,showDialog,closeDialog}){
   snapshot.grid=sea.grid;
   showDialog('Export wake grid',`
     <p id="wakeExportStatus">Trial paused at ${time.toFixed(3)} s · ${count.toLocaleString('en-GB')} points</p>
-    <progress id="wakeExportProgress" aria-label="Export progress" max="${count}" value="0" style="width:100%;accent-color:var(--a)"></progress>
+    <progress id="wakeExportProgress" aria-label="Export progress" max="${count}" value="0"></progress>
     <button class="primary" id="wakeExportNext" hidden></button>
     <button class="soft" id="wakeExportCancel">Cancel</button>`);
   const modal=$('modal'),status=$('wakeExportStatus'),progress=$('wakeExportProgress'),next=$('wakeExportNext');
@@ -263,11 +236,11 @@ export class Recorder{
     const pts=this.samples.slice(-300);
     ctx.clearRect(0,0,w,h);
     const max=Math.max(2,...pts.flatMap(r=>[Math.abs(r.pitch_deg),Math.abs(r.roll_deg)]));
-    ctx.lineWidth=1;ctx.strokeStyle='#385269';
+    ctx.lineWidth=1;ctx.strokeStyle='#343B38';
     for(let i=0;i<7;i++){const x=i*w/6;ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,h);ctx.stroke()}
     ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
-    ctx.fillStyle='#98aabc';ctx.font='19px Plex';ctx.fillText('±'+max.toFixed(1)+'°',8,20);
-    for(const [key,color] of [['roll_deg','#ffbf80'],['pitch_deg','#64edd8']]){
+    ctx.fillStyle='#B9C0BA';ctx.font='600 19px Inter,sans-serif';ctx.fillText('±'+max.toFixed(1)+'°',8,20);
+    for(const [key,color] of [['roll_deg','#FFC24A'],['pitch_deg','#F4F2EB']]){
       ctx.lineWidth=3;ctx.strokeStyle=color;ctx.beginPath();
       pts.forEach((v,i)=>ctx.lineTo(w*(1-(pts.length-1-i)/299),h*(.5-.44*v[key]/max)));ctx.stroke();
     }
@@ -285,7 +258,7 @@ export class Survey{
     const xy=[-2,0,0,2,0,0,0,-2,0,0,2,0,0,0,-2,0,0,2];
     const axis=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(xy,3)),new T.LineBasicMaterial({...direct,color:0xffcc88}));
     axis.renderOrder=11;this.marker.add(axis);
-    this.mat=new LineMaterial({color:0x79ffe9,linewidth:3.2,...direct});
+    this.mat=new LineMaterial({color:0xFF5E1A,linewidth:3.2,...direct});
     this.line=new LineSegments2(new LineSegmentsGeometry(),this.mat);
     this.line.renderOrder=8;this.line.frustumCulled=false;scene.add(this.line);
   }

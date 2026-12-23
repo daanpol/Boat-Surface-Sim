@@ -87,7 +87,7 @@ try{
   assert.match(csv,/choppiness_pct/);
   const file=await save('Save project');
   console.log('Keyboard, simulated gamepad, camera, X-ray, weight list, drives, CSV and demo save passed');
-  await click('#import');
+  await click('#project');await menu('Import model');
   const obj='o Hull\nv 0 0 0\nv 4 0 0\nv 0 3 0\nv 0 0 8\nf 1 2 3\nf 2 4 3\nf 4 1 3\nf 1 2 4\n';
   await page.setInputFiles('#files',{name:'keelcheck.obj',mimeType:'text/plain',buffer:Buffer.from(obj)});
   await page.locator('#acceptHull').waitFor();await click('#acceptHull');
@@ -103,12 +103,12 @@ try{
   console.log('Opening project',await text('#name'),await text('#notice'));
   await page.waitForFunction(()=>document.querySelector('#name').textContent==='keelcheck',null,{polling:100,timeout:6000});
   await tick();
-  await click('#import');
+  await click('#project');await menu('Import model');
   await page.setInputFiles('#files',fileURLToPath(new URL('../node_modules/occt-import-js/test/testfiles/simple-basic-cube/cube.stp',import.meta.url)));
   await page.locator('#acceptHull').waitFor();
   assert.match(await text('#modelVolume'),/0.027/);
-  console.log('STEP parse passed');await click('#cancelHull');await click('#help');
-  assert.match(await text('#content'),/Xbox/);await click('#dismiss');
+  console.log('STEP parse passed');await click('#cancelHull');await page.keyboard.press('/');
+  assert.match(await text('#content'),/RT/);await click('#dismiss');
   console.log('OBJ and STEP import, project round trip with embedded model and controls passed');
   assert.deepEqual(errors,[]);
 }catch(e){

@@ -19,6 +19,7 @@ import {RunWatch} from './run-watch.js';
 import {StartSequence,governor} from './start.js';
 import {saveRun,bestRun} from './ghost.js';
 import {guardedFlap,AutoTrim} from './assist.js';
+import {Tour,hasTour} from './tour.js';
 
 const system=matchMedia('(prefers-reduced-motion: reduce)');
 export class Interface{
@@ -172,7 +173,7 @@ export class Interface{
     this.canTrim=this.app.drives.items.some(d=>/stern|mercury|arneson|jet/.test(d.type));
     this.hud.trims=this.canTrim;
     this.#line();
-    this.hud.setup({boat:this.app.boat,trial:run.trial,course:place.course,drives:this.app.drives,input:this.app.pilot.input});
+    this.hud.setup({boat:this.app.boat,trial:run.trial,course:place.course,drives:this.app.drives,input:this.app.pilot.input,tour:this.race.tour});
     // The first frames compile and upload. They are drawn behind the chart.
     this.warm=3;
     if(!direct)await new Promise(done=>{this.warmed=done});
@@ -185,7 +186,8 @@ export class Interface{
     race.watch=new RunWatch({draft:app.boat.designDraft,bestLap:race.best&&race.best.lap});
     race.done=0;race.record=race.lapRecord=false;
     race.start=event&&race.timed?new StartSequence({...event,...app.place(event)},trial):null;
-    race.track=this.trimmer.reset();
+    race.tour=!race.timed&&hasTour({...race.course,laps:0})?new Tour(race.course.chart):null;
+    this.hud.tour=race.tour;this.trimmer.reset();
     this.hud.clear();this.time=0;this.hintUntil=0;
   }
   restart(){
@@ -240,6 +242,8 @@ export class Interface{
       if(call.kind!=='air')this.cue(call.kind);
       if(call.kind==='record')r.lapRecord=true;
     }
+    const place=r.tour?.step(body.pos.x,body.pos.z);
+    if(place)this.hud.caption(place,this.time);
     if(!trial.result)return;
     r.done+=dt;
     if(r.done===dt)this.#finish(r,trial);

@@ -114,7 +114,7 @@ export function engineSampleControls(root,sound,boat){
   if(!root||!boat)return;
   root.innerHTML=`
     <details>
-      <summary style="cursor:pointer;color:var(--a);font-size:12px">Engine recordings</summary>
+      <summary >Engine recordings</summary>
       <p id="engineVoice" style="margin:8px 0 12px"></p>
       <div class="grid2">
         <label class="field">Recording<select id="clipSlot"></select></label>

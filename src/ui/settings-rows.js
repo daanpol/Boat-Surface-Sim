@@ -1,6 +1,6 @@
 // Every row of the settings screen in one table. A row knows its value as text,
 // how to step it and why one would. Find anything (Ctrl K) reads the same table.
-import {defaults,sprayVolumes,audioDefaults} from '../storage.js';
+import {defaults,sprayVolumes} from '../storage.js';
 import {graphicsDefaults,aaOptions,shadowOptions,reflectionOptions,upscaleOptions} from '../graphics.js';
 import {filmStocks} from '../film.js';
 import {stepped,prefDefaults} from './prefs.js';
@@ -65,7 +65,7 @@ export function settingGroups(ui){
       level('volume','Master','The whole mix.'),level('engineVolume','Engines','Exhaust, gears and turbine.'),
       level('waterVolume','Water and weather','Hull slap, spray, rain, thunder.'),level('windVolume','Wind','Wind at the helmet and at the camera.'),
       level('heliVolume','Helicopter','Only in the helicopter view.'),
-      ...('uiVolume' in audioDefaults?[level('uiVolume','Interface','Switches, the start horn and warnings.')]:[])
+      level('uiVolume','Interface','Switches, the start horn and warnings.')
     ]},
     {name:'Controls',keys:true,rows:[
       ...actions.filter(a=>!a.fixed).map(a=>({id:'key-'+a.id,label:a.label,group:a.group,action:a,why:'Enter, then press the new key. Delete removes the second key.',

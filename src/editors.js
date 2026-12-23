@@ -23,7 +23,9 @@ function bind(key,env,update,format){
   const el=$('set-'+key);
   const refresh=()=>{
     el.value=env[key];
-    el.style.setProperty('--val',100*(env[key]-Number(el.min))/(Number(el.max)-Number(el.min))+'%');
+    const at=v=>100*(v-Number(el.min))/(Number(el.max)-Number(el.min))+'%';
+    el.style.setProperty('--val',at(env[key]));
+    if(typeof defaults[key]==='number')el.style.setProperty('--def',at(defaults[key]));
     const display=format(env[key]);
     $('out-'+key).textContent=display;
     el.setAttribute('aria-valuetext',display);
@@ -138,6 +140,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
     ${slider('waterVolume','Water &amp; weather',0,1,.01,env.waterVolume)}
     ${slider('windVolume','Wind',0,1,.01,env.windVolume)}
     ${slider('heliVolume','Helicopter',0,1,.01,env.heliVolume)}
+    ${slider('uiVolume','Interface',0,1,.01,env.uiVolume)}
     <div id="engineSamples"></div>`;
   const number=$('frameLimit'),range=$('set-frameLimit'),meter=$('frameRate');
   function showRate(){
@@ -377,7 +380,7 @@ export function waves(env,sea,change,external,body,showBanks,groundingTrial){
   const tropical=tropicalPreset;
   const sliders=controls=>controls.map(([k,label,min,max,step])=>slider(k,label,min,max,step,env[k])).join('');
   $('editor').innerHTML=`
-    <div class="split"><h3>Sea state</h3><span style="color:var(--a);font-size:12px">${external.enabled?'External grid':ww?'WaveWorks 2.2':'Gerstner waves'}</span></div>
+    <div class="split"><h3>Sea state</h3><span style="color:var(--gel2)">${external.enabled?'External grid':ww?'WaveWorks 2.2':'Gerstner waves'}</span></div>
     <div class="grid2">${option('waveFPS','Wave FPS',waveRates.map(n=>[n,n+' FPS']),env.waveFPS)}
       <output id="waveRate" style="align-self:end;padding-bottom:9px"></output></div>
     <div class="seg" id="seaStates">${presets.map(([n])=>'<button>'+n+'</button>').join('')}</div>
@@ -797,7 +800,7 @@ export function dataEditor({boat,body,rec,env,sea,xray,escape,clockNow,notify,wa
     ['static_thrust_N','Static thrust','N',1],['thrust_N','Live thrust','N',1]];
   $('editor').innerHTML=`
   <div class="split"><h3>Waterline</h3><button class="soft ${env.xray?'active':''}" id="toggleWire">X-ray</button></div>
-  ${env.xray?`<p><span style="color:var(--a)">Mint line</span> · Surface intersection<br><span class="warn">Amber point</span> · Centre of gravity
+  ${env.xray?`<p><span style="color:var(--buoy)">Orange line</span>, where the surface cuts the hull<br><span class="warn">Amber point</span>, centre of gravity
     ${env.interaction?'<br><span style="color:#ff936f">Coral</span> · Raised water &nbsp; <span style="color:#839eff">Blue</span> · Depression<br>Wake map contours every 0.10 m':''}</p>`:''}
   ${env.interaction?'<div class="grid2"><button class="soft" id="wakeMap">Wake map</button><button class="soft" id="wakeCSV">Wake grid CSV</button></div>':''}
   <div class="split"><h3>Pilot loads</h3><button class="soft" id="pilotCSV" title="Export up to one hour of pilot samples">60 Hz CSV</button></div>

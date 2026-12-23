@@ -104,3 +104,14 @@ test('automatic trim goes out with speed and stops when the player trims',()=>{
   input.trim=2;a.step(input,60,68,1/60);
   assert.equal(input.trim,2);a.step(input,60,68,1/60);assert.equal(input.trim,2);
 });
+import {Tour,hasTour} from '../src/ui/tour.js';
+test('a cruise tells each place once and always knows the next one',()=>{
+  const line=Array.from({length:41},(_,i)=>[0,-100*i]);
+  const tour=new Tour({line,names:[[300,-3000,'Varenna','town','Fishing village'],[-200,-1000,'Villa Carlotta','villa']]});
+  assert.equal(tour.step(0,0),null);assert.equal(tour.next.name,'Villa Carlotta');
+  const told=[];
+  for(let z=0;z>-3900;z-=50){const p=tour.step(0,z);if(p)told.push([p.name,p.note])}
+  assert.deepEqual(told,[['Villa Carlotta',''],['Varenna','Fishing village']]);
+  assert.equal(tour.next,null,'nothing lies ahead at the end');
+  assert.equal(hasTour({laps:2,chart:{line,names:[1,2,3]}}),false);
+});
