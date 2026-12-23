@@ -283,7 +283,7 @@ export class Rig{
       out.range=[-.5,.9];
       out.across.set(-s,0,0).applyQuaternion(facing);out.toward.set(0,.22,1).applyQuaternion(facing);
       if(lever){
-        out.radius=lever.radius??.017;
+        out.radius=lever.radius;
         out.at.subVectors(lever.knob,lever.pivot).applyQuaternion(q1.setFromAxisAngle(X,-lever.travel*throttle)).add(lever.pivot);
       }else if(spot){out.radius=.015;out.at.copy(spot)}
       else this.lap(side,out);

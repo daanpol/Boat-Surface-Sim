@@ -60,10 +60,12 @@ export const fallbackStations={
       seat('navigator','reclined','race',[-.28,.55,1.08],[[-.40,.40,.35],[-.16,.40,.35]],{torsoLean:19,hold:[[-.43,.80,.82],[-.13,.80,.82]]})],
     wheel:{hub:[.28,.89,.76],tilt:-.35,radius:.16,tube:.016,turns:3.85,type:'round'},
     levers:[{name:'Throttle',pivot:[0,.66,.86],knob:[0,.82,.82],travel:.76,hand:'L'}]},
-  aquarama:{eye:[-.53,1.72,-.46],sole:.42,
-    crew:[seat('driver','seated','casual',[-.53,1.035,-.33],[[-.69,.52,-.98],[-.39,.52,-1.00]])],
-    wheel:{hub:[-.53,1.28,-.86],tilt:-.50,radius:.19,tube:.0125,turns:3.85,type:'round'},
-    levers:[{name:'Throttle',pivot:[-.17,1.13,-.76],knob:[-.17,1.27,-.75],travel:.60,hand:'R'}]},
+  // Measured on the real boat: the throttles sit on the port side wall and slide
+  // 13 cm forwards, so the skipper steers with his right hand.
+  aquarama:{eye:[-.62,1.79,-.86],sole:.62,
+    crew:[seat('driver','seated','casual',[-.62,1.115,-.735],[[-.78,.72,-1.24],[-.48,.72,-1.26]])],
+    wheel:{hub:[-.61,1.495,-1.17],tilt:-.314,radius:.2065,tube:.0135,turns:3.85,type:'round'},
+    levers:[{name:'Throttle',pivot:[-.955,.97,-1.13],knob:[-.955,1.27,-1.13],travel:.43,hand:'L',radius:.0125}]},
   sport:{eye:[.58,1.70,.45],sole:.53,
     crew:[seat('driver','seated','casual',[.58,1.015,.58],[[.44,.63,-.06],[.72,.63,-.06]])],
     wheel:{hub:[.58,1.27,.00],tilt:-.35,radius:.17,tube:.016,turns:3.85,type:'round'},
@@ -94,7 +96,7 @@ export function parseStation(data,id=''){
     hub:point(w.hub,'wheel'),turn:new Quaternion().setFromAxisAngle(X,w.tilt??0),
     radius:w.radius??.17,tube:w.tube??.016,turns:w.turns??(w.type==='round'?3.85:1.39),type:w.type??'round',grips:readGrips(w.grips)};
   const levers=(data.levers??[]).map(l=>({name:l.name??'Throttle',pivot:point(l.pivot,'lever'),
-    knob:point(l.knob,'knob'),travel:l.travel??.76,hand:l.hand??'R'}));
+    knob:point(l.knob,'knob'),travel:l.travel??.76,hand:l.hand??'R',radius:l.radius??.017}));
   return {id,eye,crew,wheel,levers,pedals:data.pedals??[],sole:data.sole??0,roof:data.roof??null};
 }
 
