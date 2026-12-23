@@ -304,7 +304,7 @@ def louvre(s, d, width=.30, height=.10, slats=6, mat='steel'):
     x = (width - .027) / 2
     for i in range(slats):
         y = (i + .5 - slats / 2) * pitch
-        sec = np.array([(y - pitch * .42, .0008), (y - pitch * .05, .0052), (y + pitch * .30, .0072)])
+        sec = np.array([(y - pitch * .40, .0008), (y - pitch * .12, .0040), (y + pitch * .10, .0052)])
         P = np.stack([np.column_stack([np.full(3, k), sec]) for k in (-x, x)])
         N = np.tile(unit(np.array([0, -(sec[2, 1] - sec[0, 1]), sec[2, 0] - sec[0, 0]])), (2, 3, 1))
         s.grid(P, N, P[..., :2], mat)

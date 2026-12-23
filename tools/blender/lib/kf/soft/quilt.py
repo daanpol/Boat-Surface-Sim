@@ -16,10 +16,12 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from mathutils.geometry import delaunay_2d_cdt
+from mathutils.kdtree import KDTree
 
 from .base import detail_of
-from .shell import Curve, box_outline, frames, inside, sweep, unit
+from .shell import Curve, box_outline, frames, inset, inside, sweep, unit
 
 
 # ---- base surfaces: fn(u, v) -> points ------------------------------------------------------------------
@@ -264,6 +266,9 @@ def _runs(ok):
 
 # ---- distances ------------------------------------------------------------------------------------------
 
+APART = 37.13       # running length between two lines of a Net, longer than any seam
+
+
 class Net:
     """Segments of one or many polylines with their owner and running length."""
 
@@ -276,15 +281,32 @@ class Net:
             d = np.diff(p, axis=0)
             A.append(p[:-1]); D.append(d)
             # Far apart lengths keep the gathers of two seams from looking alike.
-            s.append(37.13 * i + np.r_[0, np.cumsum(np.linalg.norm(d, axis=1))[:-1]])
+            s.append(APART * i + np.r_[0, np.cumsum(np.linalg.norm(d, axis=1))[:-1]])
             who.append(np.full(len(d), i))
         self.A, self.D, self.s, self.who = (np.concatenate(x) for x in (A, D, s, who))
         self.L2 = np.maximum((self.D ** 2).sum(1), 1e-18)
+        # Dense quilting: only look at the four segments with the nearest middles.
+        self.tree = None
+        if len(self.A) > 400 and self.L2.max() < .015 ** 2:
+            self.tree = KDTree(len(self.A))
+            for i, m in enumerate(self.A + self.D / 2):
+                self.tree.insert((m[0], m[1], 0), i)
+            self.tree.balance()
 
     def query(self, Q, but=None):
         """Distance, signed side (+ right of the walk), arc length and foot of the nearest line.
         `but` leaves out one line per point (array of owners)."""
         n = len(Q)
+        if self.tree is not None and but is None:
+            k = np.array([[h[1] for h in self.tree.find_n((x, y, 0), 4)] for x, y in Q])
+            A, D, L2 = self.A[k], self.D[k], self.L2[k]
+            w = Q[:, None] - A
+            t = np.clip((w * D).sum(-1) / L2, 0, 1)
+            c = A + t[..., None] * D
+            d2 = ((Q[:, None] - c) ** 2).sum(-1)
+            i, j = np.argmin(d2, 1), np.arange(n)
+            side = np.where(D[j, i, 0] * w[j, i, 1] - D[j, i, 1] * w[j, i, 0] > 0, -1., 1.)
+            return np.sqrt(d2[j, i]), side, self.s[k[j, i]] + t[j, i] * np.sqrt(L2[j, i]), c[j, i]
         dist, side, s, foot = np.empty(n), np.empty(n), np.empty(n), np.empty((n, 2))
         size = max(1, int(3e6 // max(1, len(self.A))))
         for k in range(0, n, size):
@@ -325,16 +347,11 @@ class Skin:
     seed: int = 1
     flip: bool = False                # the base normal points into the foam
     shift: tuple = (0., 0.)           # moves the grain, so neighbours differ
+    holes: list = field(default_factory=list)     # outlines of openings, with the same soft edge
 
     def __post_init__(self):
-        o = np.asarray(self.outline, float)[:, :2]
-        if np.allclose(o[0], o[-1]):
-            o = o[:-1]
-        o = o[np.linalg.norm(o - np.roll(o, 1, 0), axis=1) > 1e-6]
-        if np.sum(o[:, 0] * np.roll(o[:, 1], -1) - np.roll(o[:, 0], -1) * o[:, 1]) < 0:
-            o = o[::-1]
-        self.rim = o
-        self._rim = Net([o], [True])
+        self.rims = [_loop(self.outline)] + [_loop(h)[::-1] for h in self.holes]     # the cloth lies left of every rim
+        self._rim = Net(self.rims, [True] * len(self.rims))
         self._nets = {}
 
     # -- height of the cover above the base surface --
@@ -403,12 +420,15 @@ class Skin:
     def edge(self, Q):
         """Signed distance to the rim (inside positive) and its gradient."""
         d, _, _, foot = self._rim.query(Q)
-        ins = inside(Q, self.rim) | (d < 1e-7)
+        ins = inside(Q, self.rims[0])
+        for h in self.rims[1:]:
+            ins &= ~inside(Q, h)
+        ins |= d < 1e-7
         g = Q - foot
         on = d < 1e-6
         if on.any():
-            p, q = self.rim, np.roll(self.rim, -1, 0)
-            t = unit(np.roll(self.rim, -1, 0) - np.roll(self.rim, 1, 0))
+            p = np.concatenate(self.rims)
+            t = np.concatenate([unit(np.roll(r, -1, 0) - np.roll(r, 1, 0)) for r in self.rims])
             k = np.argmin(((Q[on][:, None] - p[None]) ** 2).sum(-1), 1)
             g[on] = np.column_stack([-t[k, 1], t[k, 0]])
         g = unit(g) * np.where(ins, 1, -1)[:, None]
@@ -436,13 +456,14 @@ class Skin:
 
     # -- triangulation that follows the seams --
 
-    def pattern(self, d):
-        """Points, triangles and boundary order in the pattern."""
+    def pattern(self, d, rings=None):
+        """Points and triangles in the pattern. `rings` are distances from the rim that get a row of points."""
         R = self.roll
-        step = d.pick(.030, .045, .09)
-        k = np.arange(1, d.pick(5, 3, 2) + 1)
+        step = d.pick(.045, .07, .12)
+        k = np.arange(1, d.pick(4, 2, 1) + 1)
         ring = R * (1 - np.cos(math.pi / 2 * k / k[-1])) if R > 1e-4 else np.zeros(0)
-        side = d.pick([.0008, .0032, .0095, .021], [.0012, .008], [.011])
+        ring = ring if rings is None else np.asarray(rings)
+        side = d.pick([.0009, .0042, .015], [.0012, .009], [.011])
         pts, edges = [], []
         tree = _Grid(.004)
 
@@ -454,57 +475,49 @@ class Skin:
                 pts.append(tuple(p)); tree.put(p, i)
             return i
 
-        # 1. The rim, with extra points where seams run over it.
-        rim = np.concatenate([self.rim, self.rim[:1]])
-        c = np.r_[0, np.cumsum(np.linalg.norm(np.diff(rim, axis=0), axis=1))]
-        turn = np.abs(_turning(self.rim))
-        marks = [0.]
-        for i in range(len(self.rim)):
-            if turn[i] > .02:
-                marks.append(c[i])
+        # 1. The rims, with extra points where seams run over them.
+        marks = [[0.] for _ in self.rims]
+        length = []
+        for i, r in enumerate(self.rims):
+            c = np.r_[0, np.cumsum(np.linalg.norm(np.roll(r, -1, 0) - r, axis=1))]
+            length.append(c)
+            marks[i] += list(c[:-1][np.abs(_turning(r)) > .02])
         lines = []
         for seam in self.seams:
             q = _dense(seam.line, seam.closed, .004)
             e, _ = self.edge(q)
-            keep = e > -1e-6
-            if not keep.any():
-                continue
-            first, last = np.argmax(keep), len(keep) - 1 - np.argmax(keep[::-1])
-            q, e = q[first:last + 1], e[first:last + 1]
-            s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(q, axis=0), axis=1))]
-            ends = []
-            for j in (0, -1):
-                touches = not seam.closed and e[j] < .006
-                if touches:
-                    _, _, at, foot = nearest(q[j:j + 1] if j == 0 else q[-1:], self.rim, True)
-                    ends.append(foot[0])
-                    marks += [at[0]] + [at[0] + t * x for x in side for t in (-1, 1)]
-                else:
+            for first, last in _runs(e > -1e-6):
+                if last - first < 2:
+                    continue
+                part, gap = q[first:last].copy(), e[first:last]
+                ends = []
+                for j in (0, -1):
                     ends.append(None)
-            if ends[0] is not None:
-                q[0] = ends[0]
-            if ends[1] is not None:
-                q[-1] = ends[1]
-            lines.append((seam, q, s, ends))
-        marks = np.unique(np.mod(np.round(marks, 6), c[-1]))
-        marks = _thin(np.sort(marks), .00055)
-        loop = []
-        for a, b in zip(marks, np.r_[marks[1:], c[-1] + marks[0]]):
-            m = max(1, int(math.ceil((b - a) / step)))
-            loop += [a + (b - a) * j / m for j in range(m)]
-        loop = np.mod(np.array(loop), c[-1])
-        P = np.column_stack([np.interp(loop, c, rim[:, i]) for i in range(2)])
-        ids = [add(p, 1e-5) for p in P]
-        ids = [i for i, j in zip(ids, ids[1:] + ids[:1]) if i != j]
-        edges += list(zip(ids, ids[1:] + ids[:1]))
-        self._loop = ids
+                    if not seam.closed and gap[j] < .006:
+                        _, _, at, foot = self._rim.query(part[[j]])
+                        ends[-1] = part[j] = foot[0]
+                        i, x0 = int(at[0] // APART), at[0] % APART
+                        marks[i] += [x0] + [x0 + t * x for x in side for t in (-1, 1)]
+                lines.append((seam, part, np.r_[0, np.cumsum(np.linalg.norm(np.diff(part, axis=0), axis=1))], ends))
+        self._loops = []
+        for r, c, mark in zip(self.rims, length, marks):
+            closed = np.concatenate([r, r[:1]])
+            mark = _thin(np.unique(np.mod(np.round(mark, 6), c[-1])), .00055)
+            loop = []
+            for a, b in zip(mark, np.r_[mark[1:], c[-1] + mark[0]]):
+                m = max(1, int(math.ceil((b - a) / step)))
+                loop += [a + (b - a) * j / m for j in range(m)]
+            loop = np.mod(np.array(loop), c[-1])
+            ids = [add(p, 1e-5) for p in np.column_stack([np.interp(loop, c, closed[:, i]) for i in range(2)])]
+            ids = [i for i, j in zip(ids, ids[1:] + ids[:1]) if i != j]
+            edges += list(zip(ids, ids[1:] + ids[:1]))
+            self._loops.append(ids)
 
         # 2. Seams and their shoulders.
         everything = Net([q for _, q, *_ in lines], [seam.closed for seam, *_ in lines]) if lines else None
         for who, (seam, q, s, ends) in enumerate(lines):
             L = s[-1]
-            # A chord may leave the curve by about a millimetre in the pattern.
-            most = min(step, L / 3, math.sqrt(8 * d.pick(.0011, .003, .008) / max(_curviness(q), 1e-3)))
+            stride = self._stride(q, s, d, seam.bold)
             t = [0., L]
             if ends[0] is not None:
                 t += [x for x in ring if x < L / 2]
@@ -513,8 +526,7 @@ class Skin:
             t = np.unique(np.round(t, 6))
             full = []
             for a, b in zip(t[:-1], t[1:]):
-                m = max(1, int(math.ceil((b - a) / most)))
-                full += [a + (b - a) * j / m for j in range(m)]
+                full += stride(a, b)
             full = np.array(full + [L])
             line = np.column_stack([np.interp(full, s, q[:, i]) for i in range(2)])
             tangent = unit(np.gradient(line, axis=0)) if len(line) > 2 else np.repeat(unit(line[-1:] - line[:1]), len(line), 0)
@@ -523,8 +535,8 @@ class Skin:
             if seam.closed:
                 chain.append(chain[0])
             edges += [(a, b) for a, b in zip(chain, chain[1:]) if a != b]
-            for off in side if seam.bold else d.pick([.0012, .0065], [.006], []):
-                if off > seam.reach * 2.2:
+            for off in side if seam.bold else d.pick([.0035], [.005], []):
+                if off > seam.reach * 2.2 or d.far and seam.depth < .006:
                     continue
                 for sign in (1, -1):
                     row = line + across * off * sign
@@ -536,26 +548,63 @@ class Skin:
                     edges += [(a, b) for a, b in zip(chain, chain[1:]) if a is not None and b is not None and a != b]
 
         # 3. Rings of the soft edge.
-        base = np.array([pts[i] for i in ids])
-        _, g = self.edge(base)
-        for x in ring:
+        for ids, x in [(ids, x) for ids in self._loops for x in ring]:
+            base = np.array([pts[i] for i in ids])
+            _, g = self.edge(base)
             row = base + g * x
             e, _ = self.edge(row)
             chain = [add(p, max(.0006, min(x * .35, .004))) if abs(y - x) < x * .06 + 1e-5 else None for p, y in zip(row, e)]
             edges += [(a, b) for a, b in zip(chain, chain[1:] + chain[:1]) if a is not None and b is not None and a != b]
 
-        # 4. Open cloth.
-        lo, hi = self.rim.min(0), self.rim.max(0)
-        nx, ny = (max(1, int(math.ceil(w / step))) for w in hi - lo)
-        grid = np.stack(np.meshgrid(lo[0] + (np.arange(nx) + .5) * (hi[0] - lo[0]) / nx,
-                                    lo[1] + (np.arange(ny) + .5) * (hi[1] - lo[1]) / ny), -1).reshape(-1, 2)
-        e, _ = self.edge(grid)
-        for p in grid[e > R + step * .3]:
-            if tree.near(p, step * .55) is None:
-                add(p, 0.)
-        v, _, f, source, *_ = delaunay_2d_cdt([Vector(p) for p in pts], edges, [], 1, 1e-6)
+        # 4. Open cloth: a fine grid where the seat bends, a wide one where it is flat.
+        lo, hi = self.rims[0].min(0), self.rims[0].max(0)
+        for size in (step / 2, step):
+            nx, ny = (max(1, int(math.ceil(w / size))) for w in hi - lo)
+            grid = np.stack(np.meshgrid(lo[0] + (np.arange(nx) + .5) * (hi[0] - lo[0]) / nx,
+                                        lo[1] + (np.arange(ny) + .5) * (hi[1] - lo[1]) / ny), -1).reshape(-1, 2)
+            grid = grid[self.edge(grid)[0] > R + size * .3]
+            if size < step and len(grid):
+                grid = grid[self._bend(grid) > 8 * d.pick(.0012, .003, .012) / (step * .8) ** 2]
+            for p in grid:
+                if tree.near(p, size * .55) is None:
+                    add(p, 0.)
+        v, _, f, source, *_ = delaunay_2d_cdt([Vector(p) for p in pts], edges, [], 0, 1e-6)
         self._map = {o: i for i, orig in enumerate(source) for o in orig}
-        return np.array([tuple(p) for p in v]), np.array([tuple(t) for t in f if len(t) == 3], int)
+        Q, T = np.array([tuple(p) for p in v]), np.array([tuple(t) for t in f if len(t) == 3], int)
+        mid = Q[T].mean(1)
+        ok = inside(mid, self.rims[0])
+        for h in self.rims[1:]:
+            ok &= ~inside(mid, h)
+        return Q, T[ok]
+
+    def _bend(self, q, h=.018):
+        """Curvature of the base surface (1/m) at pattern points."""
+        c = self.surface(q[:, 0], q[:, 1])
+        out = np.zeros(len(q))
+        for x, y in ((h, 0), (0, h)):
+            two = self.surface(q[:, 0] + x, q[:, 1] + y) + self.surface(q[:, 0] - x, q[:, 1] - y) - 2 * c
+            out = np.maximum(out, np.linalg.norm(two, axis=1) / h ** 2)
+        return out
+
+    def _stride(self, q, s, d, bold=True):
+        """Function (a, b) -> samples along a seam: close together where it bends in space, far apart where it is straight."""
+        k = max(1, int(.012 / max(s[1] - s[0], 1e-6)))
+        P = self.surface(q[:, 0], q[:, 1])
+        i = np.arange(len(q))
+        a, c = P[np.maximum(i - k, 0)], P[np.minimum(i + k, len(q) - 1)]
+        span = np.maximum(np.linalg.norm(c - a, axis=1) / 2, 1e-4)
+        bend = np.linalg.norm(a + c - 2 * P, axis=1) / span ** 2
+        bend[:k], bend[-k:] = bend[min(k, len(q) - 1)], bend[-min(k + 1, len(q))]
+        loose = 1. if bold else 2.6       # quilting lines may be a little more angular than single seams
+        want = np.clip(np.sqrt(8 * loose * d.pick(.0006, .0020, .0060) / np.maximum(bend, 1e-3)), d.pick(.009, .016, .03), d.pick(.075, .12, .25))
+        want = np.minimum(want, s[-1] / 3)
+        done = np.r_[0, np.cumsum(np.diff(s) * (1 / want[1:] + 1 / want[:-1]) / 2)]
+
+        def between(a, b):
+            x, y = np.interp([a, b], s, done)
+            m = max(1, int(math.ceil(y - x - .05)))
+            return list(np.interp(np.linspace(x, y, m + 1)[:-1], done, s))
+        return between
 
     def sew(self, shell, detail='near'):
         """Add cover, piping and thread to a shell."""
@@ -568,7 +617,8 @@ class Skin:
         for line, cloth in self.regions:
             slot[inside(mid, np.asarray(line, float)[:, :2])] = shell.slot(cloth)
         shell.add(P, N, Q + np.asarray(self.shift), T, slot, shade, tint)
-        self.edge_points = Q[[self._map[i] for i in self._loop]]
+        self.edge_points = [Q[[self._map[i] for i in ids]] for ids in self._loops]
+        self.cloth = Cloth(Q, T, P, N)
         for seam in self.seams:
             if seam.welt:
                 self._piping(shell, seam, d)
@@ -578,7 +628,7 @@ class Skin:
         return shell
 
     def _piping(self, shell, seam, d):
-        q = _dense(seam.line, seam.closed, d.pick(.012, .02, .05))
+        q = _dense(seam.line, seam.closed, d.pick(.022, .035, .08))
         e, _ = self.edge(q)
         q = q[e > -1e-6]
         P, N, *_ = self.place(q, skip=seam)
@@ -591,30 +641,64 @@ class Skin:
         e, _ = self.edge(q)
         q = q[e > .0015]
         if seam.bold:
-            stitches(shell, lambda x: self.place(x)[:2], q, seam.pitch)
+            stitches(shell, self.cloth.at, q, seam.pitch)
         else:
-            stitches(shell, lambda x: self.place(x)[:2], q, seam.pitch, seam.pitch * .72, flat=True)
+            stitches(shell, self.cloth.at, q, seam.pitch, seam.pitch * .72, flat=True)
 
-    def rim_ring(self, detail='near'):
-        """Points, outward normals and cloth normals along the rim, for a wall or a back shell."""
-        q = self.edge_points if hasattr(self, 'edge_points') else self.rim
+    def topstitch(self, shell, line, pitch=.0085, length=.0062, mat='thread'):
+        """A row of thread along any pattern line, after sew()."""
+        stitches(shell, self.cloth.at, _dense(line, False, .004), pitch, length, mat=mat)
+
+    def rim_ring(self, which=0):
+        """Points, normals and pattern points along a rim (0 is the outside, 1.. are the holes), first point repeated."""
+        q = self.edge_points[which] if hasattr(self, 'edge_points') else self.rims[which]
         q = np.concatenate([q, q[:1]])
         P, N, *_ = self.place(q)
         return P, N, q
 
-    def wall(self, shell, detail, height, cover=None, bulge=.004, welt=0., cord_finish=None, foot=0.):
-        """Side band from the rim down (against the base normal), a little fuller in the middle."""
-        d = detail_of(detail)
-        P, N, q = self.rim_ring(d)
+    def smooth_rim(self, detail='near', which=0):
+        """Like rim_ring, but without the notches of the seams and with few points: bands and cords run straight on."""
+        r = self.rims[which]
+        c = np.r_[0, np.cumsum(np.linalg.norm(np.roll(r, -1, 0) - r, axis=1))]
+        gap = detail_of(detail).pick(.03, .05, .12)
+        turn = np.abs(_turning(r))
+        # Corners keep their points, straight runs get one every `gap`.
+        keep, last, bent = [0], 0., 0.
+        for i in range(1, len(r)):
+            bent += turn[i]
+            if bent > detail_of(detail).pick(.16, .30, .60) or c[i] - last > gap:
+                keep.append(i)
+                last, bent = c[i], 0.
+        t = []
+        for a, b in zip(c[keep], np.r_[c[keep][1:], c[-1]]):
+            m = max(1, int(math.ceil((b - a) / gap)))
+            t += [a + (b - a) * j / m for j in range(m)]
+        ring = np.concatenate([r, r[:1]])
+        q = np.column_stack([np.interp(t + [c[-1]], c, ring[:, i]) for i in range(2)])
+        plain = Skin(self.surface, self.outline, roll=self.roll, slack=0., flip=self.flip, holes=self.holes)
+        P, N, *_ = plain.place(q)
+        return P, N, q
+
+    def lining(self, q):
+        """Normal of the base surface on the cloth side at pattern points."""
         n = normal_of(self.surface, q[:, 0], q[:, 1])
-        n = -n if self.flip else n
+        return -n if self.flip else n
+
+    def wall(self, shell, detail, height, cover=None, bulge=.004, welt=0., cord_finish=None, foot=0., which=0, floor=None):
+        """Side band from a rim down (against the base normal), a little fuller in the middle. foot > 0 draws the
+        lower edge in. which = 1.. lines a hole. floor: height (z) at which the band ends, for cushions that lie flat."""
+        d = detail_of(detail)
+        # A cord hides the little steps between the notched cloth and a clean band.
+        P, N, q = self.smooth_rim(d, which) if welt or d.far else self.rim_ring(which)
+        n = self.lining(q)
         out = unit(N - n * (N * n).sum(1, keepdims=True))
-        t = np.linspace(0, 1, d.pick(5, 3, 2) + 1)
+        t = np.linspace(0, 1, (d.pick(5, 3, 2) if height > .04 else 1) + 1)
         swell = bulge * np.sin(math.pi * t) - foot * t
+        drop = np.full(len(P), height) if floor is None else (self.surface(q[:, 0], q[:, 1])[:, 2] - self.roll - floor)
         # The band starts at the notched rim and ends level.
         level = self.surface(q[:, 0], q[:, 1]) - n * self.roll
         ease = (1 - (1 - t) ** 2)[:, None, None]
-        X = (P[None] * (1 - ease) + level[None] * ease) - n[None] * (height * t)[:, None, None] + out[None] * swell[:, None, None]
+        X = (P[None] * (1 - ease) + level[None] * ease) - n[None] * (drop[None] * t[:, None])[..., None] + out[None] * swell[:, None, None]
         lean = (bulge * math.pi * np.cos(math.pi * t) - foot) / height
         M = unit(out[None] + n[None] * lean[:, None, None])
         s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]
@@ -625,6 +709,62 @@ class Skin:
             cord(shell, x, welt, cord_finish or cover or self.cover, d, out, True)
         return X[-1], n
 
+    def back(self, shell, detail, thick=.05, mat='carbon', wrap=0., reach=.06, step=.004, cloth=None, panel=None, raised=.010):
+        """Close the cover with a hard shell behind it: it leaves the rim and swells to `thick` behind the edge roll.
+        wrap > 0: `cloth` is drawn over the edge of the shell for that width, then steps down to the shell.
+        panel: closed pattern line of a middle part that stands `raised` proud with a crisp edge."""
+        d = detail_of(detail)
+        plain = Skin(self.surface, self.outline, roll=0., slack=0., flip=self.flip)
+        line = dict(closed=True, depth=0, reach=.004, pucker=0, dirt=0)
+        if wrap:
+            plain.seams.append(Seam(offset_loop(self.rims[0], wrap), **line))
+        ridge = Net([panel], [True]) if panel is not None and not d.far else None
+        if ridge:
+            plain.seams.append(Seam(panel, **{**line, 'reach': .008}))
+        Q, T = plain.pattern(d, rings=d.pick([.006, .018, .045], [.008, .03], [.035]))
+
+        def at(q):
+            e = np.maximum(self.edge(q)[0], 0)
+            # The shell starts on the edge of the cloth, notches and creases included.
+            t = self.roll + thick * np.sqrt(1 - np.exp(-e / reach)) - self.relief(q)[0] * np.exp(-e / .014)
+            if wrap:
+                t = t - step * .5 * (1 + np.tanh((e - wrap) / .0012))
+            if ridge:
+                k = ridge.query(q)[0] * np.where(inside(q, panel), 1, -1)
+                t = t + raised * .5 * (1 + np.tanh(k / .0035))
+            return self.surface(q[:, 0], q[:, 1]) - self.lining(q) * t[:, None]
+        k = 6e-4
+        Tu, Tv = (at(Q + v) - at(Q - v) for v in (np.array([k, 0]), np.array([0, k])))
+        N = unit(np.cross(Tu, Tv)) * (1 if self.flip else -1)
+        rim = self.edge(Q)[0] < 1e-5
+        if rim.any():           # leaves the cover without a crease
+            N[rim] = unit(N[rim] * .35 + self.place(Q[rim])[1])
+        slot = np.full(len(T), shell.slot(mat))
+        if wrap:
+            slot[self.edge(Q[T].mean(1))[0] < wrap] = shell.slot(cloth or self.cover)
+        return shell.add(at(Q), N, Q, T, slot)
+
+
+class Cloth:
+    """The drawn cover as a map from the pattern to space, so thread lies on the triangles and not in or above them."""
+
+    def __init__(self, Q, T, P, N):
+        self.Q, self.T, self.P, self.N = Q, T, P, N
+        self.tree = BVHTree.FromPolygons([(x, y, 0.) for x, y in Q], T.tolist())
+
+    def at(self, q):
+        q = np.asarray(q, float)
+        k = np.array([self.tree.find_nearest((x, y, 0.))[2] for x, y in q])
+        t = self.T[k]
+        a, b, c = (self.Q[t[:, i]] for i in range(3))
+
+        def area(p, r, s):
+            return (r[:, 0] - p[:, 0]) * (s[:, 1] - p[:, 1]) - (r[:, 1] - p[:, 1]) * (s[:, 0] - p[:, 0])
+        w = np.stack([area(q, b, c), area(a, q, c), area(a, b, q)], 1) / area(a, b, c)[:, None]
+        w = np.clip(w, 0, 1)
+        w /= w.sum(1, keepdims=True)
+        return (self.P[t] * w[..., None]).sum(1), unit((self.N[t] * w[..., None]).sum(1))
+
 
 # ---- cords and thread -----------------------------------------------------------------------------------
 
@@ -632,7 +772,7 @@ def cord(shell, path, radius, mat, detail='near', out=None, closed=False):
     """Piping: a cord sewn into a strip of vinyl. Only the visible two thirds are built."""
     d = detail_of(detail)
     P = np.asarray(path, float)
-    n = d.pick(7, 5, 3)
+    n = d.pick(6, 4, 3)
     a = np.linspace(math.radians(-25), math.radians(205), n)
     sec = np.column_stack([radius * np.cos(a), radius * np.sin(a), np.cos(a), np.sin(a), radius * a])[::-1]
     if closed and not np.allclose(P[0], P[-1]):
@@ -644,7 +784,7 @@ def cord(shell, path, radius, mat, detail='near', out=None, closed=False):
 
 def stitches(shell, place, line, pitch=.0062, length=.0046, width=.0010, height=.00055, mat='thread', flat=False):
     """Real thread along a line of pattern points. place(points) gives position and normal on the cloth.
-    A round stitch takes 8 triangles, a flat one 2."""
+    A round stitch takes 6 triangles, a flat one 2."""
     p = np.asarray(line, float)
     if len(p) < 2:
         return shell
@@ -671,20 +811,35 @@ def stitches(shell, place, line, pitch=.0062, length=.0046, width=.0010, height=
     C = (A + B) / 2
     half = np.linalg.norm(B - A, axis=1)[:, None] / 2
     V, M = [], []
-    # Six corners: a flat base that dips into the cloth and a short ridge.
-    for x, y, z in ((-1, 0, 0), (-.55, -1, 0), (.55, -1, 0), (1, 0, 0), (.55, 1, 0), (-.55, 1, 0), (-.5, 0, 1), (.5, 0, 1)):
-        V.append(C + ax * half * x + side * w * y + up * h * z - sink)
-        M.append(unit(ax * x * .8 * (z == 0) + side * y + up * (.25 + z)))
+    for x, y, z in ((-1, -1, 0), (1, -1, 0), (1, 1, 0), (-1, 1, 0), (-.58, 0, 1), (.58, 0, 1)):
+        V.append(C + ax * half * x + side * w * y * (1 if z == 0 else 0) + up * h * z - sink)
+        M.append(unit(ax * x * (.7 if z == 0 else .25) + side * y + up * (.3 + z)))
     V, M = np.stack(V, 1), np.stack(M, 1)
-    F = np.array([(0, 1, 6), (1, 2, 7), (1, 7, 6), (2, 3, 7), (3, 4, 7), (4, 5, 6), (4, 6, 7), (5, 0, 6)])
     k = len(V)
-    F = (F[None] + 8 * np.arange(k)[:, None, None]).reshape(-1, 3)
-    uv = np.tile(np.array([(0, -length / 2), (-w, -.001), (-w, .001), (0, length / 2), (w, .001), (w, -.001), (0, -.001), (0, .001)]), (k, 1))
-    occ = np.tile([.6, .6, .6, .6, .6, .6, 1, 1], k)
-    return shell.add(V.reshape(-1, 3), M.reshape(-1, 3), uv, F, mat, occ)
+    F = (np.array([(0, 1, 5), (0, 5, 4), (1, 2, 5), (2, 3, 4), (2, 4, 5), (3, 0, 4)])[None] + 6 * np.arange(k)[:, None, None]).reshape(-1, 3)
+    uv = np.tile(np.array([(-w, -length / 2), (-w, length / 2), (w, length / 2), (w, -length / 2), (0, -.001), (0, .001)]), (k, 1))
+    return shell.add(V.reshape(-1, 3), M.reshape(-1, 3), uv, F, mat, np.tile([.6, .6, .6, .6, 1, 1], k))
 
 
 # ---- small helpers --------------------------------------------------------------------------------------
+
+def _loop(line):
+    """Closed outline as counter-clockwise points without the repeated end."""
+    o = np.asarray(line, float)[:, :2]
+    if np.allclose(o[0], o[-1]):
+        o = o[:-1]
+    o = o[np.linalg.norm(o - np.roll(o, 1, 0), axis=1) > 1e-6]
+    area = np.sum(o[:, 0] * np.roll(o[:, 1], -1) - np.roll(o[:, 0], -1) * o[:, 1])
+    return o if area > 0 else o[::-1]
+
+
+def offset_loop(line, by):
+    """A closed outline moved inwards. Points that would cross to the other side are dropped."""
+    o = _loop(line)
+    q = inset(o, by)
+    d = Net([o], [True]).query(q)[0]
+    return q[(d > by * .985) & inside(q, o)]
+
 
 class _Grid:
     """Neighbour search for the point set while it grows."""
@@ -713,15 +868,6 @@ class _Grid:
 def _turning(p):
     a, b = unit(p - np.roll(p, 1, 0)), unit(np.roll(p, -1, 0) - p)
     return np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1))
-
-
-def _curviness(q):
-    """Largest curvature of a dense line, 1/m."""
-    if len(q) < 5:
-        return 0.
-    a, b = q[2:-2] - q[:-4], q[4:] - q[2:-2]
-    turn = np.abs(np.arctan2(a[:, 0] * b[:, 1] - a[:, 1] * b[:, 0], (a * b).sum(1)))
-    return float(np.max(turn / np.maximum(np.linalg.norm(a, axis=1), 1e-6)))
 
 
 def _dense(line, closed, step):

@@ -214,6 +214,15 @@ def fillet(points, radius, detail='near', closed=False):
     return np.column_stack([out, step])
 
 
+def inset(poly, by):
+    """A counter-clockwise polygon with every side moved inwards by the same distance (mitred). One point per point."""
+    p = np.asarray(poly, float)[:, :2]
+    d = unit(np.roll(p, -1, 0) - p)
+    n = np.column_stack([-d[:, 1], d[:, 0]])
+    m = np.roll(n, 1, 0)
+    return p + (n + m) * by / np.maximum(1 + (n * m).sum(1), .15)[:, None]
+
+
 def box_outline(w, h, r, detail='near', center=(0, 0)):
     x, y = center
     return fillet([(x + a * w / 2, y + b * h / 2) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], r, detail, True)

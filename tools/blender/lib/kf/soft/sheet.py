@@ -26,16 +26,17 @@ ap.add_argument('--module', default='hardware')
 ap.add_argument('--columns', type=int, default=8)
 ap.add_argument('--cell', type=int, default=420)
 ap.add_argument('--samples', type=int, default=96)
+ap.add_argument('--turn', type=float, default=28, help='degrees the parts are turned; 208 shows the front of seats')
 ap.add_argument('--no-render', action='store_true')
 a = ap.parse()
 out = Path(a.out)
 out.mkdir(parents=True, exist_ok=True)
 
 hz.scene.reset()
-before = set(PARTS)
-for m in a.module.split(','):
-    importlib.import_module('kf.soft.' + m)
-names = a.only.split(',') if a.only else [n for n in PARTS if n not in before]
+home = ['kf.soft.' + m for m in a.module.split(',')]
+for m in home:
+    importlib.import_module(m)
+names = a.only.split(',') if a.only else [n for n in PARTS if PARTS[n].__module__ in home]
 counts, problems = {}, []
 
 
@@ -86,7 +87,7 @@ if not a.no_render:
         ob.data.vertices.foreach_get('co', co)
         co = co.reshape(-1, 3)
         # Turn the part a little and fit its picture into the cell.
-        R = np.array(Matrix.Rotation(math.radians(28), 3, 'Z'))
+        R = np.array(Matrix.Rotation(math.radians(a.turn), 3, 'Z'))
         q = co @ R.T
         view = np.column_stack([q[:, 0], q[:, 1] * math.sin(tilt) + q[:, 2] * math.cos(tilt)])
         size = max(np.ptp(view[:, 0]) / .84, np.ptp(view[:, 1]) / .70)
