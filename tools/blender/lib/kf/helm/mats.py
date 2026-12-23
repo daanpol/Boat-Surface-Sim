@@ -31,7 +31,7 @@ FINISH = {
     'gelcoat_grey': ('#565b61', .16, 0), 'gelcoat_white': ('#efede6', .15, 0), 'gelcoat_silver': ('#b6bac1', .22, .6),
     'paint_navy': ('#0d1522', .12, 0), 'paint_red': ('#c8161e', .15, 0), 'paint_metallic_silver': ('#8f98a4', .25, .6),
     'nonskid': ('#1c1e21', .85, 0), 'mahogany': ('#7a3415', .2, 0),
-    'glass': ('#7f93a3', .03, 0, .22), 'glass_dial': ('#ffffff', .03, 0, .06), 'glass_lamp': ('#ffffff', .1, 0, .3), 'glass_mirror': ('#e8eaec', .02, 1),
+    'glass': ('#7f93a3', .03, 0, .22), 'glass_dial': ('#050607', .03, 0, .06), 'glass_lamp': ('#ffffff', .1, 0, .3), 'glass_mirror': ('#e8eaec', .02, 1),
     'screen': ('#05070a', .06, 0),
     'light_red': ('#d01414', .2, 0), 'light_green': ('#12b23c', .2, 0), 'light_amber': ('#ff9a14', .2, 0), 'light_blue': ('#1c6cff', .2, 0),
     'light_white': ('#f4f1e6', .2, 0),
@@ -123,11 +123,11 @@ def _look(t, name, color, rough, metal):
         t.put(b['Coat Roughness'], .025)
     elif surface == 'leather':
         fine = t.new('ShaderNodeTexVoronoi', {'Vector': t.uv(620), 'Randomness': .9}, feature='SMOOTH_F1').outputs[0]
-        soft = t.new('ShaderNodeTexNoise', {'Vector': t.uv(38), 'Detail': 3.}).outputs[0]
+        soft = t.new('ShaderNodeTexNoise', {'Vector': t.uv(16), 'Detail': 1.}).outputs[0]
         if 'twill' in words or 'charcoal' in words:     # embossed carbon grain of the MTI vinyl
             tex = t.new('ShaderNodeTexImage', {'Vector': t.uv(1 / .0092)}, image=_twill(), interpolation='Cubic')
             fine = t.new('ShaderNodeSeparateColor', {0: tex.outputs[0]}).outputs[0]
-        t.put(b['Normal'], t.bump(soft, .0004, t.bump(fine, .00012 if 'alcantara' not in words else .0002)))
+        t.put(b['Normal'], t.bump(soft, .0005, t.bump(fine, .00012 if 'alcantara' not in words else .0002)))
         t.put(b['Sheen Weight'], .6 if 'alcantara' in words else .12)
     elif surface == 'rubber' and 'eva' in words or surface == 'nonskid':
         t.put(b['Normal'], t.bump(t.new('ShaderNodeTexNoise', {'Vector': t.uv(900), 'Detail': 4.}).outputs[0], .0005))
@@ -146,6 +146,16 @@ def _look(t, name, color, rough, metal):
             t.put(b['Base Color'], next(o for o in ramp.outputs if o.type == 'RGBA'))
     elif surface == 'fabric':
         t.put(b['Sheen Weight'], .2)
+    elif surface == 'glass' and not metal:              # thin pane: tint what is behind, mirror what is in front
+        out = next(n for n in t.t.nodes if n.type == 'OUTPUT_MATERIAL')
+        tint = {'dial': 1., 'lamp': .8}.get(name.split('_')[-1])
+        c = (tint,) * 3 if tint else tuple(.55 + .45 * x ** .5 for x in color[:3])
+        see = t.new('ShaderNodeBsdfTransparent', {'Color': (*c, 1.)}).outputs[0]
+        gloss = t.new('ShaderNodeBsdfGlossy', {'Roughness': rough, 'Color': (1, 1, 1, 1)}).outputs[0]
+        mix = t.new('ShaderNodeMixShader', {0: t.new('ShaderNodeFresnel', {'IOR': 1.5}).outputs[0]})
+        t.put(mix.inputs[1], see)
+        t.put(mix.inputs[2], gloss)
+        t.put(out.inputs['Surface'], mix.outputs[0])
 
 
 def blender(name, print_image=None):
@@ -189,6 +199,8 @@ def plain(name):
     key = name if name in FINISH else next(n for n in sorted(FINISH, key=len, reverse=True) if name.startswith(n))
     color, rough, metal, *_ = FINISH[key]
     b = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    out = next(n for n in mat.node_tree.nodes if n.type == 'OUTPUT_MATERIAL')
+    mat.node_tree.links.new(b.outputs[0], out.inputs['Surface'])
     for s in b.inputs:
         if s.is_linked and s.name not in keep:
             mat.node_tree.links.remove(s.links[0])

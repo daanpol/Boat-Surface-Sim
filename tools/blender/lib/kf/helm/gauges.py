@@ -32,7 +32,7 @@ SCALES = {
     'speed_kn': dict(lo=0, hi=80, major=10, minor=5, start=-135, sweep=270, title=['KNOTS'], unit='kn'),
     'oil': dict(lo=0, hi=80, major=20, minor=5, start=-105, sweep=210, title=['OIL', 'PRESS PSI'], unit='psi'),
     'oil_temp': dict(lo=140, hi=340, major=40, minor=5, start=-105, sweep=210, title=['OIL', 'TEMP'], unit='F'),
-    'water': dict(lo=100, hi=240, major=40, minor=5, start=-105, sweep=210, title=['WATER', 'TEMP'], unit='F'),
+    'water': dict(lo=100, hi=260, major=40, minor=5, start=-105, sweep=210, title=['WATER', 'TEMP'], unit='F'),
     'fuel': dict(lo=0, hi=1, major=.5, minor=2, start=-105, sweep=210, title=['FUEL', 'LEVEL'], unit='', show=lambda v: {0: 'E', .5: '1/2', 1: 'F'}.get(v, '')),
     'fuel_press': dict(lo=0, hi=15, major=3, minor=3, start=-135, sweep=270, title=['FUEL', 'PRESS'], unit='psi'),
     'volts': dict(lo=8, hi=16, major=2, minor=4, start=-105, sweep=210, title=['VOLTS'], unit='V'),
@@ -71,7 +71,7 @@ def hole(family, d):
 
 
 def _seg(d):
-    return int(np.clip(22 + d * 420, 28, 72))
+    return int(np.clip(16 + d * 330, 28, 52))
 
 
 def _bezel(family, d):
@@ -154,7 +154,9 @@ def _scale(c, s, R, ink, r1, long, short, num, size, font, wide=(.55, .32), mid=
             values = [q[0] for q in s['marks']]
     for v in values:
         t = str(show(v))
-        a = math.radians(_angle(s, v))
+        # the first and last numeral stand beside the needle's stop, not under it
+        aside = (9 if v == values[0] else -5 if v == values[-1] else 0) if abs(s['sweep']) > 200 else 0
+        a = math.radians(_angle(s, v) + aside)
         k = num - (.03 * (len(t) - 1) * abs(math.sin(a)))
         c.text(t, k * R * math.sin(a), k * R * math.cos(a), size, ink, font, sx=sx)
 
