@@ -10,12 +10,13 @@ const html=path.resolve(process.argv[2]??'Keel-dev.html');
 const release=await gpuSlot();
 const browser=await chromium.launch({executablePath:process.env.CHROME||'C:/Program Files/Google/Chrome/Application/chrome.exe',
   args:['--headless=new','--use-angle=d3d11','--ignore-gpu-blocklist','--disable-gpu-vsync','--disable-frame-rate-limit','--mute-audio']});
-const done=name=>console.log('ok  '+name);
+const done=name=>console.log('ok  '+name),second=64;
 try{
   const page=await browser.newPage({viewport:{width:1280,height:720}}),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,500))});
   await page.addInitScript(()=>{
+    // 1000/64 ms has an exact binary value, so equal runs see equal times.
     window.KEEL_DEV=true;window.trialIndex=0;
     const request=requestAnimationFrame.bind(window);
     window.requestAnimationFrame=fn=>{
@@ -23,7 +24,7 @@ try{
       if(s.includes('startup')&&s.includes('requestAnimationFrame(')){window.trialFrame=fn;return 0}
       return request(fn);
     };
-    window.run=async n=>{for(let i=0;i<n;i++){trialFrame(1000+trialIndex++*1000/60);if(i%2)await new Promise(r=>setTimeout(r,0))}};
+    window.run=async n=>{for(let i=0;i<n;i++){trialFrame(1000+trialIndex++*15.625);if(i%2)await new Promise(r=>setTimeout(r,0))}};
     // Summary of all parcels: counts and extremes per kind, and a checksum.
     window.parcels=()=>{
       const {spray,renderer,sea,T}=KEEL,{parcels:p}=spray,t=p.read,n=t.width*t.height,get=i=>{
@@ -49,7 +50,7 @@ try{
   const run=n=>page.evaluate(n=>window.run(n),n),read=()=>page.evaluate(()=>window.parcels()),act=a=>page.evaluate(a=>KEEL.action(a),a);
 
   await page.keyboard.down('KeyW');
-  await run(240);
+  await run(4*second);
   let s=await read();
   const [cluster,drop,mist]=s.kinds;
   assert.ok(s.finite,'every parcel has a finite state');
@@ -87,16 +88,69 @@ try{
   done('reset and replay, '+first.alive+' parcels identical');
 
   await act('reset');await page.evaluate(()=>{KEEL.pilot.held=null;KEEL.pause(false)});
-  await run(600);
+  await run(10*second);
   const before=(await read()).kinds[2].n;
   await page.keyboard.up('KeyW');
   await page.evaluate(()=>{for(const d of KEEL.drives.items)d.enabled=false;KEEL.body.v.set(0,0,0)});
-  await run(20.5*60);
+  await run(20.5*second);
   const late=(await read()).kinds[2];
   assert.ok(late.old>20,`mist hangs for twenty seconds, ${late.old} of ${before} left above the water`);
-  await run(12*60);
+  await run(12*second);
   assert.equal((await read()).kinds[2].n,0,'and is gone after thirty-two');
   done(`mist: ${late.old} parcels older than 20 s, all gone 12 s later`);
+  // Which sources feed the air, and what the settings switch off. The picture
+  // is compared with one without any spray, pixel by pixel.
+  await page.evaluate(()=>{
+    for(const d of KEEL.drives.items)d.enabled=true;
+    window.view=()=>{
+      const gl=KEEL.renderer.getContext(),w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,p=new Uint8Array(4*w*h);
+      trialFrame(1000+trialIndex++*15.625);
+      gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);
+      return p;
+    };
+    window.differs=(a,b,by=6)=>{
+      let n=0;
+      for(let i=0;i<a.length;i+=4)if(Math.max(Math.abs(a[i]-b[i]),Math.abs(a[i+1]-b[i+1]),Math.abs(a[i+2]-b[i+2]))>by)n++;
+      return n/(a.length/4);
+    };
+  });
+  await act('reset');await page.evaluate(()=>KEEL.pause(false));
+  await page.keyboard.down('KeyW');await run(6*second);
+  const shares=await page.evaluate(()=>{
+    const {env}=KEEL,out={},set=(bow,drive)=>KEEL.set({sprayGain:bow,driveSprayGain:drive,crestSprayGain:0});
+    KEEL.set({antiAliasing:'off',autoExposure:false,wave:.2,wind:4});
+    KEEL.pause(true);
+    set(1,1);view();const all=view();
+    out.drift=differs(all,view(),2);
+    set(0,0);view();const none=view();
+    set(1,0);view();out.bow=differs(view(),none);
+    set(0,1);view();out.drive=differs(view(),none);
+    set(1,1);view();out.all=differs(view(),none);out.restored=differs(view(),all,2);
+    for(const mode of ['off','performance','ultra','high']){env.sprayVolume=mode;view();out[mode]=[differs(view(),none),KEEL.spray.parcels.quality]}
+    env.xray=true;view();out.xray=KEEL.spray.visible;env.xray=false;view();
+    out.glError=KEEL.renderer.getContext().getError();
+    return out;
+  });
+  console.log(shares);
+  assert.equal(shares.drift,0,'a paused picture stands still');
+  assert.equal(shares.restored,0,'gains come back without a new trial');
+  assert.ok(shares.bow>.004&&shares.drive>.004);
+  assert.ok(shares.all>Math.max(shares.bow,shares.drive));
+  for(const mode of ['off','performance','ultra','high'])assert.ok(shares[mode][0]>.6*shares.all,mode+' keeps the spray');
+  assert.deepEqual(['off','performance','ultra','high'].map(m=>shares[m][1]),['performance','performance','ultra','high']);
+  assert.equal(shares.xray,false,'X-ray hides the spray');
+  done('bow and drive gains, four qualities, X-ray');
+
+  // Fog that closes the horizon must not swallow spray next to the lens.
+  const fog=await page.evaluate(()=>{
+    KEEL.set({fog:.78,sprayGain:1,driveSprayGain:1});view();const thick=view();
+    KEEL.set({sprayGain:0,driveSprayGain:0});view();const out=differs(thick,view(),3);
+    KEEL.set({fog:0,sprayGain:1,driveSprayGain:1});
+    return out;
+  });
+  assert.ok(fog>.004,'spray in fog '+fog);
+  done('near spray stays in fog');
+  assert.equal(shares.glError,0);
   assert.deepEqual(errors,[]);
   done('no page or GL errors');
 }finally{await browser.close();release()}

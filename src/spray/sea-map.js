@@ -46,8 +46,10 @@ export class SeaMap{
     return this.mesh;
   }
 
-  // x, z is the middle of the plume, astern of the boat.
-  update(renderer,sea,x,z){
+  // x, z is the middle of the plume, astern of the boat. known: the water has
+  // been drawn since the trial began. Before that its maps still hold the waves
+  // of the last trial, and spray falls on the mean level.
+  update(renderer,sea,x,z,known=true){
     const mesh=this._mesh(sea.water),step=span/size;
     x=Math.round(x/step)*step;z=Math.round(z/step)*step;
     this.uniforms.seaRect.value.set(x,z,1/span);
@@ -55,7 +57,11 @@ export class SeaMap{
     this.camera.position.set(x,200,z);this.camera.lookAt(x,0,z);
     const previous=renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
-    renderer.render(mesh,this.camera);
+    if(known)renderer.render(mesh,this.camera);
+    else{
+      const colour=renderer.getClearColor(this.colour??=new T.Color()),alpha=renderer.getClearAlpha();
+      renderer.setClearColor(0,0);renderer.clear(true,false,false);renderer.setClearColor(colour,alpha);
+    }
     renderer.setRenderTarget(previous);
   }
 

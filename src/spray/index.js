@@ -51,7 +51,10 @@ export class SprayField{
   reset(){
     this.bow.reset();this.drive.reset();this.parcels.reset();
     Object.assign(this.box,{ahead:8,astern:20,side:8,top:3});
-    this.clock=0;this.quiet=Infinity;this.walked=0;
+    this.clock=0;this.quiet=Infinity;this.walked=0;this.crestRest=0;
+    // Nothing of the last trial may steer this one: neither its waves nor the
+    // place its camera looked from.
+    this.seaDrawn=false;this.lastEye=null;
   }
 
   // One physics step. Emitters only, nothing is drawn.
@@ -108,7 +111,7 @@ export class SprayField{
     if(!eye||!(gain>0)||gust<.02||wave<.04)return {};
     this.quiet=0;
     const rate=this.parcels.list.density*21000*gust;
-    this.crestRest=(this.crestRest??0)+rate*dt;
+    this.crestRest+=rate*dt;
     const crestCount=Math.floor(this.crestRest);
     this.crestRest-=crestCount;
     this.seek??=new T.Vector4();
@@ -123,7 +126,7 @@ export class SprayField{
     if(!this.parcels.queue.length&&!this.parcels.blank)return;
     const automatic=renderer.autoClear;
     renderer.autoClear=false;
-    this.seaMap.update(renderer,sea,place.x-32*heading.x,place.z-32*heading.y);
+    this.seaMap.update(renderer,sea,place.x-32*heading.x,place.z-32*heading.y,this.seaDrawn);
     place.y=0;
     this.parcels.flush(renderer);
     renderer.autoClear=automatic;
@@ -171,6 +174,7 @@ export class SprayField{
   // Quality of the particle system. Off keeps the drops and leaves out what
   // makes the plume a volume.
   prepare(mode){
+    this.seaDrawn=true;
     this.mode=mode;
     const quality=budgets[mode]?mode:'performance';
     if(quality!==this.parcels.quality){this.parcels.setQuality(quality);this._fit()}

@@ -25,12 +25,11 @@ try{
         if(!window.checkInterior)return draw.apply(this,args);
         const gl=this,p=gl.getParameter(gl.CURRENT_PROGRAM);
         const loc=key=>gl.getUniformLocation(p,key);
-        const kind=loc('sprayDepth')?'spray':loc('sprayRect')&&loc('hullMask')?'sea':
-          loc('sprayDensity')&&loc('tailDensity')?'volume':null;
+        const kind=loc('dropAtlas')&&loc('worldToDry')?'soft spray':loc('twinkle')&&loc('seaBody')?'drops':
+          loc('sprayRect')&&loc('hullMask')?'sea':null;
         if(!kind)return draw.apply(this,args);
         const transform=loc('worldToDry'),count=loc('dryCount');
         if(!transform||!count||gl.getUniform(p,count)<2)throw Error('Missing cabin on '+kind);
-        if(kind==='volume'){window.volumeBound=true;return draw.apply(this,args)}
         const saved=gl.getUniform(p,transform),row=gl.getUniform(p,loc('dryRows[1]'));
         const depth=gl.getParameter(gl.DEPTH_WRITEMASK),colour=gl.getParameter(gl.COLOR_WRITEMASK);
         gl.colorMask(false,false,false,false);gl.depthMask(false);
@@ -59,15 +58,13 @@ try{
   await page.waitForFunction(()=>probes.every(({gl,outside})=>
     gl.getQueryParameter(outside,gl.QUERY_RESULT_AVAILABLE)),null,{timeout:90000});
   const report=await page.evaluate(()=>({
-    volume:!!window.volumeBound,
     draws:probes.map(({gl,kind,inside,outside})=>({
       kind,inside:gl.getQueryParameter(inside,gl.QUERY_RESULT),
       outside:gl.getQueryParameter(outside,gl.QUERY_RESULT)
     }))
   }));
   assert.deepEqual(errors,[]);
-  assert.ok(report.volume,'missing volume pass');
-  for(const kind of ['sea','spray']){
+  for(const kind of ['sea','soft spray','drops']){
     const draws=report.draws.filter(d=>d.kind===kind);
     const visible=draws.filter(d=>d.outside).length;
     assert.ok(visible>0,kind+' missing outside the hull');

@@ -210,7 +210,9 @@ void main(){
     vec2 ndc=gl_FragCoord.xy/vec2(textureSize(sceneDepth,0))*2.-1.;
     vec3 v=vec3((ndc+lens.zw)*lens.xy*z,-z);
     vec3 world=(eyeToWorld*vec4(v,1.)).xyz;
-    through*=1.-shadowPower*(1.-exp(-.8*sunDepth(world).y));
+    // Only what lies between the sun and the surface. A deck is not shaded by
+    // the sheets below it.
+    through*=1.-shadowPower*(1.-exp(-.8*sunDepth(world).x));
   }
   layer=vec4(colour,1.-through);
 }`;
@@ -248,7 +250,9 @@ void main(){
   if(any(greaterThan(abs(now.xy),vec2(1.1*now.w))))return;
   float unit=2.*z/(frame.y*projectionMatrix[1][1]),px=c.x/unit;
   float gain=min(1.,familyGain[familyOf(c)]);
-  vec2 blur=.42*exposure(a.xyz,b.xyz,now,z)/unit;
+  // Press photographs freeze drops. Large ones keep a trace of their motion,
+  // small ones hardly any.
+  vec2 blur=mix(.12,.34,fract(seed*17.))*exposure(a.xyz,b.xyz,now,z)/unit;
   float trail=min(length(blur),.11*frame.y)*(.45+1.1*fract(seed*61.));
   vec2 axis=trail>.05?normalize(blur):vec2(0.,1.);
   // Never thinner than the pixel grid resolves. Opacity takes up the rest.
