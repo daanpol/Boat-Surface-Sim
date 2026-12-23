@@ -27,7 +27,7 @@ SURFACES = {  # default colour, roughness, metalness
     'rubber': ('#17191c', .78, 0), 'chrome': ('#dcdfe2', .07, 1), 'alloy': ('#b9bdc1', .3, 1),
     'glass': ('#20303c', .04, 0), 'nonskid': ('#c9ccce', .85, 0), 'fabric': ('#23262b', .9, 0),
     'plastic': ('#1b1d20', .45, 0), 'screen': ('#05070a', .12, 0), 'light': ('#ffffff', .25, 0),
-    'skin': ('#c08a6b', .5, 0), 'suit': ('#20242b', .8, 0), 'proxy': ('#b9c0c8', .5, 0),
+    'skin': ('#c08a6b', .5, 0), 'suit': ('#20242b', .8, 0), 'proxy': ('#ffffff', .5, 0),
 }
 
 

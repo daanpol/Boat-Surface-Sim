@@ -156,7 +156,8 @@ def textured(name, livery, orm_, normal_map=None):
 
 
 def average(meshes, colour):
-    """Area weighted mean colour of a picture (row 0 = v 0) under the uv1 of the meshes. For the proxy."""
+    """Area weighted mean colour of an sRGB picture (row 0 = v 0) under the uv1 of the meshes, linear, as vertex colours
+    need it. For the proxy."""
     total, area = np.zeros(3), 0.
     n = len(colour)
     for m in meshes:
@@ -164,6 +165,7 @@ def average(meshes, colour):
         a, b, c = m.P[t[:, 0]], m.P[t[:, 1]], m.P[t[:, 2]]
         w = np.linalg.norm(np.cross(b - a, c - a), axis=1)
         uv = np.clip((m.uv1[t].mean(1) * n).astype(int), 0, n - 1)
-        total += (colour[uv[:, 1], uv[:, 0]] * w[:, None]).sum(0)
+        c = colour[uv[:, 1], uv[:, 0]]
+        total += (np.where(c < .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4) * w[:, None]).sum(0)
         area += w.sum()
     return total / area
