@@ -1,6 +1,7 @@
 // What only Lake Como has: the shade of the western mountains that climbs the
 // east shore in the evening.
 import {RidgeShade,ridgeField} from '../ridge-shade.js';
+import {Guide} from '../como/guide.js';
 
 // The mountains that can stand between the sun and the cruise. The sun sets
 // behind summits 16 km to the west.
@@ -14,4 +15,5 @@ export function dress(world,scene){
     update(){if(sun.y>-.02)shade.update(sun)},
     dispose(){shade.dispose();sea.ridgeShade=null}
   });
+  scene.add(new Guide(scene.course.chart,sea));
 }

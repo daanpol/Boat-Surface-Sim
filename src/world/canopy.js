@@ -5,6 +5,8 @@
 // The ground of a wood is lifted to the tops of the crowns by the map builder.
 // From there the view ray sinks until it meets the crown relief. The relief is
 // one tile of 256 m, drawn once at load. Its mean colour comes from the map.
+// Bare faces that are too steep for trees get beds and joints of limestone the
+// same way, on a tile of 96 m that hangs from above.
 import * as T from 'three';
 
 const SIZE=2048,SPAN=256,CELLS=33;
@@ -87,8 +89,52 @@ void main(){
 }
 `;
 
-function picture(renderer,shader,uniforms,name){
-  const target=new T.WebGLRenderTarget(SIZE,SIZE,{depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,
+// A face of bedded limestone, 96 m wide and high: ledges of uneven thickness,
+// upright joints, blocks that broke out. Height, slopes to the right and up, tone.
+const layRock=/* glsl */`
+precision highp float;
+in vec2 at;
+out vec4 rock;
+float dice(ivec2 p,int n,int seed){
+  p=ivec2((p.x%n+n)%n,(p.y%n+n)%n);
+  uint h=uint(p.x)*1597334673u^uint(p.y)*3812015801u^uint(seed)*2798796415u;
+  h=(h^(h>>15))*2246822519u;h^=h>>13;
+  return float(h&65535u)/65535.;
+}
+float soft(vec2 p,int n,int seed){
+  vec2 q=p*float(n),f=fract(q);ivec2 c=ivec2(floor(q));
+  f=f*f*(3.-2.*f);
+  return mix(mix(dice(c,n,seed),dice(c+ivec2(1,0),n,seed),f.x),mix(dice(c+ivec2(0,1),n,seed),dice(c+ivec2(1,1),n,seed),f.x),f.y);
+}
+// One set of beds: n over the height of the tile, k blocks across.
+float beds(vec2 p,int n,int k,int seed,out float id){
+  p.y+=.020*soft(p,5,seed+3)+.006*soft(p,23,seed+4);
+  float v=p.y*float(n)+.75*dice(ivec2(int(floor(p.y*float(n))),0),n,seed);
+  int row=int(floor(v));
+  float across=p.x*float(k)+dice(ivec2(row,3),n,seed+1)*7.+.35*soft(p,31,seed+5);
+  int column=int(floor(across));
+  id=dice(ivec2(row,column),max(n,k)*8,seed+2);
+  vec2 f=vec2(fract(across),fract(v));
+  // Every block leans back to its upper edge and breaks off below.
+  float edge=smoothstep(0.,.10,f.x)*smoothstep(1.,.90,f.x)*smoothstep(0.,.16,f.y);
+  return (.35+.65*id)*mix(.55,1.,edge)*(1.-.22*f.y);
+}
+float height(vec2 p){
+  float a,b,big=beds(p,17,7,11,a),fine=beds(p+.13,61,29,21,b);
+  float gully=soft(vec2(p.x+.03*soft(p,9,41),p.y*.25),11,42);
+  return .50*big+.20*fine+.22*gully+.08*soft(p,128,43);
+}
+void main(){
+  const float px=1./1024.,relief=5.2;
+  float h=height(at),a,b;
+  beds(at,17,7,11,a);beds(at+.13,61,29,21,b);
+  vec2 slope=vec2(height(at+vec2(px,0.))-height(at-vec2(px,0.)),height(at+vec2(0.,px))-height(at-vec2(0.,px)))*relief/(2.*96.*px);
+  rock=vec4(h,.5+.5*slope/(1.+abs(slope)),.35*a+.35*b+.3*soft(at,64,44));
+}
+`;
+
+function picture(renderer,shader,uniforms,name,size=SIZE){
+  const target=new T.WebGLRenderTarget(size,size,{depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,
     magFilter:T.LinearFilter,wrapS:T.RepeatWrapping,wrapT:T.RepeatWrapping});
   target.texture.name=name;target.texture.anisotropy=8;
   const material=new T.RawShaderMaterial({glslVersion:T.GLSL3,vertexShader:quad,fragmentShader:shader,uniforms,depthTest:false,depthWrite:false});
@@ -105,13 +151,30 @@ function picture(renderer,shader,uniforms,name){
 }
 
 const pars=/* glsl */`
-uniform sampler2D crownMap,crownFacts;
+uniform sampler2D crownMap,crownFacts,rockMap;
 const float crownSpan=${SPAN}.,crownLift=${canopyLift.toFixed(1)};
 float crownAt(vec2 p,float lod){return textureLod(crownMap,p/crownSpan,lod).r;}
 `;
 
 // Names of the ground shader: groundAt, viewRay, meshN, texel are given;
 // groundN, albedo, cover, skyOpen, sunSelf, groundRough and glow are results.
+const face=/* glsl */`
+float bareFace=smoothstep(.80,1.15,length(slope))*(1.-cover.a)*(1.-cover.g)*(1.-.7*cover.r);
+if(bareFace>.02){
+  bool east=abs(meshN.x)>abs(meshN.z);
+  vec2 spot=vec2(east?groundAt.z:groundAt.x,groundAt.y);
+  float level=log2(texel/${(96/1024).toFixed(5)})-.35;
+  vec4 a=textureLod(rockMap,spot/96.,level),b=textureLod(rockMap,vec2(.417,.731)+spot/27.4,level+1.81);
+  vec2 bend=a.gb*2.-1.,crisp=b.gb*2.-1.;
+  bend/=max(1.-abs(bend),vec2(.08));crisp/=max(1.-abs(crisp),vec2(.08));
+  bend=bareFace*(bend+.45*crisp);
+  groundN=normalize(meshN-.75*(east?vec3(0.,bend.y,bend.x):vec3(bend.x,bend.y,0.)));
+  float crack=smoothstep(.10,.42,a.r)*(.55+.45*smoothstep(.1,.5,b.r));
+  albedo*=mix(1.,(.62+.76*mix(a.a,b.a,.4))*(.45+.55*crack),bareFace);
+  skyOpen*=mix(1.,.35+.65*crack,bareFace);
+}
+`;
+
 const colour=/* glsl */`
 #if NUM_DIR_LIGHTS > 0
 if(cover.a>.03){
@@ -174,6 +237,7 @@ if(cover.a>.03){
 export function makeCanopy(renderer){
   const crowns=picture(renderer,growCrowns,{},'crown relief');
   const facts=picture(renderer,lookAround,{crowns:{value:crowns.texture}},'crown slopes');
-  return {pars,colour,uniforms:{crownMap:{value:crowns.texture},crownFacts:{value:facts.texture}},
-    dispose(){crowns.dispose();facts.dispose()}};
+  const rock=picture(renderer,layRock,{},'rock face',1024);
+  return {pars,colour:colour+face,uniforms:{crownMap:{value:crowns.texture},crownFacts:{value:facts.texture},rockMap:{value:rock.texture}},
+    dispose(){for(const t of [crowns,facts,rock])t.dispose()}};
 }
