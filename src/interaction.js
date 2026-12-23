@@ -101,6 +101,8 @@ export class HullWaves {
     this.gauge={h:0,vx:0,vy:0,vz:0};
     this.rect=new Vector4();
     this.stats={crest:0,trough:0};
+    this._drop=new Float64Array(4);
+    this._stack=new Float64Array(9*18);
     this.setSize(size,spacing);
     this.reset();
   }
@@ -268,7 +270,14 @@ export class HullWaves {
   // Midpoint deposition and the binomial filter spread a small pressure
   // panel without making the source depend on which cell contains its centre.
   _splat(x,z,flux,head){
-    const N=this.size;
+    const drop=this._drop;
+    drop[0]=x;drop[1]=z;drop[2]=flux;drop[3]=head;
+    this._deposit();
+  }
+  // The same for the four numbers in _drop. Thousands of drops per step would
+  // each leave four boxed numbers behind as arguments.
+  _deposit(){
+    const N=this.size,drop=this._drop,x=drop[0],z=drop[1],flux=drop[2],head=drop[3];
     const ix=Math.floor(x),iz=Math.floor(z);
     if(ix<2||iz<2||ix>=N-3||iz>=N-3)return;
     const j=iz*N+ix,u=x-ix,v=z-iz;
@@ -287,31 +296,50 @@ export class HullWaves {
 
   // Long triangles on imported meshes need area quadrature. Bisect the
   // longest projected edge rather than concentrating a barge on two points.
-  _spread(ax,az,bx,bz,cx,cz,q,p,depth){
-    const ab=(ax-bx)**2+(az-bz)**2,bc=(bx-cx)**2+(bz-cz)**2,ca=(cx-ax)**2+(cz-az)**2;
-    if(depth>=(this.size>256?16:10) || Math.max(ab,bc,ca)<2.7){
-      this._splat((ax+bx+cx)/3,(az+bz+cz)/3,q,p);return;
+  // The triangles wait on a stack, nine numbers each: three corners, flux,
+  // head and the number of cuts so far. The caller puts down the first one.
+  _spread(){
+    const T=this._stack,drop=this._drop,deepest=this.size>256?16:10;
+    let top=9;
+    while(top){
+      top-=9;
+      let ax=T[top],az=T[top+1],bx=T[top+2],bz=T[top+3],cx=T[top+4],cz=T[top+5];
+      const q=T[top+6],p=T[top+7],depth=T[top+8];
+      const ab=(ax-bx)**2+(az-bz)**2,bc=(bx-cx)**2+(bz-cz)**2,ca=(cx-ax)**2+(cz-az)**2;
+      if(depth>=deepest||Math.max(ab,bc,ca)<2.7){
+        drop[0]=(ax+bx+cx)/3;drop[1]=(az+bz+cz)/3;drop[2]=q;drop[3]=p;
+        this._deposit();
+        continue;
+      }
+      if(bc>ab&&bc>=ca){const x=ax,z=az;ax=bx;az=bz;bx=cx;bz=cz;cx=x;cz=z}
+      else if(ca>ab){const x=bx,z=bz;bx=cx;bz=cz;cx=x;cz=z}
+      const mx=(ax+bx)*.5,mz=(az+bz)*.5;
+      // The first half goes on top.
+      T[top]=mx;T[top+1]=mz;T[top+2]=bx;T[top+3]=bz;
+      T[top+9]=ax;T[top+10]=az;T[top+11]=mx;T[top+12]=mz;
+      for(let half=0;half<2;half++,top+=9){
+        T[top+4]=cx;T[top+5]=cz;T[top+6]=q*.5;T[top+7]=p*.5;T[top+8]=depth+1;
+      }
     }
-    if(bc>ab&&bc>=ca){const x=ax,z=az;ax=bx;az=bz;bx=cx;bz=cz;cx=x;cz=z}
-    else if(ca>ab){const x=bx,z=bz;bx=cx;bz=cz;cx=x;cz=z}
-    const mx=(ax+bx)*.5,mz=(az+bz)*.5;
-    this._spread(ax,az,mx,mz,cx,cz,q*.5,p*.5,depth+1);
-    this._spread(mx,mz,bx,bz,cx,cz,q*.5,p*.5,depth+1);
   }
 
-  // Called once per clipped, wet pressure triangle. Positions are relative
-  // to the CG, velocities already include rotation and local water motion.
-  panel(a,b,c,area,n,vn,vx,vz,depth,dt){
+  // Called once per clipped, wet pressure triangle with the columns of the
+  // corner offsets from the CG and seven numbers: area, upward normal, speed
+  // along the normal, horizontal velocity, mean depth and time. Velocities
+  // already include rotation and local water motion.
+  panel(x,z,a,b,c,push){
+    const area=push[0],ny=push[1],vn=push[2],vx=push[3],vz=push[4],depth=push[5],dt=push[6];
     const speed2=vx*vx+vz*vz;
     if(Math.abs(vn)<1e-6&&speed2<1e-9)return;
     const fr2=speed2/(g*this.body.length);
     const influence=1/(1+(depth/this.reach)**2);
     const k=area*this.inv*this.inv*dt*influence;
     const q=.55*vn*k;
-    const pressure=-g*depth*n.y*(1.15*fr2/(.5+fr2))*k;
-    const u=this.inv;
-    this._spread(this.x0+u*a.x,this.z0+u*a.z,this.x0+u*b.x,this.z0+u*b.z,
-      this.x0+u*c.x,this.z0+u*c.z,q,pressure,0);
+    const pressure=-g*depth*ny*(1.15*fr2/(.5+fr2))*k;
+    const u=this.inv,T=this._stack;
+    T[0]=this.x0+u*x[a];T[1]=this.z0+u*z[a];T[2]=this.x0+u*x[b];T[3]=this.z0+u*z[b];
+    T[4]=this.x0+u*x[c];T[5]=this.z0+u*z[c];T[6]=q;T[7]=pressure;T[8]=0;
+    this._spread();
   }
 
   // The linear submerged-panel source underestimates run-up at a fast
@@ -329,7 +357,7 @@ export class HullWaves {
     const draft=Math.min(body.designDraft,.26*body.beam);
     const reach=Math.min(.29*body.length,1.08*body.beam,limit-front);
     if(!(draft>0&&reach>0))return;
-    const step=this.inv,dx=this.sourceScale,half=this.grid.half;
+    const step=this.inv,dx=this.sourceScale,half=this.grid.half,drop=this._drop;
     const tx=half-this.rect.x*step,tz=half-this.rect.y*step;
     for(let i=0;i<body.bowCount;i++){
       const e=body.bowContacts[i],j=e.offset;
@@ -358,15 +386,19 @@ export class HullWaves {
         const out=side*dx*(.56+.9*plane);
         const u=tx+(ax+a*x-fz*out)*step,v=tz+(az+a*z+fx*out)*step;
         const ahead=q*(1-.78*plane);
-        this._splat(u+fx*lead*step,v+fz*lead*step,ahead,0);
-        this._splat(u-fx*back*step,v-fz*back*step,-ahead,0);
+        drop[0]=u+fx*lead*step;drop[1]=v+fz*lead*step;drop[2]=ahead;drop[3]=0;
+        this._deposit();
+        drop[0]=u-fx*back*step;drop[1]=v-fz*back*step;drop[2]=-ahead;
+        this._deposit();
         // A fraction of the displaced sheet continues outboard. Give it
         // a wider path as the bow opens, and return its flux inside the
         // shoulder. Leave these waves in the same Earth-fixed solver.
         const spread=side*body.beam*(.172+.54*range)*step;
         const sheet=q*(.93+.78*plane)*normal/(normal+Math.sqrt(g*draft)*.58);
-        this._splat(u-fz*spread+fx*lead*step*.57,v+fx*spread+fz*lead*step*.57,sheet,0);
-        this._splat(u-fz*spread*.48-fx*back*step*1.42,v+fx*spread*.48-fz*back*step*1.42,-sheet,0);
+        drop[0]=u-fz*spread+fx*lead*step*.57;drop[1]=v+fx*spread+fz*lead*step*.57;drop[2]=sheet;
+        this._deposit();
+        drop[0]=u-fz*spread*.48-fx*back*step*1.42;drop[1]=v+fx*spread*.48-fz*back*step*1.42;drop[2]=-sheet;
+        this._deposit();
       }
     }
   }

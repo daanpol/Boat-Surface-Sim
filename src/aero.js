@@ -1,5 +1,6 @@
 import {GroundEffect} from './ground-effect.js';
 import {FlightSurfaces} from './flight.js';
+import {WaterPoints, sampleSea} from './wave-query.js';
 import {Box3, Matrix4, Vector3} from 'three';
 
 // Approximate air resistance from two body-fixed silhouettes. Rasterise once
@@ -85,11 +86,15 @@ class Profile {
           lo+=this.lo[k];hi+=this.hi[k];j++;
         }
         const n=j-start;
-        result.push({u,mid:this.base+(start+j)*.5*this.height,h:n*this.height,
-          width:this.width,lo:lo/n,hi:hi/n,area:0,x:0,y:0,z:0});
+        result.push({u,mid:this.base+(start+j)*.5*this.height,h:n*this.height,lo:lo/n,hi:hi/n});
       }
     }
-    return result;
+    // One column per quantity. The last four are set anew in every step:
+    // exposed area and its centroid relative to the CG.
+    const columns={count:result.length,width:this.width};
+    for(const key of ['u','mid','h','lo','hi'])columns[key]=Float64Array.from(result,s=>s[key]);
+    for(const key of ['area','x','y','z'])columns[key]=new Float64Array(result.length);
+    return columns;
   }
 }
 
@@ -127,8 +132,9 @@ export class WindLoad {
     const p=silhouettes(boat);
     this.front=p.front;this.side=p.side;
     this.width=boat.beam;this.length=boat.length;
-    this.levels=new Float64Array(nx*nz);
-    this.water={};this.point=new Vector3();this.up=new Vector3();
+    this.water=new WaterPoints(nx*nz);
+    this.levels=this.water.h;
+    this.point=new Vector3();this.up=new Vector3();
     this.right=new Vector3();this.aft=new Vector3();
     this.rel=new Vector3();this.force=new Vector3();this.torque=new Vector3();
   }
@@ -142,40 +148,47 @@ export class WindLoad {
     for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
       p.set(w*(i/(nx-1)-.5),y,l*(j/(nz-1)-.5))
         .sub(body.cg).applyQuaternion(body.q).add(body.pos);
-      this.levels[j*nx+i]=sea.sample(p.x,p.z,this.water).h;
+      this.water.x[j*nx+i]=p.x;this.water.z[j*nx+i]=p.z;
     }
-  }
-  _level(x,z){
-    const u=clamp(x/this.width+.5,0,1)*(nx-1);
-    const v=clamp(z/this.length+.5,0,1)*(nz-1);
-    const i=Math.min(nx-2,u|0),j=Math.min(nz-2,v|0);
-    const a=u-i,b=v-j,k=i+j*nx,h=this.levels;
-    return (1-b)*((1-a)*h[k]+a*h[k+1])+b*((1-a)*h[k+nx]+a*h[k+nx+1]);
+    sampleSea(sea,this.water);
   }
 
   // Both exposed areas are needed before resolving oblique flow. Cache each
   // exposed centroid relative to the CG, including the lever from heel/trim.
+  // Thousands of strips pass here in each step. The rotation of a point is
+  // Vector3.applyQuaternion, written out.
   _expose(body,profile,axis,side){
-    const p=this.point,up=this.up,o=body.omega;
-    const breeze=this.rel.dot(axis);
+    const {count,width,u,mid,h:height,lo,hi,area,x:X,y:Y,z:Z}=profile,level=this.levels;
+    const {cg,q}=body,up=this.up,o=body.omega,top=body.pos.y;
+    const qx=q.x,qy=q.y,qz=q.z,qw=q.w,ux=up.x,uy=up.y,uz=up.z;
+    const breeze=this.rel.dot(axis),half=uy>=0?.5:-.5,steep=Math.max(1e-8,Math.abs(uy));
     // (omega x r) . axis = r . (axis x omega)
     const wx=-axis.z*o.y,wy=axis.z*o.x-axis.x*o.z,wz=axis.x*o.y;
-    let area=0;
-    for(const s of profile){
-      const d=(s.lo+s.hi)*.5;
-      p.set(side?d:s.u,s.mid,side?s.u:d).sub(body.cg).applyQuaternion(body.q);
-      const depth=breeze-p.x*wx-p.y*wy-p.z*wz>=0?s.lo:s.hi;
-      const x=side?depth:s.u,z=side?s.u:depth;
-      p.set(x,s.mid,z).sub(body.cg).applyQuaternion(body.q);
-      const clear=body.pos.y+p.y-this._level(x,z);
-      const h=clamp(.5*s.h+clear/Math.max(1e-8,Math.abs(up.y)),0,s.h);
-      s.area=s.width*h;
+    let total=0;
+    for(let s=0;s<count;s++){
+      const d=(lo[s]+hi[s])*.5,ry=mid[s]-cg.y;
+      let rx=(side?d:u[s])-cg.x,rz=(side?u[s]:d)-cg.z;
+      let tx=2*(qy*rz-qz*ry),ty=2*(qz*rx-qx*rz),tz=2*(qx*ry-qy*rx);
+      let px=rx+qw*tx+qy*tz-qz*ty,py=ry+qw*ty+qz*tx-qx*tz,pz=rz+qw*tz+qx*ty-qy*tx;
+      // The windward face of the strip.
+      const depth=breeze-px*wx-py*wy-pz*wz>=0?lo[s]:hi[s];
+      const x=side?depth:u[s],z=side?u[s]:depth;
+      rx=x-cg.x;rz=z-cg.z;
+      tx=2*(qy*rz-qz*ry);ty=2*(qz*rx-qx*rz);tz=2*(qx*ry-qy*rx);
+      px=rx+qw*tx+qy*tz-qz*ty;py=ry+qw*ty+qz*tx-qx*tz;pz=rz+qw*tz+qx*ty-qy*tx;
+      // Water level there, between the sampled points of the cut plane.
+      const a=clamp(x/this.width+.5,0,1)*(nx-1),b=clamp(z/this.length+.5,0,1)*(nz-1);
+      const i=Math.min(nx-2,a|0),j=Math.min(nz-2,b|0),k=i+j*nx,v=a-i,w=b-j;
+      const water=(1-w)*((1-v)*level[k]+v*level[k+1])+w*((1-v)*level[k+nx]+v*level[k+nx+1]);
+      const clear=top+py-water;
+      const h=clamp(.5*height[s]+clear/steep,0,height[s]);
+      area[s]=width*h;
       if(h===0)continue;
-      p.addScaledVector(up,(up.y>=0?.5:-.5)*(s.h-h));
-      s.x=p.x;s.y=p.y;s.z=p.z;
-      area+=s.area;
+      const lift=half*(height[s]-h);
+      X[s]=px+ux*lift;Y[s]=py+uy*lift;Z[s]=pz+uz*lift;
+      total+=area[s];
     }
-    return area;
+    return total;
   }
 
   // Blendermann (1994), Table 1, speedboat. See also Heins et al. (2017),
@@ -183,23 +196,25 @@ export class WindLoad {
   // Evaluate the angle law at each strip using wind - (v + omega x r).
   // Geometry supplies the moment arms instead of the empirical moment laws.
   _load(body,profile,side,head,tail,beam,headFactor,tailFactor){
-    const F=this.force,T=this.torque,o=body.omega;
-    const a=this.aft,r=this.right,axis=side?r:a;
-    for(const s of profile){
-      if(s.area===0)continue;
-      const x=this.rel.x-o.y*s.z+o.z*s.y;
-      const z=this.rel.z-o.x*s.y+o.y*s.x;
+    const F=this.force,T=this.torque,o=body.omega,rel=this.rel;
+    const a=this.aft,r=this.right,axis=side?r:a,{count,area,x:X,y:Y,z:Z}=profile;
+    let fxSum=F.x,fzSum=F.z,tx=T.x,ty=T.y,tz=T.z;
+    for(let s=0;s<count;s++){
+      if(area[s]===0)continue;
+      const x=rel.x-o.y*Z[s]+o.z*Y[s];
+      const z=rel.z-o.x*Y[s]+o.y*X[s];
       const u=x*a.x+z*a.z,v=x*r.x+z*r.z; // +u travels toward the stern
       const speed2=u*u+v*v;
       if(speed2<1e-18)continue;
       const cd=side?beam:u>=0?head:tail;
       const sin2=2*u*v/speed2;
       const divisor=1-(u>=0?headFactor:tailFactor)*sin2*sin2;
-      const load=.5*rhoAir*s.area*cd*Math.sqrt(speed2)*(side?v:u)/divisor;
+      const load=.5*rhoAir*area[s]*cd*Math.sqrt(speed2)*(side?v:u)/divisor;
       const fx=load*axis.x,fz=load*axis.z;
-      F.x+=fx;F.z+=fz;
-      T.x+=s.y*fz;T.y+=s.z*fx-s.x*fz;T.z-=s.y*fx;
+      fxSum+=fx;fzSum+=fz;
+      tx+=Y[s]*fz;ty+=Z[s]*fx-X[s]*fz;tz-=Y[s]*fx;
     }
+    F.x=fxSum;F.z=fzSum;T.set(tx,ty,tz);
   }
 
   // Passing a null accumulator refreshes the instruments without applying a

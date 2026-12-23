@@ -21,24 +21,23 @@ const stripWeight=[.050614268145188,.111190517226687,.156853322938944,.181341891
 const NU = 1.15e-6; // nominal kinematic viscosity of water, m²/s
 const calm = { sample(x,z,out) { out.h = out.vx = out.vy = out.vz = 0; } };
 
-function vertex(lx=0,ly=0,lz=0) {
-  return { lx,ly,lz, x:0,y:0,z:0, d:0, vx:0,vy:0,vz:0 };
+// The hull is stored in columns, one typed array per quantity: local position,
+// offset from the CG in world axes, depth below the surface and velocity of the
+// water at each corner. Two more rows hold the ends of the edge where the
+// surface cuts a panel. Functions pass row numbers. Every decimal number handed
+// to a function can leave a boxed copy behind, thousands in each step.
+const columns=['lx','ly','lz','x','y','z','d','vx','vy','vz'];
+class Corner {
+  constructor(hull,row) { this.hull=hull; this.row=row; }
 }
+for (const key of columns) Object.defineProperty(Corner.prototype,key,{get() { return this.hull[key][this.row]; }});
 
-function cut(a,b,p) {
-  // Opposite signs of d. Interpolate in exactly the same way for both
-  // triangles sharing the edge, including the water particle velocity.
-  const t = a.d / (a.d-b.d);
-  p.x = a.x + t*(b.x-a.x);
-  p.y = a.y + t*(b.y-a.y);
-  p.z = a.z + t*(b.z-a.z);
-  p.lx = a.lx + t*(b.lx-a.lx);
-  p.lz = a.lz + t*(b.lz-a.lz);
-  p.vx = a.vx + t*(b.vx-a.vx);
-  p.vy = a.vy + t*(b.vy-a.vy);
-  p.vz = a.vz + t*(b.vz-a.vz);
-  return t;
-}
+// Running sums over the panels: pressure loads, dissipative loads with their
+// moments and power, results for the stats, and numbers of the panel in hand.
+const [FX,FY,FZ,TX,TY,TZ,DX,DY,DZ,RX,RY,RZ,LOSS,
+  BUOYANCY,WETTED,FRICTION,PRESSURE,SLAMMING,LIFT,WAVE,SIDE,GRIP,GRIPYAW,GRIPHEEL,FLOWX,FLOWZ,
+  PLANE,PLANEX,PLANEZ,ROLL,BOWLOAD,BOWWORK,
+  FLUX,AX,AY,AZ,AREA,SLOPE,PROJECTION,ARM,size]=Array.from({length:41},(_,i)=>i);
 
 // Integral of positive depth over a level hull face. With one vertex on
 // the minority side, the two edge ratios give its subtriangle area fraction.
@@ -81,7 +80,6 @@ export class Hydro {
     this._starboard=new Vector3();
     this._rollAxis=new Vector3();
     this._peakHistory=[];
-    this._hits=[];
     this.pos = new Vector3();
     this.q = new Quaternion();
     this.v = new Vector3();
@@ -109,8 +107,11 @@ export class Hydro {
     this.vertices = [];
     this.faces = [];
     this.area = 0;
-    this._u = vertex();
-    this._w = vertex();
+    this._sum = new Float64Array(size);
+    this._load = new Float64Array(6);
+    this._cut = new Float64Array(2);
+    this._places = new Float64Array(6*2*stripX.length);
+    this._push = new Float64Array(7);
     this._wave = {h:0,vx:0,vy:0,vz:0};
     this._r = new Vector3();
     this._n = new Vector3();
@@ -120,23 +121,27 @@ export class Hydro {
     this._inv = new Quaternion();
 
     // Weld identical panel corners once. Each distinct corner requires
-    // one sea query per pass. The inner loop does not allocate objects.
-    const index = new Map();
-    const getVertex = i => {
+    // one sea query per pass.
+    const index = new Map(), points=[], corners=[];
+    for (let i=0;i<triangles.length;i+=3) {
       const x=triangles[i], y=triangles[i+1], z=triangles[i+2];
       if (!Number.isFinite(x+y+z)) throw new Error('Invalid hull coordinates.');
       const key=x+','+y+','+z;
-      let p=index.get(key);
-      if (!p) {
-        p = vertex(x,y,z);
-        index.set(key,p);
-        this.vertices.push(p);
-      }
-      return p;
-    };
+      if (!index.has(key)) { index.set(key,index.size); points.push(x,y,z); }
+      corners.push(index.get(key));
+    }
+    const count=index.size, hull={};
+    for (const key of columns) hull[key]=new Float64Array(count+2);
+    for (let i=0;i<count;i++) {
+      hull.lx[i]=points[3*i]; hull.ly[i]=points[3*i+1]; hull.lz[i]=points[3*i+2];
+      this.vertices.push(new Corner(hull,i));
+    }
+    this._corners=count;
+    this._hull=hull;
+    this._sea=new WaterPoints(count);
     let top=-Infinity, bottom=Infinity;
     for (let i=0;i<triangles.length;i+=9) {
-      const a=getVertex(i), b=getVertex(i+3), c=getVertex(i+6);
+      const [a,b,c]=[0,1,2].map(k=>this.vertices[corners[i/3+k]]);
       const normal=new Vector3(b.lx-a.lx,b.ly-a.ly,b.lz-a.lz)
         .cross(this._r.set(c.lx-a.lx,c.ly-a.ly,c.lz-a.lz));
       const area=normal.length()*.5;
@@ -146,13 +151,22 @@ export class Hydro {
       // Ratio of vertical to transverse reaction on the inclined bottom.
       // Only outward-sloping panels can transfer load across the keel.
       const slope=normal.y<0&&Math.abs(normal.x)>1e-6 ? -normal.y/normal.x : 0;
-      this.faces.push({a,b,c,normal,area,slope,prevFlux:0,prevWet:0,
-        bow:(a.lz+b.lz+c.lz)<0,impulse:0,impactStep:-1,entryArea:0});
+      this.faces.push({a,b,c,normal,area,slope,bow:(a.lz+b.lz+c.lz)<0});
       top=Math.max(top,a.ly,b.ly,c.ly);
       bottom=Math.min(bottom,a.ly,b.ly,c.ly);
     }
     if (!this.faces.length) throw new Error('No usable hull panels.');
-    this._sea=new WaterPoints(this.vertices.length);
+    // The same panels in columns, and their history of wetting and impact.
+    const n=this.faces.length, column=f=>Float64Array.from(this.faces,f);
+    this._panels={
+      corners:Uint32Array.from(this.faces.flatMap(({a,b,c})=>[a.row,b.row,c.row])),
+      nx:column(f=>f.normal.x),ny:column(f=>f.normal.y),nz:column(f=>f.normal.z),
+      area:column(f=>f.area),slope:column(f=>f.slope),bow:Uint8Array.from(this.faces,f=>+f.bow),
+      prevFlux:new Float64Array(n),prevWet:new Float64Array(n),
+      impulse:new Float64Array(n),entryArea:new Float64Array(n),rawHit:new Float64Array(n),
+      impactStep:new Int32Array(n),hits:new Uint32Array(n)
+    };
+    this._hitCount=0;
     this.capacity = this.volumeAt(top);
     if (this.capacity<=0) throw new Error('Hull requires outward-facing panels enclosing positive volume.');
     const target = mass/rho;
@@ -199,7 +213,9 @@ export class Hydro {
     this._impactStep=this._impactTime=0;
     this._peakHistory.length=0;
     Object.assign(this.stats,{bowImpactN:0,bowPeakN:0,bowImpulse:0,bowImpactPower:0});
-    for (const f of this.faces) {f.prevFlux=f.prevWet=f.impulse=f.entryArea=0;f.impactStep=-1}
+    const {prevFlux,prevWet,impulse,entryArea,impactStep}=this._panels;
+    for (const history of [prevFlux,prevWet,impulse,entryArea]) history.fill(0);
+    impactStep.fill(-1);
     return this.inspect(calm);
   }
 
@@ -216,7 +232,7 @@ export class Hydro {
   _runningConditions(sea){
     const s=this.stats,fwd=this._heading,p=this.pos,water=this._wave;
     s.planing=s.planingLift=s.froude=s.hump=s.ventilation=s.waveDrag=0;
-    s.bowLead=s.contactLimit=this._rollIntegral=0;
+    s.bowLead=s.contactLimit=0;
     this._rollRate=this.omega.dot(this._rollAxis.set(0,0,1).applyQuaternion(this.q));
     this._chineGrip=this._runningSpeed=0;
     if(!this.referenceSpeed&&!this._chineFactor)return 1;
@@ -240,121 +256,150 @@ export class Hydro {
     return 1-.92*s.planing*MathUtils.smoothstep(s.froude,.62,1.3);
   }
 
-  _lateral(x,y,z,projection,sideArea,vx,vz){
-    const s=this.stats,side=this._starboard,fore=this._heading;
-    const u=vx*fore.x+vz*fore.z,v=vx*side.x+vz*side.z;
-    // The panel pressure already resists broadside flow on vertical
-    // walls. Add less cross-flow drag there. Limit the lift-like term
-    // at high sideslip and let it vanish with through-water headway.
-    const ahead=Math.abs(u),lateral=Math.abs(v);
-    const cross=1.28*(1-projection*projection)*lateral;
-    const lift=.86*ahead*ahead/Math.sqrt(u*u+8*v*v+1e-9);
-    // Fade the added terms with beam Froude number. Normal panel
-    // pressure already supplies most of the high-speed side load.
-    const support=1/(1+.70*u*u/(G*this.beam));
-    // Chines keep shedding water sideways on plane. Let that additional
-    // side force taper off at the transom so the stern can still turn.
-    const k=.5*this.rho*sideArea*this.grip;
-    let d=-k*support*(cross+lift)*v;
-    this._lossRate-=d*v;
-    if(this._chineGrip){
-      const station=.5+(x*fore.x+z*fore.z-this.cg.z)/this.length;
-      const chine=this._chineGrip*(1.45+.7*MathUtils.smoothstep(station,0,.42));
-      // Oblique entry loads the outside of the V and unloads the inside.
-      // Represent the vertical pressure difference as a pure roll couple,
-      // keeping the net heave from the normal-pressure integral. Pair the
-      // moment with its own roll velocity so power = reaction * slip <= 0.
-      const arm=this._chineArm;
-      const slip=v-arm*this._rollRate;
-      const reaction=-k*chine*lift*slip;
-      const moment=-arm*reaction;
-      d+=reaction;
-      this._dragT.addScaledVector(this._rollAxis,moment);
-      this._lossRate-=reaction*slip;
-      s.gripYaw-=moment*this._rollAxis.y;
-      s.gripHeel-=moment;
+  // Add the load in _load (point, then force) to six sums from 'at' on.
+  _add(at) {
+    const S=this._sum,L=this._load;
+    const x=L[0],y=L[1],z=L[2],fx=L[3],fy=L[4],fz=L[5];
+    S[at]+=fx; S[at+1]+=fy; S[at+2]+=fz;
+    S[at+3]+=y*fz-z*fy;
+    S[at+4]+=z*fx-x*fz;
+    S[at+5]+=x*fy-y*fx;
+  }
+
+  // Side loads at the first n places of a wet panel. Each has six numbers:
+  // its offset from the CG, its share of the side area, and the horizontal
+  // velocity through the water.
+  _lateral(n){
+    const {_sum:S,_load:L,_places:P,_starboard:side,_heading:fore,_rollAxis:aft}=this,projection=S[PROJECTION];
+    for(let o=0;o<6*n;o+=6){
+      const x=P[o],y=P[o+1],z=P[o+2],vx=P[o+4],vz=P[o+5];
+      const u=vx*fore.x+vz*fore.z,v=vx*side.x+vz*side.z;
+      // The panel pressure already resists broadside flow on vertical
+      // walls. Add less cross-flow drag there. Limit the lift-like term
+      // at high sideslip and let it vanish with through-water headway.
+      const ahead=Math.abs(u),lateral=Math.abs(v);
+      const cross=1.28*(1-projection*projection)*lateral;
+      const lift=.86*ahead*ahead/Math.sqrt(u*u+8*v*v+1e-9);
+      // Fade the added terms with beam Froude number. Normal panel
+      // pressure already supplies most of the high-speed side load.
+      const support=1/(1+.70*u*u/(G*this.beam));
+      // Chines keep shedding water sideways on plane. Let that additional
+      // side force taper off at the transom so the stern can still turn.
+      const k=.5*this.rho*P[o+3]*this.grip;
+      let d=-k*support*(cross+lift)*v;
+      S[LOSS]-=d*v;
+      if(this._chineGrip){
+        const station=.5+(x*fore.x+z*fore.z-this.cg.z)/this.length;
+        const chine=this._chineGrip*(1.45+.7*MathUtils.smoothstep(station,0,.42));
+        // Oblique entry loads the outside of the V and unloads the inside.
+        // Represent the vertical pressure difference as a pure roll couple,
+        // keeping the net heave from the normal-pressure integral. Pair the
+        // moment with its own roll velocity so power = reaction * slip <= 0.
+        const arm=S[ARM];
+        const slip=v-arm*this._rollRate;
+        const reaction=-k*chine*lift*slip;
+        const moment=-arm*reaction;
+        d+=reaction;
+        S[RX]+=aft.x*moment;S[RY]+=aft.y*moment;S[RZ]+=aft.z*moment;
+        S[LOSS]-=reaction*slip;
+        S[GRIPYAW]-=moment*aft.y;
+        S[GRIPHEEL]-=moment;
+      }
+      L[0]=x;L[1]=y;L[2]=z;L[3]=d*side.x;L[4]=0;L[5]=d*side.z;
+      this._add(DX);
+      S[GRIP]+=d;
+      S[GRIPYAW]-=d*(z*side.x-x*side.z);
+      S[GRIPHEEL]-=d*(y*side.z*aft.x+(z*side.x-x*side.z)*aft.y-y*side.x*aft.z);
     }
-    this._apply(this._dragF,this._dragT,x,y,z,d*side.x,0,d*side.z);
-    s.gripN+=d;
-    s.gripYaw-=d*(z*side.x-x*side.z);
-    const aft=this._rollAxis;
-    s.gripHeel-=d*(y*side.z*aft.x+(z*side.x-x*side.z)*aft.y-y*side.x*aft.z);
   }
 
   // A single imported face may span the whole boat. Resolve changes in
-  // yaw velocity along it, including opposing flow at the two ends.
-  _longPanel(a,b,c,projection,area){
-    if(a.lz>b.lz){const t=a;a=b;b=t}
-    if(b.lz>c.lz){const t=b;b=c;c=t}
-    if(a.lz>b.lz){const t=a;a=b;b=t}
-    const q=(b.lz-a.lz)/(c.lz-a.lz),w=this.omega;
+  // yaw velocity along it, including opposing flow at the two ends. Returns
+  // the number of places.
+  _longPanel(a,b,c,places,area){
+    const {lz,x:X,y:Y,z:Z,vx:U,vz:W}=this._hull;
+    if(lz[a]>lz[b]){const t=a;a=b;b=t}
+    if(lz[b]>lz[c]){const t=b;b=c;c=t}
+    if(lz[a]>lz[b]){const t=a;a=b;b=t}
+    const q=(lz[b]-lz[a])/(lz[c]-lz[a]),w=this.omega;
     // The line through the middle vertex at constant station splits
     // the triangle into two wedges, each with a linear breadth profile.
-    const x=.5*(b.x+a.x+q*(c.x-a.x)),z=.5*(b.z+a.z+q*(c.z-a.z));
-    const y=.5*(b.y+a.y+q*(c.y-a.y));
-    const vx=.5*(b.vx+a.vx+q*(c.vx-a.vx)),vz=.5*(b.vz+a.vz+q*(c.vz-a.vz));
+    const x=.5*(X[b]+X[a]+q*(X[c]-X[a])),z=.5*(Z[b]+Z[a]+q*(Z[c]-Z[a]));
+    const y=.5*(Y[b]+Y[a]+q*(Y[c]-Y[a]));
+    const vx=.5*(U[b]+U[a]+q*(U[c]-U[a])),vz=.5*(W[b]+W[a]+q*(W[c]-W[a]));
+    let o=0;
     for(let i=0;i<2;i++){
       const p=i?c:a,A=area*(i?1-q:q);
       if(A<1e-12)continue;
-      for(let j=0;j<stripX.length;j++){
-        const t=stripX[j],X=p.x+t*(x-p.x),Y=p.y+t*(y-p.y),Z=p.z+t*(z-p.z);
-        this._lateral(X,Y,Z,projection,2*A*t*stripWeight[j],
-          this.v.x+w.y*Z-w.z*Y-(p.vx+t*(vx-p.vx)),
-          this.v.z+w.x*Y-w.y*X-(p.vz+t*(vz-p.vz)));
+      for(let j=0;j<stripX.length;j++,o+=6){
+        const t=stripX[j],px=X[p]+t*(x-X[p]),py=Y[p]+t*(y-Y[p]),pz=Z[p]+t*(z-Z[p]);
+        places[o]=px;places[o+1]=py;places[o+2]=pz;places[o+3]=2*A*t*stripWeight[j];
+        places[o+4]=this.v.x+w.y*pz-w.z*py-(U[p]+t*(vx-U[p]));
+        places[o+5]=this.v.z+w.x*py-w.y*px-(W[p]+t*(vz-W[p]));
       }
     }
+    return o/6;
   }
 
-  _triangle(a,b,c,A,n) {
+  // Loads on one wet triangle, whose area is in S[AREA]. n is the panel normal.
+  _triangle(a,b,c,n) {
+    const S=this._sum,L=this._load,A=S[AREA];
     if (A<=1e-14) return;
-    const s=this.stats;
-    const sx=a.x+b.x+c.x, sy=a.y+b.y+c.y, sz=a.z+b.z+c.z;
-    const d=a.d+b.d+c.d;
+    const {lx,lz,x:X,y:Y,z:Z,d:D,vx:U,vy:V,vz:W}=this._hull,s=this.stats;
+    const sx=X[a]+X[b]+X[c], sy=Y[a]+Y[b]+Y[c], sz=Z[a]+Z[b]+Z[c];
+    const d=D[a]+D[b]+D[c];
     if (d<=0) return;
     // p = rho*g*depth varies linearly over each clipped patch.
     // The exact barycentric pressure weights are (sum(d)+d_i)/(4*sum(d)).
     // Integrating r × (-p n) this way avoids residual moments on coarse meshes.
     const pressure = -this.rho*G*A*d/3;
-    this._apply(this.force,this.torque,
-      .25*(sx+(a.x*a.d+b.x*b.d+c.x*c.d)/d),
-      .25*(sy+(a.y*a.d+b.y*b.d+c.y*c.d)/d),
-      .25*(sz+(a.z*a.d+b.z*b.d+c.z*c.d)/d),
-      pressure*n.x, pressure*n.y, pressure*n.z
-    );
-    s.buoyancy+=pressure*n.y;
-    s.wetted+=A;
+    L[0]=.25*(sx+(X[a]*D[a]+X[b]*D[b]+X[c]*D[c])/d);
+    L[1]=.25*(sy+(Y[a]*D[a]+Y[b]*D[b]+Y[c]*D[c])/d);
+    L[2]=.25*(sz+(Z[a]*D[a]+Z[b]*D[b]+Z[c]*D[c])/d);
+    L[3]=pressure*n.x; L[4]=pressure*n.y; L[5]=pressure*n.z;
+    this._add(FX);
+    S[BUOYANCY]+=pressure*n.y;
+    S[WETTED]+=A;
 
     const x=sx/3, y=sy/3, z=sz/3;
     if(this.hasBed&&n.y<0){
       const projection=-A*n.y;
-      this._waterplane+=projection;
-      this._wpX+=x*projection;this._wpZ+=z*projection;
+      S[PLANE]+=projection;
+      S[PLANEX]+=x*projection;S[PLANEZ]+=z*projection;
     }
     const w=this.omega;
-    const vx=this.v.x+w.y*z-w.z*y-(a.vx+b.vx+c.vx)/3;
-    const vy=this.v.y+w.z*x-w.x*z-(a.vy+b.vy+c.vy)/3;
-    const vz=this.v.z+w.x*y-w.y*x-(a.vz+b.vz+c.vz)/3;
+    const vx=this.v.x+w.y*z-w.z*y-(U[a]+U[b]+U[c])/3;
+    const vy=this.v.y+w.z*x-w.x*z-(V[a]+V[b]+V[c])/3;
+    const vz=this.v.z+w.x*y-w.y*x-(W[a]+W[b]+W[c])/3;
     // Lateral strip loads integrated on the clipped mesh. Half the
     // projected area counts the two faces of a section once. Each patch
     // feels its own cross flow, including turn, roll and water velocity.
     const side=this._starboard;
-    const projection=Math.min(1,Math.abs(n.x*side.x+n.z*side.z));
+    const projection=S[PROJECTION]=Math.min(1,Math.abs(n.x*side.x+n.z*side.z));
     const sideArea=.5*A*projection;
     if(sideArea>1e-12){
-      s.sideArea+=sideArea;
-      this._flowX+=sideArea*(a.vx+b.vx+c.vx)/3;
-      this._flowZ+=sideArea*(a.vz+b.vz+c.vz)/3;
+      S[SIDE]+=sideArea;
+      S[FLOWX]+=sideArea*(U[a]+U[b]+U[c])/3;
+      S[FLOWZ]+=sideArea*(W[a]+W[b]+W[c])/3;
       // x * cot(deadrise) is the couple arm for the paired bottom loads.
       // Limit the estimate to a half-bottom centroid on very shallow Vs.
-      if(this._chineGrip)this._chineArm=MathUtils.clamp((a.lx+b.lx+c.lx)/3*this._slope,0,.25*this.beam);
-      if(Math.max(a.lz,b.lz,c.lz)-Math.min(a.lz,b.lz,c.lz)>.15*this.length)
-        this._longPanel(a,b,c,projection,sideArea);
-      else this._lateral(x,y,z,projection,sideArea,vx,vz);
+      if(this._chineGrip)S[ARM]=MathUtils.clamp((lx[a]+lx[b]+lx[c])/3*S[SLOPE],0,.25*this.beam);
+      const P=this._places;
+      if(Math.max(lz[a],lz[b],lz[c])-Math.min(lz[a],lz[b],lz[c])>.15*this.length)
+        this._lateral(this._longPanel(a,b,c,P,sideArea));
+      else{
+        P[0]=x;P[1]=y;P[2]=z;P[3]=sideArea;P[4]=vx;P[5]=vz;
+        this._lateral(1);
+      }
     }
     const vn=vx*n.x+vy*n.y+vz*n.z;
-    if(this._source)this._source.panel(a,b,c,A,n,vn,vx,vz,d/3,this._sourceDt);
-    this._flux += vn*A;
-    this._ax += x*A; this._ay += y*A; this._az += z*A;
+    if(this._source){
+      const p=this._push;
+      p[0]=A;p[1]=n.y;p[2]=vn;p[3]=vx;p[4]=vz;p[5]=d/3;p[6]=this._sourceDt;
+      this._source.panel(X,Z,a,b,c,p);
+    }
+    S[FLUX] += vn*A;
+    S[AX] += x*A; S[AY] += y*A; S[AZ] += z*A;
     const speed=Math.sqrt(vx*vx+vy*vy+vz*vz);
     if (speed<1e-8) return;
     // ITTC-1957 smooth-plate correlation, regularized for low Re.
@@ -371,132 +416,188 @@ export class Hydro {
       ? (1.6+1.12*speed)*cosine**1.35
       : -(1.0+.055*speed)*cosine**1.8);
     if(this._runningSpeed){
-      const arm=(a.lx+b.lx+c.lx)/3-this.cg.x;
-      this._rollIntegral+=A*Math.max(0,-n.y)*arm*arm;
+      const arm=(lx[a]+lx[b]+lx[c])/3-this.cg.x;
+      S[ROLL]+=A*Math.max(0,-n.y)*arm*arm;
     }
     if(s.planing){
       if(vn>0&&n.y<0){
         // A running bottom unloads towards the ventilated transom.
         // Distribute ram pressure towards the leading wet sections.
-        const xL=.5-(a.lz+b.lz+c.lz)/(3*this.length);
+        const xL=.5-(lz[a]+lz[b]+lz[c])/(3*this.length);
         const profile=.04+Math.min(5,80*xL**5)*(1+.74*s.hump);
         const wet=s.planing*MathUtils.smoothstep(-n.y,.35,.85);
         const ram=drag*wet*profile;
         drag=drag*(1-wet)+ram;
-        s.planingLift-=ram*n.y;
+        S[LIFT]-=ram*n.y;
       }else if(vn<0)drag*=1-s.ventilation;
       // Wave-making resistance peaks during the transition. Use local
       // closing speed and horizontal wetted area so a dry boat feels none.
       if(s.hump&&n.y<0){
         const f=this._heading,u=Math.max(0,vx*f.x+vz*f.z);
         const wave=.5*this.rho*A*(-n.y)*u*u*.0105*s.hump;
-        this._apply(this._dragF,this._dragT,x,y,z,-wave*f.x,0,-wave*f.z);
-        this._lossRate+=wave*u;
-        s.waveDrag+=wave;
+        L[0]=x;L[1]=y;L[2]=z;L[3]=-wave*f.x;L[4]=0;L[5]=-wave*f.z;
+        this._add(DX);
+        S[LOSS]+=wave*u;
+        S[WAVE]+=wave;
       }
     }
-    this._apply(this._dragF,this._dragT,x,y,z,-skin*tx-drag*n.x,-skin*ty-drag*n.y,-skin*tz-drag*n.z);
-    this._lossRate+=skin*slip*slip+drag*vn;
-    s.friction+=skin*slip;
-    s.pressure+=Math.abs(drag);
+    L[0]=x;L[1]=y;L[2]=z;
+    L[3]=-skin*tx-drag*n.x;L[4]=-skin*ty-drag*n.y;L[5]=-skin*tz-drag*n.z;
+    this._add(DX);
+    S[LOSS]+=skin*slip*slip+drag*vn;
+    S[FRICTION]+=skin*slip;
+    S[PRESSURE]+=Math.abs(drag);
   }
 
-  _panel(face,dt) {
-    let {a,b,c,area}=face;
-    const count=(a.d>0)+(b.d>0)+(c.d>0);
+  // Where the surface cuts the edge from a to b, on opposite sides of it.
+  // Interpolate in exactly the same way for both triangles sharing the
+  // edge, including the water particle velocity. Row 'to' takes the point
+  // and _cut its place along the edge.
+  _cutEdge(a,b,to) {
+    const h=this._hull,{lx,lz,x,y,z,d,vx,vy,vz}=h;
+    const t=this._cut[to-this._corners]=d[a]/(d[a]-d[b]);
+    x[to]=x[a]+t*(x[b]-x[a]);
+    y[to]=y[a]+t*(y[b]-y[a]);
+    z[to]=z[a]+t*(z[b]-z[a]);
+    lx[to]=lx[a]+t*(lx[b]-lx[a]);
+    lz[to]=lz[a]+t*(lz[b]-lz[a]);
+    vx[to]=vx[a]+t*(vx[b]-vx[a]);
+    vy[to]=vy[a]+t*(vy[b]-vy[a]);
+    vz[to]=vz[a]+t*(vz[b]-vz[a]);
+  }
+
+  _panel(f,dt) {
+    const S=this._sum,m=this._panels,D=this._hull.d;
+    let a=m.corners[3*f],b=m.corners[3*f+1],c=m.corners[3*f+2];
+    const count=(D[a]>0)+(D[b]>0)+(D[c]>0);
     if (!count) {
-      if (dt||this._priming) face.prevFlux=face.prevWet=0;
+      if (dt||this._priming) m.prevFlux[f]=m.prevWet[f]=0;
       return;
     }
-    const n=this._n.copy(face.normal).applyQuaternion(this.q);
-    this._slope=face.slope;
-    const before=this.stats.wetted;
-    this._flux=this._ax=this._ay=this._az=0;
+    const n=this._n.set(m.nx[f],m.ny[f],m.nz[f]).applyQuaternion(this.q),area=m.area[f];
+    S[SLOPE]=m.slope[f];
+    const before=S[WETTED];
+    S[FLUX]=S[AX]=S[AY]=S[AZ]=0;
     if (count===3) {
-      this._triangle(a,b,c,area,n);
+      S[AREA]=area;
+      this._triangle(a,b,c,n);
     } else {
       // Rotate the winding until a is the one vertex on the other side.
       // Clip once and produce a wet triangle or a triangulated wet quad.
       const wet=count===1;
-      if ((b.d>0)===wet) { const t=a; a=b; b=c; c=t; }
-      else if ((c.d>0)===wet) { const t=c; c=b; b=a; a=t; }
-      const u=this._u,w=this._w;
-      const t=cut(a,b,u), r=cut(a,c,w);
-      if (wet) this._triangle(a,u,w,area*t*r,n);
+      if ((D[b]>0)===wet) { const t=a; a=b; b=c; c=t; }
+      else if ((D[c]>0)===wet) { const t=c; c=b; b=a; a=t; }
+      const u=this._corners,w=u+1;
+      this._cutEdge(a,b,u);this._cutEdge(a,c,w);
+      const t=this._cut[0],r=this._cut[1];
+      if (wet) { S[AREA]=area*t*r; this._triangle(a,u,w,n); }
       else {
-        this._triangle(u,b,c,area*(1-t),n);
-        this._triangle(u,c,w,area*t*(1-r),n);
+        S[AREA]=area*(1-t); this._triangle(u,b,c,n);
+        S[AREA]=area*t*(1-r); this._triangle(u,c,w,n);
       }
-      const p=this.pos;
-      if (u.x!==w.x || u.y!==w.y || u.z!==w.z) {
-        const bow=Math.min(u.lz,w.lz)<this.stats.contactLimit;
-        // A tunnel hull can run entirely on its aft pads. Retain the
-        // outside intersections for spray without adding them to the
-        // bow impulse, planing loads or pressure-wake source.
-        const aft=!bow&&this.v.lengthSq()>25&&Math.min(u.lz,w.lz)<.46*this.length&&
-          (u.lx+w.lx)*face.normal.x>0;
-        if (bow||aft) {
-          const c=bow?(this.bowContacts[this.bowCount++]??={}):(this.aftContacts[this.aftCount++]??={});
-          c._sourceFace=face;
-          c.slamN=c.slamImpulse=c.entryArea=0;
-          c.offset=this.waterline.length;
-          c.ax=u.lx; c.az=u.lz; c.bx=w.lx; c.bz=w.lz;
-          c.normalX=face.normal.x;c.normalY=n.y;
-          // Transverse bottom inclination in the instantaneous heel frame.
-          c.deadrise=Math.atan2(Math.abs(n.dot(this._starboard)),Math.max(0,-n.y));
-          // Use point velocity before the force impulse, including pitch and roll.
-          const rx=(u.x+w.x)*.5,ry=(u.y+w.y)*.5,rz=(u.z+w.z)*.5;
-          const omega=this.omega;
-          c.wx=(u.vx+w.vx)*.5; c.wy=(u.vy+w.vy)*.5; c.wz=(u.vz+w.vz)*.5;
-          c.vx=this.v.x+omega.y*rz-omega.z*ry-c.wx;
-          c.vy=this.v.y+omega.z*rx-omega.x*rz-c.wy;
-          c.vz=this.v.z+omega.x*ry-omega.y*rx-c.wz;
-          c.impact=Math.max(0,c.vx*n.x+c.vy*n.y+c.vz*n.z);
-        }
-        this.waterline.push(p.x+u.x,p.y+u.y,p.z+u.z,p.x+w.x,p.y+w.y,p.z+w.z);
-        this._minZ=Math.min(this._minZ,u.lz,w.lz);
-        this._maxZ=Math.max(this._maxZ,u.lz,w.lz);
-        this._minX=Math.min(this._minX,u.lx,w.lx);
-        this._maxX=Math.max(this._maxX,u.lx,w.lx);
-      }
+      this._contact(f,u,w,n);
     }
     if (!dt) {
-      if(this._priming){face.prevFlux=this._flux;face.prevWet=this.stats.wetted-before}
+      if(this._priming){m.prevFlux[f]=S[FLUX];m.prevWet[f]=S[WETTED]-before}
       return;
     }
     // Store flux on the original panel, not its changing clipped pieces.
     // Blend in a bounded normal stopping impulse as entry accelerates.
-    const wetArea=this.stats.wetted-before;
-    if(face.impactStep!==this._impactStep){
-      face.impactStep=this._impactStep;
-      face.impulse=face.entryArea=0;
+    const wetArea=S[WETTED]-before,flux=S[FLUX];
+    if(m.impactStep[f]!==this._impactStep){
+      m.impactStep[f]=this._impactStep;
+      m.impulse[f]=m.entryArea[f]=0;
     }
-    if(this._impactStep>1)face.entryArea+=Math.max(0,wetArea-face.prevWet);
-    face.prevWet=wetArea;
-    const rate=(this._flux-face.prevFlux)/(area*dt);
-    face.prevFlux=this._flux;
-    if (rate>0 && this._flux>0 && wetArea>1e-12) {
+    if(this._impactStep>1)m.entryArea[f]+=Math.max(0,wetArea-m.prevWet[f]);
+    m.prevWet[f]=wetArea;
+    const rate=(flux-m.prevFlux[f])/(area*dt);
+    m.prevFlux[f]=flux;
+    if (rate>0 && flux>0 && wetArea>1e-12) {
       const blend=Math.min(1,rate/25)**2;
-      const hit=blend*2*this.mass*this._flux/(this.area*dt);
-      face.rawHit=hit;
-      this._hits.push(face);
-      if(face.bow){
-        this._bowLoad+=hit;
-        this._bowWork+=hit*this._flux/wetArea;
+      const hit=blend*2*this.mass*flux/(this.area*dt);
+      m.rawHit[f]=hit;
+      m.hits[this._hitCount++]=f;
+      if(m.bow[f]){
+        S[BOWLOAD]+=hit;
+        S[BOWWORK]+=hit*flux/wetArea;
       }
-      this._apply(this._dragF,this._dragT,this._ax/wetArea,this._ay/wetArea,this._az/wetArea,-hit*n.x,-hit*n.y,-hit*n.z);
-      this._lossRate+=hit*this._flux/wetArea;
-      this.stats.slamming+=hit;
+      const L=this._load;
+      L[0]=S[AX]/wetArea;L[1]=S[AY]/wetArea;L[2]=S[AZ]/wetArea;
+      L[3]=-hit*n.x;L[4]=-hit*n.y;L[5]=-hit*n.z;
+      this._add(DX);
+      S[LOSS]+=hit*flux/wetArea;
+      S[SLAMMING]+=hit;
     }
   }
 
+  // Keep the edge in which the surface cuts panel f, for the waterline, the
+  // bow wave and the spray.
+  _contact(f,u,w,n) {
+    const {lx,lz,x,y,z,vx,vy,vz}=this._hull;
+    if (x[u]===x[w] && y[u]===y[w] && z[u]===z[w]) return;
+    const bow=Math.min(lz[u],lz[w])<this.stats.contactLimit,outward=this._panels.nx[f];
+    // A tunnel hull can run entirely on its aft pads. Retain the
+    // outside intersections for spray without adding them to the
+    // bow impulse, planing loads or pressure-wake source.
+    const aft=!bow&&this.v.lengthSq()>25&&Math.min(lz[u],lz[w])<.46*this.length&&
+      (lx[u]+lx[w])*outward>0;
+    const line=this.waterline,p=this.pos,at=this._lineEnd;
+    if (bow||aft) {
+      const c=bow?(this.bowContacts[this.bowCount++]??={}):(this.aftContacts[this.aftCount++]??={});
+      c._sourceFace=f;
+      c.slamN=c.slamImpulse=c.entryArea=0;
+      c.offset=at;
+      c.ax=lx[u]; c.az=lz[u]; c.bx=lx[w]; c.bz=lz[w];
+      c.normalX=outward;c.normalY=n.y;
+      // Transverse bottom inclination in the instantaneous heel frame.
+      c.deadrise=Math.atan2(Math.abs(n.dot(this._starboard)),Math.max(0,-n.y));
+      // Use point velocity before the force impulse, including pitch and roll.
+      const rx=(x[u]+x[w])*.5,ry=(y[u]+y[w])*.5,rz=(z[u]+z[w])*.5;
+      const omega=this.omega;
+      c.wx=(vx[u]+vx[w])*.5; c.wy=(vy[u]+vy[w])*.5; c.wz=(vz[u]+vz[w])*.5;
+      c.vx=this.v.x+omega.y*rz-omega.z*ry-c.wx;
+      c.vy=this.v.y+omega.z*rx-omega.x*rz-c.wy;
+      c.vz=this.v.z+omega.x*ry-omega.y*rx-c.wz;
+      c.impact=Math.max(0,c.vx*n.x+c.vy*n.y+c.vz*n.z);
+    }
+    // Overwrite the line of the last step. Emptying the array first would
+    // allocate it anew every time.
+    line[at]=p.x+x[u]; line[at+1]=p.y+y[u]; line[at+2]=p.z+z[u];
+    line[at+3]=p.x+x[w]; line[at+4]=p.y+y[w]; line[at+5]=p.z+z[w];
+    this._lineEnd=at+6;
+    this._minZ=Math.min(this._minZ,lz[u],lz[w]);
+    this._maxZ=Math.max(this._maxZ,lz[u],lz[w]);
+    this._minX=Math.min(this._minX,lx[u],lx[w]);
+    this._maxX=Math.max(this._maxX,lx[u],lx[w]);
+  }
+
+  // World offsets of all corners from the CG, and the water there.
+  _immerse(sea,feedback) {
+    const {lx,ly,lz,x,y,z,d,vx,vy,vz}=this._hull,water=this._sea,n=this._corners;
+    const {pos:p,cg}=this,{x:qx,y:qy,z:qz,w:qw}=this.q;
+    for (let i=0;i<n;i++) {
+      // Vector3.applyQuaternion, written out.
+      const rx=lx[i]-cg.x, ry=ly[i]-cg.y, rz=lz[i]-cg.z;
+      const tx=2*(qy*rz-qz*ry), ty=2*(qz*rx-qx*rz), tz=2*(qx*ry-qy*rx);
+      x[i]=rx+qw*tx+qy*tz-qz*ty;
+      y[i]=ry+qw*ty+qz*tx-qx*tz;
+      z[i]=rz+qw*tz+qx*ty-qy*tx;
+      water.x[i]=p.x+x[i]; water.z[i]=p.z+z[i];
+    }
+    sampleSea(sea,water,n,feedback);
+    let draft=0;
+    for (let i=0;i<n;i++) {
+      d[i]=water.h[i]-(p.y+y[i]);
+      vx[i]=water.vx[i]; vy[i]=water.vy[i]; vz[i]=water.vz[i];
+      if (d[i]>draft) draft=d[i];
+    }
+    this.stats.draft=draft;
+  }
+
   _evaluate(sea,dt,external) {
-    const p=this.pos, r=this._r, s=this.stats;
-    s.draft=s.wetted=s.buoyancy=s.friction=s.pressure=s.slamming=0;
-    s.sideArea=s.gripN=s.gripYaw=s.gripHeel=this._flowX=this._flowZ=0;
-    this._waterplane=this._wpX=this._wpZ=0;
-    this._bowLoad=this._bowWork=0;
-    this._hits.length=0;
+    const s=this.stats,S=this._sum;
+    S.fill(0);
+    this._hitCount=this._lineEnd=0;
     const fwd=this._heading.set(0,0,-1).applyQuaternion(this.q);
     fwd.y=0;fwd.normalize();
     const side=this._starboard.set(-fwd.z,0,fwd.x);
@@ -507,41 +608,36 @@ export class Hydro {
     s.wakeTrough=field?.stats.trough??0;
     s.weight=this.mass*G;
     this.waterlineVersion++;
-    this.waterline.length=0;
     this.bowCount=0;
     this.aftCount=0;
     this._minX=this._minZ=Infinity;
     this._maxX=this._maxZ=-Infinity;
     this.force.set(0,-s.weight,0);
     this.torque.set(0,0,0);
-    this._dragF.set(0,0,0);
-    this._dragT.set(0,0,0);
-    this._lossRate=0;
     if (external?.force) this.force.add(external.force);
     if (external?.torque) this.torque.add(external.torque);
+    this.force.toArray(S,FX);
+    this.torque.toArray(S,TX);
     const feedback=this._runningConditions(sea);
-    const water=this._sea,corners=this.vertices;
-    for (let i=0;i<corners.length;i++) {
-      const v=corners[i];
-      r.set(v.lx,v.ly,v.lz).sub(this.cg).applyQuaternion(this.q);
-      v.x=r.x; v.y=r.y; v.z=r.z;
-      water.x[i]=p.x+r.x; water.z[i]=p.z+r.z;
-    }
-    sampleSea(sea,water,corners.length,feedback);
-    for (let i=0;i<corners.length;i++) {
-      const v=corners[i];
-      v.d=water.h[i]-(p.y+v.y);
-      v.vx=water.vx[i]; v.vy=water.vy[i]; v.vz=water.vz[i];
-      if (v.d>s.draft) s.draft=v.d;
-    }
-    for (const f of this.faces) this._panel(f,dt);
-    if(this._rollIntegral){
+    this._immerse(sea,feedback);
+    for (let f=0;f<this.faces.length;f++) this._panel(f,dt);
+    if (this.waterline.length!==this._lineEnd) this.waterline.length=this._lineEnd;
+    this.force.fromArray(S,FX);
+    this.torque.fromArray(S,TX);
+    this._dragF.fromArray(S,DX);
+    this._dragT.fromArray(S,RX);
+    this._lossRate=S[LOSS];
+    s.wetted=S[WETTED];s.buoyancy=S[BUOYANCY];s.friction=S[FRICTION];s.pressure=S[PRESSURE];
+    s.slamming=S[SLAMMING];s.planingLift=S[LIFT];s.waveDrag=S[WAVE];
+    s.sideArea=S[SIDE];s.gripN=S[GRIP];s.gripYaw=S[GRIPYAW];s.gripHeel=S[GRIPHEEL];
+    this._waterplane=S[PLANE];this._wpX=S[PLANEX];this._wpZ=S[PLANEZ];
+    if(S[ROLL]){
       // Roll damping scales with the transverse second moment of wet
       // area. Implicit rate decay keeps even a wide chine dissipative.
       // A steady bank costs nothing and no angle is prescribed.
       const axis=this._rollAxis,rate=this._rollRate;
       // The chine term already damps rolling through its local slip.
-      const coefficient=.55*this.rho*this._runningSpeed*this._rollIntegral;
+      const coefficient=.55*this.rho*this._runningSpeed*S[ROLL];
       const damping=coefficient/(1+dt*coefficient/this.inertia.z);
       this._dragT.addScaledVector(axis,-damping*rate);
       this._lossRate+=damping*rate*rate;
@@ -571,7 +667,7 @@ export class Hydro {
       s.finSide*=scale;s.finVertical*=scale;s.finYaw*=scale;s.finDrag*=scale;
     }
     const invArea=s.sideArea>1e-9?1/s.sideArea:0;
-    const vx=this.v.x-this._flowX*invArea,vz=this.v.z-this._flowZ*invArea;
+    const vx=this.v.x-S[FLOWX]*invArea,vz=this.v.z-S[FLOWZ]*invArea;
     s.sway=vx*side.x+vz*side.z;
     s.surge=vx*fwd.x+vz*fwd.z;
     s.leeway=invArea&&Math.hypot(s.sway,s.surge)>.05?
@@ -579,17 +675,15 @@ export class Hydro {
     if(dt){
       // Resolve the limiter before exposing impulse and approach work.
       // A face can become fully immersed before the last internal step.
-      for(const face of this._hits){
-        face.impulse+=face.rawHit*scale*dt;
-        face.rawHit=0;
-      }
-      s.bowImpulse+=this._bowLoad*scale*dt;
-      s.bowImpactN=Math.max(s.bowImpactN,this._bowLoad*scale);
-      this._bowEnergy+=this._bowWork*scale*dt;
+      const {impulse,entryArea,rawHit,hits}=this._panels;
+      for(let i=0;i<this._hitCount;i++)impulse[hits[i]]+=rawHit[hits[i]]*scale*dt;
+      s.bowImpulse+=S[BOWLOAD]*scale*dt;
+      s.bowImpactN=Math.max(s.bowImpactN,S[BOWLOAD]*scale);
+      this._bowEnergy+=S[BOWWORK]*scale*dt;
       for(let i=0;i<this.bowCount;i++){
-        const c=this.bowContacts[i],face=c._sourceFace;
-        c.slamImpulse=face.impulse;c.entryArea=face.entryArea;
-        c.slamN=face.impulse/this._mainDt;
+        const c=this.bowContacts[i],f=c._sourceFace;
+        c.slamImpulse=impulse[f];c.entryArea=entryArea[f];
+        c.slamN=impulse[f]/this._mainDt;
       }
     }
     if(this.hasBed)depthLoads(this,sea,dt);
