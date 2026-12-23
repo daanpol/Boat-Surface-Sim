@@ -1,5 +1,6 @@
 import {DataTexture,RedFormat,FloatType,Vector3,Vector4} from 'three';
 import {getFFT} from './fft.js';
+import {WakeKernel,gravity as g} from './wake-kernel.js';
 
 // Hull radiation in a local, Earth-fixed patch. State is free-surface
 // displacement eta [m] and surface velocity potential phi [m²/s].
@@ -7,40 +8,10 @@ import {getFFT} from './fft.js';
 // D = k tanh(kh) for a horizontal bed at depth h, tending to k offshore.
 // q is the projected volume flux from the moving, wetted shell. The pressure
 // footprint is a bounded empirical approximation to the running pressure head.
-const g=9.80665;
 const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
-const plans=new Map();
 function plan(N){
-  if(plans.has(N))return plans.get(N);
-  const {reversal,inverse}=getFFT(N);
-  const cells=N*N,half=N/2,mask=N-1;
-  // At 4096² a single index can require 24 bits. Keep only the 1D
-  // permutations and build oscillator tables lazily in the solver thread.
-  const p={N,cells,half,mask,reversal,inverse,shift:Math.log2(N)};
-  if(N<=512)plans.set(N,p);
-  return p;
-}
-
-function oscillators(grid){
-  if(grid.K)return;
-  const {N,half}=grid;
-  // Reflection symmetry folds all four quadrants onto one. Coefficient
-  // offsets (three scalars per radius) also exceed 16 bits on large grids.
-  const offsets=new Int32Array(2*half*half+1).fill(-1),radii=[];
-  const mode=new Uint32Array((half+1)**2),sponge=new Float32Array(half+1);
-  for(let z=0,i=0;z<=half;z++){
-    const u=clamp((z/half-.66)/.32,0,1);
-    sponge[z]=u*u*(3-2*u);
-    for(let x=0;x<=half;x++,i++){
-      const radius2=x*x+z*z;
-      if(offsets[radius2]<0){
-        offsets[radius2]=3*radii.length;
-        radii.push(2*Math.PI/N*Math.sqrt(radius2));
-      }
-      mode[i]=offsets[radius2];
-    }
-  }
-  Object.assign(grid,{mode,sponge,K:Float32Array.from(radii)});
+  getFFT(N); // rejects sizes that are no power of two
+  return {N,cells:N*N,half:N/2,mask:N-1};
 }
 
 // All regridding is in metres. Integrate the overlap of cell footprints
@@ -76,18 +47,15 @@ function resample(old,field,from,to,step,offsetX,offsetZ,X,Z,flux){
   }
 }
 
-// Translate a world-space field without wrapping it around the patch.
-function shiftField({N,cells},field,dx,dz,empty=0){
-  if(Math.abs(dx)>=N||Math.abs(dz)>=N){field.fill(empty);return}
-  const start=Math.max(0,-dx),end=Math.min(N,N-dx);
-  const first=dz<0?N-1:0, inc=dz<0?-1:1;
-  for(let z=first;z>=0&&z<N;z+=inc){
-    const row=z*N,src=(z+dz)*N;
-    if(src<0||src>=cells){field.fill(empty,row,row+N);continue}
-    field.copyWithin(row+start,src+start+dx,src+end+dx);
-    if(dx<0)field.fill(empty,row,row+start);
-    if(dx>0)field.fill(empty,row+end,row+N);
-  }
+// Translate a world-space field without wrapping it around the patch. One
+// move serves all rows. Cells that crossed an edge land in the next row and
+// are cleared with the newly exposed strips.
+function shiftField({N,cells},field,dx,dz){
+  if(Math.abs(dx)>=N||Math.abs(dz)>=N){field.fill(0);return}
+  const from=dz*N+dx;
+  field.copyWithin(Math.max(0,-from),Math.max(0,from),Math.min(cells,cells+from));
+  if(dz)field.fill(0,dz>0?cells-dz*N:0,dz>0?cells:-dz*N);
+  if(dx)for(let row=0;row<cells;row+=N)field.fill(0,row+(dx>0?N-dx:0),row+(dx>0?N:-dx));
 }
 
 // An FFT acts on the entire patch. Restrict its input and output to the
@@ -128,6 +96,7 @@ function connectedWater({N,cells,mask},bed,x,z){
 export class HullWaves {
   constructor(size=256,spacing=0){
     this.enabled=true;
+    this.version=0; // counts every change of the fields
     this.forward=new Vector3();
     this.gauge={h:0,vx:0,vy:0,vz:0};
     this.rect=new Vector4();
@@ -163,8 +132,7 @@ export class HullWaves {
       fields[key]=buffers?.[key]??new Float32Array(cells);
       if(flux?this.pending:this.active)resample(this[key],fields[key],oldN,N,step,ox,oz,X,Z,flux);
     }
-    this.cancelWork?.();
-    this.cancelWork=null;
+    this.cancelWork();
     Object.assign(this,fields);
     this.grid=next;this.size=N;this.spacing=spacing;
     this.dx=dx;this.inv=dx?1/dx:0;this.span=N*dx;
@@ -176,7 +144,7 @@ export class HullWaves {
       for(let i=0;i<cells;i++){const h=this.height[i];hi=Math.max(hi,h);lo=Math.min(lo,h)}
       this.stats.crest=hi;this.stats.trough=lo;
     }
-    this.blur=this.transform=this.scratch=this.rotation=this.beach=null;
+    this.blur=this.kernel=null;
     // A pressure deposit usually occupies only a fraction of a large patch.
     // Recompute its bounds after resizing so the first solve is local too.
     if(this.pending&&N>256){
@@ -200,8 +168,11 @@ export class HullWaves {
     this.map.needsUpdate=true;
   }
 
+  // Results that a worker still computes for the present fields are void.
+  cancelWork(){this.version++;this.completed=null}
+
   reset(){
-    this.cancelWork?.();this.cancelWork=null;
+    this.cancelWork();
     this.rect.set(0,0,0,this.size);
     this.stats.crest=this.stats.trough=0;
     this.active=false;
@@ -212,7 +183,10 @@ export class HullWaves {
   setEnabled(on){
     if(this.enabled!==!!on){this.enabled=!!on;this.reset()}
   }
-  dispose(){this.reset();this.map.dispose()}
+  dispose(){
+    this.reset();this.map.dispose();
+    this.work?.worker.terminate();this.work=null;
+  }
 
   bindBody(body){
     this.body=body;
@@ -225,49 +199,24 @@ export class HullWaves {
     this.dt=0;
   }
 
+  // Reuse the wave rotations while the representative depth changes by less
+  // than one percent. The long-wave phase speed then differs by about 0.5%.
+  // Which depth is in use belongs to the state of the trial, not to the
+  // tables, because either thread can compute the next step.
   _setup(body,dt,depth=Infinity){
-    const {N,cells}=this.grid;
     if(this.body!==body){
       this.reset();this.bindBody(body);
     }
-    if(N>=1024&&!this.active&&!this.pending)return;
-    oscillators(this.grid);
-    const {sponge,K}=this.grid;
-    if(!this.rotation){
-      this.rotation=new Float32Array(3*K.length);
-      this.beach=new Float32Array(sponge.length);
-      this.transform=new Float32Array(2*cells);
-      this.scratch=new Float32Array(2*cells);
-      // The old transform is unused while smoothing pressure sources.
-      this.blur=this.transform.subarray(0,cells);
-    }
-    // Reuse rotations while the representative depth changes by less than
-    // one percent. The long-wave phase speed then differs by about 0.5%.
     if(this.dt===dt&&(depth===this.depth||Math.abs(depth-this.depth)<.01*depth))return;
-    const timeScale=Math.sqrt(12/body.length);
-    // For kh > 20 tanh rounds to one, so a change of bed depth alone
-    // leaves these short-wave rotations exactly the same.
-    const minDepth=this.dt===dt?Math.min(depth,this.depth):0;
-    if(this.dt!==dt)for(let i=0;i<sponge.length;i++){
-      this.beach[i]=sponge[i]===1?0:Math.exp(-dt*12*timeScale*sponge[i]);
-    }
     this.dt=dt;this.depth=depth;
-    for(let i=0;i<K.length;i++){
-      const k=K[i]*this.inv;
-      if(k*minDepth>20)continue;
-      const D=depth===Infinity?k:k*Math.tanh(k*depth);
-      const omega=Math.sqrt(g*D);
-      // Dissipation depends on wavelength in metres. Refining the
-      // lattice must not change the damping of the existing modes.
-      const k0=k*this.sourceScale;
-      const decay=Math.exp(-dt*timeScale*(.155+.12*k0**2+.064*k0**4));
-      const b=D?decay*Math.sin(omega*dt)/omega:0;
-      // Coefficients include the inverse-transform normalisation.
-      this.rotation[3*i]=i?decay*Math.cos(omega*dt)/cells:0;
-      this.rotation[3*i+1]=.5*(D+g)*b/cells;
-      this.rotation[3*i+2]=.5*(D-g)*b/cells;
-    }
   }
+  // The solver with the tables for this hull and depth, built on first need.
+  _solver(){
+    const kernel=this.kernel??=new WakeKernel(this.size);
+    kernel.tune(this.dt,this.depth,this.dx,this.sourceScale,this.body.length);
+    return kernel;
+  }
+  get rotation(){return this._solver().rotation}
 
   // Shift by whole cells, never rotating the old wake with the new heading.
   // Clear the newly exposed strip instead of wrapping old waves around.
@@ -300,12 +249,15 @@ export class HullWaves {
     else if(bed.current[sz*N+sx]||(sx===bed.sx&&sz===bed.sz))return bed.current;
     bed.x=x;bed.z=z;
     bed.sx=sx;bed.sz=sz;
+    // Count in whole cells of the world. A cell then has the same bed to the
+    // last bit, whichever way the patch came there.
+    const west=Math.round(x*this.inv)-half,north=Math.round(z*this.inv)-half;
     const start=dx>0?N-dx:0,end=dx>0?N:-dx;
     for(let j=0;j<N;j++){
       const full=refresh||j+dz<0||j+dz>=N;
       const last=full?N:end;
       for(let i=full?0:start;i<last;i++){
-        const h=-sea.bedHeight(x+(i-half)*this.dx,z+(j-half)*this.dx);
+        const h=-sea.bedHeight((west+i)*this.dx,(north+j)*this.dx);
         limit[j*N+i]=clamp(.35*h,0,this.maxH);
       }
     }
@@ -452,8 +404,9 @@ export class HullWaves {
   // The binomial filter supplies a finite footprint for each source.
   // Three fine-grid passes give 0.245 m RMS spread for a 12 m hull,
   // against 0.283 m at 128². Only touch the source box and its halo.
+  // Returns the width of the halo in cells.
   _smooth(field){
-    const t=this.blur,N=this.size;
+    const N=this.size,t=this.blur??=new Float32Array(N*N+N);
     // Approximate the same physical Gaussian at fine pitches with three
     // sliding box passes. Work per active cell is independent of radius.
     const width=this.sourceScale/this.dx;
@@ -473,7 +426,7 @@ export class HullWaves {
           }
         }
         // Keep the vertical running sums contiguous too.
-        const sums=this.transform.subarray(N*N,N*N+N);sums.fill(0,left,right+1);
+        const sums=t.subarray(N*N);sums.fill(0,left,right+1);
         for(let j=top;j<=Math.min(N-1,top+radius-1,bottom);j++)
           for(let k=left;k<=right;k++)sums[k]+=t[j*N+k];
         for(let j=top;j<=bottom;j++){
@@ -484,7 +437,7 @@ export class HullWaves {
           }
         }
       }
-      return;
+      return 3*radius;
     }
     const passes=width>1.5?3:1;
     for(let d=1;d<=passes;d++){
@@ -499,17 +452,19 @@ export class HullWaves {
         for(let i=j*N+left;i<=end;i++)field[i]=.25*(t[i-N]+t[i+N]+2*t[i]);
       }
     }
+    return passes;
   }
 
   advance(dt,body,sea){
     if(!this.enabled || !(dt>0))return;
+    this.version++;
     if(this.completed){
       const result=this.completed;
       this.completed=null;
       result();
       return;
     }
-    const {N,cells,half,reversal,shift:bits,mask,inverse}=this.grid;
+    const {N,cells,half}=this.grid;
     const depth=Number.isFinite(sea?.waveDepth)?Math.max(0,sea.waveDepth):Infinity;
     this._setup(body,dt,Math.max(depth,.01));
     const hasBed=depth!==Infinity&&typeof sea.bedHeight==='function';
@@ -524,80 +479,36 @@ export class HullWaves {
     this.x0=half+(body.pos.x+v.x*dt*1.5-r.x)*this.inv;
     this.z0=half+(body.pos.z+v.z*dt*1.5-r.y)*this.inv;
     if(!this.pending&&!this.active)return;
-    const {mode}=this.grid;
-    const eta=this.height,phi=this.potential,q=this.rise,p=this.pressure;
-    const a=this.transform,b=this.scratch,m=this.rotation;
+    const {height:eta,potential:phi,rise:q,pressure:p}=this;
     const limit=hasBed?this._limits(sea):null;
-    const maxH=limit?this.maxH:Math.min(this.maxH,.35*depth);
-    // Clip dry sources both before and after the deposition filter.
-    if(limit&&this.pending)for(let i=0;i<cells;i++)if(!limit[i])q[i]=p[i]=0;
-    if(this.pending){this._smooth(q);this._smooth(p)}
-    const strength=dt*this.maxV;
-    for(let i=0;i<cells;i++){
-      const j=2*(reversal[i&mask]+N*reversal[i>>bits]);
-      if(limit&&!limit[i]){a[j]=a[j+1]=0;continue}
-      q[i]=clamp(q[i],-strength,strength);
-      const head=dt*g*(limit?limit[i]:maxH);
-      p[i]=clamp(p[i],-head,head);
-      a[j]=eta[i]+.5*q[i];
-      a[j+1]=phi[i]-.5*p[i];
+    const kernel=this._solver();
+    kernel.height.set(eta);kernel.potential.set(phi);
+    kernel.rise.fill(0);kernel.pressure.fill(0);
+    if(limit)kernel.limit.set(limit);
+    if(this.pending){
+      // Clip dry sources both before and after the deposition filter.
+      if(limit)for(let i=0;i<cells;i++)if(!limit[i])q[i]=p[i]=0;
+      const halo=Math.max(this._smooth(q),this._smooth(p));
+      const from=N*clamp(this.zMin-halo,0,N),to=N*clamp(this.zMax+halo+1,0,N);
+      kernel.rise.set(q.subarray(from,to),from);kernel.pressure.set(p.subarray(from,to),from);
+      q.fill(0,from,to);p.fill(0,from,to);
+      this.pending=false;
     }
-    // A real/imaginary pair packs eta and phi. The counter-propagating
-    // Fourier coefficient separates them. Rotate each gravity oscillator
-    // exactly, reversing frequency indices for the second positive FFT.
-    inverse(a);
-    // Visit each pair together. The two coefficients have the same
-    // radius, so both rotations can share the three oscillator values.
-    for(let z=0;z<=half;z++){
-      const v=(-z)&mask,src=2*z*N,opp=2*v*N;
-      const dst=2*N*reversal[v],back=2*N*reversal[z];
-      const row=z*(half+1),last=z===v?half:N-1;
-      for(let x=0;x<=last;x++){
-        const u=(-x)&mask,i=src+2*x,k=opp+2*u;
-        const j=dst+2*reversal[u],l=back+2*reversal[x];
-        const ar=a[i],ai=a[i+1],br=a[k],bi=a[k+1];
-        const j0=mode[row+Math.min(x,N-x)],co=m[j0],s=m[j0+1],t=m[j0+2];
-        b[j]=co*ar+s*ai+t*bi;
-        b[j+1]=co*ai-s*ar+t*br;
-        b[l]=co*br+s*bi+t*ai;
-        b[l+1]=co*bi-s*br+t*ar;
-      }
-    }
-    inverse(b);
-    let hi=0,lo=0,energy=0;
-    const maxV=this.maxV,invDt=1/dt;
-    for(let i=0;i<cells;i++){
-      const damping=this.beach[Math.max(Math.abs((i&mask)-half),Math.abs((i>>bits)-half))];
-      const ceiling=limit?limit[i]:maxH;
-      if(!ceiling){eta[i]=phi[i]=this.vertical[i]=0;continue}
-      const h=clamp(b[2*i]+.5*q[i],-ceiling,ceiling)*damping;
-      // q represents the volume occupied by the hull, not incident
-      // vertical fluid velocity. Return only the potential-flow part.
-      const w=(b[2*i]-.5*q[i]-eta[i])*invDt;
-      this.vertical[i]=clamp(w,-maxV,maxV)*damping;
-      eta[i]=h;
-      phi[i]=(b[2*i+1]-.5*p[i])*damping;
-      energy+=phi[i]*phi[i];
-      hi=Math.max(hi,eta[i]);lo=Math.min(lo,eta[i]);
-    }
-    const factor=.5*this.inv,east=this.east,south=this.south;
-    // Only a disconnected wet mask can contain dry cells. Avoid six
-    // redundant neighbour reads on an entirely submerged patch.
-    const dry=limit&&limit===this.bed.wet;
-    for(let i=N;i<cells-N;i++){
-      east[i]=dry&&!(limit[i]&&limit[i-1]&&limit[i+1])?0:clamp((phi[i+1]-phi[i-1])*factor,-maxV,maxV);
-      south[i]=dry&&!(limit[i]&&limit[i-N]&&limit[i+N])?0:clamp((phi[i+N]-phi[i-N])*factor,-maxV,maxV);
-    }
-    this.pending=false;
-    q.fill(0);p.fill(0);
+    const {crest,trough,energy}=kernel.step({speed:this.maxV,
+      ceiling:limit?this.maxH:Math.min(this.maxH,.35*depth),
+      // Only a disconnected wet mask can contain dry cells. Avoid six
+      // redundant neighbour reads on an entirely submerged patch.
+      bed:!!limit,dry:!!limit&&limit===this.bed.wet});
+    eta.set(kernel.height);phi.set(kernel.potential);
+    this.vertical.set(kernel.vertical);this.east.set(kernel.east);this.south.set(kernel.south);
     this.active=true;
-    if(hi-lo<1.e-6&&energy<1.e-8){
+    if(crest-trough<1.e-6&&energy<1.e-8){
       this.active=false;
       eta.fill(0);phi.fill(0);r.z=0;
       this.stats.crest=this.stats.trough=0;
       return;
     }
-    this.stats.crest=hi;this.stats.trough=lo;
+    this.stats.crest=crest;this.stats.trough=trough;
     r.z=this.dx;
     this.map.needsUpdate=true;
   }
