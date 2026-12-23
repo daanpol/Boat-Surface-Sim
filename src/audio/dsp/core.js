@@ -25,8 +25,10 @@ export function core(K){
   }
 
   K.World=class{
-    constructor(){
-      const clips=this.clips={};
+    constructor(){this.clips={};this.boat=null;this.build()}
+    // Also the way back when a voice ever delivers a bad number.
+    build(){
+      const {clips}=this;
       this.emitters=Array.from({length:S.count},()=>new K.Emitter());
       this.bus=Object.fromEntries([...buses,'room','ui','near'].map(k=>[k,pair()]));
       this.vol=Object.fromEntries(buses.map(k=>[k,new K.Glide(1,.03)]));
@@ -44,13 +46,15 @@ export function core(K){
     message(m){
       if(m.clips){
         Object.assign(this.clips,m.clips);
-        this.water.load();this.wind.load(this.clips);this.heli.load();this.weather.load();this.places.load();
+        this.load();
       }
-      if(m.boat){this.hull.shape(m.boat);this.room.set(m.boat.room)}
+      if(m.boat){this.boat=m.boat;this.board()}
       if(m.frame)this.queue.push(m.frame);
       if(m.cue){this.cueGain=m.gain;this.cues.play(m.cue,m.value)}
       if(m.silence)this.power.set(0);
     }
+    load(){this.water.load();this.wind.load(this.clips);this.heli.load();this.weather.load();this.places.load()}
+    board(){if(this.boat){this.hull.shape(this.boat);this.room.set(this.boat.room)}}
     take(f){
       this.frame=f;
       this.power.set(f.on?1:0);
@@ -150,6 +154,11 @@ export function core(K){
       this.idle=0;
       if(this.cues.busy){this.cues.render(ui[0],ui[1]);K.mix(L,ui[0],this.cueGain,this.cueGain);K.mix(R,ui[1],this.cueGain,this.cueGain)}
       this.limiter.process(L,R);
+      if(!Number.isFinite(L[0]+R[0]+L[N-1]+R[N-1]+this.ear.db)){
+        L.fill(0);R.fill(0);
+        this.build();this.load();this.board();
+        return;
+      }
       this.stats.level=this.ear.level;this.stats.ear=this.ear.db;this.stats.limit=this.limiter.least;
     }
     levels(){return Object.fromEntries(Object.entries(this.meter).map(([k,v])=>[k,+(10*Math.log10(v+1e-12)+120).toFixed(1)]))}

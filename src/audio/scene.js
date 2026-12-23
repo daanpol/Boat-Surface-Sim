@@ -8,10 +8,17 @@ const unit=x=>clamp(x,0,1);
 // Sound pressure level to the unit of the audio thread: 1 = 120 dB SPL.
 export const spl=db=>10**((db-120)/20);
 
-// Corner in Hz above which air takes more than 3 dB over a distance, from
-// ISO 9613-1 at 20 degrees C and 70 percent humidity (about 5 dB/km at
-// 1 kHz, 23 at 4 kHz, 77 at 8 kHz).
-export const airCorner=metres=>clamp(1000*(3/(.0052*Math.max(1,metres)))**.56,180,20000);
+// Corner in Hz above which air takes more than 3 dB over a distance. Loss in
+// dB per metre from ISO 9613-1 at 20 degrees C and 70 percent humidity.
+const losses=[[125,.0004],[250,.0011],[500,.0028],[1000,.005],[2000,.009],[4000,.0229],[8000,.0766],[16000,.26]];
+export function airCorner(metres){
+  const x=3/Math.max(1,metres);
+  if(x>=.26)return 20000;
+  let i=1;
+  while(i<losses.length-1&&losses[i][1]<x)i++;
+  const [a,p]=losses[i-1],[b,q]=losses[i];
+  return a*(b/a)**(Math.log(x/p)/Math.log(q/p));
+}
 
 // Loudness of the wind at a bare ear in dB SPL over the air speed in m/s:
 // about 77 at 10, 102 at 28, 114 at 45 m/s. It grows with the sixth power.
@@ -62,21 +69,24 @@ export class Scene{
   reset(){this.listener.reset();this.far.fill(-1);this.wetMean=0;this.wetLast=0;this.gush=0;this.scale=1;this.rough=0;this.clock=0;this.lastCut=-9}
 
   // A sound at a point of the hull or of the world, on its way to the ear.
-  put(slot,point,{gain,cut=20000,aimed,front,dull,onHull=true,height,room=0,loss=1,still=false}){
+  put(slot,point,{gain,cut=20000,aimed,front,dull,onHull=true,height,room=0,loss=1,still=false,moves}){
     const {ear,body,env}=this,o=slot*slots.width,v=this.values;
     if(!(gain>1e-7)){v[o]=0;v[o+6]=cut;return}
     const p=world.copy(point);
     if(onHull)p.sub(body.cg).applyQuaternion(body.q).add(body.pos);
     const above=p.y;
     p.sub(this.eye);
-    const real=Math.max(.05,p.length());
-    p.divideScalar(real);
+    const near=Math.max(.05,p.length());
+    p.divideScalar(near);
+    // The sound that arrives now left the boat a moment ago, when it was at
+    // another place. That makes the approach shorter and the leaving longer.
+    const pace=onHull?body.v.dot(p):moves?moves.dot(p):0,real=near*343/clamp(343+pace,120,600);
     // The ear of a camera that keeps company is held at a steady distance.
     // Only real motion may bend the pitch.
     const last=this.far[slot],dt=this.real;
     let d=real,speed=0;
     if(last>=0&&dt>0&&!this.cut){
-      const top=ear.physical?115:still?0:5;
+      const top=ear.physical?190:still?0:5;
       speed=clamp((real-last)/dt,-top*this.scale,top*this.scale);
       if(!ear.physical){
         d=last+speed*dt;
@@ -84,7 +94,7 @@ export class Scene{
       }
     }
     this.far[slot]=d;
-    let g=gain*loss/Math.max(.7,real),hz=joined(cut,airCorner(real));
+    let g=gain*loss/Math.max(.7,near),hz=joined(cut,airCorner(near));
     if(aimed){
       axis.fromArray(aimed).normalize();
       if(onHull)axis.applyQuaternion(body.q);
@@ -99,7 +109,7 @@ export class Scene{
     v[o+6]=clamp(hz,120,20000);
     if(ear.inside||ear.under){v[o+7]=0;v[o+8]=0}
     else{
-      const m=mirror(real,(height??above)-this.surface,this.eye.y-this.surface,this.sea);
+      const m=mirror(near,(height??above)-this.surface,this.eye.y-this.surface,this.sea);
       v[o+7]=m.gain;v[o+8]=m.extra;
     }
     v[o+9]=room;
@@ -278,8 +288,8 @@ export class Scene{
     const left=h.forward&&h.up?axis.crossVectors(h.up,h.forward).dot(to)/d:0;
     frame.heli.outside=1;frame.heli.slap*=.45+.75*unit(.3+.6*ahead+.3*below+.3*left);
     const loss=(l.under?.004:1)*(l.shell==='canopy'?.13:l.inside?.75:1),cut=l.shell==='canopy'?820:20000,room=l.room*.6;
-    this.put(slots.rotor,at,{gain:spl(125)*(.6+.55*load),onHull:false,height:at.y,loss,cut,room});
-    this.put(slots.turbine,at,{gain:spl(125)*(1-.35*ahead),onHull:false,height:at.y,loss,cut,room});
+    this.put(slots.rotor,at,{gain:spl(125)*(.6+.55*load),onHull:false,moves:h.vel,height:at.y,loss,cut,room});
+    this.put(slots.turbine,at,{gain:spl(125)*(1-.35*ahead),onHull:false,moves:h.vel,height:at.y,loss,cut,room});
   }
 
   others(frame,s,l,{Hs,wind}){
