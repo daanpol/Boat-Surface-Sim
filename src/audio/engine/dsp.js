@@ -87,5 +87,41 @@ export function dspKit(){
     }
   }
 
-  return {RATE,DT,TAU,Noise,Line,Modes,Svf,lowCoef,lag,clamp,mix,step01};
+  const TABLE=Float32Array.from({length:4097},(_,i)=>Math.sin(TAU*i/4096));
+  const wave=turn=>{const x=(turn-Math.floor(turn))*4096,k=x|0;return TABLE[k]+(x-k)*(TABLE[k+1]-TABLE[k])};
+
+  // Whines of gears, belts, blowers and turbochargers. A real one is never a
+  // steady line: its pitch trembles, its strength breathes, and an uneven
+  // wheel adds sidebands. Entry: {order, gain, rich:[level of each harmonic],
+  // rough, beat:[order, depth]}. Orders count against the shaft that turns.
+  class Tones{
+    constructor(list,noise){
+      this.noise=noise;
+      this.list=list.map(t=>({rich:[1],rough:1,beat:[0,0],...t,phase:noise.unit(),turn:0,drift:0,breath:0,speed:1}));
+      this.gain=new Float64Array(list.length);
+    }
+    // step: shaft turns per sample. gain[k] is set by the owner.
+    add(out,at,n,step){
+      const {noise}=this;
+      for(let k=0;k<this.list.length;k++){
+        const g=this.gain[k];
+        if(g<1e-6)continue;
+        const t=this.list[k],{rich,order}=t,[beat,depth]=t.beat;
+        t.drift+=.012*(noise.normal()-t.drift);t.breath+=.02*(noise.normal()-t.breath);
+        const pitch=order*t.speed*(1+.02*t.rough*t.drift),loud=g*Math.max(.1,1+.22*t.rough*t.breath*7);
+        let {phase,turn}=t;
+        for(let s=0;s<n;s++){
+          const d=step[s];
+          phase+=d*pitch;turn+=d*beat;
+          let y=wave(phase);
+          y*=rich[0];
+          for(let h=1;h<rich.length;h++)y+=rich[h]*wave(phase*(h+1)+.13*h);
+          out[at+s]+=y*loud*(depth?1+depth*wave(turn):1);
+        }
+        t.phase=phase-Math.floor(phase);t.turn=turn-Math.floor(turn);
+      }
+    }
+  }
+
+  return {RATE,DT,TAU,Noise,Line,Modes,Svf,Tones,wave,lowCoef,lag,clamp,mix,step01};
 }
