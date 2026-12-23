@@ -36,6 +36,10 @@ def inside(Q, line):
     return hit
 
 
+# Library parts are drawn with z up and y to the bow. This matrix puts them into simulator axes (y up, z aft).
+TO_SIM = np.array([[1., 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])
+
+
 class Shell:
     def __init__(self):
         self.P, self.N, self.UV, self.C = [], [], [], []
@@ -140,6 +144,24 @@ class Shell:
     @property
     def tris(self):
         return sum(len(f) for f in self.faces[3]) + 2 * sum(len(f) for f in self.faces[4])
+
+    def geo(self):
+        """The same triangles for a parts tree of kf.helm: near.add(shell.geo()). The shell must be drawn in simulator
+        axes then (or moved by to_sim)."""
+        from ..helm.geo import Chunk, Geo
+        P, N, UV, C = self.arrays()
+        T, S = [np.zeros((0, 3), int)], [np.zeros(0, int)]
+        for k in (3, 4):
+            for F, slot in zip(self.faces[k], self.slots[k]):
+                T += [F] if k == 3 else [F[:, [0, 1, 2]], F[:, [0, 2, 3]]]
+                S += [slot] * (k - 2)
+        T, S = np.concatenate(T), np.concatenate(S)
+        out = Geo()
+        for i, m in enumerate(self.mats):
+            if (S == i).any():
+                used, F = np.unique(T[S == i], return_inverse=True)
+                out.chunks.append(Chunk(m.name, P[used], N[used], UV[used], F.reshape(-1, 3), C=C[used]))
+        return out
 
     def object(self, name):
         P, N, UV, C = self.arrays()
