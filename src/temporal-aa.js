@@ -20,7 +20,10 @@ export const motionGLSL=/* glsl */`
 uniform mat4 worldMotion,boatMotion,clipToBoat;
 uniform vec4 verticalMotion,worldW;
 uniform vec3 boatMin,boatMax;
+uniform bool crewOn;
+uniform sampler2D crewMotion; // uv now minus uv one exposure ago
 bool ridesBoat(vec4 clip,float tag){
+  if(isCrew(tag))return true;
   if(tag<.79)return false;
   if(tag<.995)return true;
   vec4 p=clipToBoat*clip;
@@ -60,9 +63,10 @@ vec3 clipHistory(vec3 h,vec3 mean,vec3 lo,vec3 hi){
   vec3 q=abs(delta)/max(span,vec3(.00001));
   return mean+delta/max(1.,max(q.r,max(q.g,q.b)));
 }
-// The history keeps its distance in octaves. Half floats resolve one percent
-// of it from the dashboard to the far mountains.
+// The history keeps its distance in octaves, 0 to 48 stored as 0 to 1. Half
+// floats resolve one percent of it from the dashboard to the far mountains.
 float octaves(float near){return near>0.?clamp(-log2(near),0.,40.):48.;}
+uniform float slack; // octaves that an 8-bit history cannot tell apart
 
 // Catmull-Rom from five bilinear taps. A plain bilinear lookup would soften
 // the picture a little more with every frame in motion.
@@ -82,7 +86,7 @@ void main(){
   ivec2 pixel=ivec2(gl_FragCoord.xy),size=textureSize(sceneColour,0),top=size-1;
   vec4 c=texelFetch(sceneColour,pixel,0);
   float here=nearness(textureLod(sceneDepth,uv0,0.).r);
-  gl_FragColor=vec4(c.rgb,octaves(here));
+  gl_FragColor=vec4(c.rgb,octaves(here)/48.);
   if(!reuse||isLive(c.a))return;
 
   // An edge moves with the surface in front of it. Take depth and tag from
@@ -105,6 +109,7 @@ void main(){
   vec4 old=priorClip(clip,tag);
   if(old.w<=.0001)return;
   vec2 uv=old.xy*(.5/old.w)+.5-lastJitter-shift;
+  if(crewOn&&isCrew(tag))uv=uv0-textureLod(crewMotion,at,0.).xy;
   if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return;
   float speed=length((uv-uv0)*vec2(size));
   bool water=isSea(tag);
@@ -125,7 +130,7 @@ void main(){
   #ifndef USE_REVERSED_DEPTH_BUFFER
     before=octaves(max(0.,.5-.5*old.z/old.w));
   #endif
-  float gap=abs(past.a-before);
+  float gap=max(0.,abs(past.a*48.-before)-slack);
   float still=1.-smoothstep(.05,.70,speed);
   // At rest the jitter alone lets a subpixel silhouette come and go. Accept
   // that history, the clipping below keeps it honest.
@@ -203,15 +208,14 @@ export class TemporalAA {
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     const U=value=>({value});
     this.uniforms={...motion.uniforms,sceneColour:U(null),sceneDepth:U(null),lastColour:U(null),
-      reuse:U(false),jitter:U(this.jitter),lastJitter:U(this.lastJitter)};
+      reuse:U(false),jitter:U(this.jitter),lastJitter:U(this.lastJitter),slack:U(0)};
     this.screen=new T.Mesh(tri,new T.ShaderMaterial({
       name:'Temporal resolve',uniforms:this.uniforms,vertexShader:vertex,fragmentShader:fragment,
       depthTest:false,depthWrite:false,toneMapped:false,blending:T.NoBlending
     }));
     this.screen.frustumCulled=false;
   }
-  // The result holds linear colour and, in alpha, the distance of each pixel
-  // in octaves. The surface tag stays in the scene texture.
+  // The result holds linear colour and, in alpha, the distance of each pixel. The surface tag stays in the scene texture.
   resolve(renderer,texture,sceneDepth,motion,state){
     if(!this.owner||state.paused||state.inspect){
       this.reset();
@@ -229,6 +233,7 @@ export class TemporalAA {
     }
     const u=this.uniforms;
     u.sceneColour.value=texture;
+    u.slack.value=texture.type===T.UnsignedByteType?.2:0;
     u.sceneDepth.value=sceneDepth;
     u.reuse.value=this.ready&&motion.valid;
     u.lastColour.value=u.reuse.value?this.history.texture:texture;

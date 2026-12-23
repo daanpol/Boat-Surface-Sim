@@ -13,6 +13,19 @@ const {clamp,smoothstep,lerp}=T.MathUtils;
 // targets and the X-ray view.
 export const solarConstant=6.2;
 
+// Unit vector to the sun, x east, y up, z south. A real place brings its own
+// path: hour -> azimuth clockwise from true north and elevation, in radians.
+// Without one the simulator's curve applies, highest at 55 degrees.
+export function sunPosition(hour,path=null){
+  if(path){
+    const {azimuth,elevation}=path(hour),flat=Math.cos(elevation);
+    return {x:Math.sin(azimuth)*flat,y:Math.sin(elevation),z:-Math.cos(azimuth)*flat};
+  }
+  const t=(hour-12)*Math.PI/12,elevation=.96*Math.cos(t),flat=Math.cos(elevation);
+  const turn=-2.24*clamp(Math.sin(t)*1.13,-1,1);
+  return {x:Math.sin(turn)*flat,y:Math.sin(elevation),z:Math.cos(turn)*flat};
+}
+
 // Irradiance of the sun at normal incidence. beam: transmission of the clean
 // air at this height of the sun, cover: closed cloud or rain, 0 to 1.
 export function sunIrradiance(beam,height,cover,out=new T.Vector3()){
