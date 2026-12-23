@@ -1,4 +1,5 @@
 import {foamHeightGLSL} from './foam.js';
+import {depthGLSL} from './scene-depth.js';
 import {waveReflection} from './wave-reflection.js';
 import {hullReflectionGLSL,mirrorScale} from './ray-reflections.js';
 import {dryInteriorGLSL} from './dry-interior.js';
@@ -14,6 +15,7 @@ export function waterFragment(atmosphere,harmonics){
   return /* glsl */`
 #include <common>
 #include <packing>
+${depthGLSL}
 ${dryInteriorGLSL}
 #ifdef KEEL_WATER_SHADOWS
 #include <lights_pars_begin>
@@ -95,7 +97,8 @@ float insideFrame(vec2 uv) {
   return smoothstep(.001,.036,min(edge.x,edge.y));
 }
 float hullDistance(vec2 uv) {
-  return -perspectiveDepthToViewZ(textureLod(underDepth,uv,0.).x,cameraRange.x,cameraRange.y);
+  float ratio=cameraRange.x/(cameraRange.y-cameraRange.x);
+  return cameraRange.y*ratio/(nearness(textureLod(underDepth,uv,0.).x)+ratio);
 }
 vec3 refraction(vec3 water,vec3 through,float bedDistance) {
   vec3 ray=mat3(viewMatrix)*through;

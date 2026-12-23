@@ -52,7 +52,7 @@ float density(vec3 p){
 }
 void main(){
   float z=texture2D(opaqueDepth,uvSpray).r;
-  vec4 view=invProject*vec4(uvSpray*2.-1.,z*2.-1.,1.);
+  vec4 view=invProject*vec4(uvSpray*2.-1.,clipDepth(z),1.);
   float limit=length(view.xyz)/max(.0000001,view.w);
   vec3 eye=eyeToWorld[3].xyz;
   vec3 rd=normalize(mat3(eyeToWorld)*view.xyz);
