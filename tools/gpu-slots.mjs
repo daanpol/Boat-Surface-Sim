@@ -9,7 +9,7 @@ import path from 'node:path';
 const root=process.env.KEEL_LOCKS||(fs.existsSync('C:/Claude Scratch/BoatSim')?'C:/Claude Scratch/BoatSim/locks':path.join(os.tmpdir(),'keel-locks'));
 const alive=pid=>{try{process.kill(pid,0);return true}catch(e){return e.code==='EPERM'}};
 
-export const gpuSlot=({slots=+(process.env.KEEL_GPU_SLOTS||3),exclusive=false}={})=>take('gpu',slots,exclusive);
+export const gpuSlot=({slots=+(process.env.KEEL_GPU_SLOTS||5),exclusive=false}={})=>take('gpu',slots,exclusive);
 export const workSlot=({slots=+(process.env.KEEL_WORK_SLOTS||12)}={})=>take('work',slots,false);
 
 async function take(kind,slots,exclusive){
