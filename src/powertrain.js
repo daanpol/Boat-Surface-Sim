@@ -78,7 +78,8 @@ class Engine{
     // A bigger engine of the same kind has heavier parts.
     const size=Math.max(.2,share)**.7;
     const v=Math.max(0,speed*(command<0?-1:1))/fit.speed;
-    this.wet=unit(telemetry.immersion??1);
+    // Air that the blades suck down (ventilation 0..1) unloads them too.
+    this.wet=unit(telemetry.immersion??1)*(1-unit(telemetry.ventilation??0));
     if(spec.kind==='turbine')this.turbine(h,lever,v,torque,size);
     else if(spec.kind==='electric')this.electric(h,lever);
     else this.piston(h,lever,v,torque,size,command);
@@ -225,7 +226,7 @@ export class Powertrain{
     this.drives=drives;this.telemetry=drives.telemetry;
     this.engines=[];
     drives.items.forEach((item,i)=>{
-      const fit=installation(item.type,drives.boat,drives.telemetry[i]?.ratedHp||item.hp);
+      const fit=installation(item.type,drives.boat,item.hp||drives.telemetry[i]?.ratedHp,item.engine);
       if(fit&&item.type!=='electric')this.engines.push(new Engine(fit,item,i,this.engines.length));
     });
     this.steps=0;

@@ -253,10 +253,11 @@ def order_map(x, sr, times, hz, max_order=24, per=16, revs=16, hop=.05):
 
 
 def harmonic_noise(x, sr, times, hz, step=.5, bands=((40, 200), (200, 800), (800, 2500), (2500, 8000), (8000, 18000)), revs=24):
-    """Harmonic to noise ratio in dB per band.
+    """Tonal to noise ratio in dB per band.
 
-    The sound is resampled to constant angle and split into blocks of `revs`
-    turns. Energy near multiples of `step` orders counts as tonal."""
+    The sound is resampled to constant angle and cut into blocks of `revs`
+    turns. The noise is the level midway between the lines at multiples of
+    `step` orders, spread over the whole band; what is left is tonal."""
     t = np.arange(len(x))/sr
     phase = np.cumsum(np.interp(t, times, hz))/sr
     mean = np.mean(np.interp(t, times, hz))
@@ -266,19 +267,20 @@ def harmonic_noise(x, sr, times, hz, step=.5, bands=((40, 200), (200, 800), (800
     n = revs*steps
     if len(y) < n:
         return [np.nan]*len(bands)
-    w = signal.windows.blackmanharris(n)
+    w = signal.windows.hann(n)
     p = np.mean([np.abs(np.fft.rfft(y[s:s+n]*w))**2 for s in range(0, len(y)-n+1, n//2)], axis=0)
-    o = np.arange(len(p))/revs
-    near = np.abs(o/step-np.round(o/step))*step*revs <= 3
+    per = int(step*revs)
     out = []
     for lo, hi in bands:
-        k = (o*mean >= lo) & (o*mean < hi)
-        a, b = p[k & near], p[k & ~near]
-        if not len(a) or not len(b):
+        first, last = int(np.ceil(lo/mean/step)), int(np.floor(hi/mean/step))
+        if last <= first:
             out.append(np.nan)
             continue
-        noise = np.median(b)*k.sum()/np.log(2) if len(b) > 8 else b.sum()
-        out.append(10*np.log10(max(a.sum()-noise*len(a)/k.sum(), 1e-20)/max(noise, 1e-20)))
+        lines = np.arange(max(1, first), last)*per
+        tone = sum(p[lines+d] for d in (-1, 0, 1)).sum()
+        gap = np.concatenate([p[lines+d] for d in range(per//2-1, per//2+2)]).mean()
+        noise = gap*per*len(lines)
+        out.append(10*np.log10(max(tone-3*gap*len(lines), noise*1e-3)/noise))
     return out
 
 
