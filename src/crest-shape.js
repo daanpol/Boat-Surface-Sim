@@ -28,9 +28,9 @@ export function fitCrests(lines,sharp,choppiness,chop,out){
   return out.set(b,pack,gain,norm);
 }
 
+// The plain profile, still used for the run-up on beaches.
 export const crestGLSL=/* glsl */`
 uniform float crestBias;
-// Retain the previous profile on offshore display bands and distant shoals.
 vec2 crestProfile(float c,float s,float phaseSpan){
   float b=crestBias*(1.-smoothstep(.38,1.34,phaseSpan));
   float power=1.-b*b;
@@ -39,18 +39,21 @@ vec2 crestProfile(float c,float s,float phaseSpan){
 }
 `;
 
-export const localCrestGLSL=/* glsl */`
+// The sum of the user's Gerstner layers at a material point, exactly as
+// Ocean.sample() inverts it. Waves shorter than a few grid steps fade out.
+// The far field, the foam history and the mesh all use this one function.
+export const swellGLSL=count=>/* glsl */`
+uniform vec4 harmonics[${count}];
+uniform vec2 orbital[${count}];
+uniform int waveCount;
+uniform float chop;
 uniform vec4 nearCrest;
-vec4 crestAt(float range){
-  float w=1.-smoothstep(48.,160.,range);
-  return mix(vec4(crestBias,0.,0.,1.),nearCrest,w);
-}
 // (height, -dh/dtheta, horizontal orbit, d orbit/dtheta). Keep the
 // displacement, its Jacobian, the normal and the motion tag in phase.
 vec4 pairedProfile(float c,float s,float span,vec2 shape){
   // Some mobile/software ALUs approximate sine and cosine separately.
   // A small radius error is strongly amplified at the tip of the orbit.
-  float radius=mix(1.,inversesqrt(max(.5,c*c+s*s)),smoothstep(.0,.08,shape.x-crestBias));
+  float radius=inversesqrt(max(.5,c*c+s*s));
   c*=radius;s*=radius;
   float b=shape.x*(1.-smoothstep(.38,1.34,span));
   float power=1.-b*b,inv=1./(1.+b*b-2.*b*c);
@@ -58,25 +61,36 @@ vec4 pairedProfile(float c,float s,float span,vec2 shape){
   return vec4(scale*vec2(c-b,s*power*inv),
     mix(vec2(s,c),scale*vec2(s,((1.+b*b)*c-2.*b)*inv),shape.y));
 }
-// The two larger FFT tiles have RMS height ~0.125 in texture units.
-// A centred, soft quadratic gives them broad troughs and steeper tops.
-// The derivative stays positive and bounded even at the texture limits.
-// Use it on the primary slopes before adding the independent cross-ripples.
-vec2 windCrest(float h,float strength){
-  float radius=sqrt(h*h+.0144);
-  return vec2(h+strength*(radius-.164),1.+strength*h/radius);
+struct Swell{float height,rise;vec2 slope,offset,flow;vec3 pull;};
+Swell sumSwell(vec2 q,float pitch){
+  vec4 sea=vec4(0.),own=vec4(0.);
+  vec2 offset=vec2(0.),flow=vec2(0.);
+  vec3 pull=vec3(0.);
+  for(int i=0;i<${count};i++){
+    if(i>=waveCount)break;
+    vec4 k=harmonics[i];
+    float freq=length(k.xy),span=freq*pitch;
+    if(span>=2.7||k.z==0.)continue;
+    float theta=dot(q,k.xy)+k.w;
+    vec4 shape=k.z*(1.-smoothstep(.72,2.7,span))*pairedProfile(cos(theta),sin(theta),span,nearCrest.xy);
+    // Height, material gradient and vertical velocity of this line.
+    vec4 line=vec4(shape.x,-k.xy*shape.y,orbital[i].y*shape.y);
+    sea+=line;
+    own+=line.x*vec4(line.x,2.*line.yzw);
+    vec2 d=k.xy/freq;
+    float a=chop*orbital[i].x;
+    offset-=d*(a*shape.z);
+    flow+=d*(a*shape.w*orbital[i].y);
+    pull+=vec3(k.x*d.x,k.x*d.y,k.y*d.y)*(a*shape.w);
+  }
+  sea=nearCrest.w*(sea+nearCrest.z*(sea.x*vec4(sea.x,2.*sea.yzw)-own));
+  return Swell(sea.x,sea.w,sea.yz,offset,flow,pull);
 }
-float windFocus(float range,float elevation,float hs){
-  float local=1.-smoothstep(48.,160.,range);
-  float exposed=smoothstep(-.24,.50,elevation/max(.06,hs));
-  return local*min(.92,1.97*nearCrest.x)*(.68+.32*exposed);
-}
-// Vectors store height, material gradient and vertical velocity.
-// Subtract the individual squares, including their derivatives.
-vec4 crestProducts(vec4 line){
-  return line.x*vec4(line.x,2.*line.yzw);
-}
-vec4 concentrate(vec4 sea,vec4 selfTerms,vec2 fit){
-  return fit.y*(sea+fit.x*(crestProducts(sea)-selfTerms));
+// Slope in the world after the water has moved sideways by 'share' of its
+// orbit, and how much the surface is squeezed there.
+vec3 worldSlope(Swell w,float share){
+  vec3 j=vec3(1.,0.,1.)-share*w.pull;
+  float area=j.x*j.z-j.y*j.y;
+  return vec3(mat2(j.z,-j.y,-j.y,j.x)*w.slope*(share/area),1.-area);
 }
 `;
