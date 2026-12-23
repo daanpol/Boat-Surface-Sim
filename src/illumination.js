@@ -12,9 +12,8 @@ import {setFinish} from './marine-finish.js';
 // leaves the water. See daylight.js.
 const declarations=/* glsl */`
 uniform highp sampler3D hullVolume;
-uniform sampler2D marineWaves;
+uniform highp sampler2DArray marineWaves;
 uniform vec2 marineWind;
-uniform vec3 marineSpectrum;
 uniform mat4 worldToHull;
 uniform vec3 volumeCorner, volumeSize, marineSun, marineBeam, marineDome, marineBody;
 uniform vec2 hullGains;
@@ -174,7 +173,7 @@ export class HullLighting {
       hullVolume:{value:null},worldToHull:{value:new Matrix4()},cellSize:{value:1},
       volumeCorner:{value:null},volumeSize:{value:null},hullGains:{value:new Vector2(1,1)},
       marineSun:u.keyDir,marineBeam:{value:new Vector3(3,3,3)},marineDome:{value:new Vector3(1,1,1)},marineBody:{value:new Vector3(.01,.05,.08)},
-      marineWaves:u.swellMap,marineWind:u.windDir,marineSpectrum:u.spectrumGain,
+      marineWaves:u.seaWaves,marineWind:u.windDir,
       marineTime:u.time,waterLevel:u.mirrorLevel,marineEnergy:{value:0}
     };
   }

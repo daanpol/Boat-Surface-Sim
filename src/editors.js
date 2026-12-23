@@ -93,7 +93,6 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
       ${option('spectralResolution','Spectral resolution',spectralResolutions,env.spectralResolution)}
       <output id="waterMeshInfo" for="waterResolution waterTriangles spectralResolution"></output>
       <output id="waterBackend"></output>
-      <p id="spectralStatus" role="status" hidden>Preparing the first wave spectrum…</p>
       ${option('wakeResolution','Hull wave grid',wakeResolutions,env.wakeResolution)}
       ${option('wakeSpacing','Grid spacing',wakeSpacings,env.wakeSpacing)}
       <output id="wakeGridInfo" for="wakeResolution wakeSpacing"></output>
@@ -293,13 +292,9 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
   select();
   $('sprayVolume').onchange=e=>{env.sprayVolume=e.target.value};
   const resolutionKeys=Object.keys(resolutionDefaults);
-  const spectralStatus=$('spectralStatus');
   function updateSpectrum(){
-    const s=sea.spectral;
-    const backend=sea.device.name+' · '+(s.gpu?'GPU':'CPU')+(sea.waveworks?' detail maps · WaveWorks CPU (WASM)':' wave maps');
+    const backend=sea.device.name+(sea.waves.gpu?' · GPU wave maps':' · No float targets, ripples as roughness only');
     if($('waterBackend').textContent!==backend)$('waterBackend').textContent=backend;
-    const hide=!s.pending||s.ready;
-    if(spectralStatus.hidden!==hide)spectralStatus.hidden=hide;
   }
   function mapLabel(key,n){
     return key.endsWith('Width')||key==='falloutResolution'?n+' px':n+' × '+n;
