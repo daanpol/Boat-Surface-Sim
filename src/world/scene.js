@@ -1,6 +1,7 @@
 // The scene of a loaded place for one trial, with the interface of CourseScene.
 import * as T from 'three';
 import {Plants} from './plants.js';
+import {Structures} from './structures.js';
 import {RaceMarks} from './buoys.js';
 import {PaceBoat} from './pace-boat.js';
 import {makeCanopy} from './canopy.js';
@@ -27,6 +28,10 @@ export class WorldScene{
     if(flora){
       const plants=new Plants(flora,trees,{sea,ground:world.height});
       this.add({root:plants.root,update:(trial,s,camera)=>plants.update(camera,s),dispose:()=>plants.dispose()});
+    }
+    if(world.buildings){
+      const s=new Structures(world.buildings,world.lists,{sea,ground:world.height,course:course.line??course.gates.map(g=>[g.x,g.z])});
+      this.add({root:s.root,structures:s,update:(trial,sea,camera)=>s.update(camera,sea,sea.uniforms.time.value),dispose:()=>s.dispose()});
     }
     if(course.gates.length)this.add(new RaceMarks(course));
     if(ghost)this.add(new PaceBoat(ghost,sea));

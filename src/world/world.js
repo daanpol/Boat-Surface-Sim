@@ -5,6 +5,7 @@ import {assetBytes,assetJSON,hasAsset,releaseAsset} from '../assets.js';
 import {openPack,decodeHeights,sampleGrid} from './pack.js';
 import {Ground,Terrain,readTiles} from './terrain.js';
 import {WorldScene} from './scene.js';
+import {loadStructures} from './structures.js';
 import {loadPlants} from './plants.js';
 import {growWoods,joinPlants} from './woods.js';
 
@@ -73,7 +74,8 @@ export async function loadWorld(course,renderer,progress=()=>{}){
   const trees=hasAsset(at('trees.bin'))?await readTrees(await assetBytes(at('trees.bin')),(x,z)=>ground.height(x,z)):null;
   const flora=trees?.kind.length?await loadPlants(renderer,trees.species):null;
   progress(1);
-  const world={course,facts,renderer,bed,ground,terrain,lists,trees,flora,
+  const buildings=await loadStructures(renderer,course.id);
+  const world={course,facts,buildings,renderer,bed,ground,terrain,lists,trees,flora,
     height:(x,z)=>ground.height(x,z),
     scene:(c,ghost,context)=>new WorldScene(world,c,ghost,context),
     dispose(){terrain.dispose();flora?.dispose();bed?.kind.dispose()}};
