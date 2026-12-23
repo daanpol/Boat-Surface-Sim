@@ -99,3 +99,23 @@ test('The Keys files are complete and agree with their description',async t=>{
   for(let j=0;j<count;j+=16)assert.ok(Math.abs(ha[j*count+count-1]-hb[j*count])<=(a[4]+b[4])/200+1e-3);
   assert.ok(heightIn(ha,count,.9,.9)>0,'Pigeon Key is dry');
 });
+
+test('Every open gate has a mark on each side, a bridge has them on its approach in deep water',async()=>{
+  const {markPlaces}=await import('../src/world/buoys.js');
+  const {adventures}=await import('../src/courses.js');
+  const course=adventures.find(c=>c.id==='keys'),{gates,chart}=course,places=markPlaces(gates);
+  gates.forEach((g,i)=>{
+    const pair=places.filter(p=>p.index===i);
+    if(g.clear===g.half)assert.equal(pair.length,2,'gate '+i);
+    for(const p of pair){
+      assert.ok(chart.depth(p.x,p.z)>1.2,`mark ${i} stands on a shoal`);
+      const across=(p.x-g.x)*-g.dz+(p.z-g.z)*g.dx;
+      assert.equal(Math.sign(across),p.side);
+      assert.ok(Math.abs(across)<=g.half+1e-6);
+    }
+  });
+  // All turns of this lap go to port, so the inner marks lie there.
+  assert.ok(places.every(p=>p.kind!=='inner'||p.side===-1));
+  const t5=places.find(p=>p.index===14&&p.side===-1);
+  assert.ok(Math.hypot(t5.x-244,t5.z-96)<6,'the last inner mark is the official turn mark 5');
+});

@@ -5,7 +5,7 @@ tree tops worked out by the map researcher, see design/geo-keys.md).
 """
 import numpy as np
 from rasterio.enums import Resampling
-from lib import chart as C, plants as P, raster as R, tiles as T
+from lib import chart as C, plants as P, raster as R, shelter as S, tiles as T
 
 ID, TITLE = 'keys', 'Marathon, Florida Keys'
 # UTM 17N on NAD83, the grid of the lidar and of the aerial photos. The origin is the middle of the start line,
@@ -19,16 +19,18 @@ CREDITS = ['Topography and bathymetry: NOAA National Geodetic Survey, NOAA NCEI 
            'Map data: OpenStreetMap contributors, ODbL']
 EXTRA = {'water': {'color': 'gulfstream', 'inshore': 'bay'}}
 
+SWELL_FROM = 120.0                               # compass degrees
 BED = (-4608.0, -2880.0, 3584.0, 5312.0)          # the square of the sea bed, 8192 m
 # Control points of the racing line. The pairs at 6, 7 and 16, 17 are the middles of real bridge openings: the old swing span,
 # the high arch, and one span of each bridge at Knights Key Channel.
 LINE = [(0, 0), (-860, 72), (-1700, 350), (-2380, 720), (-2800, 1130), (-2935, 1500), (-2921, 1707), (-2873, 1839), (-2745, 2180),
         (-2440, 2670), (-1900, 3010), (-1160, 3130), (-400, 3080), (230, 2800), (560, 2270), (604, 1743), (506.8, 1151),
         (491.4, 1056.5), (432, 680), (372, 340), (306, 130), (190, 22)]
-# x, z, half width. The heading comes from the line, except where the opening of a bridge decides.
-GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800, 1130, 70), (-2921, 1707, 25), (-2873, 1839, 13.5),
-         (-2440, 2670, 80), (-1160, 3130, 90), (230, 2800, 90), (604, 1743, 80), (506.8, 1151, 18.5), (491.4, 1056.5, 10.2),
-         (400, 500, 60), (290, 66, 42)]
+# x, z, half width that counts, half width that is really free. The heading comes from the line, except where the opening
+# of a bridge decides. At a bridge every span nearby counts, the piers are solid.
+GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800, 1130, 70), (-2921, 1707, 75, 25), (-2873, 1839, 75, 13.5),
+         (-2440, 2670, 80), (-1160, 3130, 90), (230, 2800, 90), (604, 1743, 80), (506.8, 1151, 75, 18.5), (491.4, 1056.5, 75, 10.2),
+         (400, 500, 60), (289, 57, 60)]             # the last one has the official mark T5 on its port side
 OPENING = {5: 160.0, 6: 160.0, 11: 350.7, 12: 350.7}
 JEWELS = [(-1600.0, 1136.0, 256.0)]               # Pigeon Key gets the finest tiles
 AREA = (-9536.0, -3808.0, 4928.0, 6160.0)         # where lidar and aerial photos exist
@@ -115,11 +117,50 @@ def bed():
     kind = np.zeros((2048, 2048, 4), np.float32)
     kind[..., 0], kind[..., 1] = .55, .45
     return {'x': (BED[0] + BED[2]) / 2, 'z': (BED[1] + BED[3]) / 2, 'span': BED[2] - BED[0], 'heights': bed_heights(), 'kind': kind,
-            'shelter': np.ones((256, 256), np.float32)}
+            'shelter': sea_share()}
+
+
+def sea_share():
+    """The trade wind swell comes from 120 degrees. East of the survey the island chain goes on."""
+    depth = AT['coarse'].like(-AT['coarse'].data)
+    chain = lambda x, z: np.where((x > 4900) & (z < 1500 + (x - 4900) * -.45), 0, 1e3)
+    share = S.shelter(depth, BED, SWELL_FROM, 2.35, outside=chain)
+    n = (np.arange(256) + .5) / 256
+    x, z = np.meshgrid(BED[0] + n * (BED[2] - BED[0]), BED[1] + n * (BED[3] - BED[1]))
+    return share.sample(x, z, order=1)
+
+
+def green():
+    """Share of closed crowns on 2 m cells from the near infrared of the 2025 photo, and the ground below."""
+    file = AT['work'] / 'green2.npz'
+    if not file.exists():
+        rect, c = (-5696.0, -1520.0, 4928.0, 4240.0), 2.0
+        photo = R.read(AT['raw'] / 'naip_core_0p6m_2025_wide.tif', FRAME, rect, c, (1, 2, 3, 4), nodata=0, fill=0).data
+        far = R.read(AT['raw'] / 'naip_coarse_3m_2025.tif', FRAME, rect, c, (1, 2, 3, 4), nodata=0, fill=0).data
+        photo = np.where(photo.sum(-1, keepdims=True) > 0, photo, far)
+        red, nir = photo[..., 0], photo[..., 3]
+        index = (nir - red) / np.maximum(nir + red, 1)
+        z = heights(rect, c).data
+        crowns = R.smoothstep(index, .06, .2) * R.smoothstep(170 - photo[..., :3].mean(-1), 0, 40) * (z > -.35)
+        np.savez(file, crowns=crowns.astype(np.float32), z=z)
+    d = np.load(file)
+    return R.Grid(-5696.0, -1520.0, 2.0, d['crowns']), R.Grid(-5696.0, -1520.0, 2.0, d['z'])
 
 
 def plants():
-    return P.columns([-1470.], [1280.], 9, 'coconut_palm', np.random.default_rng(1))
+    """First version without surveyed tree tops: woods by the photo, species by the height of the ground."""
+    rng = np.random.default_rng(11)
+    crowns, floor = green()
+    x, z = P.scatter(crowns.rect, 3.4, lambda x, z: crowns.sample(x, z) * .9, rng)
+    y = floor.sample(x, z)
+    kind = np.where(y < .25, 'red_mangrove', np.where(y < .7, 'black_mangrove', 'gumbo_limbo'))
+    pick = rng.random(len(x))
+    town = y > .7
+    kind = np.where(town & (pick < .3), 'coconut_palm', np.where(town & (pick < .55), 'sea_grape', np.where(town & (pick < .65), 'sabal_palm', kind)))
+    low = {'red_mangrove': 3.5, 'black_mangrove': 5, 'gumbo_limbo': 5, 'coconut_palm': 7, 'sea_grape': 2.5, 'sabal_palm': 5}
+    high = {'red_mangrove': 6.5, 'black_mangrove': 8, 'gumbo_limbo': 9, 'coconut_palm': 12, 'sea_grape': 4.5, 'sabal_palm': 8}
+    h = np.array([rng.uniform(low[k], high[k]) for k in kind])
+    return P.columns(x, z, h, kind, rng)
 
 
 def lists():
@@ -129,12 +170,13 @@ def lists():
 def chart():
     line = C.line_through(LINE, 100)
     gates = []
-    for i, (x, z, half) in enumerate(GATES):
+    for i, (x, z, half, *clear) in enumerate(GATES):
         near = np.argmin(np.hypot(line['x'] - x, line['z'] - z))
-        gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half])
+        gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half, *clear])
     return {'start': {'x': 0, 'z': 0, 'heading': gates[0][2]}, 'laps': 2, 'length': float(line['length']), 'gates': gates,
             'line': np.round(np.stack([line['x'], line['z']], 1), 1).tolist(),
-            'names': [[-1470, 1280, 'Pigeon Key'], [2000, 1000, 'Knight Key'], [-2873, 1839, 'Moser Channel'], [3700, 2300, 'Boot Key'],
-                      [500, 1700, 'Knights Key Channel'], [4300, 200, 'Marathon']],
-            'marks': [],
+            'names': [[-1470, 1280, 'Pigeon Key', 'island'], [2000, 1000, 'Knight Key', 'island'], [-2873, 1839, 'Moser Channel', 'channel'],
+                      [3700, 2300, 'Boot Key', 'island'], [500, 1700, 'Knights Key Channel', 'channel'], [4300, 200, 'Marathon', 'town'],
+                      [-700, 1240, 'Seven Mile Bridge', 'bridge']],
+            'marks': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
             'heights': R.Grid(BED[0], BED[1], 16.0, R.shrink(bed_heights(), 4))}
