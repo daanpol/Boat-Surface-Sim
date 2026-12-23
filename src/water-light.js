@@ -35,7 +35,7 @@ varying float swellGain,waterSpeed;
 uniform vec4 hostRect;
 uniform vec2 anchor;
 uniform bool inspectMode,contourWake;
-uniform float waveHeight,normalIntensity,eyeDepth,squeezeGain,localHs;
+uniform float shoreFoam,waveHeight,normalIntensity,eyeDepth,squeezeGain,localHs;
 uniform float waterAnisotropy;
 uniform vec3 foamScale; // overall opacity, wake density, waterline density
 uniform vec3 extinction,crestTint;
@@ -97,6 +97,23 @@ vec2 windPatches(vec2 q,float width){
   float calm=1.-smoothstep(2.,5.5,wind);
   float film=mix(.6*smoothstep(.60,.74,lane),smoothstep(.52,.64,gust),calm);
   return vec2(clamp(1.+mix(2.1,3.2,calm)*(gust-.52),.2,1.8),film);
+}
+
+// Foam where the sea bed trips the waves. The depth limit has taken a share of
+// their height, and that energy goes into white water: on the front and top of
+// each crest first, then as a thinning carpet behind it. At the very edge the
+// last film of every wave leaves a line of bubbles. 'sea' is the open swell.
+float breakers(vec4 sea,float depth,float pixel){
+  float share=seaShare(world.xz),height=localHs*share;
+  float lost=1.-min(1.,.6*max(0.,depth)/max(1e-4,height)),energy=smoothstep(.03,.35,height);
+  float edge=(1.-smoothstep(.0,.05+.22*height,depth))*smoothstep(.004,.08,height);
+  if(max(lost*energy,edge)<.01)return 0.;
+  vec2 n=textureLod(foamMap,world.xz*.021+.004*time,max(0.,log2(pixel*10.))).rb;
+  float crest=sea.w/max(.05,.5*localHs)+3.*sea.z+1.2*(n.x-.5);
+  float roll=smoothstep(.35,1.1,crest)*smoothstep(.08,.55,lost);
+  float carpet=smoothstep(.15,.8,lost)*(.16+.30*n.y);
+  float tongue=edge*(.30+.55*n.x+.25*smoothstep(-.2,.6,crest));
+  return shoreFoam*max(energy*(1.05*roll+carpet),tongue);
 }
 
 // Distance along the view axis to what the opaque pass has drawn.
@@ -166,7 +183,12 @@ void main(){
   if(shell.r>.65||(islandsOn&&bedRect.z==0.&&shallows>0.&&beachDepth<=0.)||insideBoat(world))discard;
 
   // 1. Shape. Long waves first, then what the boat has done to the surface.
-  if(hostRect.z>0.)swell=resolvedSwell;else swell*=vec4(vec3(swellGain),swellGain);
+  float shore=0.;
+  if(hostRect.z>0.)swell=resolvedSwell;
+  else{
+    if(shallows>0.&&shoreFoam>0.)shore=breakers(swell,beachDepth,pixel);
+    swell*=swellGain;
+  }
   vec2 slope=swell.xy+hullSlope,ripples=vec2(0.);
   float entrained=0.;
   float wakeFroth=0.,wakeAir=0.,wakeSlick=0.,wakeAge=0.;
@@ -185,7 +207,8 @@ void main(){
   for(int i=0;i<4;i++){
     if(power[i]<=0.||min(lostAlong[i],lostAcross[i])>.99)continue;
     vec4 t=waveTile(i,q,.74*dx,.74*dy,bandTurn[i],bandOrigin[i]);
-    if(crossRipples>0.){
+    // A second, turned copy hides the repeat. Not worth it for the last bit.
+    if(crossRipples>0.&&min(lostAlong[i],lostAcross[i])<.86){
       float k=crossRipples*.8;
       t=(t+k*waveTile(i,q,.74*dx,.74*dy,bandTurn[i]+crossTurn,bandOrigin[i+4]))*inversesqrt(1.+k*k);
     }
@@ -243,6 +266,7 @@ void main(){
   float contact=foamScale.z*shell.g*smoothstep(.03,.41,hullWave.y+.38*max(0.,hullWave.x));
   age=(age*froth+wakeAge*wakeFroth)/max(.001,froth+wakeFroth+contact);
   froth+=wakeFroth+contact;
+  if(shore>0.){age=(age*froth+1.8*shore)/(froth+shore);froth+=shore;}
   float bubbles=clamp(1.-(1.-clamp(wakeAir,0.,1.))*(1.-.7*contact),0.,1.);
   Foam foam=Foam(0.,0.,vec3(0.),vec2(0.),bubbles);
   if(foamScale.x>0.&&(froth>.003||bubbles>.01))
@@ -303,7 +327,7 @@ void main(){
     float shine=sunGlitter(mean,eye,keyDir,windDir,rough);
     if(shine>1e-5){
       // Sharp ripples make many small images, flat water few large ones.
-      float images=length(dx)*length(dy)*9000.*sqrt(rough.x*rough.y)*exp(-.5*0.);
+      float images=length(dx)*length(dy)*16000.*sqrt(rough.x*rough.y);
       shine*=sparks(q,dx,dy,images,time);
     }
     color+=sunPower*(shade*(1.-covered)*(1.-.94*overcast)*shine);

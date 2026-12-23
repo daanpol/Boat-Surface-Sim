@@ -3,7 +3,7 @@ import {waveDefaults,waveLayers,layerKeys,seaState,resolutions} from './wave-set
 import {SeaGrid} from './water-mesh.js';
 import {fitCrests} from './crest-shape.js';
 import {applyWaterFilter} from './water-filter.js';
-import {bankTexture,bankElevation,bedTexture,bedElevation,bedShelter} from './sandbanks.js';
+import {bankTexture,bankElevation,bedTexture,bedElevation,bedShelter,regionalDepth} from './sandbanks.js';
 import {opticsDefaults,usesSandbanks} from './water-settings.js';
 import {Weather} from './weather.js';
 import {SkyRadiance,solarTransmission} from './atmosphere.js';
@@ -382,6 +382,7 @@ export class Ocean {
     const u=this.uniforms,map=bed?bedTexture(bed):null;
     this.bedMap?.dispose();
     this.bed=bed??null;this.bedMap=map;
+    this.region=bed?regionalDepth(bed):null;
     if(bed)u.bedRect.value.set(bed.x,bed.z,1/bed.span,bed.size);
     else u.bedRect.value.set(0,0,0,0);
     u.bedMap.value=map??this.demoBed??null;
@@ -572,6 +573,7 @@ export class Ocean {
   // for dispersion, and the actual local depth for wetting and breaking.
   _referenceDepth(x=this._waveX,z=this._waveZ,r=this._waveRadius) {
     if(!this.uniforms.shallows.value)return Infinity;
+    if(this.region)return Math.max(1,bedElevation(this.region,x,z));
     const centre=Math.max(0,-this.bedHeight(x,z));
     if(!r)return Math.max(.1,centre);
     return Math.max(.1,.5*centre+.125*(Math.max(0,-this.bedHeight(x-r,z))+
@@ -583,7 +585,7 @@ export class Ocean {
   nextDepth(body,dt,reset=this._waveTime===null||this.time<this._waveTime){
     const depth=this._referenceDepth(body.pos.x,body.pos.z,clamp(.24*(body.length||0),0,6));
     if(reset||depth===this.waveDepth||!(dt>0&&Number.isFinite(depth)&&Number.isFinite(this.waveDepth)))return depth;
-    const value=lerp(this.waveDepth,depth,1-Math.exp(-dt/.22));
+    const value=lerp(this.waveDepth,depth,1-Math.exp(-dt/(this.region?7:.22)));
     return Math.abs(value-this.waveDepth)<1.e-7?this.waveDepth:value;
   }
 

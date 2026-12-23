@@ -1,8 +1,7 @@
-import {bakeLenses} from './caustics.js';
 import {DataTexture,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three';
 
-// Periodic turbulence, irregular cell walls and the caustic lens. Clouds, rain
-// decks and the sea bed read it as noise. The foam itself has its own pictures,
+// Periodic turbulence and irregular cell walls. Clouds, rain decks, gusts and
+// the sea bed read it as noise. The foam itself has its own pictures,
 // see whitecaps.js.
 let tile;
 function generate(N) {
@@ -35,9 +34,6 @@ function generate(N) {
     const edge=(Math.sqrt(b)-Math.sqrt(a))*5.7;
     return Math.max(0,1-edge*edge);
   }
-  // Pack four repeats of the ray-density map into alpha. No additional
-  // sampler is available on devices with 16 fragment texture units.
-  const lenses=bakeLenses();
   for(let y=0,i=0;y<N;y++)for(let x=0;x<N;x++,i+=4){
     const u=x/N,v=y/N;
     const w=value(u,v,8),q=value(u+.417,v+.511,8);
@@ -47,7 +43,7 @@ function generate(N) {
     bytes[i]=137+258*a;
     bytes[i+1]=255*Math.max(bubbles(s,t,32),.62*bubbles(s+.1,t,64));
     bytes[i+2]=137+258*b;
-    bytes[i+3]=lenses[(Math.floor(u*512)&255)+256*(Math.floor(v*512)&255)];
+    bytes[i+3]=255;
   }
   return new Uint8Array(bytes.buffer);
 }

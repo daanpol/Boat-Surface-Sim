@@ -90,6 +90,25 @@ function readBed(field,{size:n,span:side,x,z},px,pz){
 }
 export const bedElevation=(bed,x,z)=>readBed(bed.heights,bed,x,z);
 export const bedShelter=(bed,x,z)=>bed.shelter?readBed(bed.shelter,bed,x,z)/255:1;
+// Mean water depth over a few hundred metres, as a small bed of its own. Long
+// waves feel the region, not each hole they pass. Dry ground does not count.
+export function regionalDepth(bed,reach=350){
+  const {size:n,span:side,x,z,heights}=bed,size=Math.max(2,Math.min(n,Math.round(2*side/reach)));
+  const sum=new Float64Array(size*size),count=new Float64Array(size*size);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const h=heights[j*n+i];
+    if(h>-.5)continue;
+    const k=Math.floor(j*size/n)*size+Math.floor(i*size/n);
+    sum[k]-=h;count[k]++;
+  }
+  const depth=new Float32Array(size*size),clip=v=>Math.max(0,Math.min(size-1,v));
+  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+    let s=0,c=0;
+    for(let b=-1;b<=1;b++)for(let a=-1;a<=1;a++){const k=clip(j+b)*size+clip(i+a);s+=sum[k];c+=count[k]}
+    depth[j*size+i]=c?s/c:1;
+  }
+  return {size,span:side,x,z,heights:depth};
+}
 export function bedTexture(bed){
   const {size:n,span:side,x,z,heights,shelter}=bed;
   if(!Number.isInteger(n)||n<2||heights?.length!==n*n||!(side>0)||![x,z].every(Number.isFinite)||
