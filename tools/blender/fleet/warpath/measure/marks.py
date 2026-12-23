@@ -146,6 +146,10 @@ start={'e1':[-.6,1.45,6.45],'e2':[-.2,1.45,6.45],'e3':[0,1.45,6.45],'e4':[.54,1.
 'thS':[1.2,1.35,-.3],'thP':[-1.2,1.25,6.0],'stemA':[0,.75,-5.5],
 'pS_fu':[1.05,1.35,-3.4],'pS_au':[1.1,1.35,-2.4],'pS_fl':[1.0,.7,-2.9],'pS_al':[1.1,.7,-1.9],'pP_fu':[-1.0,1.35,-3.6],'pP_au':[-1.1,1.35,-2.6],'pP_fl':[-.9,.7,-3.3],'pP_al':[-1.1,.7,-2.0]}
 fixed={'kt':[0,None,None],'tip':[0,1.55,-6.25],'corner':[None,1.32,6.25],'light':[0,None,None],'railF':[0,None,None],'railA':[0,None,None],'sunF':[0,None,None],'sunA':[0,None,None],'cowlc':[0,None,None],'stemA':[0,None,None]}
+SHIFT=.120     # the solver frame had y = 0 below the keel; the keel at the transom is the datum
+for q in start.values(): q[1]=round(q[1]-SHIFT,3)
+for q in fixed.values():
+    if q[1] is not None: q[1]=round(q[1]-SHIFT,3)
 out='C:/Claude Scratch/BoatSim/wt/boat-warpath/tools/blender/fleet/warpath/marks.json'
 rows=',\n'.join(f'  {json.dumps(k)}: {json.dumps(v)}' for k,v in photos.items())
 open(out,'w',newline='\n').write('{\n "photos": {\n'+rows+'\n },\n "fixed": '+json.dumps(fixed)+',\n "start": '+json.dumps(start)+'\n}\n')

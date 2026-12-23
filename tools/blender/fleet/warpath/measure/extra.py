@@ -26,5 +26,7 @@ for l in T.strip().splitlines():
     n,g,c,xa,ya,xb,yb=l.split(); k,x0,y0,s=C[c]; f=lambda x,y:[round(x0+float(x)/s,2),round(y0+float(y)/s,2)]
     spans.append(['s'+n,g,k,f(xa,ya),f(xb,yb)])
 start={'shP3':[-1.05,1.58,5.6],'shP2':[-1.05,1.66,4.6],'shP1':[-1.05,1.72,3.6],'shS3':[1.05,1.58,5.6],'shS2':[1.05,1.66,4.6],'shS1':[1.05,1.72,3.6],'scfS':[.09,1.63,-5.66],'scfP':[-.09,1.63,-5.66],'scmS':[1.09,1.68,-.57],'scmP':[-1.09,1.68,-.57]}
+SHIFT=.120
+for q in start.values(): q[1]=round(q[1]-SHIFT,3)
 json.dump({'spans':spans,'group_of':{s[0]:s[1] for s in spans},'groups':{'hinge':{'size':.145,'tol':.003},'cleat':{'size':.2,'tol':.003}},'start':start,'centre_of':{'scfS':['cleatf',1],'scfP':['cleatf',-1],'scmS':['cleatm',1],'scmP':['cleatm',-1]},'shift':{'apache-139':150,'apache-143':300,'apache-145':150,'apache-387':60,'apache-064':60},
  'centre':{'hP1':'shP1','hP2':'shP2','hP3':'shP3','hS1':'shS1','hS2':'shS2','hS3':'shS3'},'same':[['apache-145','apache-149',.4]],'dirs':[['apache-141',0,.031,.008]] if DIR else []},open('extra.json','w'))
