@@ -614,6 +614,20 @@ export class HullWaves {
     out.vz+=weight*interp(this.south,i,a,b,N);
     return out;
   }
+  // The same for the first n columns of a WaterPoints.
+  addMany(p,n,weight=1){
+    if(!this.active)return;
+    const {N,half}=this.grid,{height,east,vertical,south,inv}=this,{x:cx,y:cz}=this.rect;
+    for(let k=0;k<n;k++){
+      const u=(p.x[k]-cx)*inv+half,v=(p.z[k]-cz)*inv+half;
+      if(!(u>=0&&v>=0&&u<N-1&&v<N-1))continue;
+      const ix=u|0,iz=v|0,i=iz*N+ix,a=u-ix,b=v-iz;
+      p.h[k]+=weight*interp(height,i,a,b,N);
+      p.vx[k]+=weight*interp(east,i,a,b,N);
+      p.vy[k]+=weight*interp(vertical,i,a,b,N);
+      p.vz[k]+=weight*interp(south,i,a,b,N);
+    }
+  }
 }
 function interp(f,i,a,b,N){
   return (1-b)*(f[i]*(1-a)+f[i+1]*a)+b*(f[i+N]*(1-a)+f[i+N+1]*a);
