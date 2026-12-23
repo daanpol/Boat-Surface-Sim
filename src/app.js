@@ -10,6 +10,7 @@ import {createElement,ShipWheel,Search,ChevronDown,Pause,Play,StepForward,Rotate
 import {makeVessel} from './vessel.js';
 import {configureYard} from './shipyard.js';
 import {loadFleetMesh,prepareBoat} from './fleet-models.js';
+import {prepareMaterials} from './hifi/detail-maps.js';
 import {prepareCourse} from './world/index.js';
 import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
@@ -885,7 +886,7 @@ function launchTrial(jets=false,banks=false,windSea=false,sprint=''){
 }
 async function boot(){
   const initial=sprayDemo||(hydroDemo?'unlimited':'aster');
-  await prepareBoat(initial).catch(error=>console.error(error));
+  await Promise.all([prepareBoat(initial),prepareMaterials(renderer)]).catch(error=>console.error(error));
   if(sprayDemo){
     prepareSprint(sprayDemo);
   }else if(hydroDemo){
