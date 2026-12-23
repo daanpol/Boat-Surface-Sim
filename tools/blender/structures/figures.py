@@ -66,7 +66,7 @@ class Body(mh.Body):
                     w[limb][i.astype(int)] += v
         f = {k: v[self.F].mean(1) for k, v in w.items()}
         right = self.P[self.F][:, :, 0].mean(1) > 0
-        return {'trunk': self.F[(f['arm'] < .5) & (f['leg'] < .62)], 'arm': self.F[(f['arm'] > .3) & right],
+        return {'trunk': self.F[(f['arm'] < .5) & (f['leg'] < .62)], 'low': self.F[f['arm'] < .3], 'arm': self.F[(f['arm'] > .3) & right],
                 'leg': self.F[(f['leg'] > .3) & right]}
 
     def radii(self, region, origin, right, ahead, angles):
@@ -134,6 +134,32 @@ class Shell:
             for i in range(1, len(ring) - 1):
                 self.tri(ring[0], ring[i], ring[i + 1], slot)
 
+    def split(self):
+        """Every connected piece as a shell of its own: for figures made of loose bars."""
+        F = np.array(self.F)
+        P = np.concatenate(self.P)
+        label = np.arange(len(P))
+        _, same = np.unique(np.round(P, 6), axis=0, return_inverse=True)
+        while True:
+            low = np.minimum.reduce([label[F[:, k]] for k in range(3)])
+            new = label.copy()
+            for k in range(3):
+                np.minimum.at(new, F[:, k], low)
+            least = np.full(same.max() + 1, len(P))
+            np.minimum.at(least, same.reshape(-1), new)
+            new = np.minimum(new, least[same.reshape(-1)])
+            if (new == label).all():
+                break
+            label = new
+        out = Geo()
+        for v in np.unique(label[F[:, 0]]):
+            pick = np.nonzero(label[F[:, 0]] == v)[0]
+            one = Shell()
+            one.P, one.C, one.W, one.k = self.P, self.C, self.W, self.k
+            one.F, one.S = [self.F[i] for i in pick], [self.S[i] for i in pick]
+            out.add(one.geo())
+        return out
+
     def geo(self, centre=None):
         """Smooth normals over the whole shell, faces turned outwards (away from the axis points in `centre`)."""
         P, C, W = np.concatenate(self.P), np.concatenate(self.C), np.concatenate(self.W)
@@ -142,7 +168,7 @@ class Shell:
         keep = np.linalg.norm(n, axis=1) > 1e-10
         F, S, n = F[keep], S[keep], n[keep]
         # Signed volume tells on which side the faces of a (nearly) closed shell look.
-        mid = P.mean(0)
+        mid = P[F].reshape(-1, 3).mean(0)
         if np.einsum('ij,ij->', P[F].mean(1) - mid, n) < 0:
             F, n = F[:, ::-1], -n
         N = np.zeros_like(P)
@@ -152,7 +178,7 @@ class Shell:
             np.add.at(N, F[:, k], unit(n) * ang[:, None])
         N = unit(N)
         i = F.ravel()
-        uv = np.stack([(np.repeat(S, 3) + .5) / 8, W[i]], 1)
+        uv = np.stack([(np.where(np.repeat(S, 3) > HAIR, FREE, np.repeat(S, 3)) + .5) / 8, W[i]], 1)
         col = np.concatenate([C[i], np.ones((len(i), 1))], 1)
         return Geo([Chunk(MATERIAL, P[i], N[i], uv, np.arange(len(i)).reshape(-1, 3), C=col)])
 
@@ -361,7 +387,7 @@ class Dresser:
     def trunk_ring(self, y, ang, r, squash=1.):
         return np.stack([r * np.sin(ang), np.full(len(ang), y), -r * np.cos(ang) * squash], 1)
 
-    def shirt(self, kind='tee', slot=SHIRT, colour=(1, 1, 1), ease=.016, hang=.12, hem=-.14, fold=.007, flare=.014, top=1.0, sides=None):
+    def shirt(self, kind='tee', slot=SHIRT, colour=(1, 1, 1), ease=.016, hang=.12, hem=-.14, fold=.007, flare=.014, top=1.0, sides=None, over=.030):
         """A shirt that hangs from chest and shoulders. hang: metres it may narrow per metre downwards. flare: extra
         width at the hem, so that it covers the shorts."""
         ts = [t for t in self.r['trunk'] if hem - .01 <= t <= top + .001]
@@ -373,6 +399,8 @@ class Dresser:
             y, ang, r = self.section(max(t, -.14), n, ease * (1 if t < .9 else .5) + flare * max(0, 1 - max(t, -.14) / .30) * (.55 + .45 * abs(np.sin(np.arange(n) * 2 * math.pi / n))))
             if t < -.14:
                 y = self.y0 + t * (self.y1 - self.y0)
+            if t < .1:                                                  # the hem goes round the thighs and their shorts
+                r = np.maximum(r, self.b.radii('low', (0, y, 0), (1, 0, 0), (0, 0, -1), np.degrees(ang)) + over)
             if prev is not None and t < .8:
                 r = np.maximum(r, prev - hang * (yp - y))
                 r = r + _fold(self.seed, n, fold * (1 - max(t, 0)), t * 5)
@@ -458,7 +486,7 @@ class Dresser:
         half = _slerp(Rc, L['R'][0], .5)
         k = self.b.tall / 1.7416
         down = self.posed.Rc[:, 1] * -.013 * k
-        return [(A - out * .090 * k + down * .2 + rest @ Rc.T * .66, .0), (A - out * .010 * k + down + rest @ half.T * .95, .6)]
+        return [(A - out * .090 * k + down * 1.2 + rest @ Rc.T * .52, .0), (A - out * .010 * k + down + rest @ half.T * .95, .6)]
 
     def hand(self, side, curl=20., slot=SKIN, colour=(1, 1, 1), grip=False, spread=1.):
         """A mitten with a thumb. curl: degrees the fingers bend towards the palm per joint."""
@@ -587,7 +615,7 @@ class Dresser:
                 if i == 3 and brow:                                     # eyes and brows
                     c[[1, -1]] = .30, .22, .20
                 if i == 1:
-                    c[0] = .82, .55, .52                                # mouth
+                    c[0] = .93, .80, .78                                # mouth
                 if i == 2:
                     P[0, 2] -= .012                                     # nose
             ids.append(s.points(self.posed.face(P), c, self.wave('head', P)))
@@ -614,6 +642,7 @@ class Dresser:
         low = {'short': np.interp(front, (0, 30, 60, 95, 140, 180), (.60, .60, .40, -.05, -.55, -.62)),
                'long': np.interp(front, (0, 30, 60, 90, 130, 180), (.62, .58, -.2, -1.6, -2.3, -2.5)),
                'tail': np.interp(front, (0, 30, 60, 95, 140, 180), (.60, .58, .36, -.05, -.45, -.5))}[kind]
+        low = np.minimum(low, .20) if hat else low
         g = {'short': .012, 'long': .020, 'tail': .010}[kind]
         s = Shell()
         ids = []
@@ -771,3 +800,61 @@ class Dresser:
             bad = out < 0
             c.F[bad] = c.F[bad][:, ::-1]
             c.N[:] = unit(c.P - mid + front * .02)
+
+
+def far(body, pose, legs=SHORTS, shins=SKIN, sleeves=SHIRT, hands=SKIN, top=HAIR, hem=-.16, short=.93, colours=None, chest=SHIRT):
+    """Level 2: about 45 triangles with the outline and the areas of colour of the whole figure."""
+    d = Dresser(body, pose, 2)
+    p, s = d.posed, Shell()
+
+    def put(P, slot, wave):
+        return s.points(P, (colours or {}).get(slot, (1, 1, 1)), wave)
+    w = pose.get('wave')
+    body_wave = 1. if w == 'body' else 0.
+    ids = []
+    for t, k in ((hem, 1.0), (.72, 1.03), (.98, .8)):                    # trunk
+        y, ang, r = d.section(max(t, -.13), 4, .02)
+        ids.append(put(p.trunk(d.trunk_ring(d.y0 + t * (d.y1 - d.y0), ang, r * k)), chest, body_wave * np.clip(t, 0, 1)))
+    s.strip(ids[0], ids[1], chest)
+    s.strip(ids[1], ids[2], chest)
+    tri = np.radians((0, 120, 240))
+    for side, m in (('r', 1), ('l', -1)):
+        A, B, C = p.limbs['leg_' + side]['now']
+        toe = unit(np.asarray(p.limbs['leg_' + side]['toe'], float))
+        cut = A + (B - A) * (short + .07)                               # short trousers end earlier
+        for a, b, ra, rb, slot in ((A, cut, .098, .075, legs), (cut, B, .070, .058, shins), (B, C, .056, .050, shins)):
+            if short > .9 and a is cut:
+                continue
+            u = unit(b - a)
+            x = unit(np.cross(u, (0, 0, 1) if abs(u[2]) < .8 else (0, 1, 0)))
+            z = np.cross(u, x)
+            q = [put(o + np.cos(tri)[:, None] * x * r + np.sin(tri)[:, None] * z * r, slot, 0.) for o, r in ((a, ra), (b, rb))]
+            if a is B:
+                foot = put([C + toe * .10 - (0, .065, 0)], shins, 0.)[0]
+                for i in range(3):
+                    s.tri(q[0][i], q[0][(i + 1) % 3], foot, shins)
+            else:
+                s.strip(q[0], q[1], slot)
+        A, B, C = p.limbs['arm_' + side]['now']
+        tip = C + p.limbs['arm_' + side]['along'] * .13
+        wave = 1. if w in ('arm_' + side, 'body') else 0.
+        u = unit(B - A)
+        x = unit(np.cross(u, (0, 0, 1) if abs(u[2]) < .8 else (0, 1, 0)))
+        z = np.cross(u, x)
+        a = put(A + np.cos(tri)[:, None] * x * .065 + np.sin(tri)[:, None] * z * .065, sleeves, wave)
+        b = put(B + np.cos(tri)[:, None] * x * .046 + np.sin(tri)[:, None] * z * .046, sleeves, wave)
+        s.strip(a, b, sleeves)
+        b, t = put(B + np.cos(tri)[:, None] * x * .046 + np.sin(tri)[:, None] * z * .046, hands, wave), put([tip], hands, wave)[0]
+        for i in range(3):
+            s.tri(b[i], b[(i + 1) % 3], t, hands)
+    crown, eye, chin, zc = d._head_frame()
+    ang = np.array((0, 90, 180, 270.))
+    ring = d.skull_ring(eye + .01, ang, .006)
+    a, b = put(p.face(ring), SKIN, body_wave), put(p.face(ring), top, body_wave)
+    lo, hi = put(p.face([[0, chin - .02, zc + .02]]), SKIN, body_wave)[0], put(p.face([[0, crown + .03, zc]]), top, body_wave)[0]
+    for i in range(4):
+        j = (i + 1) % 4
+        s.tri(a[i], a[j], lo, SKIN)
+        s.tri(b[i], b[j], hi, top)
+    d.out.add(s.split())
+    return d.out
