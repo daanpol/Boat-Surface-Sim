@@ -125,3 +125,18 @@ test('One powertrain per set of drives, renewed when the drives are rebuilt. Ope
   assert.equal(powertrain(drives).engines.length,1);
   assert.equal(installation('ducktail',boat),null);
 });
+
+test('The MTI takes the supercharged V8 500R by power or by name, air under the propeller lets it flare',()=>{
+  const boat={fleetId:'cat'},item={type:'mercury',x:-1,y:.5,z:5,hp:500,enabled:true};
+  const telemetry=[{immersion:1,ratedHp:500}];
+  const train=new Powertrain({items:[item],telemetry,boat}),[engine]=train.engines,body={stats:{surge:boats.cat.speed}};
+  assert.equal(engine.id,'merc500r');
+  assert.equal(installation('mercury',boat,400).engine,'v10r');
+  assert.equal(installation('mercury',boat,400,'merc500r').engine,'merc500r');
+  for(let i=0;i<600;i++)train.step(dt,{throttle:1},body);
+  const before=engine.rpm;
+  assert.ok(before>6000&&before<6600&&engine.boost>.5,before+' rpm');
+  telemetry[0].ventilation=.9;
+  for(let i=0;i<12;i++)train.step(dt,{throttle:1},body);
+  assert.ok(engine.rpm>before+100&&engine.flare>.5);
+});

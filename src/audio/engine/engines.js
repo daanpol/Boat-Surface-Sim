@@ -116,6 +116,29 @@ export const engines={
     voice:{uneven:.05,spread:.026,miss:.012,lope:.16,sway:.03,rasp:.05,jet:3,crackle:.012,pop:.3,
       knock:.45,valve:.3,rattle:.06,modes:cowl,whines:[{order:14,gain:.035,by:'load',rough:1.2,rich:[1,.35]},{order:29,gain:.018,by:'load',rough:1}]}
   },
+  // MTI 340X, choice. Mercury Racing 500R: 4.6 L 64 degree V8, 32 valves,
+  // belt driven twin screw blower with charge cooler, 6,000 to 6,600 rpm,
+  // 1.60:1 (mercuryracing.com, boatingmag.com). Bore and stroke are those of
+  // the V8 family. Boost, blower ratio and firing order are estimates: the
+  // maker does not publish them.
+  merc500r:{
+    name:'Supercharged 4.6 L V8 outboard',kind:'petrol4',
+    idle:720,rated:6350,limit:6680,cut:'soft',curve:curves.blown,watts:372850,
+    inertia:.13,drag:[.09,.13],lag:.045,boost:{kind:'roots',bar:.62},egt:[360,800],
+    geometry:{bore:.092,stroke:.0865,rod:.145,compression:9.4,bank:chevrolet,
+      valves:{evo:116,evc:384,ivo:344,ivc:594,out:.00064,in:.0009}},
+    burn:{fill:1.04,cold:.93,hot:4.7},
+    // Short manifolds, down through the leg, out through the hub. Four unevenly
+    // spaced beats per bank make it burble where the V10 sings.
+    exhaust:{runner:[.12,.26,.18,.3,.2,.34,.14,.24],area:.0013,tail:[[.62,.0046],[.3,.0125],[.36,.0052]],far:.72,skew:.09,speed:[410,560],damp:[2200,7600],edge:4800,
+      mouth:'hub',under:.88,free:.85,deep:440,leak:.95,bubbles:.9,relief:.12,water:.3},
+    intake:{runner:[.16,.0019],plenum:.006,duct:[.34,.0072],hiss:.014,box:5600,pass:.4},
+    voice:{uneven:.06,spread:.028,miss:.02,lope:.22,sway:.035,rasp:.05,jet:3.5,crackle:.02,pop:.35,
+      knock:.5,valve:.3,rattle:.06,modes:cowl,whineTo:'intake',
+      // Twin screw: four lobes on the male rotor at 1.65 times crank speed.
+      whines:[{order:6.6,gain:.5,by:'boost',rise:1.7,rich:[1,.7,.5,.3,.16],rough:1,beat:[1.65,.22]},{order:41,gain:.12,by:'boost',rise:1.5,rich:[1,.3],rough:.8,beat:[1.65,.25]},
+        {order:14,gain:.035,by:'load',rough:1.2,rich:[1,.35]}]}
+  },
   // Sea-Doo RXP-X 325. Rotax 1630 ACE, centrifugal blower, pump on the crank.
   rotax1630:{
     name:'1.6 L supercharged triple',kind:'petrol4',
@@ -235,7 +258,7 @@ const general={
 // The installation behind one drive unit. A boat keeps its own engine while
 // the drive type is the one it was built with. Everything else, imports and
 // rebuilt boats too, gets an engine that fits the kind of drive and its power.
-export function installation(type,boat,horsepower){
+export function installation(type,boat,horsepower,choice){
   const id=boat?.isAster?'aster':boat?.fleetId,own=boats[id];
   const speed=own?.speed??16+1.1*Math.min(20,boat?.length??8);
   let fit;
@@ -248,6 +271,10 @@ export function installation(type,boat,horsepower){
     else if(type==='jet'&&id==='aster')fit.engine='d6';
     else if(type==='jet'&&boat?.mass<1200)Object.assign(fit,boats.pwc);
   }
+  // The owner of a boat may pick another engine: by name, or an outboard by
+  // its power (the V10 ends at 400 hp, the supercharged V8 gives 500).
+  if(type==='mercury'&&fit.engine==='v10r'&&horsepower>440)fit={...fit,engine:'merc500r'};
+  if(choice&&Object.hasOwn(engines,choice))fit={...fit,engine:choice};
   return {...fit,speed,spec:engines[fit.engine]};
 }
 
