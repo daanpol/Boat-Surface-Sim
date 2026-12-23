@@ -22,7 +22,8 @@ export class Helmsman{
   constructor({wheel,levers=[]}){
     this.wheelTravel=wheel?.turns??0;
     this.fixed=!wheel||wheel.type!=='round';
-    this.lever=levers[0]??null;
+    // On a race boat the second man works the throttles.
+    this.lever=levers.find(l=>!l.crew)??null;
     this.reset();
   }
   reset(){

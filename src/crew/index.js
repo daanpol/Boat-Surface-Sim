@@ -18,6 +18,7 @@ const figures=new Map();
 const reach=new T.Box3(new T.Vector3(-.95,-1.15,-1.25),new T.Vector3(.95,1.15,.85));
 const reachSphere=new T.Sphere(new T.Vector3(0,.05,-.1),1.45);
 const levels=[5.5,17]; // Metres at a normal lens where the next level takes over.
+const builds=[1,.965,1.025]; // Nobody else aboard is as tall as the driver.
 
 // Load the clothes of a boat before it is installed, so nobody pops in.
 export async function prepareCrew(id){
@@ -79,13 +80,17 @@ const m=new T.Matrix4(),p=new T.Vector3(),one=new T.Vector3(1,1,1);
 
 class Person{
   constructor(station,person,figure){
+    // The solver knows one body. For a taller man the boat shrinks around his
+    // hips and the figure grows by as much.
+    const build=builds[person.index%builds.length];
+    if(build!==1)[station,person]=shrinkStation(station,person,1/build);
     this.person=person;
     this.rig=new Rig(station,person);
     this.motion=new BodyMotion({hip:person.hip.toArray(),posture:person.posture,outfit:person.outfit,
-      lean:this.rig.leanRest,index:person.index});
+      lean:this.rig.leanRest,index:person.index,role:person.role});
     this.man=person.role==='driver'&&station.wheel?new Helmsman(station):null;
     this.state={};this.level=0;
-    this.group=new T.Group();this.group.name='crew '+person.role;this.group.position.copy(person.hip);
+    this.group=new T.Group();this.group.name='crew '+person.role;this.group.position.copy(person.hip);this.group.scale.setScalar(build);
     this.joints=new Joints(figure.inverse);
     this.levels=[0,1,2].map(level=>figure.parts.filter(q=>q.level===level).map(part=>this.mesh(part,figure)));
     this.show(0);
@@ -171,10 +176,6 @@ export class Crew{
       if(inside){if(q.level)q.show(0)}
       else if(camera)q.chooseLevel(this.metres(q,camera));
     }
-    if(camera){
-      // The helm camera sees everything but the head it looks out of.
-      if(helm)camera.layers.disable(1);else camera.layers.enable(1);
-    }
   }
   metres(q,camera){
     p.setFromMatrixPosition(q.group.matrixWorld);
@@ -194,6 +195,13 @@ export class Crew{
     this.people=[];
   }
 }
+function shrinkStation(station,person,k){
+  const at=v=>v.clone().sub(person.hip).multiplyScalar(k).add(person.hip);
+  const mine={...person,feet:person.feet.map(at),eye:person.eye&&at(person.eye),
+    hold:person.hold?.map(h=>h&&{...h,at:at(h.at),radius:h.radius*k})};
+  const levers=station.levers.map(l=>({...l,pivot:at(l.pivot),knob:at(l.knob),radius:l.radius*k}));
+  return [{...station,wheel:null,levers,crew:[mine],sole:person.hip.y+(station.sole-person.hip.y)*k},mine];
+}
 const q0=new T.Quaternion(),up=new T.Vector3(0,1,0),forward=new T.Vector3(0,0,1);
 
 // A boat without a station of its own has wheel and lever elsewhere than the
@@ -204,12 +212,20 @@ function fitOldHelm(station,boat){
   const shift=rig.wheel.position.clone().sub(station.wheel.hub);
   station.wheel.hub.add(shift);
   if(station.wheel.type!=='bar')station.wheel.turn.copy(rig.wheel.quaternion);
-  for(const {pivot,knob} of station.levers){pivot.add(shift);knob.add(shift)}
+  for(const {pivot,knob} of station.levers){
+    pivot.add(shift);knob.add(shift);
+    if(!rig.lever?.parent||rig.lever.parent===rig.wheel)continue;
+    // The knob is the top of whatever stands on the pivot.
+    const box=new T.Box3();
+    for(const part of rig.lever.children)if(part.isMesh){part.geometry.computeBoundingBox();box.union(part.geometry.boundingBox)}
+    if(box.isEmpty())continue;
+    pivot.copy(rig.lever.position);
+    knob.set((box.min.x+box.max.x)/2,box.max.y-.022,(box.min.z+box.max.z)/2).add(pivot);
+  }
   station.eye.add(shift);
   for(const c of station.crew){
     c.hip.add(shift);
     for(const f of c.feet){f.x+=shift.x;f.z+=shift.z;f.y+=.5*shift.y}
-    for(const h of c.hold??[])h.add(shift);
   }
   return station;
 }

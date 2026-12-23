@@ -163,3 +163,15 @@ test('Posture and clothes choose the hold',()=>{
   assert.equal(holdOf({posture:'bolster',outfit:'race'}),holds.bolster);
   assert.equal(holdOf({}),holds.seated);
 });
+
+test('Each role looks where his work is, and everybody looks into a bend',()=>{
+  const watch=role=>{
+    const {step,man,neck}=rig({posture:'bolster',outfit:'offshore',role,index:1});
+    let away=0,most=0;
+    run(3600,()=>{const s=step();if(Math.abs(s.gazePitch)>.2||Math.abs(s.gazeYaw)>.2)away++;most=Math.max(most,Math.abs(s.gazeYaw))});
+    return {share:away/3600,most};
+  };
+  const driver=watch('driver'),throttle=watch('throttleman'),navigator=watch('navigator');
+  assert.ok(driver.share<.12&&driver.most<.05,'the driver keeps his eyes on the course '+driver.share);
+  assert.ok(throttle.share>.15&&navigator.share>.15&&navigator.most>.6);
+});

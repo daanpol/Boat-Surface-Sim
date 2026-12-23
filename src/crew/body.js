@@ -30,6 +30,15 @@ export function holdOf({posture='seated',outfit=''}){
 const hash=n=>{const x=Math.sin(n*127.1+11.7)*43758.5453;return x-Math.floor(x)};
 const follow=(dt,time)=>1-Math.exp(-dt/time);
 
+// Where the eyes go besides the course: [yaw to port, pitch, seconds]. A
+// throttleman lives by his gauges and engines, a navigator by the coast.
+const habits={
+  driver:{every:[4,5],looks:[[0,-.35,.46]]},
+  throttleman:{every:[1.6,2.4],looks:[[-.30,-.42,.9],[-.12,-.55,.7],[.75,-.10,1.1],[-.34,-.38,.6]]},
+  navigator:{every:[2,3.4],looks:[[-.70,-.04,1.8],[.30,-.50,1.3],[.10,-.36,.7],[-.95,-.02,1.2]]},
+  passenger:{every:[2.4,4],looks:[[.55,-.02,1.8],[-.60,-.06,1.5],[-.95,.02,1.4],[-.35,-.30,.8]]}
+};
+
 const moving=['x','y','z','pitch','roll','twist','brace','breath','gazeYaw','gazePitch','sway'];
 const blank=()=>Object.fromEntries(moving.map(k=>[k,0]));
 
@@ -38,11 +47,12 @@ const blank=()=>Object.fromEntries(moving.map(k=>[k,0]));
 // about the pelvis: pitch forwards and roll to starboard are positive.
 // Nothing here acts on the boat. The neck model keeps the head and the camera.
 export class BodyMotion{
-  constructor({hip=[0,.9,0],posture,outfit,lean=0,index=0}={}){
+  constructor({hip=[0,.9,0],posture,outfit,lean=0,index=0,role='driver'}={}){
     this.hold=holdOf({posture,outfit});
     this.hip=new Vector3().fromArray(hip);
     this.lean=lean;       // Rest angle of the torso from upright, forwards positive.
     this.index=index;     // Seat number: two people never breathe in step.
+    this.habit=habits[role]??habits.passenger;
     this.now=blank();this.last=blank();
     this.speed={x:0,y:0,z:0,pitch:0,roll:0};
     this.f=new Vector3();this.slow=new Vector3();this.arm=new Vector3();
@@ -54,7 +64,7 @@ export class BodyMotion{
     this.f.set(0,g,0);this.slow.copy(this.f);
     this.time=this.alarm=this.effort=0;this.shock=Infinity;
     this.phase=.37*this.index;
-    this.glance=0;this.nextGlance=3+4*hash(this.index*7+1);
+    this.glance=0;this.look=null;this.nextGlance=1.5+3*hash(this.index*7+1);
   }
   // Call after neck.step(). `ahead` is the rise of the water in front of the
   // bow over the next third of a second, in metres.
@@ -140,14 +150,17 @@ export class BodyMotion{
     s.sway=calm*(Math.sin(this.time*.61+this.index)+.6*Math.sin(this.time*1.07+2*this.index));
     // The neck model leads into the bend, positive to port. Eyes go further.
     const turn=clamp(.8*(neck.look??0),-.5,.5);
-    s.gazeYaw+=(turn-s.gazeYaw)*follow(dt,.12);
     if(this.time>this.nextGlance){
-      this.glance=.46;
-      this.nextGlance=this.time+4+5*hash(Math.floor(this.time*10)+this.index);
+      const {every:[least,more],looks}=this.habit,dice=Math.floor(this.time*10)+31*this.index;
+      this.look=looks[Math.floor(hash(dice)*looks.length)];
+      this.glance=this.look[2];
+      this.nextGlance=this.time+this.glance+least+more*hash(dice+5);
     }
     this.glance=Math.max(0,this.glance-dt);
-    const down=this.glance>0&&s.brace<.3&&Math.abs(turn)<.15?-.35:0;
-    s.gazePitch+=(down-.07*s.brace-s.gazePitch)*follow(dt,.07);
+    // Nobody reads a gauge in a bend or before a hit.
+    const away=this.glance>0&&s.brace<.3&&Math.abs(turn)<.15;
+    s.gazeYaw+=((away?this.look[0]:turn)-s.gazeYaw)*follow(dt,.11);
+    s.gazePitch+=((away?this.look[1]:0)-.07*s.brace-s.gazePitch)*follow(dt,.08);
     s.twist+=(.25*s.gazeYaw-s.twist)*follow(dt,.35);
   }
 

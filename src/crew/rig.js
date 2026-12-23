@@ -279,13 +279,20 @@ export class Rig{
         out.across.set(-s*d,s*c,0).applyQuaternion(w.turn);
       }
     }else{
-      const lever=place==='lever'&&station.levers[0],spot=!lever&&person.hold?.[side==='L'?0:1];
+      const held=person.hold?.[side==='L'?0:1],lever=(place==='lever'||held==='lever')&&station.levers[0],spot=!lever&&held;
       out.range=[-.5,.9];
       out.across.set(-s,0,0).applyQuaternion(facing);out.toward.set(0,.22,1).applyQuaternion(facing);
       if(lever){
         out.radius=lever.radius;
         out.at.subVectors(lever.knob,lever.pivot).applyQuaternion(q1.setFromAxisAngle(X,-lever.travel*throttle)).add(lever.pivot);
-      }else if(spot){out.radius=.015;out.at.copy(spot)}
+      }else if(spot){
+        out.radius=spot.radius;out.at.copy(spot.at);
+        if(spot.along){
+          // Any other rail: the arm comes from the chest, the palm from above.
+          out.across.copy(spot.along);
+          out.toward.subVectors(this.frame.chest.at,spot.at);out.toward.y*=.35;
+        }
+      }
       else this.lap(side,out);
     }
     out.toward.addScaledVector(out.across,-out.toward.dot(out.across)).normalize();
@@ -295,7 +302,9 @@ export class Rig{
   // Hands that hold nothing rest on the thighs.
   lap(side,out){
     const F=this.frame;
-    out.at.lerpVectors(F['thigh_'+side].at,F['shin_'+side].at,.72).add(s1.set(-.02*signs[side],.085,0));
+    // A man on his feet lets the hand rest on the side of his hip.
+    const standing=this.style===styles.standing;
+    out.at.lerpVectors(F['thigh_'+side].at,F['shin_'+side].at,standing?.12:.72).add(s1.set((standing?.085:-.02)*signs[side],standing?.02:.085,standing?-.03:0));
     out.radius=.03;out.lap=true;
   }
   // Place the hand on the tube. It may roll around the tube, lie across it at an

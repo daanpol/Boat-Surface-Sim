@@ -40,14 +40,14 @@ export const fallbackStations={
   warpath:{eye:[0,2.24,2.88],sole:.61,
     crew:[
       seat('driver','bolster','offshore',[0,1.55,3.11],[[-.17,.71,2.98],[.17,.71,2.98]]),
-      seat('throttleman','bolster','offshore',[-.66,1.535,3.11],[[-.83,.71,2.98],[-.49,.71,2.98]],{torsoLean:-9,hold:[[-.82,1.72,2.55],[-.44,1.72,2.57]]}),
-      seat('navigator','bolster','offshore',[.66,1.535,3.11],[[.49,.71,2.98],[.83,.71,2.98]],{torsoLean:-9,hold:[[.44,1.72,2.57],[.82,1.72,2.55]]})],
+      seat('throttleman','bolster','offshore',[-.66,1.535,3.11],[[-.83,.71,2.98],[-.49,.71,2.98]],{torsoLean:-9,hold:[{at:[-1.0,1.66,2.72],along:[0,0,-1],radius:.03},'lever']}),
+      seat('navigator','bolster','offshore',[.66,1.535,3.11],[[.49,.71,2.98],[.83,.71,2.98]],{torsoLean:-9,hold:[null,{at:[1.0,1.66,2.72],along:[0,0,-1],radius:.03}]})],
     wheel:{hub:[0,1.68,2.50],tilt:-.45,radius:.175,tube:.016,turns:3.85,type:'round'},
-    levers:[{name:'Throttle',pivot:[-.33,1.62,2.62],knob:[-.31,1.79,2.62],travel:.76,hand:'L'}]},
+    levers:[{name:'Throttle',pivot:[-.33,1.62,2.62],knob:[-.31,1.79,2.62],travel:.76,crew:1}]},
   offshore:{eye:[.62,2.05,2.36],sole:.50,
     crew:[
       seat('driver','bolster','offshore',[.62,1.355,2.59],[[.45,.60,2.42],[.79,.60,2.42]]),
-      seat('passenger','bolster','offshore',[-.62,1.335,2.59],[[-.79,.60,2.42],[-.45,.60,2.42]],{torsoLean:-9,hold:[[-.80,1.52,2.05],[-.44,1.52,2.05]]})],
+      seat('passenger','bolster','offshore',[-.62,1.335,2.59],[[-.79,.60,2.42],[-.45,.60,2.42]],{torsoLean:-9,hold:[{at:[-.99,1.42,2.22],along:[0,0,-1],radius:.03},null]})],
     wheel:{hub:[.62,1.47,1.98],tilt:-.42,radius:.17,tube:.016,turns:3.85,type:'round'},
     levers:[{name:'Throttle',pivot:[.36,1.36,2.17],knob:[.36,1.52,2.16],travel:.76,hand:'L'}]},
   cat:{eye:[-.36,1.72,1.15],sole:.62,
@@ -57,9 +57,9 @@ export const fallbackStations={
   b24:{eye:[.28,1.205,1.124],sole:.30,roof:1.44,
     crew:[
       seat('driver','reclined','race',[.28,.55,1.08],[[.16,.40,.35],[.40,.40,.35]]),
-      seat('navigator','reclined','race',[-.28,.55,1.08],[[-.40,.40,.35],[-.16,.40,.35]],{torsoLean:19,hold:[[-.43,.80,.82],[-.13,.80,.82]]})],
+      seat('navigator','reclined','race',[-.28,.55,1.08],[[-.40,.40,.35],[-.16,.40,.35]],{torsoLean:19,hold:[null,'lever']})],
     wheel:{hub:[.28,.89,.76],tilt:-.35,radius:.16,tube:.016,turns:3.85,type:'round'},
-    levers:[{name:'Throttle',pivot:[0,.66,.86],knob:[0,.82,.82],travel:.76,hand:'L'}]},
+    levers:[{name:'Throttle',pivot:[0,.66,.86],knob:[0,.82,.82],travel:.76,crew:1}]},
   // Measured on the real boat: the throttles sit on the port side wall and slide
   // 13 cm forwards, so the skipper steers with his right hand.
   aquarama:{eye:[-.62,1.79,-.86],sole:.62,
@@ -90,14 +90,23 @@ export function parseStation(data,id=''){
     return {role:c.role??(i?'passenger':'driver'),posture:c.posture??'seated',outfit:outfitFor(id,c.outfit),index:i,
       hip:point(c.hip,'hip'),yaw:(c.yaw??0)*Math.PI/180,feet:c.feet.map(p=>point(p,'foot')),
       eye:i?c.eye?point(c.eye,'eye'):null:eye,lean:-(c.torsoLean??0)*Math.PI/180,
-      hold:c.hold?.map(p=>point(p,'hold'))??null};
+      hold:c.hold?.map(readHold)??null};
   });
   const w=data.wheel,wheel=w&&{
     hub:point(w.hub,'wheel'),turn:new Quaternion().setFromAxisAngle(X,w.tilt??0),
     radius:w.radius??.17,tube:w.tube??.016,turns:w.turns??(w.type==='round'?3.85:1.39),type:w.type??'round',grips:readGrips(w.grips)};
   const levers=(data.levers??[]).map(l=>({name:l.name??'Throttle',pivot:point(l.pivot,'lever'),
-    knob:point(l.knob,'knob'),travel:l.travel??.76,hand:l.hand??'R',radius:l.radius??.017}));
+    knob:point(l.knob,'knob'),travel:l.travel??.76,hand:l.hand??'R',radius:l.radius??.017,crew:l.crew??0}));
   return {id,eye,crew,wheel,levers,pedals:data.pedals??[],sole:data.sole??0,roof:data.roof??null};
+}
+
+// What a hand of the second crew holds: 'lever' for the throttles, a point on a
+// rail that runs across the boat, {at,along,radius} for any other rail, or null
+// for his own thigh.
+function readHold(h){
+  if(!h||h==='lever')return h;
+  const {at,along=null,radius=.015}=Array.isArray(h)?{at:h}:h;
+  return {at:point(at,'hold'),along:along&&point(along,'hold').normalize(),radius};
 }
 
 // Grips turn with the wheel: `at` on the axis of the tube from the hub, `along`

@@ -2,6 +2,7 @@
 // occlusion and folds. What is finer than a texel is computed here: the weave,
 // pores, the soft edge of light on skin and cloth that flutters in the wind.
 import * as T from 'three';
+import {tagSurface,tags} from '../surface-tag.js';
 
 // Shared by everybody aboard. `crewWind` is the air over the boat in hull axes.
 export const crewUniforms={
@@ -122,7 +123,8 @@ export function finishCrew(source){
     shader.fragmentShader=`varying vec4 vCrew;uniform float crewWet;uniform vec3 crewAccent;\n#define CREW_METRES ${metres.toFixed(4)}\n`+shader.fragmentShader;
   };
   material.customProgramCacheKey=()=>['crew',kind,!!map,metres].join();
-  return material;
+  // Tells the temporal resolve to ask the crew for its motion.
+  return tagSurface(material,tags.crew);
 }
 
 // Draft figures carry no vertex data: fully lit, stiff, solid.
