@@ -113,3 +113,22 @@ test('packing a packed file again changes nothing that can be seen',async()=>{
   assert.deepEqual(twice.report.triangles,once.report.triangles);
   assert.deepEqual(twice.report.nodes.map(n=>n.path),once.report.nodes.map(n=>n.path));
 });
+
+test('every level of detail keeps its own triangles',async()=>{
+  // Sum of the triangle areas: the full mesh must not lose or borrow any.
+  const area=mesh=>{
+    const p=mesh.geometry.attributes.position,index=mesh.geometry.index,at=i=>[p.getX(i),p.getY(i),p.getZ(i)];
+    let sum=0;
+    for(let i=0;i<index.count;i+=3){
+      const [a,b,c]=[0,1,2].map(k=>at(index.getX(i+k))),u=b.map((v,k)=>v-a[k]),v=c.map((w,k)=>w-a[k]);
+      sum+=.5*Math.hypot(u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]);
+    }
+    return sum;
+  };
+  const raw=await load(await boat()),packed=await load((await packGlb(await boat())).bytes);
+  const full=area(raw.getObjectByName('hull'));
+  for(const name of ['hull','hull_LOD1','hull_LOD2']){
+    const got=area(packed.getObjectByName(name));
+    assert.ok(Math.abs(got/full-1)<.02,`${name} covers ${(100*got/full).toFixed(1)} % of the hull`);
+  }
+});
