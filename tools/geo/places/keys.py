@@ -132,7 +132,7 @@ def chart():
     for i, (x, z, half) in enumerate(GATES):
         near = np.argmin(np.hypot(line['x'] - x, line['z'] - z))
         gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half])
-    return {'start': {'x': 0, 'z': 0, 'heading': gates[0][2]}, 'laps': 2, 'gates': gates,
+    return {'start': {'x': 0, 'z': 0, 'heading': gates[0][2]}, 'laps': 2, 'length': float(line['length']), 'gates': gates,
             'line': np.round(np.stack([line['x'], line['z']], 1), 1).tolist(),
             'names': [[-1470, 1280, 'Pigeon Key'], [2000, 1000, 'Knight Key'], [-2873, 1839, 'Moser Channel'], [3700, 2300, 'Boot Key'],
                       [500, 1700, 'Knights Key Channel'], [4300, 200, 'Marathon']],

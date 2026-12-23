@@ -216,7 +216,7 @@ def limbs(plant, sk, bark, flutes=(0, 0.0), flare=0.35, flare_height=0.8, sway=1
         w = np.clip(far / max(1e-6, sk.span), 0, 1) * sway
         level = 0 if depth == 0 else 1 if r.max() > 0.022 else 2
         plant.tube(pts, r, bark, level, phase_of(limb), (w[0] if depth else trunk_flex * 0, w[1]), flutes if depth == 0 else (0, 0.0),
-                   last=2 if r.max() > 0.05 else 1 if r.max() > 0.022 else 0)
+                   last=2 if r.max() > 0.05 else 1 if r.max() > 0.028 else 0)
 
 
 def phase_of(limb):
@@ -271,8 +271,9 @@ def leaf_clump(plant, rng, crown, c, r, spec, sway, phase):
             axis = unit(turn(side_of(front), front, rng.uniform(0, 2 * math.pi)) * 0.7 + UP * (0.35 + lift) + d * 0.4)
         plant.card(lod, p + o * push, axis, front, size * math.exp(rng.normal(0, 0.10)), tile, o, sway + 0.12, phase,
                    tone + rng.normal(0, 0.45))
-    if n0:
-        for i, d in enumerate(ball(rng, n0, 0.30, out)):
+    # Species without a near level get these cards too. They carry the light for the other levels and are dropped later.
+    if n0 or near:
+        for i, d in enumerate(ball(rng, n0 or 18, 0.30, out)):
             place(0, d, rng.uniform(0.62, 1.0) if i % 4 else rng.uniform(0.2, 0.55), s0, near, i % 3 == 0)
     for i, d in enumerate(ball(rng, n1, 0.30, out, 1.0)):
         place(1, d, rng.uniform(0.45, 0.80), s1, far, i % 3 == 0)
@@ -348,13 +349,13 @@ def prop_roots(plant, rng, spec, crown, sk):
             b = bezier(a, knee, foot, 9)[int(t * 8)]
             e = turn(d, UP, rng.choice([-1, 1]) * rng.uniform(0.5, 1.1))
             f = b * np.array([1, 0, 1]) + e * reach * 0.45 - UP * 1.7
-            plant.tube(bezier(b, b + e * reach * 0.34, f, 7), np.linspace(r * 0.8, r * 0.6, 7), spec['root_bark'], 1, rng.random(), last=1)
+            plant.tube(bezier(b, b + e * reach * 0.34, f, 7), np.linspace(r * 0.8, r * 0.6, 7), spec['root_bark'], 1, rng.random(), last=0)
     low = [p for i, p in enumerate(sk.pos) if sk.limb[i] and 1.0 < p[1] < 0.55 * H]
     for _ in range(min(len(low), spec.get('drops', 9))):
         p = low[int(rng.integers(len(low)))]
         q = np.array([p[0] + rng.normal(0, 0.12), -1.7, p[2] + rng.normal(0, 0.12)])
         r = rng.uniform(0.010, 0.018)
-        plant.tube(bezier(p, (p + q) / 2 + rng.normal(0, 0.08, 3), q, 6), np.linspace(r * 0.8, r, 6), spec['root_bark'], 2, rng.random(), last=1)
+        plant.tube(bezier(p, (p + q) / 2 + rng.normal(0, 0.08, 3), q, 6), np.linspace(r * 0.8, r, 6), spec['root_bark'], 2, rng.random(), last=0)
 
 
 def knees(plant, rng, spec, crown, sk):
@@ -458,10 +459,10 @@ def boughs(plant, rng, spec, crown, pts, L, tile, ph, index):
         plant.card(lod, p, axis, front, size * rng.uniform(0.88, 1.12), tile, o, 0.25 + 0.6 * t, ph, rng.normal(0, 0.5))
     n = max(1, int(round(L / (s1 * 0.42))))
     for i in range(n):
-        put(1, 0.28 + 0.62 * (i + 0.5) / n, min(s1, 0.75 * L + 0.5), (0.35, -0.85, 1.05)[(i + index) % 3])
+        put(1, 0.28 + 0.62 * (i + 0.5) / n, min(s1, 0.75 * L + 0.5), (0.35, -0.85, 1.05)[(i + index) % 3] * (1 - spec.get('flat', 0)))
     m = max(1, int(round(L / (s2 * 0.75))))
     for i in range(m):
-        put(2, 0.42 + 0.5 * (i + 0.5) / m, min(s2, 0.95 * L + 0.6), (0.55, -0.75)[(i + index) % 2])
+        put(2, 0.42 + 0.5 * (i + 0.5) / m, min(s2, 0.95 * L + 0.6), (0.55, -0.75)[(i + index) % 2] * (1 - spec.get('flat', 0)))
 
 
 # ------------------------------------------------------------------------------------------------ columns, curtains, hedges
@@ -676,12 +677,16 @@ def openness(plant, lai, size_of, foot=0.0):
             i = i[ok]
             v[ok, j] = np.exp(-columns[j][i[:, 0], i[:, 1], i[:, 2]])
         return np.concatenate([v.mean(1)[:, None], 3 * (v[..., None] * dirs[None]).mean(1)], axis=1)
-    for lod in (0, 1, 2):
-        c = plant.cards[lod]
-        if c:
-            o = see(np.array([x['p'] + x['out'] * 0.12 * size_of(x)[1] for x in c]))
-            for x, v in zip(c, o):
-                x['open'] = v
+    where = np.array([x['p'] + x['out'] * 0.12 * size_of(x)[1] for x in src]) if src else np.zeros((0, 3))
+    light = see(where) if src else np.zeros((0, 4))
+    for x, v in zip(src, light):
+        x['open'] = v
+    # A card of a coarser level stands for the leaves one can see in its place, not for a leaf at its centre.
+    for lod in range(level + 1, 3):
+        for x in plant.cards[lod]:
+            d = np.linalg.norm(np.array([y['p'] for y in src]) - (x['p'] + x['out'] * 0.2 * size_of(x)[1]), axis=1) / (0.55 * max(size_of(x)))
+            w = np.exp(-2 * d * d) * (0.05 + np.clip(light[:, 0], 0, 1) ** 2)
+            x['open'] = (light * w[:, None]).sum(0) / max(1e-9, w.sum()) if w.sum() > 1e-6 else light[int(np.argmin(d))]
     for t in plant.tubes:
         t['open'] = see(t['pts'] + UP * 0.02)
     for f, v in zip(plant.fronds, see(np.array([f['p'] + f['d'] * f['length'] * 0.55 for f in plant.fronds])) if plant.fronds else ()):

@@ -2,6 +2,7 @@ import {seaState} from './wave-settings.js';
 import {Matrix4,Vector2,Vector3} from 'three';
 import {voxelHull} from './voxel.js';
 import {setFinish} from './marine-finish.js';
+import {sunFieldGLSL} from './sun-field.js';
 
 // Sample the vessel in its own coordinate system. Positions, occupancy and
 // albedo stay fixed as the boat pitches. Sun and ocean lighting rotate relative
@@ -11,6 +12,7 @@ import {setFinish} from './marine-finish.js';
 // incidence, irradiance of the sky on a level surface and the radiance that
 // leaves the water. See daylight.js.
 const declarations=/* glsl */`
+${sunFieldGLSL}
 uniform highp sampler3D hullVolume;
 uniform highp sampler2DArray marineWaves;
 uniform vec2 marineWind;
@@ -25,9 +27,11 @@ vec4 deckCell(vec3 loc,float mip){
   if(any(lessThan(uvw,vec3(.0)))||any(greaterThan(uvw,vec3(1.))))return vec4(-1.);
   return textureLod(hullVolume,uvw,mip);
 }
+// Clouds and ridges in front of the sun at this point. Set once per pixel.
+float sunHere=1.;
 // Light on a surface that faces against the ray.
 vec3 deckIncident(vec3 direction,vec3 toSun){
-  return .3183*(marineDome*(.62-.34*direction.y)+marineBeam*(.62*max(0.,-dot(direction,toSun))));
+  return .3183*(marineDome*(.62-.34*direction.y)+marineBeam*(.62*sunHere*max(0.,-dot(direction,toSun))));
 }
 // Front-to-back transport, increasing the sampling footprint as the cone
 // widens. Alpha in a coarse mip represents occupied volume fraction. The
@@ -95,16 +99,16 @@ vec3 seaMirror(vec3 point,vec3 ray,float rough,vec3 average){
   vec2 hit=point.xz+ray.xz*travel,axis=vec2(-marineWind.y,marineWind.x);
   vec2 along=vec2(dot(hit,marineWind),dot(hit,axis));
   float mip=log2(1.+travel*(.6+9.*rough));
-  vec4 swell=textureLod(marineWaves,along/41.,mip)-128./255.;
-  vec4 chop=textureLod(marineWaves,along.yx*vec2(-1.,1.)/11.3+.37,mip+1.)-128./255.;
-  vec2 g=(swell.rg*1.+chop.rg*.8)*marineSpectrum.x;
+  vec4 swell=2.*textureLod(marineWaves,vec3(along/29.,1.),mip);
+  vec4 chop=textureLod(marineWaves,vec3(along.yx*vec2(-1.,1.)/11.3+.37,2.),mip+1.);
+  vec2 g=(swell.rg*1.+chop.rg*.8);
   g=marineWind*g.x+axis*g.y;
   vec3 n=normalize(vec3(-g.x,1.,-g.y)),up=reflect(ray,n);
   up.y=abs(up.y)+.02;
   float f=.02+.98*pow(1.-clamp(dot(-ray,n),0.,1.),5.);
-  vec3 colour=mix(marineBody*(1.+1.6*swell.b*marineSpectrum.x),textureCubeUV(envMap,up,max(.11,rough)).rgb,f);
+  vec3 colour=mix(marineBody*(1.+1.6*swell.b),textureCubeUV(envMap,up,max(.11,rough)).rgb,f);
   float a=.08+rough,nh=max(0.,dot(normalize(up),marineSun)),d=nh*nh>.5?nh:0.;
-  colour+=marineBeam*f*min(6.,.5*pow(d,2./(a*a))/(a*a));
+  colour+=marineBeam*sunHere*f*min(6.,.5*pow(d,2./(a*a))/(a*a));
   return mix(average,colour,live);
 }
 #endif
@@ -113,6 +117,7 @@ vec3 seaMirror(vec3 point,vec3 ray,float rough,vec3 average){
 // The two reflections take their light before three weighs it with Fresnel.
 const mirrors=/* glsl */`
   #if defined(STANDARD) && defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE_UV)
+  sunHere=sunOpen(marineWorld);
   if(hullGains.x+hullGains.y>.0001){
     vec3 toEye=normalize(cameraPosition-marineWorld);
     vec3 toSun=normalize(mat3(worldToHull)*marineSun);
@@ -154,7 +159,7 @@ const indirect=/* glsl */`
             .29*sin(dot(w,vec2(5.35,2.77))-4.11*t);
     float focus=marineEnergy*2.1*pow(max(0.,1.-abs(r)),4.)+.35*(1.-marineEnergy);
     float bounceF=.02+.98*pow(1.-clamp(marineSun.y,0.,1.),5.);
-    vec3 band=marineBeam*(.42*bounceF*facing*focus*clamp(marineSun.y*4.,0.,1.));
+    vec3 band=marineBeam*(sunHere*.42*bounceF*facing*focus*clamp(marineSun.y*4.,0.,1.));
     vec3 returned=hullGains.y*(3.141593*response.rgb+band);
     reflectedLight.indirectDiffuse+=returned*BRDF_Lambert(material.diffuseColor);
     #ifdef STANDARD

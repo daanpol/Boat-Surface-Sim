@@ -252,7 +252,13 @@ void main(){
     }
     color=mix(up,light,fresnel);
     vec3 mean=normalize(vec3(-slope.x,1.,-slope.y));
-    color+=sunPower*(shade*(1.-covered)*(1.-.94*overcast)*sunGlitter(mean,eye,keyDir,windDir,rough));
+    float shine=sunGlitter(mean,eye,keyDir,windDir,rough);
+    if(shine>1e-5){
+      // Sharp ripples make many small images, flat water few large ones.
+      float images=length(dx)*length(dy)*9000.*sqrt(rough.x*rough.y)*exp(-.5*0.);
+      shine*=sparks(q,dx,dy,images,time);
+    }
+    color+=sunPower*(shade*(1.-covered)*(1.-.94*overcast)*shine);
   }
   float shadow=shade;
   /* KEEL_WAKE_COLOUR */

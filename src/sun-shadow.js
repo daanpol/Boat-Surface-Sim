@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {matchDepth} from './scene-depth.js';
+// Adds sunOpen() to every shader with lights.
+import './sun-field.js';
 
 // Sun shadows at three scales, all through three's own light uniforms, so that
 // every lit material receives them without a line of its own.
@@ -58,7 +60,7 @@ const filter=/* glsl */`
 			// The helm lies beside the boat in the same texture.
 			float place = shadowRadius - ${flag}.0, zoom = shadowIntensity - ${flag}.0;
 			vec2 centre = vec2( mod( place, ${grid}.0 ), floor( place / ${grid}.0 ) ) / ${grid-1}.0;
-			vec2 scale = vec2( mod( zoom, ${grid}.0 ), floor( zoom / ${grid}.0 ) ) / ${(grid-1)/32}.0;
+			vec2 scale = vec2( mod( zoom, ${grid}.0 ), floor( zoom / ${grid}.0 ) ) * ${(32/(grid-1)).toFixed(9)};
 			vec2 near = ( at.xy - centre ) * scale + 0.5;
 			vec2 rim = min( near, 1.0 - near );
 			if ( min( rim.x, rim.y ) > 0.002 ) return shadeWindow( shadowMap, near, ivec2( size.x, 0 ), size, at.z );
@@ -74,7 +76,7 @@ const filter=/* glsl */`
 const lights=/* glsl */`
 #if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )
 	DirectionalLight directionalLight;
-	float shadedSun = 1.0;
+	float shadedSun = sunOpen( cameraPosition - vViewPosition * mat3( viewMatrix ) );
 	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
 	DirectionalLightShadow directionalLightShadow;
 	#if NUM_DIR_LIGHT_SHADOWS > 1
@@ -170,6 +172,8 @@ export class SunShadows{
       const cam=near.camera,{w,h}=this;
       if(part===0){
         this._only(this.boat,true);
+        // The helmet is hidden from the helm camera, not from the sun.
+        this.layers=this.camera?.layers.mask;this.camera?.layers.enable(1);
         Object.assign(cam,{left:-w,right:w,top:h,bottom:-h});cam.updateProjectionMatrix();
         update.call(near,light);
         return;
@@ -202,11 +206,15 @@ export class SunShadows{
       this.hidden.push(child);child.visible=false;
     }
   }
-  restore(){for(const o of this.hidden.splice(0))o.visible=true}
+  restore(){
+    for(const o of this.hidden.splice(0))o.visible=true;
+    if(this.layers!==undefined){this.camera.layers.mask=this.layers;this.layers=undefined}
+  }
   invalidate(){this.coastAt.x=Infinity}
   // boat: the group that holds hull, gear and crew. helm: eye point in that
   // group while the close cockpit is visible.
-  fit({boat,root,direction,helm,frame=0}){
+  fit({boat,root,direction,helm,camera,frame=0}){
+    this.camera=camera;
     const near=this.sun.shadow;
     if(this.boat!==boat||this.root!==root||frame%180===0){
       this.boat=boat;this.root=root;casterBounds(boat,this.bounds);

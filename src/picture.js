@@ -55,6 +55,7 @@ void main(){
     bool boat=ridesBoat(clip,tag);
     vec4 prior=priorClip(clip,near>0.?tag:0.);
     vec2 delta=prior.w>.001?(.5*(prior.xy/prior.w-clip.xy)-jitterDelta)*shutterScale:vec2(0.);
+    if(crewOn&&isCrew(tag))delta=-shutterScale*textureLod(crewMotion,tex,0.).xy;
     float span=length(delta*pixels);
     float maxTrail=min(42.,.038*pixels.y);
     if(span>.48){
@@ -147,9 +148,7 @@ uniform int displayCurve;
 // Three supplies ACES Filmic, AgX and Khronos PBR Neutral. Exposure is a
 // variable of this pass, separate from the renderer's material lighting.
 float photoScale;
-#define toneMappingExposure photoScale
-#include <tonemapping_pars_fragment>
-#undef toneMappingExposure
+${T.ShaderChunk.tonemapping_pars_fragment.replace('uniform float toneMappingExposure;','').replaceAll('toneMappingExposure','photoScale')}
 ${filmShader}
 ${flareGLSL}
 vec3 displayColour(vec3 linearRGB){

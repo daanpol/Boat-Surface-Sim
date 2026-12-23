@@ -18,7 +18,13 @@ const browser=await chromium.launch({executablePath:process.env.CHROME||'C:/Prog
 try{
   const page=await browser.newPage({viewport:{width:+args.width,height:+args.height}});
   page.on('pageerror',e=>console.log('ERROR',e.message));
-  page.on('console',m=>{const line=m.type()+' '+m.text().slice(0,3000);if((m.type()==='error'||m.type()==='warning'||m.text().startsWith('#'))&&!seen.has(line)){seen.add(line);console.log(line)}});
+  // One line per kind of message, with the first compiler complaint.
+  page.on('console',m=>{
+    const text=m.text();
+    if(m.type()!=='error'&&m.type()!=='warning'&&!text.startsWith('#')||/X4000|texture units/.test(text))return;
+    const line=m.type()+' '+(text.match(/ERROR: [^\n]*(\n> [^\n]*)?/g)?.slice(0,3).join(' | ')??text.slice(0,300))+' '+(text.match(/> \d+:[^\n]*/)?.[0]??'')+' '+(text.match(/Material Name: [^\n]*/)?.[0]??'');
+    if(!seen.has(line)&&seen.size<14){seen.add(line);console.log(line)}
+  });
   await page.addInitScript(()=>{
     window.KEEL_DEV=true;window.trialIndex=0;
     const request=requestAnimationFrame.bind(window);
