@@ -8,9 +8,8 @@ import {setFinish} from './marine-finish.js';
 // to the vessel. No previous frames or screen-space positions are needed.
 const declarations=/* glsl */`
 uniform highp sampler3D hullVolume;
-uniform sampler2D marineWaves;
+uniform highp sampler2DArray marineWaves;
 uniform vec2 marineWind;
-uniform vec3 marineSpectrum;
 uniform mat4 worldToHull;
 uniform vec3 volumeCorner, volumeSize, marineSun, marineKey, marineTint;
 uniform vec2 hullGains;
@@ -107,8 +106,8 @@ const indirect=/* glsl */`
       if(ray.y<-.01 && gloss>.001 && hullGains.y>.001){
         vec2 point=marineWorld.xz+ray.xz*h/max(.045,-ray.y);
         vec2 axis=vec2(-marineWind.y,marineWind.x);
-        vec2 coord=vec2(dot(point,marineWind),dot(point,axis))/41.;
-        vec2 wave=(textureLod(marineWaves,coord,roughnessFactor*4.).rg-128./255.)*marineSpectrum.x;
+        vec2 coord=vec2(dot(point,marineWind),dot(point,axis))/29.;
+        vec2 wave=textureLod(marineWaves,vec3(coord,1.),roughnessFactor*4.).rg*2.;
         vec2 grad=marineWind*wave.x+axis*wave.y;
         vec3 reflectedSky=reflect(ray,normalize(vec3(-grad.x,1.,-grad.y)));
         float glimmer=pow(max(0.,dot(reflectedSky,marineSun)),54.);
@@ -127,7 +126,7 @@ export class HullLighting {
       hullVolume:{value:null},worldToHull:{value:new Matrix4()},cellSize:{value:1},
       volumeCorner:{value:null},volumeSize:{value:null},hullGains:{value:new Vector2(1,1)},
       marineDay:u.day,marineKey:u.keyRGB,marineSun:u.keyDir,marineTint:u.seaTint,
-      marineWaves:u.swellMap,marineWind:u.windDir,marineSpectrum:u.spectrumGain,
+      marineWaves:u.seaWaves,marineWind:u.windDir,
       marineTime:u.time,waterLevel:u.mirrorLevel,marineEnergy:{value:0}
     };
   }

@@ -101,7 +101,6 @@ async function workerSource(path,entry){
   return JSON.stringify(worker.outputFiles[0].text);
 }
 const define={
-  __KEEL_SPECTRAL_WORKER__:await workerSource('spectral','startSpectralWorker'),
   __KEEL_WAKE_WORKER__:await workerSource('wake-worker','startWakeWorker')
 };
 if(!ww)define.__KEEL_WAVEWORKS__='undefined';
