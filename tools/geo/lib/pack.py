@@ -80,3 +80,20 @@ def encode_heights(metres, step=2, slope=0):
     zigzag = np.where(k < 0, -2 * k - 1, 2 * k).astype(np.uint16)
     planes = np.concatenate([(zigzag & 255).astype(np.uint8), (zigzag >> 8).astype(np.uint8)])
     return planes, {'n': n, 'step': step, 'slope': slope}, got.astype(np.float32) / 100
+
+
+def decode_heights(planes, n, step, slope=0):
+    """The reader of the page in Python, to stand things on exactly the ground that will be drawn."""
+    low, high = planes[:n * n].astype(np.int64), planes[n * n:2 * n * n].astype(np.int64)
+    zigzag = low | high << 8
+    k = np.where(zigzag & 1, -((zigzag + 1) >> 1), zigzag >> 1)
+    got, top, at = np.zeros((n, n), np.int64), top_stride(n), 0
+    base = got[::top, ::top]
+    base[...] = k[:base.size].reshape(base.shape) * step
+    at = base.size
+    for r0, c0, s, kind in lattices(n):
+        r, c = np.arange(r0, n, 2 * s), np.arange(c0, n, 2 * s)
+        p = _predict(got, r, c, s, kind)
+        got[np.ix_(r, c)] = p + k[at:at + p.size].reshape(p.shape) * step_at(p, step, slope)
+        at += p.size
+    return got.astype(np.float32) / 100
