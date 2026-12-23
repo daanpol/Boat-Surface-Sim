@@ -1,20 +1,7 @@
 import {CatmullRomCurve3,Vector3,MathUtils} from 'three';
 import {openChart} from './world/chart.js';
 import keysChart from './world/keys-chart.js';
-
-// East and south in metres. The launch faces north at the timing line.
-// Two straights and two semicircles make a two-statute-mile lap.
-function oval(){
-  const r=172,straight=1609.344-Math.PI*r,points=[];
-  for(const sign of [1,-1]){
-    for(let i=0;i<6;i++)points.push([r*(sign-1),sign*straight*(.5-i/6)]);
-    for(let i=0;i<8;i++){
-      const a=i*Math.PI/8;
-      points.push([r*(sign*Math.cos(a)-1),-sign*(straight*.5+r*Math.sin(a))]);
-    }
-  }
-  return points.slice(3).concat(points.slice(0,3));
-}
+import hydroChart from './world/hydro-chart.js';
 
 function gates(points,width){
   const n=points.length;
@@ -43,10 +30,10 @@ function charted(table){
 export const adventures=[
   {
     id:'hydro',title:'Hydroplane race',location:'Lake Washington',region:'Seattle, USA',
-    fleet:['unlimited'],laps:3,length:3218.688,pace:46,
-    description:'Sweep left around a two-mile oval. Keep the nose down on the long straights.',
-    env:{wave:.08,period:4.7,wind:4,direction:180,hour:15.6,waterColor:'atlantic',haze:.72},
-    gates:gates(oval(),84),shore:[-172,0,585,1090],trees:[]
+    fleet:['unlimited'],pace:84,
+    description:'The two-mile oval off Genesee Park on race Sunday. Flat out towards Mount Rainier, left around five buoys, back along the log boom.',
+    env:{wave:.13,period:2.4,wind:4.5,direction:165,hour:15.5,waterColor:'washington',haze:.72},
+    ...charted(hydroChart)
   },{
     id:'keys',title:'Offshore race',location:'Seven Mile Bridge',region:'Marathon, Florida Keys',
     fleet:['offshore','warpath','cat'],pace:38,

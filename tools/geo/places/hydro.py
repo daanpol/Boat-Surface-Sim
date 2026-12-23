@@ -3,7 +3,9 @@
 Inputs: geo/hydro/raw (USGS CoNED and 3DEP terrain, King County lidar 2021, NAIP 2017, Sentinel-2) and
 geo/hydro/processed. How they were found and measured: design/geo-washington.md.
 """
+import json
 import numpy as np
+from scipy import ndimage as nd
 from lib import chart as C, plants as P, raster as R, tiles as T
 from lib.layers import Layer, stack
 from lib.sight import Sight
@@ -17,7 +19,9 @@ GROUND = {'base': 'grass', 'cover': ['litter', 'asphalt', 'sand', 'mud'], 'steep
 CREDITS = ['Terrain and lake bed: USGS CoNED Puget Sound, USGS 3DEP. Lidar: USGS 3DEP, King County 2021',
            'Aerial photography: USDA NAIP. Contains modified Copernicus Sentinel data 2019 and 2020',
            'Map data: OpenStreetMap contributors, ODbL']
-EXTRA = {'water': {'color': 'lake', 'inshore': 'lake'}}
+# Race Sunday of 2026 by the clock of Seattle. north: bearing of the map's z axis (grid convergence), degrees.
+EXTRA = {'water': {'color': 'washington', 'inshore': 'washington'},
+         'sun': {'lat': 47.5757, 'lon': -122.2768, 'day': '2026-08-02', 'zone': -7, 'north': .54}}
 
 # ---------------------------------------------------------------- the course
 # H1 rule for two miles: straights of 3/4 mile, turns of 1/4 mile on five buoys. Place and direction fitted to
@@ -99,11 +103,16 @@ class Model(Layer):
         return levels
 
 
-def prepare(raw, work):
+def sources(raw, work):
+    """Name the source files. They are read when they are first asked for."""
     AT.update(raw=raw, work=work, done=raw.parent / 'processed')
     AT['models'] = [Model(raw / name, FRAME) for name in MODELS]
     AT['photos'] = [Layer(raw / name, FRAME, (1, 2, 3), lambda v: v > 0) for name in PHOTOS]
     AT['space'] = [Layer(raw / 'ring' / f'{name}.tif', FRAME, (3, 2, 1), lambda v: v > 0, 1e-4) for name in SPACE]
+
+
+def prepare(raw, work):
+    sources(raw, work)
     line = C.line_through(LINE, 40)
     AT['line'] = np.stack([line['x'], line['z']], 1)
     AT['coarse'] = [terrain((-5120., -6144., 7168., 6144.), 16.), terrain((-24576., -24576., 24576., 24576.), 64.),
@@ -156,7 +165,12 @@ def split(x, z, size):
 
 
 def error(x, z, size):
-    return float(np.clip(.05 + distance(x, z, size) * 1e-4, .05, 12))
+    return float(np.clip(.08 + distance(x, z, size) * 1.2e-4, .08, 14))
+
+
+def step(x, z, size):
+    """Centimetres of a height step. The relief shading shows steps, so stay below the tolerance of the triangles."""
+    return int(np.clip(45 * error(x, z, size), 4, 500))
 
 
 def flags(x, z, size):
@@ -204,12 +218,47 @@ def bed():
 
 
 # ---------------------------------------------------------------- lists
+def species(t, rng):
+    """Leaf or needle from the near infrared of August (leaves 200, needles 130) and the form of the crown, then by site."""
+    h, nir, n = t['height'], t['aug'][:, 3], len(t['height'])
+    october = t['oct'][:, :3]
+    dark = (october.sum(1) > 0) & (october.mean(1) < 72) & (october[:, 0] < october[:, 1] * .8)
+    needle = (nir < 158) | (nir < 182) & (t['point'] > 4.5) & (h > 15) | dark & (nir < 185)
+    dice, shore = rng.random(n), t['shore']
+    kind = np.full(n, 'bigleaf_maple', dtype='U24')
+
+    def put(where, name):
+        kind[where] = name
+    put(~needle & (dice < .30) & (h > 8) & (h < 25), 'red_alder')
+    put(~needle & (dice > .86) & (h > 8), 'oak')
+    put(~needle & (t['point'] > .33 * h) & (h > 16) & (t['radius'] < .16 * h), 'lombardy_poplar')
+    put(~needle & (shore < 130) & (t['slope'] > .3) & (h < 19) & (dice > .55), 'madrona')
+    put(~needle & (shore < 22) & (h > 6) & (h < 17) & (dice < .45), 'weeping_willow')
+    put(needle, 'red_cedar')
+    put(needle & (dice < .3 + np.clip((h - 14) / 22, 0, .6)), 'douglas_fir')
+    put(h < 4.6, 'garden_shrub')
+    put((h < 5.5) & (shore < 18), 'bank_shrub')
+    return kind
+
+
 def plants():
-    return P.columns([1900.], [1900.], 40, 'douglas_fir', np.random.default_rng(1))
+    """Every tree of the lidar that can be seen from the race, tops found by geo/washington/scripts/make_trees.py."""
+    rng = np.random.default_rng(5)
+    t = dict(np.load(AT['done'] / 'tops.npz'))
+    lake = AT['coarse'][0]
+    dry = nd.distance_transform_edt(lake.data > .2) * lake.cell
+    t['shore'] = lake.like(dry.astype(np.float32)).sample(t['x'], t['z'])
+    kind = species(t, rng)
+    p = AT['line']
+    away = np.min([np.hypot(t['x'] - x, t['z'] - z) for x, z in p[::3]], 0)
+    free = AT['sight'].clearance(t['x'], t['z'], t['y'] + t['height'])
+    keep = (free > np.interp(away, [500, 1200, 2500], [-1.6, -.5, -.12])) & (t['height'] > np.interp(away, [600, 1500, 3000], [3, 5, 9]))
+    return P.columns(t['x'][keep], t['z'][keep], t['height'][keep], kind[keep], rng)
 
 
 def lists():
-    return {}
+    """Houses, docks and bridges, measured by geo/washington/scripts/make_houses.py and make_bridges.py."""
+    return json.loads((AT['done'] / 'lists.json').read_text(encoding='utf-8'))
 
 
 def marks():

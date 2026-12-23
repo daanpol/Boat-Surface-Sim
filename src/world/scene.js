@@ -4,9 +4,10 @@ import {Plants} from './plants.js';
 import {RaceMarks} from './buoys.js';
 import {PaceBoat} from './pace-boat.js';
 import {dress as dressKeys} from './places/keys.js';
+import {dress as dressHydro} from './places/hydro.js';
 
 // Gear that only one place has.
-const dressers={keys:dressKeys};
+const dressers={keys:dressKeys,hydro:dressHydro};
 
 export class WorldScene{
   constructor(world,course,ghost,context){
