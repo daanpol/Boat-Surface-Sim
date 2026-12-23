@@ -1,0 +1,140 @@
+"""Florida Keys: Marathon, Pigeon Key and the Seven Mile Bridge.
+
+Inputs: geo/keys/raw (lidar, CUDEM, charts, photos) and geo/keys/processed (albedo, land cover, bed kinds, bridges, houses and
+tree tops worked out by the map researcher, see design/geo-keys.md).
+"""
+import numpy as np
+from rasterio.enums import Resampling
+from lib import chart as C, plants as P, raster as R, tiles as T
+
+ID, TITLE = 'keys', 'Marathon, Florida Keys'
+# UTM 17N on NAD83, the grid of the lidar and of the aerial photos. The origin is the middle of the start line,
+# just past the official turn mark 5.
+FRAME = R.Frame('EPSG:26917', (485760.0, 2733470.0))
+SEA_LEVEL = -.251            # NAVD88 height of mean sea level, NOAA station 8723970 Vaca Key
+LEVEL = 'y = NAVD88 + 0.251 m, mean sea level at Vaca Key'
+GROUND = {'base': 'grass', 'cover': ['litter', 'asphalt', 'sand', 'mud'], 'steep': 'limestone', 'shore': 'coral'}
+CREDITS = ['Topography and bathymetry: NOAA National Geodetic Survey, NOAA NCEI CUDEM. Charts: NOAA Office of Coast Survey',
+           'Aerial photography: USDA NAIP. Contains modified Copernicus Sentinel data',
+           'Map data: OpenStreetMap contributors, ODbL']
+EXTRA = {'water': {'color': 'gulfstream', 'inshore': 'bay'}}
+
+BED = (-4608.0, -2880.0, 3584.0, 5312.0)          # the square of the sea bed, 8192 m
+# Control points of the racing line. The pairs at 6, 7 and 16, 17 are the middles of real bridge openings: the old swing span,
+# the high arch, and one span of each bridge at Knights Key Channel.
+LINE = [(0, 0), (-860, 72), (-1700, 350), (-2380, 720), (-2800, 1130), (-2935, 1500), (-2921, 1707), (-2873, 1839), (-2745, 2180),
+        (-2440, 2670), (-1900, 3010), (-1160, 3130), (-400, 3080), (230, 2800), (560, 2270), (604, 1743), (506.8, 1151),
+        (491.4, 1056.5), (432, 680), (372, 340), (306, 130), (190, 22)]
+# x, z, half width. The heading comes from the line, except where the opening of a bridge decides.
+GATES = [(0, 0, 70), (-860, 72, 75), (-1700, 350, 75), (-2380, 720, 75), (-2800, 1130, 70), (-2921, 1707, 25), (-2873, 1839, 13.5),
+         (-2440, 2670, 80), (-1160, 3130, 90), (230, 2800, 90), (604, 1743, 80), (506.8, 1151, 18.5), (491.4, 1056.5, 10.2),
+         (400, 500, 60), (290, 66, 42)]
+OPENING = {5: 160.0, 6: 160.0, 11: 350.7, 12: 350.7}
+JEWELS = [(-1600.0, 1136.0, 256.0)]               # Pigeon Key gets the finest tiles
+AREA = (-9536.0, -3808.0, 4928.0, 6160.0)         # where lidar and aerial photos exist
+AT = {}
+
+
+def prepare(raw, work):
+    AT.update(raw=raw, work=work, done=raw.parent / 'processed')
+    line = C.line_through(LINE, 40)
+    AT['line'] = np.stack([line['x'], line['z']], 1)
+    # A coarse look at the whole area decides which tiles are worth having.
+    file = work / 'coarse8.npy'
+    if not file.exists():
+        np.save(file, heights(AREA, 8.0).data)
+    AT['coarse'] = R.Grid(AREA[0], AREA[1], 8.0, np.load(file))
+
+
+def heights(rect, cell):
+    """Ground and sea bed above mean sea level: 1 m lidar, NOAA CUDEM where the laser saw no bottom."""
+    lidar = R.read(AT['raw'] / 'ngs2019_topobathy_1m_navd88.tif', FRAME, rect, cell, crs=FRAME.crs)
+    seen = np.isfinite(lidar.data)
+    z = lidar.data
+    if not seen.all():
+        model = R.read(AT['raw'] / 'cudem_ncei19_navd88.tif', FRAME, rect, cell, crs='EPSG:4269', how=Resampling.bilinear).data
+        # Carry the small difference at the rim of a gap into it, then let it fade.
+        both = seen & np.isfinite(model)
+        shift, near = R.blur_masked(np.where(both, z - model, 0), both, 12 / cell)
+        z = np.where(seen, z, model + shift * np.clip(near * 4, 0, 1))
+        z = np.where(np.isfinite(z), z, -6)
+    return lidar.like((z - SEA_LEVEL).astype(np.float32))
+
+
+def distance(x, z, size):
+    """From the racing line to a square."""
+    p = AT['line']
+    dx = np.maximum(0, np.maximum(x - p[:, 0], p[:, 0] - x - size))
+    dz = np.maximum(0, np.maximum(z - p[:, 1], p[:, 1] - z - size))
+    return float(np.hypot(dx, dz).min())
+
+
+def roots():
+    return [(-5696.0 + i * 8192, -2960.0, 8192.0) for i in (-1, 0, 1)]
+
+
+def split(x, z, size):
+    land = AT['coarse'].window(x, z, x + size, z + size).data
+    if land.size == 0 or not (land > .25).any():
+        return 'skip'
+    jewel = any(x < a + s and x + size > a and z < b + s and z + size > b for a, b, s in JEWELS)
+    texel = .26 if jewel else max(.5, distance(x, z, size) / 2200)
+    return 'split' if size > 4096 or (size / 496 > texel * 1.42 and size > 128) else 'keep'
+
+
+def error(x, z, size):
+    return float(np.clip(.05 + distance(x, z, size) * 1.2e-4, .05, .6))
+
+
+def flags(x, z, size):
+    return T.NO_SHADOW if distance(x, z, size) > 3500 else 0
+
+
+def ground(rect, cell):
+    """Placeholder until geo/keys/processed has the albedo: the plain photo, roughly levelled."""
+    photo = R.empty(rect, cell, np.float32, 3)
+    seen = np.zeros(photo.shape, bool)
+    for name in ('naip_core_0p6m_2025_wide.tif', 'naip_coarse_3m_2025.tif'):
+        p = R.read(AT['raw'] / name, FRAME, rect, cell, (1, 2, 3), nodata=0, fill=0).data
+        new = ~seen & (p.sum(-1) > 0)
+        photo.data[new] = p[new]
+        seen |= new
+    colour = np.maximum(R.to_linear(photo.data) * .62 - .02, .004)
+    return photo.like(colour), photo.like(np.zeros(photo.shape + (4,), np.float32))
+
+
+def bed_heights():
+    """The bed square on 4 m cells, the mean of the 1 m survey."""
+    file = AT['work'] / 'bed4.npy'
+    if not file.exists():
+        np.save(file, R.shrink(heights(BED, 1.0).data, 4))
+    return np.load(file)
+
+
+def bed():
+    kind = np.zeros((2048, 2048, 4), np.float32)
+    kind[..., 0], kind[..., 1] = .55, .45
+    return {'x': (BED[0] + BED[2]) / 2, 'z': (BED[1] + BED[3]) / 2, 'span': BED[2] - BED[0], 'heights': bed_heights(), 'kind': kind,
+            'shelter': np.ones((256, 256), np.float32)}
+
+
+def plants():
+    return P.columns([-1470.], [1280.], 9, 'coconut_palm', np.random.default_rng(1))
+
+
+def lists():
+    return {}
+
+
+def chart():
+    line = C.line_through(LINE, 100)
+    gates = []
+    for i, (x, z, half) in enumerate(GATES):
+        near = np.argmin(np.hypot(line['x'] - x, line['z'] - z))
+        gates.append([x, z, float(np.radians(OPENING[i]) if i in OPENING else line['heading'][near]), half])
+    return {'start': {'x': 0, 'z': 0, 'heading': gates[0][2]}, 'laps': 2, 'length': float(line['length']), 'gates': gates,
+            'line': np.round(np.stack([line['x'], line['z']], 1), 1).tolist(),
+            'names': [[-1470, 1280, 'Pigeon Key'], [2000, 1000, 'Knight Key'], [-2873, 1839, 'Moser Channel'], [3700, 2300, 'Boot Key'],
+                      [500, 1700, 'Knights Key Channel'], [4300, 200, 'Marathon']],
+            'marks': [],
+            'heights': R.Grid(BED[0], BED[1], 16.0, R.shrink(bed_heights(), 4))}

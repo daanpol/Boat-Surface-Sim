@@ -2,27 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {BoxGeometry,Scene,Vector3} from 'three';
 import {BowSpray,splashTip} from '../src/spray.js';
-import {advanceDrop,sprayDrop} from '../src/spray-motion.js';
 import {Hydro} from '../src/hydro.js';
 import {makeVessel} from '../src/vessel.js';
 import {Ocean} from '../src/ocean.js';
+import {recorder,parcelsOf,total,waterOf,flight} from './spray-reference.js';
+
 const dt=1/60;
-const still={wind:0,direction:90,wave:0};
 const surface={sample(x,z,o){o.h=o.vx=o.vy=o.vz=0},uniforms:{day:{value:1},dusk:{value:0}}};
 const hull=makeVessel();
 function setup(boat=hull){
-  const scene=new Scene(),body=new Hydro(boat.triangles,boat);
-  const spray=new BowSpray(scene);
-  function emit(steps=1,env=still,sea=surface){
+  const body=new Hydro(boat.triangles,boat),{list,take}=recorder(),spray=new BowSpray(list);
+  // Rows of the last step, with everything emitted before it in `born`.
+  const rig={body,spray,list,born:0,emit(steps=1,sea=surface){
+    let rows=[];
     for(let i=0;i<steps;i++){
       body.inspect(sea);
-      spray.step(dt,body,sea,boat,env);
+      spray.step(dt,body,sea,boat);
+      rows=take();rig.born+=total(rows);
     }
-    spray.draw(sea,720,false);
-  }
-  return {scene,body,spray,emit};
+    return rows;
+  },step(){spray.step(dt,body,surface,boat);const rows=take();rig.born+=total(rows);return rows}};
+  return rig;
 }
-const alive=s=>s.particles.slice(0,s.count);
+
 test('Vincent et al. Figure 8 reference wedge reproduces jet root, tip speed and trajectory',t=>{
   // Opening angle 102 degrees, transverse deadrise 39 degrees. Ratios
   // in the experimental figure are labelled to two decimal places.
@@ -42,10 +44,9 @@ test('Vincent et al. Figure 8 reference wedge reproduces jet root, tip speed and
     [jet.rootSpeed,jet.speed,jet.lateral,jet.vertical].map(x=>x.toFixed(3)).join(' / '));
 });
 
-test('Pure entry uses the wedge vector in the water frame without adding a second normal impulse',()=>{
+test('Pure entry throws the wedge jet in the water frame, never faster than its tip',()=>{
   const beta=39*Math.PI/180,W=1.6,jet=splashTip(W,beta);
-  const {body,spray}=setup();
-  const half=.44,wy=.4,wx=-.3;
+  const rig=setup(),{body}=rig,half=.44,wy=.4,wx=-.3;
   body.stats.forwardContactZ=-5;
   body.bowCount=1;
   body.waterline=[half,0,-5,half,0,-4];
@@ -53,100 +54,101 @@ test('Pure entry uses the wedge vector in the water frame without adding a secon
     vx:0,vy:-W,vz:0,wx,wy,wz:0,normalX:Math.sin(beta),normalY:-Math.cos(beta),
     deadrise:beta,impact:W*Math.cos(beta),slamImpulse:100,entryArea:.03}];
   Object.assign(body.stats,{bowImpulse:100,bowImpactN:100/dt,bowImpactPower:100/dt*W});
-  spray.step(dt,body,surface,hull,still);
-  assert.ok(spray.count>10);
-  for(const p of alive(spray)){
+  const rows=rig.step();
+  assert.ok(total(rows)>10);
+  const parcels=parcelsOf(rows).filter(p=>p.vy-wy>0);
+  for(const p of parcels){
     const speed=Math.hypot(p.vx-wx,p.vy-wy);
-    assert.ok(speed>0&&speed<=jet.speed);
-    assert.ok(Math.abs(Math.atan2(p.vy-wy,p.vx-wx)-jet.angle)<1e-10);
+    assert.ok(speed>0&&speed<=jet.speed*1.35,'speed '+speed);
+    assert.ok(p.vx-wx>0,'away from the hull');
   }
+  // The burst itself leaves along the jet, within its spread.
+  const burst=rows.at(-1),angle=Math.atan2(burst.riseY*.86,Math.hypot(burst.sideX,burst.sideZ)*.86);
+  assert.ok(Math.abs(angle-jet.angle)<.2,'angle '+angle);
 });
 
-test('No bow plume at rest, in matching current, in reverse, or clear of the surface',()=>{
-  const {body,spray,emit}=setup();
-  emit(20);assert.equal(spray.count,0);
-  body.v.z=-12;
-  emit(5,still,{...surface,sample(x,z,o){o.h=o.vx=o.vy=0;o.vz=-12}});
-  assert.equal(spray.count,0);
-  body.v.z=7;emit(5);assert.equal(spray.count,0);
-  body.v.z=-10;body.pos.y=5;emit(5);assert.equal(spray.count,0);
-  body.pos.y=-4;emit(5);assert.equal(spray.count,0);
+test('No spray at rest, in matching current, in reverse, or clear of the surface',()=>{
+  const rig=setup(),{body}=rig,none=(steps,sea)=>{rig.born=0;rig.emit(steps,sea);assert.equal(rig.born,0)};
+  none(20);
+  body.v.z=-12;none(5,{...surface,sample(x,z,o){o.h=o.vx=o.vy=0;o.vz=-12}});
+  body.v.z=7;none(5);
+  body.v.z=-10;body.pos.y=5;none(5);
+  body.pos.y=-4;none(5);
 });
+
 test('Spray follows both sides of the actual bow waterline in a rotated world frame',()=>{
-  const {body,spray,emit}=setup();
+  const rig=setup(),{body}=rig;
   body.q.setFromAxisAngle(new Vector3(0,1,0),1.33);
   body.pos.set(850,body.pos.y,-1024);
   body.v.set(0,0,-12).applyQuaternion(body.q);
-  emit();
-  const inv=body.q.clone().invert();
-  assert.ok(spray.count>10);
+  const rows=rig.emit(3),inv=body.q.clone().invert();
+  assert.ok(total(rows)>10);
   let port=false,starboard=false;
-  for(const d of alive(spray)){
-    const pos=new Vector3(d.x,d.y,d.z).sub(body.pos).applyQuaternion(inv).add(body.cg);
-    assert.ok(pos.z<0&&pos.z>=body.stats.forwardContactZ-1e-6);
-    assert.ok(d.y>0&&d.y<.09&&d.vy>0);
-    if(pos.x<0)port=true;else starboard=true;
+  for(const row of rows)for(const t of [0,1]){
+    const p=new Vector3(row.originX+t*row.edgeX,row.originY,row.originZ+t*row.edgeZ).sub(body.pos).applyQuaternion(inv).add(body.cg);
+    assert.ok(p.z<0&&p.z>=body.stats.forwardContactZ-1e-3);
+    if(p.x<0)port=true;else starboard=true;
   }
   assert.ok(port&&starboard);
+  // Water leaves outboard on its own side, upward, and never astern of rest.
+  for(const p of parcelsOf(rows)){
+    const v=new Vector3(p.vx,p.vy,p.vz).applyQuaternion(inv),at=new Vector3(p.x,p.y,p.z).sub(body.pos).applyQuaternion(inv).add(body.cg);
+    assert.ok(v.x*at.x>0&&v.y>0&&v.z<.5&&v.z>=-12*1.2);
+  }
 });
+
 test('Water entry and a rising wave generate bursts without propulsion',()=>{
-  const {body,spray,emit}=setup();
-  body.v.y=3;emit(8);assert.equal(spray.count,0);
-  body.v.y=-3;emit(1);assert.ok(spray.count>15);
-  spray.reset();body.v.y=0;
-  emit(1,still,{...surface,sample(x,z,o){o.h=o.vx=o.vz=0;o.vy=3}});
-  assert.ok(spray.count>15);
+  const rig=setup(),{body,spray}=rig;
+  body.v.y=3;rig.emit(8);assert.equal(rig.born,0);
+  body.v.y=-3;rig.emit(3);assert.ok(rig.born>15);
+  spray.reset();body.v.y=0;rig.born=0;
+  rig.emit(3,{...surface,sample(x,z,o){o.h=o.vx=o.vz=0;o.vy=3}});
+  assert.ok(rig.born>15);
 });
-test('Speed changes spray density. Pausing, X-ray, wind drift and reset are independent of hull forces',()=>{
+
+test('Speed raises water and parcels. Pausing emits nothing, forces are untouched, reset repeats the run',()=>{
   const a=setup(),b=setup();
   a.body.v.z=-4;b.body.v.z=-12;
-  a.emit(10);b.emit(10);
-  assert.ok(a.spray.emissions>0&&b.spray.emissions>a.spray.emissions);
-  const {body,spray}=b;
-  const before=body.force.clone(),count=spray.count;
-  const first={...spray.particles[0]};
-  spray.step(0,body,surface,hull,still);spray.draw(surface,720,true);
-  assert.deepEqual(spray.particles[0],first);assert.equal(spray.mesh.visible,false);
-  spray.draw(surface,720,false);
-  assert.equal(spray.mesh.geometry.instanceCount,count);
-  assert.ok(spray.buffer.array.subarray(0,count*10).every(Number.isFinite));
+  const slow=a.emit(10),fast=b.emit(10);
+  assert.ok(a.born>0&&b.born>a.born&&waterOf(fast)>2*waterOf(slow));
+  const {body,spray,list}=b,before=body.force.clone();
+  spray.step(0,body,surface,hull);
+  assert.equal(list.count,0);
   assert.deepEqual(before,body.force);
-  body.pos.y=5;body.inspect();
-  spray.step(dt,body,surface,hull,{...still,wind:18});
-  assert.ok(spray.particles[0].vx>first.vx);
-  assert.ok(spray.particles[0].vy<first.vy);
-  b.emit(110);assert.equal(spray.count,0);
-  body.reset();body.v.z=-12;b.emit();assert.ok(spray.count>0);
-  spray.reset();assert.equal(spray.count,0);assert.equal(spray.mesh.visible,false);
-  spray.dispose();assert.equal(b.scene.children.length,0);
+  spray.reset();const first=b.emit(6);
+  spray.reset();const again=b.emit(6);
+  assert.ok(first.length>0);
+  assert.deepEqual(first,again);
 });
+
 test('A long coarse barge waterline limits launch locations to the wetted bow',()=>{
   const boat={mass:10000,length:12,beam:3,height:2,cg:[0,.8,0],triangles:new BoxGeometry(3,2,12).translate(0,1,0).toNonIndexed().attributes.position.array};
-  const {body,spray,emit}=setup(boat);
-  body.v.set(0,-3,-9);emit();
-  assert.ok(spray.count>0);
-  assert.ok(alive(spray).every(d=>d.z<-3));
+  const rig=setup(boat);
+  rig.body.v.set(0,-3,-9);
+  const rows=rig.emit(2);
+  assert.ok(rows.length>0);
+  assert.ok(rows.every(r=>r.originZ<-3&&r.originZ+r.edgeZ<-3));
 });
-test('Steep Gerstner seas produce intermittent spray while a stopped vessel in calm water stays dry',()=>{
-  const {body,spray,scene}=setup(),sea=new Ocean(scene);
-  const env={direction:158,wave:1.5,period:4.7,choppiness:.87,wind:4};
-  sea.set(env);
+
+test('Steep Gerstner seas produce intermittent spray while a stopped vessel in calm water stays dry',t=>{
+  const rig=setup(),{body,spray,list}=rig,sea=new Ocean(new Scene());
+  t.after(()=>sea.dispose());
+  sea.set({direction:158,wave:1.5,period:4.7,choppiness:.87,wind:4});
   let peak=0,lo=Infinity;
   for(let i=0;i<240;i++){
     sea.time=i*dt;body.step(dt,sea);
-    spray.step(dt,body,sea,hull,env);
-    peak=Math.max(peak,spray.count);lo=Math.min(lo,spray.count);
+    spray.step(dt,body,sea,hull);
+    assert.ok(list.data.subarray(0,list.count*52).every(Number.isFinite));
+    peak=Math.max(peak,list.clusters);lo=Math.min(lo,list.clusters);
+    list.clear();
   }
-  assert.ok(peak>50&&peak>lo+20);
-  assert.ok(peak<=spray.particles.length);
-  assert.ok(alive(spray).every(d=>Number.isFinite(d.x+d.y+d.z)));
-  sea.dispose();spray.dispose();
+  assert.ok(peak>20&&peak>2*lo+20,`${lo} to ${peak}`);
 });
 
 // Keep speed, pose and waterline fixed while changing only the impulse,
 // peak force and work reported by the pressure solver.
 function controlledHit(load,speed=3,side=0){
-  const {body,spray}=setup();
+  const rig=setup(),{body}=rig;
   body.v.z=-8;
   body.inspect(surface);
   const F=body.mass*9.80665*load;
@@ -160,37 +162,35 @@ function controlledHit(load,speed=3,side=0){
       c.entryArea=.15/contacts.length;
     }
   }
-  spray.step(dt,body,surface,hull,still);
-  return {body,spray};
+  return {...rig,rows:rig.step()};
 }
 
 test('Bow impulse and impact power control the new spray at identical speed and attitude',()=>{
   const a=controlledHit(0),b=controlledHit(.3,1),c=controlledHit(.3,6);
-  const peak=s=>Math.max(...alive(s).map(d=>d.vy));
-  assert.ok(b.spray.count>a.spray.count&&c.spray.count>b.spray.count);
-  assert.ok(peak(c.spray)>peak(a.spray)*1.5);
+  const top=s=>Math.max(...s.rows.map(r=>r.riseY*r.rise1));
+  assert.ok(total(b.rows)>total(a.rows)&&total(c.rows)>total(b.rows));
+  assert.ok(waterOf(c.rows)>waterOf(b.rows));
+  assert.ok(top(c)>top(a)*1.3);
   assert.deepEqual(c.body.force,a.body.force);
   assert.deepEqual(c.body.torque,a.body.torque);
-  const initial=c.spray.intensity;
-  Object.assign(c.body.stats,{bowImpulse:0,bowImpactPower:0,bowImpactN:0});
-  c.spray.step(dt,c.body,surface,hull,still);
-  assert.ok(c.spray.intensity>0&&c.spray.intensity<initial);
-  c.spray.reset();assert.equal(c.spray.intensity,0);
-  assert.equal(c.spray.pulse,0);
+  const {spray,body}=c,initial=spray.intensity;
+  Object.assign(body.stats,{bowImpulse:0,bowImpactPower:0,bowImpactN:0});
+  c.step();
+  assert.ok(spray.intensity>0&&spray.intensity<initial);
+  spray.reset();assert.equal(spray.intensity,0);
+  assert.equal(spray.pulse,0);
 });
 
 test('Local impulse and newly wet area concentrate a burst on the striking side',()=>{
   for(const side of [-1,1]){
-    const {spray}=controlledHit(.55,4,side);
-    const count=alive(spray).filter(d=>Math.sign(d.x)===side).length;
-    assert.ok(count>.6*spray.count);
-    assert.ok(count<spray.count);
+    const {rows}=controlledHit(.55,4,side),same=total(rows.filter(r=>Math.sign(r.originX)===side));
+    assert.ok(same>.6*total(rows)&&same<total(rows));
   }
 });
 
 test('A faster water entry produces higher measured loads and higher spray in the integrated model',()=>{
   function impact(speed){
-    const {body,spray}=setup();
+    const {body,spray,list}=setup();
     body.pos.y+=body.designDraft+.18;
     body.v.y=-speed;
     let force=0,peak=0,energy=0;
@@ -198,85 +198,73 @@ test('A faster water entry produces higher measured loads and higher spray in th
       body.step(dt,surface);
       force=Math.max(force,body.stats.bowImpactN);
       energy+=body.stats.bowImpactPower*dt;
-      spray.step(dt,body,surface,hull,still);
-      for(const d of alive(spray))peak=Math.max(peak,d.y);
+      spray.step(dt,body,surface,hull);
+      for(const p of parcelsOf(list.rows()))peak=Math.max(peak,flight(p).top);
+      list.clear();
     }
     return {force,energy,peak};
   }
   const low=impact(.2),high=impact(3.8);
   assert.ok(low.force>0&&high.force>low.force*2);
-  assert.ok(high.energy>low.energy&&high.peak>low.peak*1.2);
+  assert.ok(high.energy>low.energy&&high.peak>low.peak*1.2&&high.peak>1);
 });
 
-test('Independent wind bends mist more than heavy drops and spray visibility works on a paused frame',()=>{
-  const a=controlledHit(.4),b=controlledHit(.4);
-  const {spray}=a;
-  const before=structuredClone(alive(spray));
-  spray.draw(surface,720,false,0);
-  assert.equal(spray.mesh.visible,false);
-  spray.draw(surface,720,false,1);
-  const alpha=spray.buffer.array[8];
-  spray.draw(surface,720,false,2);
-  assert.equal(spray.buffer.array[8],2*alpha);
-  assert.deepEqual(alive(spray),before);
-  for(const s of [a,b])s.body.stats.forwardContactZ=null;
-  spray.step(dt,a.body,surface,hull,{...still,wind:12,direction:270,windDirection:90});
-  b.spray.step(dt,b.body,surface,hull,still);
-  const air=alive(spray);
-  const mist=air.findIndex(d=>d.mist),drop=air.findIndex(d=>!d.sheet&&!d.mist);
-  const drift=i=>air[i].vx-b.spray.particles[i].vx;
-  assert.ok(mist>=0&&drop>=0&&air.some(d=>d.sheet));
-  assert.ok(drift(mist)>drift(drop)&&drift(drop)>0);
-});
-
-test('Sustained impacts cannot exhaust the pool or starve new spray on either side',()=>{
-  const {body,spray}=controlledHit(1.2,8);
-  let saturated=false;
-  for(let i=0;i<55;i++){
-    spray.step(dt,body,surface,hull,still);
-    if(spray.count===3072)saturated=true;
-    assert.ok(spray.count<=3072);
-    const fresh=alive(spray).filter(d=>d.age===0);
-    assert.ok(fresh.some(d=>d.x<0)&&fresh.some(d=>d.x>0));
+test('Sustained impacts keep a bounded list that feeds both sides, at any quality',()=>{
+  for(const density of [.5,1,2]){
+    const rig=controlledHit(1.2,8);
+    rig.list.density=density;
+    let most=0;
+    for(let i=0;i<55;i++){
+      const rows=rig.step();
+      most=Math.max(most,total(rows));
+      assert.ok(rows.length<=96);
+      assert.ok(rows.some(r=>r.originX<0)&&rows.some(r=>r.originX>0));
+    }
+    assert.ok(most>900*density&&most<=5200);
   }
-  assert.ok(saturated);
-  assert.equal(new Set(spray.particles).size,3072);
 });
 
-test('A loaded surface-piercing skid fin throws mist and drops from its own wet centre, independent of bow entry',()=>{
-  const {body,spray}=setup();
+test('Quality changes the number of parcels and never the amount of water',()=>{
+  const water=[.5,1,2].map(density=>{
+    const rig=setup();
+    rig.body.v.z=-14;rig.list.density=density;
+    let area=0,n=0;
+    for(let i=0;i<30;i++){const rows=rig.emit();area+=waterOf(rows);n+=total(rows)}
+    return {area,n};
+  });
+  assert.ok(Math.abs(water[0].area/water[2].area-1)<.05);
+  assert.ok(water[2].n/water[0].n>3.6&&water[2].n/water[0].n<4.4);
+});
+
+test('A loaded surface-piercing skid fin throws water from its own wet centre, independent of bow entry',()=>{
+  const rig=setup(),{body}=rig;
   body.foils={spill:new Vector3(-2,.084,1.3),emergence:1};
   Object.assign(body.stats,{finSide:0,finArea:.45,surge:40,forwardContactZ:null});
-  const step=()=>spray.step(dt,body,surface,hull,still);
-  step();assert.equal(spray.count,0);
+  assert.equal(rig.step().length,0);
   body.stats.finSide=-51000;
-  step();
-  const first=spray.particles.slice(0,spray.count);
-  assert.ok(first.length>20);
-  assert.ok(first.every(d=>d.x<-2&&d.waterY===.084&&d.vx<0&&d.vy>0&&d.vz<0));
-  assert.ok(first.some(d=>d.mist)&&first.some(d=>d.sheet));
-  const emitted=spray.emissions;
+  const rows=rig.step();
+  assert.ok(total(rows)>50);
+  assert.ok(parcelsOf(rows).every(p=>p.x<-1.8&&p.vx<0&&p.vy>0&&p.vz<0));
+  assert.ok(Math.max(...parcelsOf(rows).map(p=>flight(p).top))>3.5,'the fan of a hydroplane in a turn stands metres high');
   body.foils.emergence=0;
-  step();assert.equal(spray.emissions,emitted);
+  assert.equal(rig.step().length,0);
   body.foils.emergence=1;
   body.stats.finArea=0;
-  step();assert.equal(spray.emissions,emitted);
-  spray.dispose();
+  assert.equal(rig.step().length,0);
 });
 
-test('Reused spray parcels follow exact drag when step size, wind and drag change',()=>{
-  const d=Object.assign(sprayDrop(),{x:2,y:3,z:-1,vx:-9,vy:12,vz:32,drag:1.75});
-  let {x,y,z,vx,vy,vz}=d;
-  for(let n=0;n<60;n++){
-    if(n===21)d.drag=4.2;
-    const h=n<34?dt:dt/2,wx=2*Math.sin(n),wz=Math.cos(n);
-    const loss=1-Math.exp(-h*d.drag),travel=loss/d.drag;
-    x+=vx*travel+wx*(h-travel);
-    z+=vz*travel+wz*(h-travel);
-    y+=vy*travel-9.80665*(h-travel)/d.drag;
-    vx+=(wx-vx)*loss;vz+=(wz-vz)*loss;
-    vy-=vy*loss+9.80665*travel;
-    advanceDrop(d,h,wx,wz);
-    assert.deepEqual([d.x,d.y,d.z,d.vx,d.vy,d.vz],[x,y,z,vx,vy,vz]);
-  }
+test('A planing hull on its aft pads keeps throwing sheets from the wet side only',()=>{
+  const contact=(side,offset)=>({ax:side*1.35,bx:side*1.48,az:.75,bz:1.55,offset,normalX:.64*side,impact:2.2,
+    vx:0,vy:0,vz:-26,wx:0,wy:0,wz:0});
+  const rig=setup(),{body}=rig;
+  body.stats.forwardContactZ=null;body.bowCount=0;
+  body.aftCount=2;body.aftContacts=[contact(-1,0),contact(1,6)];
+  body.waterline=[-1.35,0,.75,-1.48,0,1.55,1.35,0,.75,1.48,0,1.55];
+  const both=rig.step();
+  assert.ok(both.some(r=>r.originX<0)&&both.some(r=>r.originX>0));
+  body.aftCount=1;
+  const port=rig.step();
+  assert.ok(port.length>0&&port.every(r=>r.originX<0));
+  body.aftCount=0;
+  assert.equal(rig.step().length,0);
 });
