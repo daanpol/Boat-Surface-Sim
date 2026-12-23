@@ -9,7 +9,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {Powertrain} from '../../../src/powertrain.js';
 import {boats,engines,voiceDef,installation} from '../../../src/audio/engine/engines.js';
-import {makeKit} from '../../../src/audio/engine/processor.js';
+import {makeKit,stateOf} from '../../../src/audio/engine/processor.js';
 
 export const RATE=48000,STEP=RATE/60;
 export const STEMS=['exhaust','intake','mech','prop'];
@@ -67,7 +67,7 @@ export function play(id,rows,{index=0,count=1,cold=false,def={},voices}={}){
     body.stats.surge=v*fit.speed;telemetry.forEach(t=>t.immersion=wet);
     train.step(1/60,{throttle:lever},body);
     if(outlet!==undefined)engine.outlet=outlet-(index?.006:0);
-    voice.set(stateOf(engine,v),i===0);
+    voice.set({...stateOf(engine),way:v},i===0);
     const view={};
     for(const k of STEMS)view[k]=out[k].subarray(i*STEP,(i+1)*STEP);
     voice.render(STEP,view);
@@ -75,9 +75,6 @@ export function play(id,rows,{index=0,count=1,cold=false,def={},voices}={}){
   });
   return {out,rpm,engine};
 }
-export const stateOf=(e,way)=>({rpm:e.rpm,load:e.load,throttle:e.throttle,boost:e.boost,belt:e.belt,cut:e.cut,wet:e.wet,way:way??e.way??0,
-  map:e.map,running:e.running,cranking:e.cranking,catching:e.catching,cold:e.cold,outlet:e.outlet,glide:.016,slip:e.slip,gear:e.gear,n1:e.n1,n2:e.n2,pace:1});
-
 export function wav(file,channels,gain=0){
   const n=channels[0].length,c=channels.length;
   let peak=0;

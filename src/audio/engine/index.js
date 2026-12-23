@@ -5,7 +5,7 @@
 import {addWorklet,hasWorklet} from '../worklet.js';
 import {playbackBuffer,sampleGains} from '../../engine-samples.js';
 import {installation,voiceDef} from './engines.js';
-import {engineSource,makeKit,FIELDS} from './processor.js';
+import {engineSource,makeKit,stateOf,FIELDS} from './processor.js';
 
 export const STEMS=['exhaust','intake','mech','prop'];
 // The installation of a boat, for callers without a powertrain at hand.
@@ -14,7 +14,7 @@ export const engineSpec=(boatId,type,horsepower,choice)=>
 
 // Numbers of a state message, in the order of FIELDS.
 export function message(e,glide,pace,jump){
-  const row=FIELDS.map(k=>k==='glide'?glide:k==='pace'?pace:k==='map'?e.map??1:+(e[k]??0));
+  const s=stateOf(e,glide,pace),row=FIELDS.map(k=>+s[k]);
   row.push(jump?1:0);
   return row;
 }

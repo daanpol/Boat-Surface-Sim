@@ -52,7 +52,7 @@ class Engine{
     this.shaft=0;                     // propeller speed as engine speed share
     this.charge=cold?0:.16;           // share of the full charge in the cylinders
     this.hold=0;                      // memory of the idle governor
-    this.grip=1;this.air=0;this.clock=0;this.rest=9;
+    this.grip=1;this.air=0;this.clock=0;this.rest=9;this.braking=0;this.pace=0;
     this.cutting=false;
     this.gas=spec.kind==='turbine'?(cold?0:spec.gas.idle):0;
     this.heat=cold?0:.12;
@@ -70,6 +70,11 @@ class Engine{
     if(!this.index)return 0;
     const t=this.clock,k=this.index*2.4;
     return .005+.005*Math.sin(TAU*.071*t+k)+.003*Math.sin(TAU*.23*t+2*k);
+  }
+  // No carburettor holds an idle: it hunts slowly, a cold engine wildly.
+  hunt(){
+    const t=this.clock,k=1.7*this.index;
+    return (Math.sin(TAU*.31*t+k)+.7*Math.sin(TAU*.83*t+2.9*k+1)+.5*Math.sin(TAU*1.9*t+k*4))*(.007+.03*this.cold)+.012*(this.index%2);
   }
   step(dt,command,speed,telemetry,outlet){
     const {spec,fit,item}=this,h=dt/PARTS;
@@ -96,7 +101,10 @@ class Engine{
     this.shift+=dt;
     this.way=v;
     // Height of the exhaust lip above the water, negative when drowned.
-    this.outlet=outlet??lerp(-.03,.3,unit(v*1.4));
+    // The water breaks away from the transom at speed and leaves it dry. When
+    // the boat slows down, its own wave catches up and drowns the lip.
+    this.braking+=lag(.25,dt)*((this.pace-speed)/dt-this.braking);this.pace=speed;
+    this.outlet=(outlet??-.01)+.3*ease(speed,3.5,7.5)*(1-ease(this.braking,.6,1.8));
     if(this.running&&!this.starting)this.cold*=Math.exp(-dt/7);
   }
   // Water holds the propeller at once less and grips again a little later,
@@ -125,15 +133,16 @@ class Engine{
       this.n=j*this.n+(1-j)*this.shaft;this.shift=0;
     }
     this.gear=wanted;
+    const restless=this.hunt();
     let cut=0,sum=0;
     for(let i=0;i<PARTS;i++){
       const back=this.bite(h),want=lever*(1-back);
       // Opening that balances the wanted share of power on the propeller.
       const nEq=Math.cbrt(want),need=want?want/nEq:0;
-      const open=want?unit((need+lost(nEq))/(full(nEq)+lost(nEq))):0;
-      const low=(this.idle*1.002-this.n)/this.idle;
+      const open=want?ease(want,0,.05)*unit((need+lost(nEq))/(full(nEq)+lost(nEq))):0;
+      const low=(this.idle*(1.002+restless)-this.n)/this.idle;
       this.hold=clamp(this.hold+h*low*1.2,-.12,.25);
-      const idle=unit((lost(this.idle)+(this.gear?.03:0))/(full(this.idle)+lost(this.idle))+2.2*low+this.hold);
+      const idle=unit((lost(this.idle)+(this.gear?.03:0))/(full(this.idle)+lost(this.idle))+2.2*low+this.hold+.5*restless);
       let target=Math.max(open,idle);
       target=Math.min(target,this.breathe(h,target));
       this.charge+=lag(spec.lag,h)*(target-this.charge);
@@ -170,9 +179,9 @@ class Engine{
     const fill=x=>Math.min(1,ease(x,.22,.7)*1.05),flow=this.charge*fill(n);
     const spool=boost.lag*(flow*boost.bar>this.boost?1:.7)/(.45+.55*n);
     this.boost+=lag(spool,h)*(boost.bar*flow-this.boost);
-    const on=n*this.spec.rated<boost.release&&open>.45?1:0;
+    const on=boost.belt&&n*this.spec.rated<boost.release&&open>.45?1:0;
     this.belt+=lag(on>this.belt?.12:.3,h)*(on-this.belt);
-    const have=1+Math.max(this.boost,this.belt*boost.belt),needs=1+boost.bar*fill(n);
+    const have=1+Math.max(this.boost,this.belt*(boost.belt??0)),needs=1+boost.bar*fill(n);
     return unit(.12+.88*(have/needs)**1.2);
   }
   starter(h,lever,torque,size){

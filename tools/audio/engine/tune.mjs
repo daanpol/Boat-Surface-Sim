@@ -17,14 +17,14 @@ const T={
     {name:'fast idle',rpm:1406,load:.12,map:.36,outlet:.05,weight:1,oct:[-7,-6,-5,-8,-20,-28,-30],ord:{2.5:0,3:-12,4:0,5.5:-7,8:-4,9:-8,10:-8}},
     {name:'blip',rpm:2285,load:.14,map:.36,outlet:.05,weight:.7,oct:[-8,-6,-4,-9,-21,-30,-32],ord:{1.5:-8,2.5:-6,3:-6,4:-2,5:-7,5.5:0,6:-8,6.5:-6,7:-7}},
     {name:'cruise',rpm:2197,load:.35,map:.52,outlet:.2,way:.5,weight:1,oct:[-10,-5,-5,-10,-12,-18,-24],ord:{2:-1,3:-3,3.5:-3,4:0,7:-4}},
-    {name:'driving',rpm:2724,load:.5,map:.63,outlet:.2,way:.7,weight:1,oct:[-15,-3,-5,-12,-15,-20,-26],ord:{2.5:-5,3:-3,3.5:-4,4:0,5.5:-8,6:-10,6.5:-12}},
-    {name:'fast',rpm:3516,load:.8,map:.86,outlet:.25,way:.9,weight:1,oct:[-12,-8,-7,-4,-10,-15,-22],ord:{1:-3,1.5:-1,2:-4,3:-2,4:0,7:-5,8:-3}}
+    {name:'driving',rpm:2724,load:.5,map:.63,outlet:.2,way:.7,weight:1,oct:[-10,-4,-5,-10,-14,-19,-25],ord:{2:0,2.5:-6,3:-5,3.5:-6,4:-1,5.5:-7,6:-10,6.5:-11}},
+    {name:'fast',rpm:3516,load:.8,map:.86,outlet:.25,way:.9,weight:1,oct:[-13,-6,-4,-6,-11,-16,-22],ord:{1.5:-3,2:-3,3:-4,4:0,7:-6,8:-4}}
   ]
 };
 // path, lowest, highest
 const P=[['exhaust.tail.0.0',.4,1.4],['exhaust.tail.0.1',.003,.0075],['exhaust.skew',-.3,.9],['exhaust.trunk.0.0',.08,.5],['exhaust.trunk.1.1',.014,.03],['exhaust.trunk.2.0',.6,1.6],
   ['exhaust.trunk.2.1',.005,.011],['exhaust.speed.0',350,430],['exhaust.speed.1',430,540],['exhaust.damp.0',500,4000],['exhaust.damp.1',1200,7000],['exhaust.edge',900,6000],
-  ['exhaust.area',.0009,.002],['voice.uneven',.02,.12],['voice.rasp',.01,.15],['voice.jet',.3,8],['exhaust.runner.0',.06,.3],['exhaust.runner.7',.25,.8]];
+  ['exhaust.area',.0009,.002],['voice.uneven',.02,.12],['voice.planes',0,.2],['voice.rasp',.01,.15],['voice.jet',.3,8],['exhaust.runner.0',.06,.3],['exhaust.runner.7',.25,.8]];
 const get=(o,p)=>p.split('.').reduce((q,k)=>q[k],o);
 const put=(o,p,v)=>{const k=p.split('.'),last=k.pop();k.reduce((q,x)=>q[x],o)[last]=v};
 const kit=makeKit(),RATE=48000;
@@ -68,5 +68,5 @@ if(process.argv[1].endsWith('tune.mjs')){
   }
   console.log('end',b.e.toFixed(2));
   for(const r of b.report)console.log(r.join(' | '));
-  console.log(JSON.stringify({exhaust:best.exhaust,uneven:best.voice.uneven,rasp:best.voice.rasp,jet:best.voice.jet}));
+  console.log(JSON.stringify({exhaust:best.exhaust,uneven:best.voice.uneven,planes:best.voice.planes,rasp:best.voice.rasp,jet:best.voice.jet}));
 }

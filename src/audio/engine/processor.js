@@ -10,6 +10,9 @@ import {voiceKit} from './voice.js';
 // Order of the numbers in a state message.
 export const FIELDS=['rpm','load','throttle','boost','belt','cut','wet','way','map','running','cranking','catching','cold','outlet','glide','slip','gear','n1','n2','pace'];
 
+// The state of a powertrain engine as the voice takes it.
+export const stateOf=(e,glide=.016,pace=1)=>({...Object.fromEntries(FIELDS.map(k=>[k,e[k]??0])),map:e.map??1,glide,pace});
+
 export function makeKit(){
   const kit=dspKit();
   return {...kit,...voiceKit(kit,{...pistonKit(kit),...turbineKit(kit),...propellerKit(kit)})};

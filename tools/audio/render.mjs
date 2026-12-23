@@ -16,7 +16,7 @@ import {Places} from '../../src/audio/places.js';
 import {Mask} from '../../src/audio/mask.js';
 import {hullSound} from '../../src/audio/boats.js';
 import {makeWorld} from '../../src/audio/dsp/index.js';
-import {makeKit} from '../../src/audio/engine/processor.js';
+import {makeKit,stateOf} from '../../src/audio/engine/processor.js';
 import {voiceDef} from '../../src/audio/engine/engines.js';
 
 export const RATE=48000,BLOCK=128;
@@ -60,8 +60,7 @@ export function engineVoice(e,index){
   return {
     speed:e.fit.speed,
     update(way=0){
-      voice.set({rpm:e.rpm,load:e.load,throttle:e.throttle,boost:e.boost,belt:e.belt,cut:e.cut,wet:e.wet,way:e.way??way,map:e.map,
-        running:e.running,glide:.016,slip:e.slip,gear:e.gear,n1:e.n1,n2:e.n2,pace:1},first);
+      voice.set({...stateOf(e),way:e.way??way},first);
       first=false;
     },
     render(){voice.render(BLOCK,out);return list}
@@ -72,8 +71,9 @@ export async function renderRide({boat='cat',course='keys',view=[3],script='full
   const clips=await loadClips();
   const ride=new Ride({boat,course,env,...start});
   const {train}=ride;
+  if(start.cold)train.reset(true);
   const voices=engine==='off'?[]:train.engines.slice(0,4).map(engineVoice);
-  const blows=new Blows(),plan=scripts[script];
+  const blows=new Blows(),plan=Array.isArray(script)?script:scripts[script];
   const hull=hullSound(ride.boat);
   const ears=view.map(mode=>{
     const made=makeWorld(RATE);

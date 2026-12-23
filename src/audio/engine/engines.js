@@ -72,10 +72,10 @@ export const engines={
     // A cooled log manifold per bank, two pipes of unequal length join in
     // front of a silencer of 0.84 x 0.19 m, one outlet at the waterline.
     // Fitted by tune.mjs to an Aquarama Special under way on Lago Maggiore.
-    exhaust:{runner:[.3,.16,.26,.24,.36,.34,.44,.52],area:.00091,tail:[[.8,.00465]],skew:.54,trunk:[[.18,.0079],[.84,.0153],[1.09,.0082]],speed:[386,473],damp:[1130,7000],edge:2930,
-      mouth:'line',deep:330,leak:.5,bubbles:.9,relief:.12,water:.35},
-    intake:{runner:[.28,.0019],plenum:.006,duct:[.12,.012],hiss:.012,box:4200},
-    voice:{uneven:.066,spread:.028,miss:.02,lope:.2,sway:.035,rasp:.027,jet:1.65,crackle:.008,pop:.25,starter:5,
+    exhaust:{runner:[.265,.16,.26,.24,.36,.34,.44,.52],area:.00097,tail:[[.8,.0045]],skew:.51,trunk:[[.175,.0079],[.84,.014],[1.06,.008]],speed:[385,473],damp:[770,7000],edge:4390,
+      mouth:'line',deep:330,leak:.6,bubbles:.3,gurgle:240,relief:.12,water:.35,idle:1.8},
+    intake:{runner:[.28,.0019],plenum:.006,duct:[.12,.012],hiss:.012,box:4200,planes:.45},
+    voice:{uneven:.044,planes:.2,spread:.028,miss:.02,lope:.2,sway:.035,rasp:.027,jet:3.5,crackle:.008,pop:.25,starter:2,
       knock:.4,valve:.2,rattle:.035,modes:block8,whines:[{order:24,gain:.012,by:'load',rough:1}]}
   },
   // Cigarette 42X. Mercury Racing 860, four valves per cylinder.
