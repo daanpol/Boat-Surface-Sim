@@ -62,7 +62,7 @@ def camlock(s, d, size=.062, tongues=5, mat='steel', body='black'):
     plate(q, box_outline(r * 1.36, r * .34, r * .12, d), .009, mat, .0022, d, z=.020)
     turned(q, [(r * .30, .020), (r * .30, .031), (0, .032)], [0, .002, 0], mat, d)
     s.join(q, turn(math.radians(35)))
-    angles = {4: (70, 110, 188, 352), 5: (70, 110, 188, 352, 270), 6: (70, 110, 188, 352, 255, 285)}[tongues]
+    angles = {4: (62, 118, 188, 352), 5: (62, 118, 188, 352, 270), 6: (62, 118, 188, 352, 245, 295)}[tongues]
     for a in angles:
         s.join(tongue.shell(detail=d), turn(math.radians(a - 90)) @ move(0, r * .80, .0075))
 
@@ -135,7 +135,7 @@ def harness(s, d, seat='race', points=5, belt=.075, lap=.050, webbing='webbing',
     lock = frame(C[0], Nc[0], (0, t[0], t[1]))
     s.join(camlock.shell(detail=d, tongues=points, mat=mat), lock)
     for k in (-1, 1):
-        a = math.radians(70)
+        a = math.radians(62)
         end = np.array([k * math.cos(a), math.sin(a)]) * (r * .8 + .040)
         X, U = lay(k * spread, top, end[0], vb + end[1], belt, bow=k * .006, start=.006)
         _slide(s, d, X, U, .46, belt, mat, webbing, tabs)
@@ -144,7 +144,7 @@ def harness(s, d, seat='race', points=5, belt=.075, lap=.050, webbing='webbing',
         X, U = lay(k * (f.row(hip)[0, 0] - .012), hip + .05, end[0], vb + end[1], lap, bow=0.)
         _slide(s, d, X, U, .42, lap, mat, webbing, tabs)
     crotch = f.v_at(y=.19)
-    for u, a in {4: (), 5: ((0, 270),), 6: ((-.035, 255), (.035, 285))}[points]:
+    for u, a in {4: (), 5: ((0, 270),), 6: ((-.035, 245), (.035, 295))}[points]:
         a = math.radians(a)
         end = np.array([math.cos(a), math.sin(a)]) * (r * .8 + .040)
         if vb + end[1] - crotch > .01:

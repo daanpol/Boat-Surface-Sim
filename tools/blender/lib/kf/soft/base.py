@@ -146,4 +146,13 @@ FINISHES = {
     'vinyl_blue': ('leather_vinyl_blue', '#2f9fee', .45, 0.),
     'leather_twill_black': ('leather_twill_black', '#1c1e24', .55, 0.),
     'foam': ('rubber_eva_black', '#1c1f24', .85, 0.),
+    'eva_line': ('rubber_eva_grey', '#8b9096', .85, 0.),
+    'teak': ('teak', '#a5835a', .62, 0.),
+    'mahogany': ('mahogany', '#7a3516', .2, 0.),
+    'caulk': ('rubber_caulk', '#15140f', .7, 0.),
+    'nonskid': ('nonskid_diamond', '#dfddd5', .6, 0.),
+    'carpet': ('fabric_carpet_grey', '#6e6c70', .95, 0.),
+    'binding': ('fabric_weave_grey', '#4c4c50', .85, 0.),
+    'alcantara': ('leather_alcantara_black', '#1a1a1c', .92, 0.),
+    'textile': ('fabric_weave_seat', '#77766f', .9, 0.),
 }

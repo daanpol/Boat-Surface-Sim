@@ -20,9 +20,9 @@ from mathutils import Matrix
 
 from .base import frame, part
 from .hardware import move, screw, screws, turn
-from .quilt import Skin, _dense, normal_of
-from .shell import (Curve, Shell, ball, box_outline, cap, circle_outline, ellipse_outline, fillet, lathe, loft, plate, sweep, tube, turned,
-                    unit)
+from .quilt import Skin, normal_of
+from .shell import (Curve, Shell, ball, box_outline, cap, circle_outline, ellipse_outline, fillet, inset, lathe, loft, plate, sweep, tube,
+                    turned, unit)
 
 
 class Sheet:
@@ -123,6 +123,17 @@ def extrude(s, section, P, N, E, mat, closed=False, ends=True, occ=1.):
             s.add(face, np.tile(unit(P[i] - P[j]), (len(p), 1)), p[:, :2], q.faces[3][0], mat)
 
 
+def follow(sheet, line, d):
+    """A pattern line with just enough points: its own corners, and more only where the sheet bends below a segment."""
+    q = np.asarray(line, float)[:, :2]
+    at = lambda x: sheet.surface(x[:, 0], x[:, 1])
+    a, b = q[:-1], q[1:]
+    gap = np.linalg.norm(at((a + b) / 2) - (at(a) + at(b)) / 2, axis=1)
+    m = np.clip(np.ceil(np.sqrt(gap / d.pick(.00025, .0009, .004))), 1, 60).astype(int)
+    out = [a[i] + (b[i] - a[i]) * k / m[i] for i in range(len(a)) for k in range(m[i])]
+    return np.array(out + [q[-1]])
+
+
 def _ends(x):
     return 1e-9 < np.linalg.norm(np.asarray(x[0]) - np.asarray(x[-1]))
 
@@ -148,11 +159,9 @@ def pane(s, d, sheet, outline=None, glass='glass', thick=.006, edge='glass_edge'
     out = sheet.outline(detail=d) if outline is None else outline
     k = Skin(sheet.surface, out, roll=0., slack=0., flip=sheet.sign < 0)
     Q, T = k.pattern(d, rings=[])
-    if d.near:          # long flat triangles are fine on flat glass, a curved pane gets more rows
-        pass
     s.add(sheet.surface(Q[:, 0], Q[:, 1]), sheet.normal(Q[:, 0], Q[:, 1]), Q, T, glass)
     if edge and not d.far:
-        P, N, E = _path(sheet, _dense(np.asarray(out)[:, :2], False, d.pick(.02, .05, .1)))
+        P, N, E = _path(sheet, follow(sheet, out, d))
         t = thick / 2
         a = np.linspace(-1, 1, d.pick(4, 3, 2)) * math.radians(80)
         X = P[:, None] + N[:, None] * (t * np.sin(a))[None, :, None] + E[:, None] * (t * .5 * (np.cos(a) - 1))[None, :, None]
@@ -161,17 +170,16 @@ def pane(s, d, sheet, outline=None, glass='glass', thick=.006, edge='glass_edge'
         s.grid(X, unit(M), np.stack(np.meshgrid(c, a * t, indexing='ij'), -1), edge)
 
 
-def rim(s, d, sheet, outline, section, mat, step=None):
+def rim(s, d, sheet, outline, section, mat):
     """Frame, gasket or sealant that follows a closed pattern line. The section's up points away from the pane."""
-    line = _dense(np.asarray(outline)[:, :2], False, step or d.pick(.018, .04, .09))
-    P, N, E = _path(sheet, line)
+    P, N, E = _path(sheet, follow(sheet, outline, d))
     extrude(s, section, P, N, E, mat, closed=True)
 
 
-def rail(s, d, sheet, share, section, mat, u0=0., u1=None, step=None, ends=True):
+def rail(s, d, sheet, share, section, mat, u0=0., u1=None, ends=True):
     """Profile along the sheet at a share of its height (0 sill, 1 top). The section's up points up the pane."""
-    u = np.linspace(u0, sheet.length if u1 is None else u1, max(3, int((((u1 or sheet.length) - u0) / (step or d.pick(.03, .06, .14))))))
-    v = sheet.tall(u) * share
+    u = np.linspace(u0, sheet.length if u1 is None else u1, 9)
+    u, v = follow(sheet, np.column_stack([u, sheet.tall(u) * share]), d).T
     P, N = sheet.surface(u, v), sheet.normal(u, v)
     e = 2e-3
     E = unit(sheet.surface(u, v + e) - sheet.surface(u, v - e))
@@ -286,39 +294,29 @@ def facets(s, d, panes=None, inside=(0, -.2, .1), strip=.048, thick=.005, glass=
         q = np.column_stack([(P - c) @ x, (P - c) @ y])
         if np.sum(q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]) < 0:
             q = q[::-1]
-        out, hole = fillet(q, .020, d, True), fillet(_shrink(q, strip), .022, d, True)
+        out, hole = fillet(q, .020, d, True), fillet(inset(q, strip), .022, d, True)
         M = np.eye(4)
         M[:3, 0], M[:3, 1], M[:3, 2], M[:3, 3] = x, y, n, c
         w = Shell()
         cap(w, [out], 0, glass)
         plate(w, out, .0030, mat, .0010, d, holes=[hole], z=thick / 2)
-        line = _dense(_shrink(q, strip / 2 - .001)[[*range(len(q)), 0]], False, .01)
+        line = inset(q, strip / 2 - .001)[[*range(len(q)), 0]]
         step = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
         k = max(4, round(step[-1] / pitch))
         at = np.column_stack([np.interp(np.arange(k) * step[-1] / k, step, line[:, i]) for i in range(2)])
-        w.join(screws.shell(points=np.column_stack([at, np.full(k, thick / 2 + .003)]), size=size, head='cup', detail=d))
+        row = dict(points=np.column_stack([at, np.full(k, thick / 2 + .003)]), size=size, head='cup')
+        if not d.far:           # the outside is seen from a few metres, the inside from arm's length
+            w.join(screws.shell(**row, detail='mid' if inner else d))
         if inner:
             b = Shell()
             plate(b, out, .0030, mat, .0010, d, holes=[hole], z=thick / 2)
-            b.join(screws.shell(points=np.column_stack([at, np.full(k, thick / 2 + .003)]), size=size, head='cup', detail=d))
+            if not d.far:
+                b.join(screws.shell(**row, detail=d))
             w.join(b, Matrix.Scale(-1, 4, (0, 0, 1)))
         s.join(w, M)
         if tubes:       # brace tubes behind the joints
             for a, b in zip(P, np.roll(P, -1, 0)):
                 tube(s, [a - n * tubes * 1.2, b - n * tubes * 1.2], tubes / 2, mat, d, ends=None)
-
-
-def _shrink(poly, inset):
-    """A convex polygon with every side moved inwards."""
-    p = np.asarray(poly, float)
-    out = []
-    for i in range(len(p)):
-        a, b, c = p[i - 1], p[i], p[(i + 1) % len(p)]
-        d0, d1 = unit(b - a), unit(c - b)
-        n0, n1 = np.array([-d0[1], d0[0]]), np.array([-d1[1], d1[0]])
-        k = n0 + n1
-        out.append(b + k * inset / max(1 + n0 @ n1, .05))
-    return np.array(out)
 
 
 @part

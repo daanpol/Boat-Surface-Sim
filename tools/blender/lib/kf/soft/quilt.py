@@ -21,7 +21,7 @@ from mathutils.geometry import delaunay_2d_cdt
 from mathutils.kdtree import KDTree
 
 from .base import detail_of
-from .shell import Curve, box_outline, frames, inside, sweep, unit
+from .shell import Curve, box_outline, frames, inset, inside, sweep, unit
 
 
 # ---- base surfaces: fn(u, v) -> points ------------------------------------------------------------------
@@ -833,13 +833,12 @@ def _loop(line):
     return o if area > 0 else o[::-1]
 
 
-def offset_loop(line, inset):
+def offset_loop(line, by):
     """A closed outline moved inwards. Points that would cross to the other side are dropped."""
     o = _loop(line)
-    t = unit(np.roll(o, -1, 0) - np.roll(o, 1, 0))
-    q = o + np.column_stack([-t[:, 1], t[:, 0]]) * inset
+    q = inset(o, by)
     d = Net([o], [True]).query(q)[0]
-    return q[(d > inset * .985) & inside(q, o)]
+    return q[(d > by * .985) & inside(q, o)]
 
 
 class _Grid:
