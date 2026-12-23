@@ -121,7 +121,7 @@ def check(station, meshes=(), quiet=False):
         elif comfort and d > EASY - .10:
             out.append(f'{name}: the {hand} arm is nearly straight ({d:.2f} of {longest:.2f} m)')
     if w:
-        lock = min(w['turns'] / 2 * 2 * math.pi, math.pi / 2)
+        lock = min(w['turns'], math.pi / 2)     # turns: travel to one side in radians, hands regrip after 90 degrees
         for hand, home in (('R', 0), ('L', math.pi)):
             arm(f'wheel {hand} straight', hand, rim(w, home))
             for turn in (-lock, lock):
