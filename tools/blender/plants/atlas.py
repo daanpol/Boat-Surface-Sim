@@ -147,7 +147,7 @@ def materials():
     # Leaves deeper in the twig lie in the shadow of the outer ones, whatever the sun does.
     ao = n.new('ShaderNodeMapRange')
     n.link(n.occlusion(), ao.inputs['Value'])
-    ao.inputs['To Min'].default_value = 0.50
+    ao.inputs['To Min'].default_value = 0.58
     scale = n.new('ShaderNodeVectorMath', operation='SCALE')
     n.link(color, scale.inputs[0])
     n.link(ao.outputs[0], scale.inputs['Scale'])

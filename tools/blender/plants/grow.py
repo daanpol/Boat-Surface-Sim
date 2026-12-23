@@ -84,6 +84,7 @@ SHAPES = {
     'spreading': lambda h: math.sqrt(max(0.0, 1 - max(0, h) ** 2.0)) ** 0.85 * min(1, 0.80 + 0.9 * h),
     'cone': lambda h: max(0.0, 1 - h) ** 0.85 * min(1, h * 9 + 0.45),
     'mound': lambda h: math.sqrt(max(0.0, 1 - h * h)),
+    'box': lambda h: 0.96 * max(0.0, 1 - max(0.0, (h - 0.80) / 0.20) ** 2.5) ** 0.5 if h < 1 else 0.0,
 }
 
 
@@ -128,7 +129,7 @@ def clumps(rng, crown, count, size, shell=0.55, tries=60, low=0.0):
             if d > far:
                 best, far = p, d
         if best is not None:
-            out.append((best, size * math.exp(rng.normal(0, 0.14))))
+            out.append((best, size * math.exp(rng.normal(0, 0.20))))
     return out
 
 
@@ -406,7 +407,6 @@ def conifer(rng, spec):
     crown = Crown(rng, base, H, R, spec['shape'], spec.get('bumps', 0.14))
     y, k = base, 0
     gap = spec['gap']
-    tile = spec['tiles'][1]
     while y < H * 0.985:
         h = (y - base) / (H - base)
         count = int(round(spec['whorl'] * (1 - 0.35 * h)))
@@ -427,42 +427,46 @@ def conifer(rng, spec):
             ph = phase_of(k * 7 + i + 1)
             r0 = min(0.055, 0.006 + 0.010 * L)
             plant.tube(pts, np.linspace(r0, r0 * 0.25, 6), spec['bark'], 1, ph, (0, 0.7), last=1 if r0 > 0.03 else 0)
-            boughs(plant, rng, spec, crown, pts, L, tile, ph, i + k)
+            boughs(plant, rng, spec, crown, pts, L, ph, i + k)
         y += gap * (1 - 0.45 * h) * rng.uniform(0.75, 1.25)
         k += 1
     # The leader.
     top = trunk[-1]
-    for lod, s, m in ((0, 1.0, 3), (1, 1.1, 3), (2, 1.6, 2)):
+    for lod, s, m in ((1, 1.3, 3), (2, 1.9, 2)):
         for i in range(m):
             az = i * 2.2 + 0.4
             f = np.array([math.cos(az), 0, math.sin(az)])
-            plant.card(lod, top + UP * s * 0.30, UP, f, s, tile, unit(f + UP), 0.5, 0.3)
+            plant.card(lod, top + UP * s * 0.22, UP, f, s, spec['tiles'][0], unit(f + UP), 0.5, 0.3)
     return plant
 
 
-def boughs(plant, rng, spec, crown, pts, L, tile, ph, index):
-    """Cards along one branch: alternately lying and hanging, so that the branch has body from every side."""
-    s1, s2 = spec['card_size'][1:]
+def boughs(plant, rng, spec, crown, pts, L, ph, index):
+    """Cards along one branch. One hangs in the plane of the branch, others lie on it, so it has body from every side."""
+    lying, hanging = spec['tiles']
+    a, b = pts[0], pts[-1]
+    d = unit(b - a)
+    side = unit(np.cross(d, UP))
+    up = np.cross(side, d)
+    out = unit(crown.out((a + b) / 2, 0.25) * 0.8 + UP * 0.25)
+    stretch = spec.get('stretch', 1.12)
 
-    def along(t):
-        x = min(max(t, 0), 0.999) * (len(pts) - 1)
-        i = int(x)
-        return pts[i] + (pts[i + 1] - pts[i]) * (x - i), unit(pts[i + 1] - pts[i])
-
-    def put(lod, t, size, roll):
-        p, d = along(t)
-        side = unit(np.cross(d, UP))
-        up = np.cross(side, d)
+    def put(lod, tile, roll, size, at=0.56, drop=0.0):
         front = unit(up * math.cos(roll) + side * math.sin(roll))
-        o = unit(crown.out(p, 0.25) * 0.8 + front * 0.5)
-        axis = unit(d - UP * spec.get('hang', 0.15) + rng.normal(0, 0.06, 3))
-        plant.card(lod, p, axis, front, size * rng.uniform(0.88, 1.12), tile, o, 0.25 + 0.6 * t, ph, rng.normal(0, 0.5))
-    n = max(1, int(round(L / (s1 * 0.42))))
-    for i in range(n):
-        put(1, 0.28 + 0.62 * (i + 0.5) / n, min(s1, 0.75 * L + 0.5), (0.35, -0.85, 1.05)[(i + index) % 3] * (1 - spec.get('flat', 0)))
-    m = max(1, int(round(L / (s2 * 0.75))))
-    for i in range(m):
-        put(2, 0.42 + 0.5 * (i + 0.5) / m, min(s2, 0.95 * L + 0.6), (0.55, -0.75)[(i + index) % 2] * (1 - spec.get('flat', 0)))
+        p = a + (b - a) * at + UP * (0.10 * L * math.sin(math.pi * at) - drop * size)
+        axis = unit(d - UP * spec.get('hang', 0.1) + rng.normal(0, 0.05, 3))
+        plant.card(lod, p, axis, front, size * rng.uniform(0.92, 1.08), tile, unit(out + front * 0.35), 0.45, ph, rng.normal(0, 0.55), 0.75)
+    long = max(0.9, L * stretch)
+    half = math.pi / 2
+    if spec.get('hanging', True):
+        put(1, hanging, half, long, drop=0.10)
+        put(1, lying, (0.45, -0.5)[index % 2], long * 0.95)
+        if L > 0.55 * spec['radius']:
+            put(1, lying, (-0.7, 0.75)[index % 2], long * 0.72, 0.68)
+        put(2, hanging if index % 3 else lying, half if index % 3 else 0.5, max(1.3, long * 1.15), drop=0.08)
+    else:
+        for k, roll in enumerate((0.3, -0.9, 1.3)[:2 + (L > 0.6 * spec['radius'])]):
+            put(1, lying, roll + rng.normal(0, 0.2), long * (1 - 0.15 * k), 0.55 + 0.12 * k)
+        put(2, lying, (0.6, -0.6)[index % 2], long * 1.25)
 
 
 # ------------------------------------------------------------------------------------------------ columns, curtains, hedges
@@ -519,21 +523,27 @@ def willow(rng, spec):
     """A broad dome of arching limbs with curtains that reach for the ground."""
     plant = broadleaf(rng, spec)
     H, R = spec['height'], spec['radius']
-    crown = Crown(rng, 0.30 * H, H, R, 'dome', 0.12)
     for lod, n, s in ((1, spec['curtains'], 2.6), (2, spec['curtains'] // 3, 4.4)):
         for i in range(n):
             az = i * 2.399963
-            f = 0.55 + 0.45 * ((i * 0.7548) % 1) ** 0.5
-            h = math.sqrt(max(0.0, 1 - f * f)) * 0.9
-            top = np.array([R * f * math.cos(az), H * (0.40 + 0.58 * h), R * f * math.sin(az)]) * np.array([1, rng.uniform(0.9, 1.04), 1])
-            drop = min(top[1] - 0.25, H * rng.uniform(0.35, 0.75) * (0.55 + 0.45 * f))
-            o = unit(np.array([math.cos(az), 0.35, math.sin(az)]))
-            rows = max(1, int(round(drop / (s * 0.80))))
+            f = ((i + 0.5) / n) ** 0.5
+            h = math.sqrt(max(0.0, 1 - f * f))
+            bump = 1 + 0.10 * math.sin(3 * az + 1) + 0.07 * math.sin(7 * az)
+            top = np.array([R * f * bump * math.cos(az), H * (0.44 + 0.55 * h * bump), R * f * bump * math.sin(az)])
+            o = unit(np.array([f * math.cos(az), 0.25 + 0.9 * h, f * math.sin(az)]))
+            away = unit(flat(o) + 1e-6)
+            # The first length follows the dome, the others fall straight.
+            axis = unit(away * (0.35 + 0.9 * h) - UP * (0.35 + 0.8 * f))
+            p = top + axis * s * 0.42
+            plant.card(lod, p, axis, o, s, 'willow', o, 0.5, (az * 0.5) % 1, rng.normal(0, 0.5))
+            q = top + axis * s * 0.85
+            drop = q[1] - rng.uniform(0.15, 0.30) * H * (1.2 - f)
+            rows = int(round(drop / (s * 0.80))) if f > 0.45 else 0
             for k in range(rows):
-                p = top - UP * (k + 0.5) * drop / rows
-                front = unit(o + rng.normal(0, 0.35, 3) * np.array([1, 0.2, 1]))
-                plant.card(lod, p + o * 0.12 * k, unit(-UP + flat(rng.normal(0, 0.06, 3))), front, drop / rows * 1.18, 'willow', o,
-                           0.55 + 0.4 * k / max(1, rows), (az / 6.2832 * 3) % 1, rng.normal(0, 0.5))
+                c = q - UP * (k + 0.5) * drop / rows + away * 0.10 * k
+                front = unit(away + rng.normal(0, 0.35, 3) * np.array([1, 0.2, 1]))
+                plant.card(lod, c, unit(-UP + flat(rng.normal(0, 0.06, 3))), front, drop / rows * 1.2, 'willow', unit(away + UP * 0.2),
+                           0.6 + 0.35 * k / max(1, rows), (az * 0.5) % 1, rng.normal(0, 0.5))
     return plant
 
 

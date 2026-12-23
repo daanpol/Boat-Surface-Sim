@@ -133,16 +133,25 @@ def encode(plant, cols):
                 cards=[len(plant.cards[k]) for k in (0, 1, 2)], fronds=len(f), height=round(top, 2), radius=round(max(reach, 0.2), 2))
 
 
-def crown_colour(plant, spec):
-    """Mean leaf colour (linear) with the contact shadow of the twigs, for ground shaders that draw far woods."""
+def tile_table():
+    """Measured colour and cover of the rendered tiles. Empty before the first run of atlas.py."""
     try:
         with open(os.path.join(os.environ.get('HZ_TMP', 'C:/Claude Scratch/BoatSim/hz/tmp'), 'plants', 'atlas.json')) as f:
-            table = json.load(f)['tiles']
+            return json.load(f)['tiles']
     except OSError:
-        return [0.04, 0.08, 0.02]
+        return {}
+
+
+def crown_colour(plant, tint, table):
+    """Mean leaf colour (linear) with the contact shadow of the twigs, for ground shaders that draw far woods."""
     names = [c['tile'] for c in plant.cards[2] or plant.cards[1]] or ['fan_leaf' if plant.fronds and plant.fronds[0]['kind'] else 'coco_side']
-    c = np.mean([table[n]['albedo'] for n in names], axis=0) * np.array(spec.get('tint', (1, 1, 1)))
+    c = np.mean([table.get(n, {}).get('albedo', (0.04, 0.08, 0.02)) for n in names], axis=0) * np.array(tint)
     return [round(float(v), 4) for v in c]
+
+
+def leaf_area(plant, table):
+    """Square metres of leaf in the cards of every level. The levels should agree, or crowns get thinner with distance."""
+    return [round(sum(np.prod(size_of(c)) * table.get(c['tile'], {}).get('cover', 0.4) for c in plant.cards[k])) for k in (0, 1, 2)]
 
 
 def scaled(spec, k):
@@ -167,7 +176,7 @@ def main():
     ap.add_argument('--out', default=os.path.join(HERE, '..', '..', '..', 'assets', 'plants'))
     args = ap.parse_args()
     only = set(filter(None, args.only.split(',')))
-    cols, kit = Columns(), {}
+    cols, kit, table = Columns(), {}, tile_table()
     t0 = time.time()
     for name, spec in S.SPECIES.items():
         if only and name not in only:
@@ -180,10 +189,15 @@ def main():
             if not s.get('cards', (0,))[0]:
                 plant.cards[0] = []          # only needed for the light, see leaf_clump
             variants.append(encode(plant, cols))
-        kit[name] = dict(regions=spec['regions'], crown=crown_colour(plant, spec), tint=spec.get('tint', [1, 1, 1]), vary=spec['vary'], gloss=spec.get('gloss', 1.0),
-                         wet=spec.get('wet', False), low=spec['grow'] in (grow.tufts, grow.pads), variants=variants)
+            area = leaf_area(plant, table)
+        tint = [round(a * b, 3) for a, b in zip(spec.get('tint', (1, 1, 1)), S.SUNLIT if spec['grow'] is not grow.conifer else S.SUNLIT_NEEDLES)]
+        # base: where the crown begins, as a share of the height. fine: leaf tile for the detail of far pictures.
+        base = 0.86 if spec['grow'] is grow.palm else 0 if spec['grow'] in (grow.tufts, grow.pads) else spec['base']
+        fine = spec['tiles'][1] if spec['grow'] in (grow.broadleaf, grow.shingled, grow.conifer) else ''
+        kit[name] = dict(regions=spec['regions'], crown=crown_colour(plant, tint, table), tint=tint, base=base, fine=fine, vary=spec['vary'], gloss=spec.get('gloss', 1.0),
+                         wet=spec.get('wet', False), low=2 if spec['grow'] is grow.pads else 1 if spec['grow'] is grow.tufts else 0, variants=variants)
         v = variants[0]
-        print(f"{name:18s} {len(variants)} x  h {v['height']:5.1f}  r {v['radius']:4.1f}  tubes {v['tubes']:4d}  cards {v['cards']}  fronds {v['fronds']}", flush=True)
+        print(f"{name:18s} {len(variants)} x  h {v['height']:5.1f}  r {v['radius']:4.1f}  tubes {v['tubes']:4d}  cards {v['cards']}  leaf area {area}  fronds {v['fronds']}", flush=True)
     os.makedirs(args.out, exist_ok=True)
     packed = zlib.compress(bytes(cols.data), 9)
     with open(os.path.join(args.out, 'plants.bin'), 'wb') as f:
