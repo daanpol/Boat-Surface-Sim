@@ -50,6 +50,12 @@ def rest_of(obj):
     return out.reshape(-1, 3)
 
 
+def rest_faces(obj):
+    """Face centres in the rest pose."""
+    rest, me = rest_of(obj), obj.data
+    return np.array([rest[list(p.vertices)].mean(0) for p in me.polygons])
+
+
 def cut(fig, level, sets, name, keep=None):
     """Copy the faces of some face sets. `keep(centres)` may drop more of them, by their centre in the rest pose."""
     source = surface(fig, level)
