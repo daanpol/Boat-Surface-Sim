@@ -16,7 +16,7 @@ import numpy as np
 
 import hz
 from kf import helm as H
-from kf.helm import controls, wheels
+from kf.helm import controls, displays, wheels
 from kf.helm.geo import at, circle, move, near, outline, patch, rect, resample, rot, sheet, spline, stitches, sweep, tube, unit
 
 HERE = Path(__file__).parent
@@ -25,10 +25,17 @@ import shape  # noqa: E402
 
 STATION = json.loads((HERE / 'station.json').read_text(encoding='utf8'))
 SOLE = STATION['sole']
-SKIN, WHITE, CARBON, GREY = 'leather_vinyl_charcoal', 'leather_vinyl_white', 'carbon', 'gelcoat_grey'
+SKIN, WHITE, CARBON, GREY = 'leather_twill_charcoal', 'leather_vinyl_white', 'carbon', 'gelcoat_grey'
 EVA, GROOVE = 'rubber_eva_black', 'rubber_eva_grey'
 CREST = np.array([np.ravel(shape.crest(s)) for s in np.linspace(0, .56, 90)])          # inner upper edge of the coaming
 V = np.array
+LESS = .55                                                   # detail of small parts farther than an arm's length
+
+
+def small(build):
+    """A part that sits far from the eye, with fewer segments in both sets."""
+    with H.detail(LESS if near() else .22):
+        return build()
 
 
 def both(g):
@@ -133,7 +140,7 @@ def pocket():
         a, s = wing_at(x, y, -.004), V(s)
         mid = (a + s) / 2 + unit(V([x - .60, y - 1.19, 0.])) * .006 - V([0, 0, .006])
         rows.append([a, mid, s, c, b, o])
-    return skin(rows, 20, 84, flip=True)
+    return skin(rows, 16, 64, flip=True)
 
 
 def pocket_seam():
@@ -141,7 +148,7 @@ def pocket_seam():
     crest = resample(crest, len(line))
     n = unit(np.cross(np.gradient(line, axis=0), crest - line))
     n *= np.sign(n[:, 2:3] + .2 * n[:, 1:2])
-    return stitches(line + n * .0006, n)
+    return stitches(line + n * .0006, n, plain=True)
 
 
 def under_wing():
@@ -161,7 +168,7 @@ def wing():
 
 # ---- hood, cheeks, pads ------------------------------------------------------------------------------------------
 
-LIP = [(0, 1.4325, .388), (.06, 1.4315, .388), (.12, 1.428, .389), (.18, 1.4205, .391), (.25, 1.4095, .395), (.31, 1.399, .400), (.355, 1.391, .407), (.380, 1.3855, .417)]
+LIP = [(0, 1.4325, .388), (.06, 1.4315, .388), (.12, 1.428, .389), (.18, 1.4205, .391), (.25, 1.4095, .395), (.31, 1.399, .400), (.355, 1.3895, .407), (.388, 1.3820, .420)]
 RIM = [(.300, 1.374, .447), (.38, 1.366, .464), (.45, 1.3585, .482), (.53, 1.3505, .502), (.600, 1.3445, .520), (.655, 1.342, .546), (.719, 1.331, .582), (.798, 1.316, .625), (.853, 1.305, .665), (.905, 1.289, .698)]
 
 
@@ -181,13 +188,13 @@ def pads():
         return g
     e = curve(RIM, step=.006)
     for off in (.010, .019):
-        g.add(stitches(e + (0, .0002, -off), (0, 1, .12)))
+        g.add(stitches(e + (0, .0002, -off), (0, 1, .12), plain=True))
     a = curve(RIM, 200)
     for x0, lean in ((.470, .10), (.715, .16)):               # cross seams: valley and one row of thread
         t = np.linspace(.03, .98, 40)
         line = np.stack([pad_line(a[np.argmin(abs(a[:, 0] - x0 - lean * u))], [u])[0] for u in t])
-        g.add(tube(line - (0, .0010, 0), .0022, 'plastic_black_throat', 6, caps=None))
-        g.add(stitches(line + (.006, .0008, 0), (0, 1, .15)))
+        g.add(tube(line[::3] - (0, .0010, 0), .0022, 'plastic_black_throat', 4, caps=None))
+        g.add(stitches(line + (.006, .0008, 0), (0, 1, .15), plain=True))
     return g
 
 
@@ -206,9 +213,13 @@ def hood():
         r = s[i]
         c = r.mean(0) + (k * .004, 0, 0)
         g.add(patch(np.stack([r, r * .62 + c * .38 + (k * .008, 0, 0), np.tile(c + (k * .009, 0, 0), (len(r), 1))]), SKIN, flip=k < 0))
+    # leather that closes the slot between the hood and the dash top
+    for k in (-1, 1):
+        q = [p for p in lip if .27 < p[0] * k]
+        g.add(patch(np.stack([[(p[0], 1.345, p[2] - .030), p + (0, -.010, -.030)] for p in q[::1]]), SKIN))
     if near():
         for off in (.012, .021):
-            g.add(stitches(resample(lip, step=.006) + (0, .0014, -off), (0, 1, .1)))
+            g.add(stitches(resample(lip, step=.006) + (0, .0014, -off), (0, 1, .1), plain=True))
     return g
 
 
@@ -232,7 +243,7 @@ def stack():
     left = [(x, (y - .9322) / .846) for x, y in [(.262, 1.010), (.243, .988), (.214, .972), (.185, .953), (.161, .928), (.143, .902), (.133, .882), (.126, .866)]]
     g.add(sheet(outline([(-x, v) for x, v in left] + left[::-1], 0.), CARBON, .004, .0006, 1), ENGINE)
     for s in (-1, 1):
-        g.add(H.key('mercury', turn=14 * s), ENGINE @ move(s * .1555, (.9742 - .9322) / .846))
+        g.add(small(lambda: H.key('mercury', turn=14 * s)) if near() else H.Geo(), ENGINE @ move(s * .1555, (.9742 - .9322) / .846))
     return g
 
 
@@ -276,7 +287,7 @@ def rail_frames(n):
 
 def rail():
     """Rolled leather edge with a sunk middle seam and two rows of thread, starboard side."""
-    p, m, o = rail_frames(H.segs(88, 26))
+    p, m, o = rail_frames(H.segs(68, 24))
     prof = [(-.0215, -.0100), (-.0190, -.0035), (-.0130, .0010), (-.0060, .0022), (-.0022, .0018), (0, .0002), (.0022, .0018), (.0065, .0018), (.0140, -.0010), (.0210, -.0085), (.0245, -.0200), (.0250, -.0340)]
     prof = prof if near() else prof[::3] + prof[-1:]
     s = np.stack([p + o * a + m * b for a, b in prof], 1)
@@ -284,7 +295,7 @@ def rail():
     if near():
         q, mm, oo = rail_frames(300)
         for off in (-.0055, .0055):
-            g.add(stitches(q + oo * off + mm * .0022, mm))
+            g.add(stitches(q + oo * off + mm * .0022, mm, plain=True))
     # outside: the edge turns in under the dash and falls to the floor along the console
     edge = s[:, -1]
     along = np.linspace(0, 1, len(edge))
@@ -293,7 +304,7 @@ def rail():
     for a, z in zip(edge, ahead):
         z = max(z, a[2]) if a[2] > .55 and a[0] < .16 else z
         x = min(a[0], .126 if z < 1.36 else .10)
-        rows.append(spline(V([a, a + (0, -.012, -.004), (a + V([x, a[1] - .06, z])) / 2 + (0, -.012, 0), (x, a[1] - .075, z), (x - .003, .68, z), (x - .006, SOLE, z)]), H.segs(11, 5)))
+        rows.append(spline(V([a, a + (0, -.012, -.004), (a + V([x, a[1] - .06, z])) / 2 + (0, -.012, 0), (x, a[1] - .075, z), (x - .003, .68, z), (x - .006, SOLE, z)]), H.segs(8, 5)))
     return g.add(patch(np.stack(rows), SKIN, flip=True))
 
 
@@ -344,8 +355,8 @@ def _plaque(c):
 
 def console(node):
     g = console_top()
-    for i in range(8):
-        g.add(H.toggle('bullet', 9 if i != 3 else -11), on_top((i - 3.5) * .0256, .5485))
+    for i in range(8) if near() else ():
+        g.add(small(lambda: H.toggle('bullet', 9 if i != 3 else -11)), on_top((i - 3.5) * .0256, .5485))
     g.add(H.printed('cat_toggles', .212, .020, _legend), on_top(0, .5335))
     for i in (0, 1):
         g.add(H.lamp(.0075, 'red'), on_top((i - 3.5) * .0256 + .006, .5215))
@@ -364,7 +375,7 @@ def armrest():
     form = outline([(-.097, -1.385), (.097, -1.385), (.098, -.911), (0, -.956), (-.098, -.911)], .004, 2)
     g = sheet(form, SKIN, .01, .003, 2, holes=[circle(.0385, 32, 0, -z) for z in cups], surf=S, step=.03)
     for z in cups:
-        g.add(H.cup_holder(.090), S.at(0, -z))
+        g.add(small(lambda: H.cup_holder(.090)), S.at(0, -z))
     # the end tapers to the floor
     s = [[(x * .097, .795, 1.383), (x * .094, .755, 1.402), (x * .085, .66, 1.408), (x * .070, SOLE, 1.41 + .03 * (1 - abs(x)))] for x in np.linspace(-1, 1, 9)]
     return g.add(skin(s, 9, 13))
@@ -386,17 +397,24 @@ def groove(form, inset, surf, lift, width=.0024):
     p, n = H.loop(form)
     q = p - n * inset
     q = q[np.linalg.norm(q - np.roll(q, 1, 0), axis=1) > 1e-6]
-    w = surf.frame(q[:, 0], q[:, 1])[3]
-    return sweep(rect(width, .0008, 0, 1), surf(q[:, 0], q[:, 1], np.full(len(q), lift)), GROOVE, closed=True, ups=w)
+    return ribbon(surf(q[:, 0], q[:, 1], np.full(len(q), lift)), surf.frame(q[:, 0], q[:, 1])[3], width, True)
+
+
+def ribbon(p, up, width, closed=False):
+    """Flat coloured line on a surface: 2 triangles a piece."""
+    t = np.roll(p, -1, 0) - np.roll(p, 1, 0) if closed else np.gradient(p, axis=0)
+    o = unit(np.cross(t, up)) * width / 2
+    q = np.stack([p - o, p + o], 1)
+    return patch(np.concatenate([q, q[:1]]) if closed else q, GROOVE, flip=True)
 
 
 def well():
     """Starboard footwell: grey gelcoat tub with foam faced hatch, sloping foot board, loudspeaker."""
-    p = outline([(.105, .150), (.560, .128), (.930, .560)], .06, 5, closed=False)[0]
+    p = outline([(.105, .150), (.585, .128), (.880, .432)], .06, 5, closed=False)[0]
     wall = np.stack([np.stack([p[:, 0], np.full(len(p), y), p[:, 1] - (y - .60) * .06], 1) for y in np.linspace(SOLE, 1.02, 6)], 1)
     g = patch(wall, GREY, flip=True)
-    g.add(sheet(plan([(.128, .545), (.905, .545), (.550, .13), (.128, .15)], .02), GREY, 0., 0., surf=RAMP, step=.05))
-    foam = plan([(.150, .372), (.770, .372), (.555, .146), (.47, .150), (.44, .175), (.150, .185)], .03)
+    g.add(sheet(plan([(.128, .545), (.900, .545), (.865, .42), (.585, .13), (.128, .15)], .02), GREY, 0., 0., surf=RAMP, step=.05))
+    foam = plan([(.150, .392), (.806, .392), (.578, .152), (.47, .150), (.44, .175), (.150, .185)], .03)
     lifted = H.Surf(lambda x, v: RAMP(x, v, np.full(len(x), .006)))
     g.add(sheet(foam, EVA, .005, .002, 1, surf=lifted, step=.05))
     h = at((.386, .800, .140), tilt=3.4, yaw=-2.8)            # hatch in the bulkhead
@@ -405,14 +423,13 @@ def well():
     if near():
         g.add(groove(foam, .018, lifted, .0003))
         g.add(groove(rect(.234, .222, .014), .015, H.flat, .0002), h @ move(z=.009))
-    return g.add(H.speaker(.195), at((.752, .800, .338), yaw=-50, tilt=2))
+    return g if not near() else g.add(small(lambda: H.speaker(.195)), at((.758, .800, .315), yaw=-46, tilt=2))
 
 
 def duct():
-    """Corrugated blower hose under the starboard dash."""
-    p = curve([(.36, .985, .30), (.47, .915, .33), (.62, .890, .36), (.76, .925, .40), (.83, .985, .44)], H.segs(110, 16))
-    r = .040 * (1 + .055 * np.sin(np.arange(len(p)) * math.pi / 1.5)) if near() else .040
-    return tube(p, r, 'rubber_ribbed', 18, caps=None)
+    """Corrugated blower hose under the starboard dash. The engine draws the rings of rubber_ribbed."""
+    p = curve([(.36, .985, .30), (.47, .915, .33), (.62, .890, .36), (.76, .925, .40), (.83, .985, .44)], H.segs(30, 12))
+    return tube(p, .041, 'rubber_ribbed', H.segs(18, 8), caps=None)
 
 
 def phone_pocket():
@@ -430,16 +447,17 @@ def phone_pocket():
 
 
 PANELS = [
-    [(.142, .415), (.785, .505), (.905, .565), (.86, .70), (.142, .70)],
-    [(.142, .712), (.86, .712), (.93, .86), (.99, 1.08), (.60, 1.22), (.142, 1.10)],
-    [(.142, 1.115), (.595, 1.235), (.46, 1.72), (.40, 2.01), (.012, 2.01), (.012, 1.46), (.142, 1.46)],
-    [(1.0, 1.095), (.612, 1.235), (.476, 1.725), (.416, 2.01), (1.0, 2.01), (1.085, 1.32)],
+    [(.142, .415), (.722, .415), (.650, .75), (.601, 1.09), (.563, 1.47), (.405, 1.50), (.300, 1.33), (.142, 1.33)],
+    [(.008, 1.425), (.132, 1.425), (.142, 1.345), (.292, 1.345), (.398, 1.515), (.560, 1.487), (.366, 1.92), (.330, 2.01), (.008, 2.01)],
+    [(.738, .415), (.858, .415), (.890, .60), (.930, .76), (1.00, .90), (1.035, 1.00), (.618, 1.09), (.665, .75)],
+    [(.617, 1.105), (1.040, 1.015), (1.085, 1.30), (1.050, 1.75), (1.020, 2.01), (.347, 2.01), (.382, 1.92), (.579, 1.49)],
 ]
+TRACES = [[(.655 + .034 * i, 1.24 + .03 * i), (.645 + .034 * i, 1.52 + .02 * i), (.545 + .034 * i, 1.70 + .02 * i), (.470 + .034 * i, 1.97)] for i in range(5)]
 
 
 def sole():
-    """Foam floor in panels with grey channels between them, and the badge behind the console."""
-    rim = [(.13, .40), (.93, .53), (1.02, .75), (1.10, 1.3), (1.02, 2.02)]
+    """Foam floor in panels with grey channels between them, stepped lines like a circuit board, and the badge."""
+    rim = [(.13, .40), (.86, .40), (.93, .70), (1.02, .88), (1.10, 1.3), (1.03, 2.02)]
     g = sheet(plan(rim + [(-x, z) for x, z in rim[::-1]], .03), GROOVE, 0., 0., surf=FLOOR).moved(move(0, -.005))
     for q in PANELS:
         p = plan(q, .012)
@@ -447,7 +465,11 @@ def sole():
         if near():
             s.add(groove(p, .016, FLOOR, .0002)).add(groove(p, .026, FLOOR, .0002, .0016))
         g.add(both(s))
-    return g.add(H.printed('cat_badge', .80, .46, _badge, ppm=2.2), move(0, SOLE + .0050, 1.725) @ rot('x', -90))
+    if near():
+        for q in TRACES:
+            line = np.stack([(x, SOLE + .0047, z) for x, z in outline(q, .02, 2, closed=False)[0]])
+            g.add(both(ribbon(line, np.tile((0, 1., 0), (len(line), 1)), .0024)))
+    return g.add(H.printed('cat_badge', .80, .56, _badge, ppm=2.2), move(-.01, SOLE + .0050, 1.600) @ rot('x', -90))
 
 
 def _badge(c):
@@ -456,15 +478,14 @@ def _badge(c):
     t = np.linspace(0, 2 * math.pi, 90, endpoint=False)
     e = np.stack([np.cos(t), np.sin(t)], 1)
     for s in (1, -1):
-        y = 135 * s
-        a = V([(-255, y - 38 * s), (-235, y + 40 * s), (-60, y + 62 * s), (60, y + 62 * s), (235, y + 40 * s), (255, y - 38 * s), (140, y - 22 * s), (-140, y - 22 * s)], float)
+        a = V([(-275, 118), (-262, 215), (-165, 226), (-150, 262), (150, 262), (165, 226), (262, 215), (275, 118), (150, 128), (-150, 128)], float) * (1, s)
         c.shape([a], k)
-        c.shape([a * (.965, .955)], d)
-    c.shape([e * (330, 122)], d)
-    for a, b, w in ((330, 122, 7), (312, 108, 3)):
+        c.shape([a * (.968, 1) - (0, 0) + np.where(np.abs(a[:, 1:]) > 200, -7. * s, 7. * s) * (0, 1)], d)
+    c.shape([e * (392, 146)], d)
+    for a, b, w in ((392, 146, 7), (374, 131, 3)):
         c.shape([e * (a, b), (e * (a - w, b - w))[::-1]], k)
-    c.text('WORLD CHAMPION', 0, 146, 44, k, 'impact', sx=1.12, track=.04)
-    c.text('RACING TEAM', 0, -146, 48, k, 'impact', sx=1.2, track=.04)
+    c.text('WORLD CHAMPION', 0, 178, 46, k, 'impact', sx=1.16, track=.04)
+    c.text('RACING TEAM', 0, -180, 52, k, 'impact', sx=1.26, track=.04)
     c.text('MTI', 10, 8, 62, k, 'serif', sx=1.5)
     c.text('MARINE TECHNOLOGY INC', 0, -58, 21, k, 'gothicb', track=.05, sx=1.1)
     w = np.stack([np.linspace(-235, 250, 60), 62 + 26 * np.sin(np.linspace(-1.2, 4.6, 60))], 1)
@@ -483,10 +504,10 @@ SEAM = V([(.760, .99), (.756, 1.022), (.731, 1.119), (.714, 1.202), (.701, 1.289
 POCKETS = (
     dict(stitch=[(.738, 1.252, .02), (.806, 1.253), (.87, 1.235), (1.015, 1.206), (1.157, 1.181), (1.292, 1.155), (1.52, 1.085, .03), (1.35, 1.004, .2), (1.222, .998), (1.093, 1.010), (1.005, 1.016), (.928, 1.036, .03), (.845, 1.092), (.783, 1.156), (.748, 1.205)],
          carbon=[(.792, 1.236, .012), (.843, 1.231), (.976, 1.203), (1.11, 1.174), (1.241, 1.149), (1.46, 1.080, .02), (1.33, 1.016, .15), (1.233, 1.013), (1.08, 1.027), (.97, 1.042), (.925, 1.052, .02), (.862, 1.110), (.819, 1.156), (.790, 1.200)],
-         depth=[(.79, .062), (.85, .045), (.92, .028), (1.0, .017), (1.1, .013), (1.5, .009)], grip=((1.092, 1.106), -34)),
+         depth=[(.79, .062), (.85, .045), (.92, .028), (1.0, .017), (1.1, .013), (1.5, .009)], grip=((1.104, 1.126), -66.6)),
     dict(stitch=[(1.70, 1.095, .03), (1.90, 1.125), (2.20, 1.130), (2.50, 1.135), (2.74, 1.120, .04), (2.70, .930, .06), (2.40, .915), (2.10, .955), (1.85, 1.015)],
          carbon=[(1.76, 1.085, .02), (1.92, 1.106), (2.20, 1.110), (2.50, 1.114), (2.70, 1.100, .03), (2.67, .955, .04), (2.40, .938), (2.11, .976), (1.88, 1.028)],
-         depth=[(1.7, .010), (2.0, .020), (2.6, .020)], grip=((2.06, 1.045), -20)),
+         depth=[(1.7, .010), (2.0, .020), (2.6, .020)], grip=((2.13, 1.02), -46)),
 )
 RECESS = ([(.84, .885), (1.30, .900), (1.37, .850), (1.28, .640), (.93, .625)], [(1.66, .875), (2.00, .850), (1.97, .650), (1.72, .650)])
 
@@ -517,17 +538,26 @@ def seam_shift(z, y):
 
 def side():
     """Starboard coaming: padded top, stitched pockets with carbon inlays, roll, lower wall with loudspeakers."""
-    z = np.linspace(.70, 2.82, H.segs(46, 18))
-    a, b, c, d = (side_at(z, i) for i in (1, 2, 3, 4))
-    ox, oy = crest_beside(z)
-    top = np.stack([[(ox - .008, oy - .036), (ox + (a - ox) * .30, oy - .036 + (b - oy + .036) * .22 + .006), (ox + (a - ox) * .7, oy - .036 + (b - oy + .036) * .62 + .010),
-                     (a + .012, b + .004), (a, b), (a - .006, b - .008), (a - .003, b - .018), (a + .004, b - .026)]][0], 0)                                  # row, xy, z
-    low = np.stack([(c + .004, d + .002), (c - .003, d - .001), (c - .013, d - .009), (c - .017, d - .024), (c - .008, d - .040), (c + .010, d - .050), (c + .024, d - .062)], 0)
+    z = np.linspace(.70, 2.82, H.segs(38, 13))
+
+    def top(z):
+        a, b = side_at(z, 1), side_at(z, 2)
+        ox, oy = crest_beside(z)
+        ox, oy = ox - .008, oy - .036
+        return [(ox, oy), (ox + (a - ox) * .30, oy + (b - oy) * .22 + .006), (ox + (a - ox) * .7, oy + (b - oy) * .62 + .010), (a + .012, b + .004), (a, b), (a - .006, b - .008), (a - .003, b - .018), (a + .006, b - .036)]
+
+    def low(z):
+        c, d = side_at(z, 3), side_at(z, 4)
+        return [(c + .008, d + .014), (c + .001, d + .003), (c - .004, d - .001), (c - .013, d - .009), (c - .017, d - .024), (c - .008, d - .040), (c + .010, d - .050), (c + .030, d - .066)]
     g = H.Geo()
-    for rows, n in ((top, 20), (low, 14)):
-        s = np.stack([spline(np.c_[rows[:, :, i], np.full(len(rows), q)], H.segs(n, 6)) for i, q in enumerate(z)])
-        s[..., 2] += seam_shift(s[..., 2], s[..., 1])
+    for line, n in ((top, 15), (low, 11)):
+        rows = []
+        for i in range(8):
+            q = z + seam_shift(z, line(z)[i][1])
+            rows.append(np.stack([*line(q)[i], q], 1))
+        s = np.stack([spline(r, H.segs(n, 6)) for r in np.stack(rows, 1)])
         g.add(patch(s, SKIN))
+    a, b = side_at(z, 1), side_at(z, 2)
     # leather field with the two pockets cut out
     pockets = [outline(p['stitch'], .16 if i == 0 else .3, 5) for i, p in enumerate(POCKETS)]
     q = np.linspace(.72, 2.82, H.segs(30, 14))
@@ -539,7 +569,7 @@ def side():
     for p, form in zip(POCKETS, pockets):
         g.add(side_pocket(p, form))
     if near():
-        line = np.stack([a, b, z], 1)
+        line = np.stack([a, b, z], 1)[z < 1.75]
         for w in (.004, .014):
             g.add(stitches(resample(line + (w, .0045 - .02 * w, 0), step=.006), (-.1, 1, 0), plain=True))
     return g.add(side_wall())
@@ -553,34 +583,41 @@ def side_pocket(p, form):
     def floor(z, y):
         return _inner(z, y) + np.stack([np.interp(z, d[:, 0], d[:, 1]), 0 * z, 0 * z], 1)
     F = H.Surf(floor)
-    n = H.segs(110, 40)
+    n = H.segs(84, 34)
     a, b = (resample(np.concatenate([o[0], o[0][:1]]), n) for o in (form, inlay))
     k = np.argmin(np.linalg.norm(b[:-1] - a[0], axis=1))
     b = np.concatenate([b[k:-1], b[:k + 1]])
     m = [a + (b - a) * t for t in (0, .10, .32, .75, 1.)]
     rows = [INNER.f(*m[0].T), INNER.f(*m[1].T) + (.0015, 0, 0), INNER.f(*m[2].T) * .45 + F.f(*m[2].T) * .55, F.f(*m[3].T) - (.001, 0, 0), F.f(*m[4].T)]
-    s = np.stack([spline(V(r), H.segs(9, 5)) for r in np.stack(rows, 1)])
+    s = np.stack([spline(V(r), H.segs(8, 4)) for r in np.stack(rows, 1)])
     g = patch(s, SKIN, wrap_u=False, flip=True)
     g.add(sheet(inlay, CARBON, .003, .0015, 1, surf=H.Surf(lambda z, y: floor(z, y) - (.003, 0, 0)), step=.06))
     if near():
         e = resample(np.concatenate([form[0], form[0][:1]]) + np.concatenate([form[1], form[1][:1]]) * .004, step=.006)
-        g.add(stitches(INNER.f(*e.T) - (.0004, 0, 0), INNER.frame(*e.T)[3], plain=True))
+        e = e[e[:, 0] < 1.7]                                  # nobody sees the thread of the aft pocket
+        if len(e):
+            g.add(stitches(INNER.f(*e.T) - (.0004, 0, 0), INNER.frame(*e.T)[3], plain=True))
     (z, y), turn = p['grip']
-    return g.add(H.grab_handle(.200, .108, dish='plastic_black_throat'), F.at(z, y, .003) @ rot('z', 90 + turn))
+    return g.add(small(lambda: H.pull_handle(.200, lock=False)), F.at(z, y, .003) @ rot('z', turn))
 
 
 def side_wall():
     """Lower wall under the roll, from the footwell to the bench, with two dark recesses for the loudspeakers."""
-    top = V([(.50, .885), (.76, .885), (.90, .965), (1.0, 1.045), (1.1, 1.092), (1.4, 1.128), (1.75, 1.130), (2.1, 1.09), (2.5, .990), (2.82, .898)])
-    sole = V([(.50, .905), (.76, .945), (.90, 1.00), (1.1, 1.060), (1.4, 1.090), (1.75, 1.080), (2.1, 1.035), (2.5, .950), (2.82, .850)])
+    sole = V([(.40, .872), (.60, .900), (.76, .945), (.90, 1.00), (1.1, 1.060), (1.4, 1.090), (1.75, 1.080), (2.1, 1.035), (2.5, .950), (2.82, .850)])
+
+    def upper(z):
+        """Upper edge: hidden behind the roll, in front of the seam behind the wing."""
+        t = np.clip((z - .72) / .08, 0, 1)
+        return (1 - t) * np.interp(z, [.40, .60, .74], [.862, .876, .872]) + t * (side_at(z, 3) + .022), (1 - t) * .985 + t * (side_at(z, 4) - .054)
 
     def f(z, y):
-        t = (.95 - y) / (.95 - SOLE)
-        return np.stack([np.interp(z, *top.T) * (1 - t) + np.interp(z, *sole.T) * t, y, z], 1)
+        x, h = upper(z)
+        t = (h - y) / (h - SOLE)
+        return np.stack([x * (1 - t) + np.interp(z, *sole.T) * t, y, z], 1)
     S = H.Surf(f)
     holes = [outline(r, .03, 4) for r in RECESS]
-    q = np.linspace(.78, 2.82, 12)
-    form = outline([(.50, SOLE), (2.82, SOLE), *[(z, float(side_at(z, 4)) - .058) for z in q[::-1]], (.74, .985), (.50, .985)], 0.)
+    q = np.linspace(.80, 2.82, 12)
+    form = outline([(.40, SOLE), (2.82, SOLE), *zip(q[::-1], upper(q)[1][::-1]), (.72, .985), (.40, .985)], 0.)
     g = sheet(form, SKIN, 0., 0., holes=holes, surf=S, step=.12)
     for (p, n), (z, y) in zip(holes, ((1.005, .800), (1.835, .765))):
         c = np.r_[0:len(p), 0]
@@ -588,16 +625,18 @@ def side_wall():
         ring = np.stack([S(*x[c].T, np.full(len(c), w)) for x, w in ((p, 0.), (p - n * .003, -.004), (inner, -.075))], 1)
         g.add(patch(ring, SKIN, flip=True))
         g.add(sheet((inner, n), 'leather_vinyl_black', 0., 0., surf=H.Surf(lambda a, b: S(a, b, np.full(len(a), -.075)))))
-        with H.detail(.55 if near() else .22):
-            g.add(H.speaker(.195), S.at(z, y, -.060))
-    return g.add(phone_pocket(), S.at(.700, .800))
+        if near():
+            with H.detail(.35):
+                g.add(H.speaker(.195), S.at(z, y, -.060))
+    return g.add(phone_pocket(), S.at(.510, .735))
 
 
 # ---- windscreen --------------------------------------------------------------------------------------------------
 
 # upper edge of the glass
-GLASS = [(0, 1.600, .390), (.25, 1.598, .415), (.50, 1.590, .490), (.72, 1.575, .610), (.90, 1.550, .790), (1.02, 1.515, 1.020), (1.075, 1.475, 1.25),
-         (1.120, 1.425, 1.50), (1.155, 1.375, 1.75), (1.175, 1.325, 2.00), (1.180, 1.285, 2.22), (1.171, 1.268, 2.345)]
+GLASS = [(0, 1.562, .390), (.237, 1.560, .447), (.441, 1.553, .572), (.601, 1.542, .693), (.727, 1.530, .797), (.844, 1.509, .885), (.945, 1.485, .985), (1.040, 1.460, 1.110),
+         (1.100, 1.441, 1.225), (1.134, 1.423, 1.336), (1.160, 1.403, 1.447), (1.196, 1.360, 1.655), (1.230, 1.313, 1.848), (1.222, 1.283, 2.100), (1.171, 1.266, 2.345)]
+BRACE = V([(1.137, 1.236, .845), (1.147, 1.225, .974), (1.107, 1.427, 1.257), (1.062, 1.440, 1.143)])         # corners: foot front, foot aft, top aft, top front
 
 
 def screen_lines(n):
@@ -605,7 +644,11 @@ def screen_lines(n):
     def full(half):
         return np.concatenate([half[:0:-1] * (-1, 1, 1), half])
     foot = V([np.ravel(shape.glass_foot(s)) for s in np.linspace(0, 1, 60)])
-    return curve(full(foot), n), curve(full(V(GLASS)), n)
+    top = curve(full(V(GLASS)), 400)
+    k = np.exp(-np.linspace(-2, 2, 61) ** 2)
+    edge = np.concatenate([2 * top[:1] - top[30:0:-1], top, 2 * top[-1:] - top[-2:-32:-1]])          # smooth away the reading errors
+    top = np.stack([np.convolve(edge[:, i], k / k.sum(), 'valid') for i in range(3)], 1)
+    return curve(full(foot), n), resample(top, n)
 
 
 def windscreen(node):
@@ -615,12 +658,13 @@ def windscreen(node):
     bulge *= np.sign(bulge[:, 1:2])
     pane = np.stack([foot + (top - foot) * t + bulge * .016 * math.sin(math.pi * t) for t in np.linspace(0, 1, H.segs(9, 5))], 1)
     node.child('glass').add(patch(pane, 'glass'))
-    node.add(sweep(rect(.0065, .010, .003, 3), top, 'plastic_gloss_edge'))
-    a, b = V([1.172, 1.245, .900]), V([1.056, 1.492, 1.195])
-    d = unit(b - a)
-    blade = outline([(-.052, -.007, .004), (.052, -.007, .004), (.046, .009, .006), (-.046, .009, .006)], 0., 3)
-    q = np.stack([a - d * .05, a, (a + b) / 2, b, b + d * .012])
-    node.add(both(sweep(blade, q, 'plastic_satin_black', ups=(-.72, .55, -.42), size=V([[1.15, 1], [1.1, 1], [1, 1], [.98, 1], [.9, .8]]))))
+    node.add(sweep(rect(.0085, .015, .004, 2 if near() else 1), top[:: 1 if near() else 2], 'plastic_gloss_edge'))
+    c = BRACE.mean(0)
+    d = BRACE[2] + BRACE[3] - BRACE[0] - BRACE[1]
+    n = np.cross(BRACE[1] - BRACE[0], d)
+    M = H.frame(c, n * -np.sign(n[0]), d)
+    q = (BRACE - c) @ M[:3, :3]
+    node.add(both(sheet(outline(q[:, :2], .012, 4), 'plastic_satin_black', .018, .005, 3, back=True).moved(M @ move(z=.006))))
 
 
 # ---- seats -------------------------------------------------------------------------------------------------------
@@ -629,7 +673,7 @@ def windscreen(node):
 # Shorter and narrower than the kit's seat, with a clear step from the shoulder wings to the head.
 BUCKET = [(.445, .225, .195, .000, .100), (.450, .325, .228, .004, .108), (.405, .400, .243, .020, .116), (.290, .405, .250, .050, .118), (.120, .380, .252, .070, .108), (.015, .375, .250, .080, .096),
           (-.062, .440, .245, .088, .084), (-.105, .560, .245, .095, .078), (-.150, .720, .254, .100, .092), (-.185, .850, .260, .092, .112), (-.200, .910, .257, .080, .118),
-          (-.212, .960, .226, .052, .118), (-.221, 1.005, .172, .028, .112), (-.230, 1.065, .146, .016, .105), (-.236, 1.115, .120, .006, .092), (-.238, 1.145, .092, .000, .076)]
+          (-.211, .955, .252, .066, .118), (-.216, .982, .222, .046, .116), (-.221, 1.005, .172, .030, .112), (-.230, 1.065, .150, .018, .105), (-.236, 1.115, .130, .006, .094), (-.238, 1.145, .104, .000, .078)]
 SEATS = ((.395, .327, 1.11), (-.345, .327, 1.11), (-.80, .327, 1.56), (.80, .327, 1.56))          # origin of each bucket
 BENCH = (-.795, -.265, .265, .795)
 
@@ -643,21 +687,56 @@ def seats(node):
     S.STYLES['mti'] = BUCKET
     cache = {}
 
-    def seat(level):
-        if level not in cache:
-            o = S.bucket(style='mti', recline=11, center=WHITE, wing=SKIN, strip=SKIN, piping=WHITE, shell='paint_metallic_silver', base=False, detail=level)
-            cache[level] = H.from_object(o)
+    def seat(level, recline=11):
+        if (level, recline) not in cache:
+            o = S.bucket(style='mti', recline=recline, center=WHITE, wing=SKIN, strip=SKIN, piping=WHITE, shell='paint_metallic_silver', base=False, detail=level)
+            if not near():                                    # seen from outside only
+                o.modifiers.new('fewer', 'DECIMATE').ratio = .5
+            cache[level, recline] = H.from_object(o)
             hz.scene.delete(o)
-        return cache[level]
-    for at_, level in zip(SEATS, ('mid', 'mid', 'far', 'far') if near() else ('far',) * 4):
-        node.add(seat(level), move(*at_))
+        return cache[level, recline]
+    for place, level in zip(SEATS, ('mid', 'mid', 'far', 'far') if near() else ('far',) * 4):
+        node.add(seat(level), move(*place))
+        if near():
+            node.add(lettering(seat(level)), move(*place))
     for x in BENCH:
-        node.add(seat('far'), move(x, .335, 2.45))
-    line = curve([(.60, 1.93), (.74, 1.94), (.83, 1.99), (.835, 2.12), (.80, 2.30), (.83, 2.42), (.96, 2.52), (1.12, 2.61), (1.25, 2.70), (1.28, 2.76)], H.segs(30, 10))
-    form = outline([(-.050, -.10), (.050, -.10), (.046, .0, .022), (-.046, .0, .022)], 0., 4)
+        node.add(seat('far', 8), move(x, .270, 2.50))
+    node.add(dividers())
+
+
+def lettering(seat):
+    """The builder's name up the painted back of a bucket: rays from astern find the shell."""
+    from mathutils.bvhtree import BVHTree
+    P, F = [], []
+    for c in seat.chunks:
+        if c.mat.startswith('paint'):
+            F += (c.F + sum(map(len, P))).tolist()
+            P.append(c.P)
+    tree = BVHTree.FromPolygons(np.concatenate(P).tolist(), F)
+
+    def back(u, v):
+        hit = [tree.ray_cast((-b, a, 2.), (0, 0, -1.))[0] for a, b in zip(u, v)]
+        return V([h if h else (-b, a, .25) for h, a, b in zip(hit, u, v)], float)
+
+    def paint(c):
+        for ink, size, dy in (('#0b0d10', 40, 0.), ('#8f98a4', 33, 0.)):
+            c.text('MARINE TECHNOLOGY', 0, dy, size, ink, 'heavy', skew=.25, fit=c.w - 20 - (40 - size) * .6)
+    return H.printed('cat_shell', .56, .060, paint, surf=(H.Surf(back), .62, 0.), lift=.0012, ppm=2.6)
+
+
+def dividers():
+    """Three narrow armrests between the places of the bench, each with a foam pad in the shape of a drop."""
+    line = curve([(.60, 2.030), (.700, 2.045), (.765, 2.10), (.775, 2.30), (.800, 2.50), (.870, 2.60), (1.05, 2.70), (1.19, 2.775)], H.segs(18, 8))
+    form = outline([(-.048, -.10), (.048, -.10), (.045, .0, .022), (-.045, .0, .022)], 0., 3 if near() else 2)
+    height = lambda v: np.interp(-v, line[:, 1], line[:, 0])
+    pad = outline([(0, -2.50, .014), (.026, -2.44, .03), (.028, -2.33, .02), (0, -2.27, .008), (-.028, -2.33, .02), (-.026, -2.44, .03)], 0., 4)
+    g = H.Geo()
     for x in (-.530, 0., .530):
         path = np.c_[np.full(len(line), x), line]
-        node.add(sweep(form, path, SKIN, ups=(0, .75, -.66)))
+        t = unit(np.gradient(path, axis=0))
+        g.add(sweep(form, path, SKIN, ups=np.stack([0 * t[:, 0], t[:, 2], -t[:, 1]], 1)))
+        g.add(sheet(pad, EVA, .006, .002, 1, surf=H.Surf(lambda u, v: np.stack([x + u, height(v) + .005, -v], 1)), step=.05))
+    return g
 
 
 # ---- assembly ----------------------------------------------------------------------------------------------------
@@ -667,10 +746,10 @@ def cockpit(name):
     for part in (wing, cheek, pads, well, side):
         n.add(both(part()))
     n.add(hood()).add(stack()).add(duct()).add(sole())
-    n.add(H.pull_handle(.215), WING.at(.517, 1.076))
+    n.add(H.pull_handle(.197, thick=.017), WING.at(.518, 1.076))
     console(n)
-    H.garmin(n, DISPLAY, page='garmin_engine')
-    H.vesselview(n, ENGINE)
+    displays.garmin(n, DISPLAY, page='garmin_engine')
+    displays.vesselview(n, ENGINE)
     windscreen(n)
     wheel = at((-.412, 1.177, .775), tilt=15.6, yaw=.9)
     wheels.wheel(n, wheel, 'mti')

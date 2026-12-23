@@ -87,9 +87,9 @@ class Ring:
         return 10 / float(self.girth(q + 5) - self.girth(q - 5))
 
 
-def _skin(ring, s0, s1, mat, around=18, step=.0125, seam=None, tuck=.0009, ends=True):
+def _skin(ring, s0, s1, mat, around=14, step=.019, seam=None, tuck=.0009, ends=True):
     """Cover of the tube between two arc lengths. seam: q of the joint, a dark groove. ends: the cover is turned in."""
-    n = max(3, segs(math.ceil((s1 - s0) / step), 3))
+    n = segs(math.ceil((s1 - s0) / step), 1 if s1 - s0 < .08 else 5)
     s, dip = np.linspace(s0, s1, n + 1), np.zeros(n + 1)
     if ends and near():
         s = np.concatenate([[s0, s0 + .0006], np.linspace(s0 + .0022, s1 - .0022, n + 1), [s1 - .0006, s1]])
@@ -134,7 +134,7 @@ def stitch(ring, s0, s1, kind='cross', q=90., mat='fabric_thread_black', pitch=.
     half = width / 2 * ring.spread(q)
     g = Geo()
     if kind in ('cross', 'zigzag'):
-        for sign, over, t in ((1, 0., np.array([-1, 0, 1])), (-1, .0005, np.array([-1, -.55, .55, 1])))[:2 if kind == 'cross' else 1]:
+        for sign, over, t in ((1, 0., np.array([-1, 0, 1])), (-1, .0006, np.array([-1, 0, 1])))[:2 if kind == 'cross' else 1]:
             run = pitch * (.47 if kind == 'cross' else .5)
             g.add(_threads(ring, m[:, None] + sign * t * run, q + np.broadcast_to(t, (n, len(t))) * half, mat, thick, over=over))
     else:
@@ -144,8 +144,8 @@ def stitch(ring, s0, s1, kind='cross', q=90., mat='fabric_thread_black', pitch=.
     return g
 
 
-def rim(radius=.175, tube=.016, mat='leather_hide_black', gaps=(), seam='cross', thread='fabric_thread_black', seam_q=90., around=18,
-        step=.0125, **sewing):
+def rim(radius=.175, tube=.016, mat='leather_hide_black', gaps=(), seam='cross', thread='fabric_thread_black', seam_q=90., around=14,
+        step=.019, **sewing):
     """A wrapped rim. radius: number or closed path (u, v). tube: radius or (radial, axial) half axes. gaps: (angle, half
     width in metres) where spokes interrupt the cover. seam: None or a kind of stitch(), whose arguments pass through."""
     r = Ring(radius, tube)
@@ -165,9 +165,10 @@ def rim(radius=.175, tube=.016, mat='leather_hide_black', gaps=(), seam='cross',
 
 # ---- metal -----------------------------------------------------------------------------------------------------
 
-def billet(shape, thick, mat, face=None, cut=.0008, holes=()):
+def billet(shape, thick, mat, face=None, cut=.0008, holes=(), hidden=0):
     """Plate milled from the solid, standing on both sides of w = 0: flat faces (material `face`), square walls, every edge
-    broken by a flat chamfer of width `cut`. shape, holes: outlines or lists of corners (x, y[, radius])."""
+    broken by a flat chamfer of width `cut`. shape, holes: outlines or lists of corners (x, y[, radius]).
+    hidden: the side (-1, 1) where the edges of the holes stay sharp, because nobody looks there."""
     g, rims = Geo(), []
     h = thick / 2
     for i, o in enumerate([shape, *holes]):
@@ -179,15 +180,15 @@ def billet(shape, thick, mat, face=None, cut=.0008, holes=()):
 
         def row(inset, z):
             return np.concatenate([p - n * inset, np.full((m, 1), z)], 1)[c]
-        rows = [(row(0, -h + cut), row(0, h - cut), N3)]
-        if near() and cut:
-            rows += [(row(0, k * (h - cut)), row(cut, k * h), unit(N3 + (0, 0, k))) for k in (-1, 1)]
+        soft = [k for k in (-1, 1) if near() and cut and not (i and k == hidden)]
+        rows = [(row(0, -h + cut * (-1 in soft)), row(0, h - cut * (1 in soft)), N3)]
+        rows += [(row(0, k * (h - cut)), row(cut, k * h), unit(N3 + (0, 0, k))) for k in soft]
         for A, B, nn in rows:
             uv = np.stack([np.stack([s, A[:, 2]], 1), np.stack([s, B[:, 2]], 1)])
             g.add(chunk(mat, np.stack([A, B]), np.stack([nn[c]] * 2), uv, grid_faces(2, m + 1)))
-        rims.append(p - n * (cut if near() else 0))
-    V, F = fill(rims)
-    for k in (-1, 1):
+        rims.append([p - n * cut * (k in soft) for k in (-1, 1)])
+    for j, k in enumerate((-1, 1)):
+        V, F = fill([r[j] for r in rims])
         P = np.concatenate([V, np.full((len(V), 1), k * h)], 1)
         g.add(chunk(face or mat, P, np.broadcast_to((0, 0, float(k)), P.shape), V, F))
     return g
@@ -207,11 +208,11 @@ def flare(ring, side, radius, w0, w1, mat):
     frame (x outwards, y to the left) and standing from w0 to w1."""
     x = math.sqrt((ring + radius) ** 2 - (side + radius) ** 2)
     a0, a1 = -math.pi / 2, math.atan2(-(side + radius), -x) % (2 * math.pi) - 2 * math.pi
-    t = np.linspace(a0, a1, segs(6, 2) + 1)
+    t = np.linspace(a0, a1, segs(4, 1) + 1)
     p = [(x + radius * math.cos(k), side + radius + radius * math.sin(k)) for k in t]
     inner = ring * .93
     q = [(inner * math.cos(math.asin(side * .8 / inner)), side * .8), (x, side * .8)]
-    return billet(outline(q + p, 0., smooth=40), w1 - w0, mat, cut=.0008).moved(move(z=(w0 + w1) / 2))
+    return billet(outline(q + p, 0., smooth=40), w1 - w0, mat, cut=0.).moved(move(z=(w0 + w1) / 2))
 
 
 # ---- the wheels ------------------------------------------------------------------------------------------------
@@ -219,11 +220,11 @@ def flare(ring, side, radius, w0, w1, mat):
 WHEELS = {}
 
 
-def kind(name, radius, tube, depth, **more):
+def kind(name, radius, tube, depth, held=(180, 0), **more):
     """Register a wheel: radius to the middle of the tube, tube half axes (radial, axial), depth from the plane of the
-    rim back to the end of the column."""
+    rim back to the end of the column, held: angles of the left and the right hand on the rim."""
     def keep(f):
-        WHEELS[name] = dict(build=f, radius=radius, tube=tube, depth=depth, **more)
+        WHEELS[name] = dict(build=f, radius=radius, tube=tube, depth=depth, held=held, **more)
         return f
     return keep
 
@@ -234,18 +235,21 @@ def depth(name):
 
 def grips(name):
     """Where the hands hold a wheel, in its frame: `at` on the axis of the tube under the middle of the palm, `along` from
-    the little finger to the index finger."""
+    the little finger to the index finger. 9 and 3 o'clock, unless an arm of the wheel is in the way there."""
     w = WHEELS[name]
     if 'grips' in w:
         return w['grips']
-    r = w['radius']
-    return {'L': dict(at=(-r, 0., 0.), along=(0., 1., 0.)), 'R': dict(at=(r, 0., 0.), along=(0., 1., 0.))}
+    out = {}
+    for side, d, up in (('L', w['held'][0], -1), ('R', w['held'][1], 1)):
+        c, q = math.cos(math.radians(d)), math.sin(math.radians(d))
+        out[side] = dict(at=(w['radius'] * c, w['radius'] * q, 0.), along=(-up * q, up * c, 0.))
+    return out
 
 
 def hands(node, places, palm=(0, 0, 1)):
     """The empties grip_L and grip_R: X towards the thumb, Z towards the outstretched fingers, Y completes the frame.
-    palm: direction from the grip back to the driver."""
-    for side, p in places.items():
+    palm: direction from the grip back to the driver. Like all empties of the contract they are only in the near set."""
+    for side, p in places.items() if near() else ():
         x = unit(p['along'])
         z = -unit(np.asarray(palm, float) - x * (np.asarray(palm, float) @ x))
         M = np.eye(4)
@@ -276,38 +280,39 @@ def _mti_plate(R, a, b):
     round_rim = [(R - (a + .0004) * math.sin(k), (b + .0004) * math.cos(k)) for k in q]
     mm = [(56, -60), (92.5, -58.5, 1.5), (121.4, -2.7, 7.5)]
     front = [(102.5, 6.2, 1.5), (72.5, -25.3, 2.5), (56, -26.5)]
-    shape = outline([tuple(np.array(p) * MM) for p in mm] + round_rim + [tuple(np.array(p) * MM) for p in front], 0., 3)
-    holes = [[(88., -43.6, .8), (113.5, -7.8, 1.6), (110.8, -4.4, 1.6), (99.4, -6., .8), (81., -32.4, .8)],
-             [(64.5, -44.5, .5), (81.5, -44., .8), (76., -38., .8), (64.5, -35.5, .5)]]
-    return shape, [outline([tuple(np.array(p) * MM) for p in h], 0., 2) for h in holes] if near() else []
+    shape = outline([tuple(np.array(p) * MM) for p in mm] + round_rim + [tuple(np.array(p) * MM) for p in front], 0., 2)
+    holes = [[(88., -43.6), (113.5, -7.8, 1.6), (110.8, -4.4, 1.6), (99.4, -6.), (81., -32.4)],
+             [(64.5, -44.5), (81.5, -44.), (76., -38.), (64.5, -35.5)]]
+    return shape, [outline([tuple(np.array(p) * MM) for p in h], 0., 1) for h in holes] if near() else []
 
 
 @kind('mti', .156, (.0138, .0192), .060)
 def _mti(radius, tube):
     k, spokes = MTI, (0, 120, 240)
-    g = rim(radius, tube, 'leather_hide_black', [(a, k['half'] + .0004) for a in spokes], 'cross', step=.0165, around=16)
+    g = rim(radius, tube, 'leather_hide_black', [(a, k['half'] + .0004) for a in spokes], 'cross')
     shape, holes = _mti_plate(radius, *tube)
     thick = k['half'] - k['slot']
-    plate = billet(shape, thick, 'alloy_polished', 'alloy_machined', .0009, holes)
     core = Ring(radius, .0105)
-    for a in spokes:
-        for side in (-1, 1):
-            g.add(plate, arm(a, side * (k['half'] + k['slot']) / 2))
-            wedge = flare(k['hub'], k['half'], .014, k['back'] + .0012, k['front'] - .0012, 'alloy_polished')
-            g.add(wedge if side > 0 else wedge.moved(np.diag([1., -1, 1, 1])), rot('z', a))
-        s = core.where(a)
-        g.add(_skin(core, s - k['slot'] - .001, s + k['slot'] + .001, 'alloy_anodised_black', 12, ends=False))
-    g.add(lathe([(k['hub'], k['back'], .0008), (k['hub'], k['front'], .0008), (.0575, k['front'])], 'alloy_polished', 60, pseg=1))
-    g.add(lathe([(.034, k['back']), (k['hub'], k['back'], .0008)], 'alloy_polished', 32, pseg=1))
     if near():
-        hole = lathe([(.0030, 0), (.0030, .0003), (.0024, .0003), (.0022, -.0008)], 'alloy_polished', 10)
-        hole.add(lathe([(.0023, .0001), (0, .0001)], 'plastic_black', 10))
-        for a in (60, 180, 300):
-            t = math.radians(a)
+        plate = billet(shape, thick, 'alloy_polished', 'alloy_machined', .0009, holes, hidden=-1)        # its +w looks to the right of the spoke
+        pair = Geo().add(plate, arm(0, -(k['half'] + k['slot']) / 2)).add(plate.moved(np.diag([1., 1, -1, 1])), arm(0, (k['half'] + k['slot']) / 2))
+        wedge = flare(k['hub'], k['half'], .014, k['back'] + .0012, k['front'] - .0012, 'alloy_polished')
+        pair.add(wedge).add(wedge.moved(np.diag([1., -1, 1, 1])))
+    else:
+        pair = billet(shape, 2 * k['half'], 'alloy_polished').moved(arm(0))
+    for a in spokes:
+        g.add(pair, rot('z', a))
+        if near():
+            s = core.where(a)
+            g.add(_skin(core, s - k['slot'] - .001, s + k['slot'] + .001, 'alloy_anodised_black', 12, ends=False))
+            t = math.radians(a + 60)                                # grub screws in the ring, half way between the spokes
+            hole = lathe([(.0030, 0), (.0030, .0003), (.0024, .0003), (.0022, -.0008)], 'alloy_polished', 10)
+            hole.add(lathe([(.0023, .0001), (0, .0001)], 'plastic_black', 10))
             g.add(hole, frame((k['hub'] * math.cos(t), k['hub'] * math.sin(t), -.044), (math.cos(t), math.sin(t), 0), (0, 0, 1)))
+    g.add(lathe([(.034, k['back']), (k['hub'], k['back']), (k['hub'], k['front'], .0008), (.0575, k['front'])], 'alloy_polished', 48, pseg=1))
     # cap: turned and black anodised, with a loose disc in a fine groove
-    g.add(lathe([(.0581, k['front'] - .003), (.0581, -.0146), (.0588, -.0140, .0004), (.0443, -.0075, .0004), (.0440, -.0092)], 'alloy_anodised_black', 60, pseg=1))
-    g.add(lathe([(.0434, -.0092), (.0433, -.0078, .0009), (.0405, -.0066, .003), (0, -.0062)], 'plastic_cap_black', 48, pseg=2))
+    g.add(lathe([(.0581, k['front'] - .003), (.0581, -.0146), (.0588, -.0140, .0004), (.0443, -.0075, .0004), (.0440, -.0092)], 'alloy_anodised_black', 48, pseg=1))
+    g.add(lathe([(.0434, -.0092), (.0433, -.0078, .0009), (.0405, -.0066, .003), (0, -.0062)], 'plastic_cap_black', 40, pseg=1))
     return g
 
 
@@ -328,7 +333,7 @@ def _shell(sections, mat, cap=True):
     return g
 
 
-def root(ring, angle, r1, half, thick, mat, w1=0., flare=.016, seg=16, steps=6):
+def root(ring, angle, r1, half, thick, mat, w1=0., flare=.016, seg=12, steps=5):
     """The cover runs from the rim a short way onto a spoke: from the tube down to radius r1, where it is 2 x half wide
     and 2 x thick deep and its middle lies at w1. flare: how much wider it leaves the tube on both sides."""
     r0 = ring.p[0, 0] - ring.a * .2
@@ -338,7 +343,7 @@ def root(ring, angle, r1, half, thick, mat, w1=0., flare=.016, seg=16, steps=6):
     for x in np.linspace(0, 1, segs(steps, 3) + 1):
         k = (1 - x) ** 2.4
         wide, deep = half + flare * k, thick + (ring.b * .92 - thick) * (1 - x) ** 1.6
-        out.append(np.stack([np.full(len(t), r0 + (r1 - r0) * x), wide * c, w1 * x * x * (3 - 2 * x) + deep * s], 1))
+        out.append(np.stack([np.full(len(t), r0 + (r1 - r0) * x), wide * c, w1 * _ease(x) + deep * s], 1))
     return _shell(out, mat).moved(rot('z', angle))
 
 
@@ -358,15 +363,35 @@ def star(arms, half, reach, notch, bend=.010):
     return outline(p, 0., 4)
 
 
-def band(ring, angle, width, mat, lift=.0004, around=18):
+def casting(shape, mat, half, bevel, bend, holes=(), seg=2, step=.03):
+    """Plate with rounded edges on both faces, 2 x half thick, whose middle follows w = bend(u)."""
+    g = Geo()
+    for k, n in ((1, seg), (-1, max(1, seg - 1))):
+        side = sheet(shape, mat, half + .0002, bevel, n, holes=holes, step=step, surf=Surf(lambda u, v: np.stack([u, v, half + k * bend(u)], 1)))
+        g.add(side, np.diag([1., 1, k, 1]))
+    return g
+
+
+def _ease(x):
+    x = np.clip(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+def band(ring, angle, width, mat, lift=.0004, around=14):
     """A band of tape round the rim: centre mark or repair."""
     s = float(ring.where(angle % 360))
     fat = Ring(ring.p[:-1], (ring.a + lift, ring.b + lift))
     return _skin(fat, s - width / 2, s + width / 2, mat, around, ends=False)
 
 
-def bolts(count, radius, w, d=.0085, look='button', mat='chrome', start=90.):
-    return ring_of(screw(d, look, mat, 8), count, radius, start).moved(move(z=w)) if near() else Geo()
+def bolts(count, radius, w, d=.0085, mat='chrome', start=90.):
+    """Button head cap screws on a circle, light enough for a dozen of them."""
+    if not near():
+        return Geo()
+    r = d / 2
+    one = lathe([(r, 0), (r * .93, r * .32), (r * .60, r * .55), (0, r * .57)], mat, 12, smooth=60)
+    one.add(sheet([(r * .46 * math.cos(math.radians(60 * i)), r * .46 * math.sin(math.radians(60 * i))) for i in range(6)], 'plastic_black', 0., 0.), move(z=r * .60))
+    return ring_of(one, count, radius, start).moved(move(z=w))
 
 
 # ---- Cigarette 42X: 350 mm, chrome twin bars at 12, 8 and 4 under polished sleeves, big chrome bezel -------------
@@ -390,28 +415,28 @@ def _one(c):
 @kind('cigarette', .1595, (.0155, .0160), .058)
 def _cigarette(radius, tube):
     spokes, ring = (90, 210, 330), Ring(radius, tube)
-    g = rim(radius, tube, 'leather_hide_black', [(a, .0325) for a in spokes], 'cross', step=.016, around=16)
+    g = rim(radius, tube, 'leather_hide_black', [(a, .0325) for a in spokes], 'cross')
     fat = Ring(radius, (tube[0] + .0003, tube[1] + .0003))
     # one bar: it climbs from the hub to a kink and dives under the sleeve
     path = np.array([(.052, -.030), (.066, -.0205), (.1105, .0020), (.1125, .0024), (.1150, .0018), (.148, -.0085), (.158, -.0110)])
-    r = np.linspace(0, 1, len(path))
+    path = path if near() else path[[0, 3, 5]]
     wide = np.interp(path[:, 0], [.06, .112, .148], [1.55, 1.12, 1.])
-    bar = outline([(-.010, -.0042, .0022), (.010, -.0042, .0022), (.010, .0042, .0022), (-.010, .0042, .0022)], 0., 2)
+    bar = outline([(-.010, -.0042, .0022), (.010, -.0042, .0022), (.010, .0042, .0022), (-.010, .0042, .0022)], 0., 2 if near() else 1)
     for a in spokes:
         s = float(ring.where(a))
-        for s0, s1 in ((s - .0325, s + .0100), (s + .0104, s + .0325)):          # sleeve in two halves with a fine joint
-            g.add(_skin(fat, s0, s1, 'chrome', 20, tuck=.0005))
+        for s0, s1 in ((s - .0325, s + .0100), (s + .0104, s + .0325)) if near() else ((s - .0325, s + .0325),):      # two halves with a fine joint
+            g.add(_skin(fat, s0, s1, 'chrome', 16, tuck=.0005))
         for k in (-1, 1):
             t = np.interp(path[:, 0], [.06, .112, .148], [.0300, .0245, .0210]) * k
             P = np.stack([path[:, 0], t, path[:, 1]], 1)
-            g.add(sweep(bar, P, 'chrome', up=(0, 0, 1), ups=np.broadcast_to((0, 0, 1.), P.shape), size=np.stack([wide, np.ones(len(r))], 1)), rot('z', a))
-        for k in (-34, 34):                                                     # cap nuts beside the root of the spoke
+            g.add(sweep(bar, P, 'chrome', up=(0, 0, 1), ups=np.broadcast_to((0, 0, 1.), P.shape), size=np.stack([wide, np.ones(len(path))], 1)), rot('z', a))
+        for k in (-34, 34) if near() else ():                                                     # cap nuts beside the root of the spoke
             q = math.radians(a + k)
-            g.add(screw(.009, 'dome', 'chrome', 10), frame((.0605 * math.cos(q), .0605 * math.sin(q), -.036), (math.cos(q), math.sin(q), 0), (0, 0, 1)))
-    g.add(lathe([(.030, -.058), (.052, -.056, .003), (.0605, -.047, .004), (.0605, -.030, .002), (.050, -.028)], 'chrome', 48, pseg=2))
-    g.add(lathe([(.060, -.028), (.0645, -.027, .0015), (.0652, -.0225, .003), (.0630, -.0130, .012), (.0530, -.0042, .003), (.0500, -.0125)], 'chrome', 60, pseg=3))
+            g.add(screw(.009, 'dome', 'chrome', 8), frame((.0605 * math.cos(q), .0605 * math.sin(q), -.036), (math.cos(q), math.sin(q), 0), (0, 0, 1)))
+    g.add(lathe([(.030, -.058), (.052, -.056, .003), (.0605, -.047, .004), (.0605, -.030, .002), (.050, -.028)], 'chrome', 36, pseg=1))
+    g.add(lathe([(.060, -.028), (.0645, -.027, .0015), (.0652, -.0225, .003), (.0630, -.0130, .012), (.0530, -.0042, .003), (.0500, -.0125)], 'chrome', 48, pseg=2))
     g.add(lathe([(.0502, -.0105), (.0490, -.0098, .001), (0, -.0090)], 'leather_hide_black', 40, pseg=1))
-    e = np.linspace(0, 2 * math.pi, segs(40, 16), endpoint=False)
+    e = np.linspace(0, 2 * math.pi, segs(32, 14), endpoint=False)
     oval = np.stack([.0345 * np.cos(e), .0195 * np.sin(e)], 1)
     g.add(sheet((oval, unit(oval * (1, 3.1))), 'chrome', .0014, .0006, 1), move(z=-.0078))
     return g.add(printed('cig_one', .0672, .0372, _one, False, shape=(oval * .973, unit(oval * (1, 3.1))), ppm=9), move(z=-.0077))
@@ -422,25 +447,22 @@ def _cigarette(radius, tube):
 @kind('windy', .1845, (.0155, .0170), .064)
 def _windy(radius, tube):
     spokes, half = (30, 150, 270), .0320
-    g = rim(radius, tube, 'leather_hide_grey', [(a, half + .0003) for a in spokes], 'cross', 'fabric_thread_pale', step=.016, around=16, pitch=.0075, width=.0080, thick=.0009)
+    g = rim(radius, tube, 'leather_hide_grey', [(a, half + .0003) for a in spokes], 'cross', 'fabric_thread_pale', step=.022, pitch=.0085, width=.0080, thick=.0010)
     fat = Ring(radius, (tube[0] + .0002, tube[1] + .0002))
     # casting: two round bars that run together in the sleeve. The panel bends from the rim back to the drum
-    bend = Surf(lambda u, v: np.stack([u, v, -.0200 * (1 - np.clip((u - .055) / .115, 0, 1) ** 2 * (3 - 2 * np.clip((u - .055) / .115, 0, 1)))], 1))
-    shape = outline([(.056, -.0305), (.150, -.0290, .05), (.166, -.0312, .010), (.178, -.0315), (.178, .0315), (.166, .0312, .010), (.150, .0290, .05), (.056, .0305)], 0., 3)
-    hole = outline([(.050, -.0165), (.1655, -.0165, .011), (.1655, .0165, .011), (.050, .0165)], 0., 4)
-    front = sheet(shape, 'chrome', .0068, .0058, 3, holes=[hole], surf=bend, step=.022)
-    back = Geo(Chunk(c.mat, c.P * (1, 1, -1), c.N * (1, 1, -1), c.uv, c.F[:, ::-1]) for c in sheet(shape, 'chrome', .0068, .0058, 2, holes=[hole], step=None if not near() else .04, surf=Surf(lambda u, v: bend.f(u, v) * (1, 1, -1))).chunks)
-    arm3 = front.moved(move(z=.0066)).add(back, move(z=-.0066))
+    shape = outline([(.056, -.0305), (.150, -.0290, .05), (.166, -.0312, .010), (.178, -.0315), (.178, .0315), (.166, .0312, .010), (.150, .0290, .05), (.056, .0305)], 0., 2)
+    hole = outline([(.050, -.0165), (.1655, -.0165, .011), (.1655, .0165, .011), (.050, .0165)], 0., 3)
+    arm3 = casting(shape, 'chrome', .0066, .0058, lambda u: -.0200 * (1 - _ease((u - .055) / .115)), [hole], 2, .040)
     for a in spokes:
         g.add(arm3, rot('z', a))
         s = float(fat.where(a))
-        g.add(_skin(fat, s - half, s + half, 'chrome', 20, tuck=.0006))
+        g.add(_skin(fat, s - half, s + half, 'chrome', 16, tuck=.0006))
     # drum in two leather shells, chrome ring, padded cap with a faint name
     mat = 'leather_hide_grey'
-    g.add(lathe([(.034, -.064), (.058, -.062, .006), (.0690, -.048, .008), (.0712, -.0335, .0006), (.0700, -.0329)], mat, 40, pseg=1))
-    g.add(lathe([(.0700, -.0325), (.0712, -.0319, .0006), (.0712, -.0150, .010), (.0625, -.0010, .012), (.0540, .0020, .004), (.0522, .0012)], mat, 48, pseg=2))
-    g.add(lathe([(.0530, .0010), (.0526, .0038, .0016), (.0480, .0054, .0025), (.0435, .0040, .0014), (.0430, .0020)], 'chrome', 56, pseg=2))
-    g.add(lathe([(.0431, .0022), (.0420, .0032, .001), (.025, .0048, .02), (0, .0054)], mat, 40, pseg=1, smooth=60))
+    g.add(lathe([(.034, -.064), (.058, -.062, .006), (.0690, -.048, .008), (.0712, -.0335, .0006), (.0700, -.0329)], mat, 36, pseg=1))
+    g.add(lathe([(.0700, -.0325), (.0712, -.0319, .0006), (.0712, -.0150, .010), (.0625, -.0010, .012), (.0540, .0020, .004), (.0522, .0012)], mat, 40, pseg=2))
+    g.add(lathe([(.0530, .0010), (.0526, .0038, .0016), (.0480, .0054, .0025), (.0435, .0040, .0014), (.0430, .0020)], 'chrome', 48, pseg=1))
+    g.add(lathe([(.0431, .0022), (.0420, .0032, .001), (.025, .0048, .02), (0, .0054)], mat, 32, pseg=1, smooth=60))
     return g.add(printed('windy_name', .050, .020, lambda c: c.text('Windy', 0, 0, 9., '#4b4d4b', 'script', alpha=.4, turn=8), lift=0.), move(z=.0056))
 
 
@@ -462,30 +484,27 @@ def _searay(radius, tube):
     thin = Ring(radius, (tube[0] + .0004, tube[1] + .0004))
     for a in spokes:
         s, e = float(ring.where(a)), float(ring.where(a + 120))
-        g.add(_skin(ring, s - soft, s + soft, 'rubber_soft_black', 18, .014, tuck=.0006))
-        g.add(_skin(ring, s + soft + .0008, e - soft - .0008, 'plastic_gloss_black', 18, .015, tuck=.0004))
-        for q in (s + soft + .0004, e - soft - .0004):
-            g.add(_skin(thin, q - .0005, q + .0005, 'alloy_satin', 18, ends=False))
-        g.add(root(ring, a, .1325, .0140, .0072, 'rubber_soft_black', -.0010, .021, 18, 8))
+        g.add(_skin(ring, s - soft, s + soft, 'rubber_soft_black', tuck=.0006))
+        g.add(_skin(ring, s + soft + .0008, e - soft - .0008, 'plastic_gloss_black', 16, .017, tuck=.0004))
+        for q in (s + soft + .0004, e - soft - .0004) if near() else ():
+            g.add(_skin(thin, q - .0005, q + .0005, 'alloy_satin', 16, ends=False))
+        g.add(root(ring, a, .1325, .0140, .0072, 'rubber_soft_black', -.0010, .021, 14, 6))
     blade = outline([(.030, -.0190), (.134, -.0118), (.134, .0118), (.030, .0190)], 0., 1)
     cut = outline([(.058, -.0021, .0019), (.131, -.0036, .002), (.131, .0036, .002), (.058, .0021, .0019)], 0., 3)
-    dish = Surf(lambda u, v: np.stack([u, v, -.0135 + .0125 * np.clip((u - .036) / .095, 0, 1)], 1))
-    leg = sheet(blade, 'alloy_satin', .0022, .0009, 2, holes=[cut], surf=dish, step=.05)
-    leg.add(Geo(Chunk(c.mat, c.P * (1, 1, -1), c.N * (1, 1, -1), c.uv, c.F[:, ::-1]) for c in
-                sheet(blade, 'alloy_satin', .0022, .0009, 1, holes=[cut], step=.05, surf=Surf(lambda u, v: dish.f(u, v) * (1, 1, -1))).chunks), move(z=-.0043))
+    leg = casting(blade, 'alloy_satin', .00215, .0009, lambda u: -.0156 + .0125 * np.clip((u - .036) / .095, 0, 1), [cut], 2, .05)
     for a in spokes:
         g.add(leg, rot('z', a))
-    g.add(lathe([(.030, -.052), (.0345, -.0505, .001), (.0350, -.020), (.0425, -.0180, .0012), (.0432, -.0165, .001), (.0436, .0010, .004), (.0405, .0052, .002), (.0382, .0040, .0008), (.0378, .0028)], 'alloy_satin', 52, pseg=2))
-    g.add(lathe([(.0376, .0030), (.0372, .0046, .001), (.0280, .0066, .02), (0, .0082)], 'alloy_brushed', 48, pseg=2, smooth=60))
+    g.add(lathe([(.030, -.052), (.0345, -.0505, .001), (.0350, -.020), (.0425, -.0180, .0012), (.0432, -.0165, .001), (.0436, .0010, .004), (.0405, .0052, .002), (.0382, .0040, .0008), (.0378, .0028)], 'alloy_satin', 44, pseg=1))
+    g.add(lathe([(.0376, .0030), (.0372, .0046, .001), (.0280, .0066, .02), (0, .0082)], 'alloy_brushed', 40, pseg=1, smooth=60))
     return g.add(printed('searay_hub', .040, .040, _swoosh), move(z=.0083))
 
 
 # ---- race wheels with a flat black plate: Apache, Batboat, U-11 --------------------------------------------------
 
-def _race(ring, spokes, leather, dish, reach, half, plate_w, seam=None, thread='fabric_thread_black', notch=.043, bolt_ring=.0475, plate='alloy_anodised_black', **sewing):
+def _race(ring, spokes, leather, dish, reach, half, seam=None, thread='fabric_thread_black', notch=.043, bolt_ring=.0475, plate='alloy_anodised_black', **sewing):
     """Round rim, cover sewn a short way onto the arms of a 4 mm plate that lies `dish` behind the rim, six bolts.
     reach: where the bare plate begins."""
-    g = _skin(ring, 0, ring.length, leather, 18, .015, seam and 90., ends=False)
+    g = _skin(ring, 0, ring.length, leather, 14, .0165, seam and 90., ends=False)
     if seam:                                                        # no stitches where a spoke leaves the rim
         cut = sorted(float(ring.where(a)) for a in spokes)
         for i, s in enumerate(cut):
@@ -494,34 +513,34 @@ def _race(ring, spokes, leather, dish, reach, half, plate_w, seam=None, thread='
     for a in spokes:
         g.add(root(ring, a, reach, half, .0060, leather, -dish, .015))
         if near():                                                  # sewn end of the cover
-            p = np.array([(reach + .004, x, -dish + .0063) for x in (-half * .85, half * .85)]) @ rot('z', a)[:3, :3].T
+            p = np.array([(reach + .004, x, -dish + .0069) for x in (-half * .85, half * .85)]) @ rot('z', a)[:3, :3].T
             g.add(stitches(p, (0, 0, 1), thread, .0058, .0044, .0009, .0005, 0.))
     g.add(billet(star(spokes, half * .93, reach + .012, notch), .0040, plate, cut=.0007), move(z=-dish))
-    return g.add(bolts(6, bolt_ring, -dish + .0020, .0095, 'button', 'alloy_nickel', 90 if len(spokes) == 3 else 60))
+    return g.add(bolts(6, bolt_ring, -dish + .0020, .0095, 'alloy_nickel', 60))
 
 
 def horn(w, r=.030, slats=5):
     """Round horn button with horizontal slats in a black ring."""
-    g = lathe([(r * 1.12, 0), (r * 1.12, .0040, .0014), (r, .0072, .0016), (r * .86, .0068, .0010), (r * .84, .0040)], 'plastic_satin_black', 40, pseg=2)
+    g = lathe([(r * 1.12, 0), (r * 1.12, .0040, .0014), (r, .0072, .0016), (r * .86, .0068, .0010), (r * .84, .0040)], 'plastic_satin_black', 36, pseg=1)
     g.add(lathe([(r * .85, .0036), (0, .0036)], 'plastic_black_throat', 24))
     for i in range(slats if near() else 0):
         y = (i - (slats - 1) / 2) * r * 1.5 / slats
-        g.add(rbox(2 * math.sqrt((r * .83) ** 2 - y * y), r * .85 / slats, .0024, 'plastic_satin_black', .0006, .0008, 2), move(0, y, .0038))
+        g.add(rbox(2 * math.sqrt((r * .83) ** 2 - y * y), r * .85 / slats, .0024, 'plastic_satin_black', .0003, .0007, 1, seg=1), move(0, y, .0038))
     return g.moved(move(z=w))
 
 
 @kind('apache', .1580, .0170, .060)
 def _apache(radius, tube):
     ring = Ring(radius, tube)
-    g = _race(ring, (30, 150, 270), 'leather_hide_black', .020, .1130, .0215, 0, 'cross', 'fabric_thread_grey', pitch=.0062, width=.0092)
+    g = _race(ring, (30, 150, 270), 'leather_hide_black', .020, .1130, .0215, 'cross', 'fabric_thread_grey', notch=.0580, pitch=.0066, width=.0092)
     g.add(horn(-.0180, .0285, 6))
-    return g.add(lathe([(.028, -.060), (.0290, -.059, .001), (.0340, -.030, .002), (.0400, -.0225)], 'plastic_black', 32, smooth=50))
+    return g.add(lathe([(.028, -.060), (.0290, -.059, .001), (.0340, -.030, .002), (.0400, -.0225)], 'plastic_black', 28, pseg=1, smooth=50))
 
 
-@kind('batboat', .1390, .0160, .072)
+@kind('batboat', .1390, .0160, .072, held=(145, 35))
 def _batboat(radius, tube):
     ring = Ring(radius, tube)
-    g = _race(ring, (0, 180, 270), 'leather_hide_black', .034, .0980, .0200, 0, 'straight', 'fabric_thread_grey', pitch=.0060, width=.0040, thick=.0008)
+    g = _race(ring, (0, 180, 270), 'leather_hide_black', .034, .0980, .0200, 'straight', 'fabric_thread_grey', notch=.0560, pitch=.0060, width=.0040, thick=.0008)
     g.add(band(ring, 90, .020, 'fabric_tape_red'))
     g.add(lathe([(.0330, -.0320), (.0330, -.0285, .0012), (.0300, -.0265, .0012), (0, -.0255)], 'plastic_cap_black', 36))
     return g.add(quick_release(-.036, .072))
@@ -530,10 +549,10 @@ def _batboat(radius, tube):
 def quick_release(w, back, r=.029):
     """Polished snap collar behind a race wheel, with its grooves and the splined boss. back: end of the column."""
     k = -w
-    g = lathe([(.022, -back), (r * .92, -back, .0008), (r * .92, -back + .010), (r * 1.16, -back + .0112, .0010), (r * 1.16, -k - .012, .0010), (r, -k - .0105), (r, -k)], 'alloy_polished', 32, pseg=1)
+    g = lathe([(.022, -back), (r * .92, -back, .0008), (r * .92, -back + .010), (r * 1.16, -back + .0112, .0010), (r * 1.16, -k - .012, .0010), (r, -k - .0105), (r, -k)], 'alloy_polished', 28, pseg=1)
     if near():
         for i in range(3):
-            g.add(lathe([(r * 1.165, -back + .0125 + .0026 * i), (r * 1.19, -back + .0133 + .0026 * i), (r * 1.165, -back + .0141 + .0026 * i)], 'alloy_polished', 32, smooth=10))
+            g.add(lathe([(r * 1.165, -back + .0125 + .0026 * i), (r * 1.19, -back + .0133 + .0026 * i), (r * 1.165, -back + .0141 + .0026 * i)], 'alloy_polished', 28, smooth=10))
     return g
 
 
@@ -548,7 +567,7 @@ def pushbutton(cap, d=.017, skirt='plastic_satin_black'):
 
 def stopwatch(node, at):
     """Yellow countdown stopwatch, face up on w = 0. Its grey window is the live page screen_stopwatch."""
-    g = lathe([(.030, 0), (.0335, .0030, .003), (.0335, .0095, .004), (.0290, .0132, .0025), (.0268, .0126)], 'plastic_yellow_deep', 40, pseg=3)
+    g = lathe([(.030, 0), (.0335, .0030, .003), (.0335, .0095, .004), (.0290, .0132, .0025), (.0268, .0126)], 'plastic_yellow_deep', 36, pseg=2)
     g.add(lathe([(.0270, .0124), (0, .0124)], 'plastic_satin_black', 32))
 
     def face(c):
@@ -568,21 +587,22 @@ def stopwatch(node, at):
         t = math.radians(a)
         g.add(lathe([(.0036, -.002), (.0036, .0034, .0008), (0, .0038)], 'rubber', 10, pseg=1), frame((.0335 * math.cos(t), .0335 * math.sin(t), .0062), (math.cos(t), math.sin(t), 0), (0, 0, 1)))
     node.add(g, at)
+    if not near():
+        return
     w, h = .036, .018
     q = node.child('screen_stopwatch', at @ move(0, .0012, .0130), page='stopwatch', px=[256, 128], size=[w, h])
     P = np.array([(-w / 2, -h / 2, 0), (w / 2, -h / 2, 0), (w / 2, h / 2, 0), (-w / 2, h / 2, 0)])
     q.add(chunk('screen', P, np.broadcast_to((0, 0, 1.), P.shape), [(0, 0), (1, 0), (1, 1), (0, 1)], [(0, 1, 2), (0, 2, 3)]))
-    return q
 
 
 use('plastic_yellow_deep', '#e39a12', .38)
 
 
-@kind('u11', .1240, .0160, .064, node=True)
+@kind('u11', .1240, .0160, .064, held=(142, 32), node=True)
 def _u11(radius, tube, node=None):
     ring = Ring(radius, tube)
     suede = 'leather_alcantara_black'
-    g = _race(ring, (90, 180, 300), suede, .024, .0860, .0180, 0, 'straight', 'fabric_thread_grey', bolt_ring=.0310, notch=.0385, pitch=.0060, width=.0040, thick=.0008)
+    g = _race(ring, (90, 180, 300), suede, .024, .0860, .0180, 'straight', 'fabric_thread_grey', bolt_ring=.0310, notch=.0385, pitch=.0060, width=.0040, thick=.0008)
     g.add(band(ring, 3, .010, 'fabric_tape_yellow')).add(band(ring, 62, .034, suede, .0012))
     g.add(lathe([(.0190, -.0225), (.0190, -.0180, .0010), (.0100, -.0165, .0008), (.0095, -.019), (0, -.019)], 'alloy_anodised_black', 24))
     g.add(quick_release(-.026, .064, .026))
@@ -614,10 +634,10 @@ use('leather_alcantara_rust', '#8a4236', .92)
 
 def _limb(points, a, b, mat, side=1):
     """Oval bar in the plane of the yoke. a: half width in the plane, b: half depth; one value or (from, to)."""
-    P = spline(np.array([(x * side, y, 0.) for x, y in points]) * MM, step=.0085 if near() else .022)
+    P = spline(np.array([(x * side, y, 0.) for x, y in points]) * MM, step=.0100 if near() else .030)
     k = np.linspace(0, 1, len(P))
     size = np.stack([np.interp(k, [0, 1], np.broadcast_to(v, 2)) for v in (a, b)], 1)
-    return sweep(circle(1., 18), P, mat, ups=np.broadcast_to((0, 0, 1.), P.shape), size=size)
+    return sweep(circle(1., 14), P, mat, ups=np.broadcast_to((0, 0, 1.), P.shape), size=size)
 
 
 def _dac_print(c):
@@ -627,16 +647,16 @@ def _dac_print(c):
     g = glyphs('DAC', 'bold')
     b = np.concatenate(g)
     for q in g:
-        c.line((q - ((b[:, 0].min() + b[:, 0].max()) / 2, .5)) * (24., 19.) + (-7, -46), 1.1, ink, closed=True)
-    c.text('MENU', -35, -45, 3.6, ink, 'bold')
-    for x, k in ((-47, -1), (-23, 1)):
-        c.rect(x, -45, 6., .7, ink)
-        c.line([(x + k * 1.2, -43.2), (x + k * 3.2, -45), (x + k * 1.2, -46.8)], .7, ink)
-    for t, x, y in (('DASH', 49, -52.5), ('VIEW', 49, -55.4), ('DASH', 78, -49.2), ('MEM', 78, -52.1), ('WSWP', 100, 77.6)):
+        c.line((q - ((b[:, 0].min() + b[:, 0].max()) / 2, .5)) * (17., 17.) + (0, -46), 1.0, ink, closed=True)
+    c.text('MENU', -14, -65, 3.4, ink, 'bold')
+    for x, k in ((-25.5, -1), (-2.5, 1)):
+        c.rect(x, -65, 6., .7, ink)
+        c.line([(x + k * 1.2, -63.2), (x + k * 3.2, -65), (x + k * 1.2, -66.8)], .7, ink)
+    for t, x, y in (('DASH', 47, -56.6), ('VIEW', 47, -59.5), ('DASH', 78, -49.2), ('MEM', 78, -52.1), ('WSWP', 100, 77.6)):
         c.text(t, x, y, 2.2, ink, 'narrowb')
 
 
-@kind('dac', .1470, (.0145, .0125), .060, grips={'L': dict(at=(-.1470, -.006, 0.), along=(.03, 1., 0.)), 'R': dict(at=(.1470, -.006, 0.), along=(-.03, 1., 0.))}, type='yoke')
+@kind('dac', .1470, (.0145, .0125), .060, grips={'L': dict(at=(-.1470, .024, 0.), along=(.03, 1., 0.)), 'R': dict(at=(.1470, .024, 0.), along=(-.03, 1., 0.))}, type='yoke')
 def _dac(radius, tube):
     a, b = tube
     g = Geo()
@@ -650,11 +670,12 @@ def _dac(radius, tube):
     if near():
         for x in (-1, 1):
             for y in (-1, 1):
-                g.add(screw(.0078, 'button', 'alloy_nickel', 12), move(x * .0365, -.0385 + y * .0325, .0129))
+                g.add(bolts(1, 0, .0129, .0078, 'alloy_nickel'), move(x * .0365, -.0385 + y * .0325))
         g.add(printed('dac_yoke', .230, .176, _dac_print), move(0, 0, .0131))
         for i, (cap, x, y) in enumerate(_DAC_KEYS):
             g.add(pushbutton(cap, .0165), move(x * MM, y * MM, .0117 if abs(y) < 50 and abs(x) < 62 and y < 0 else .0108))
-    return g.add(quick_release(-.0125, .060, .026))
+    # the drawing has its origin between the grips; the shaft sits lower, behind the middle of the body
+    return g.moved(move(y=.030)).add(quick_release(-.0125, .060, .026))
 
 
 # ---- columns ---------------------------------------------------------------------------------------------------
@@ -795,7 +816,7 @@ def _column_race(length, lean, r=.0190):
     """Bare steering tube with a clamped bearing block, as in the race boats."""
     g = lathe([(r, 0), (r, length)], 'alloy_brushed', 28)
     g.add(lathe([(r * 1.75, 0), (r * 1.75, .0120, .0015), (r * 1.30, .0140, .0015), (r * 1.30, .0260, .0012), (r, .0262)], 'alloy_anodised_black', 32, pseg=1))
-    g.add(bolts(4, r * 1.52, .0120, .0070, 'socket', 'alloy_nickel', 45))
+    g.add(bolts(4, r * 1.52, .0120, .0070, 'alloy_nickel', 45))
     return _bent(g.add(lathe([(r, length - .016), (r * 1.18, length - .0155, .0006), (r * 1.18, length, .0006)], 'alloy_polished', 28, pseg=1)), length, lean)
 
 
@@ -944,7 +965,8 @@ def _keys_starboard():
     """Volume keys, menu rocker in its tray and the cruise key."""
     f = move(z=.0335)
     turn = rot('z', 28)
-    g = _key(.0235, .0165, 'pwc_vol_up', lambda c: _speaker_icon(c, -1.2, 0, True), f @ move(.2090, .0050) @ turn)
+    g = sheet(rect(.0560, .0300, .0100, 4), 'plastic_satin_black', .0006, .0003, 1).moved(f @ move(.2015, -.0050, .0006) @ rot('z', 58))
+    g.add(_key(.0235, .0165, 'pwc_vol_up', lambda c: _speaker_icon(c, -1.2, 0, True), f @ move(.2080, .0050) @ turn))
     g.add(_key(.0235, .0165, 'pwc_vol_down', lambda c: _speaker_icon(c, -1.2, 0, False), f @ move(.1960, -.0145) @ turn))
     g.add(sheet(rect(.0660, .0350, .0100, 4, .1980, -.0530), 'plastic_black', .0008, .0004, 1), f @ move(z=.0008))
     r = f @ move(.1870, -.0520, .0006)
@@ -1060,7 +1082,8 @@ def handlebar(node, at, length=.28, damper=True):
         lever, tip = _finger_lever(k)
         q = s.child(name, P, travel=.42)
         q.add(lever, np.linalg.inv(P) @ move(*P[:3, 3]))
-        q.child('knob', np.linalg.inv(P) @ move(*(P[:3, 3] + tip)))
+        if near():
+            q.child('knob', np.linalg.inv(P) @ move(*(P[:3, 3] + tip)))
     hands(s, bar_grips(), palm=(0, -.55, .83))
     if damper:
         _damper(node, at, length)
@@ -1079,12 +1102,13 @@ def bar_grips():
 # Frame of a pedal: the origin is the hinge at the heel, u starboard, v up along the plate, w to the sole of the foot.
 # The node turns about its local X; pressing is a negative turn. No footwell of either boat was photographed: estimate.
 
-def _tread(w, h, rows, mat='alloy_brushed', lip=True):
-    """Milled foot plate: slots, toothed grip bars across, turned-up heel stop and an edge that keeps the shoe on."""
+def _tread(w, h, rows, mat='alloy_brushed', lip=True, plain=0):
+    """Milled foot plate: slots, toothed grip bars across, turned-up heel stop and an edge that keeps the shoe on.
+    plain: rows at the top without a slot, for a name."""
     y0 = .012
-    holes = [slot(w * .52, .0085, 6, 0, y0 + h * (i + .5) / rows) for i in range(rows)] if near() else []
+    holes = [slot(w * .52, .0085, 6, 0, y0 + h * (i + .5) / rows) for i in range(rows - plain)] if near() else []
     g = sheet(rect(w, h, .012, 4, 0, y0 + h / 2), mat, .0050, .0010, 1, holes=holes, back=True).moved(move(z=.0050))
-    teeth = 9
+    teeth = 6
     for i in range(rows + 1 if near() else 0):
         y = y0 + .0065 + (h - .013) * i / rows
         x = np.linspace(-w * .43, w * .43, 2 * teeth + 1)
@@ -1112,25 +1136,25 @@ def _pedal(node, at, name, w, h, rows, floor, label=None, lip=True):
         g.add(screw(.0075, 'button', 'alloy_nickel', 8), B @ move(k * w * .24, .016, -.013))
     g.add(tube([(-w * .45, 0, 0), (w * .45, 0, 0)], .0040, 'alloy_nickel', 12))
     if near():                                                       # return spring round the pin
-        t = np.linspace(0, 1, 60)
+        t = np.linspace(0, 1, 40)
         a = t * 2 * math.pi * 5
-        g.add(tube(np.stack([-.016 + .032 * t, .0068 * np.cos(a), .0068 * np.sin(a)], 1), .0011, 'alloy_polished', 5, caps=None))
+        g.add(tube(np.stack([-.016 + .032 * t, .0068 * np.cos(a), .0068 * np.sin(a)], 1), .0011, 'alloy_polished', 4, caps=None))
     node.add(g, at)
     q = node.child(name, at, travel=.44)
-    q.add(_tread(w, h, rows, lip=lip))
+    q.add(_tread(w, h, rows, lip=lip, plain=bool(label)))
     q.add(tube([(-w * .32, 0, 0), (w * .32, 0, 0)], .0068, 'alloy_brushed', 12))
     q.add(rbox(w * .30, h * .62, .010, 'alloy_brushed', .004, .002, 1), move(0, h * .34, -.0095))           # rib behind the plate
     if near():
         q.add(tube([(0, h * .60, -.004), (0, h * .56, -.030), (0, h * .42, -.060)], .0032, 'alloy_nickel', 8))
         q.add(rbox(.012, .018, .014, 'alloy_anodised_black', .003, .001, 1), move(0, h * .60, -.0150))      # clevis of the cable
         if label:
-            q.add(printed(f'pedal_{label}', w * .5, .010, lambda c: c.text(label, 0, 0, 5., '#16171a', 'bold')), move(0, .012 + h * .955, .0051))
+            q.add(printed(f'pedal_{label}', w * .5, .010, lambda c: c.text(label, 0, 0, 5., '#16171a', 'bold')), move(0, .012 + h * (rows - .5) / rows, .0051))
     return q
 
 
 def throttle_pedal(node, at, w=.090, h=.180, floor=58):
     """Foot throttle of the race boats: node Pedal_throttle, hinged at the heel, travel 25 degrees."""
-    return _pedal(node, at, 'Pedal_throttle', w, h, 7, floor)
+    return _pedal(node, at, 'Pedal_throttle', w, h, 6, floor)
 
 
 def canard_pedals(node, at, gap=.092, w=.070, h=.120, floor=58):
