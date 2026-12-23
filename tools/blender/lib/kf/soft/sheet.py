@@ -49,6 +49,19 @@ def check(name, detail, s):
     return P
 
 
+def covered():
+    """A plate must not cover its hole: area of a 100 x 60 mm ring with a 60 x 20 mm hole."""
+    from kf.soft.shell import Shell, box_outline, cap
+    s = Shell()
+    cap(s, [box_outline(.1, .06, .005), box_outline(.06, .02, .004)], 0, 'steel')
+    P, F = s.arrays()[0], np.concatenate(s.faces[3])
+    area = np.linalg.norm(np.cross(P[F[:, 1]] - P[F[:, 0]], P[F[:, 2]] - P[F[:, 0]]), axis=1).sum() / 2
+    want = (.1 * .06 - (4 - math.pi) * .005 ** 2) - (.06 * .02 - (4 - math.pi) * .004 ** 2)
+    return abs(area / want - 1) > .005
+
+
+if covered():
+    problems.append('cap() covers its hole')
 for name in names:
     row = {}
     for detail in ('near', 'mid', 'far'):

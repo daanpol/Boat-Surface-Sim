@@ -10,6 +10,7 @@ import math
 
 import bpy
 import numpy as np
+from mathutils import Vector
 from mathutils.geometry import delaunay_2d_cdt
 
 from hz import scene as _scene
@@ -20,6 +21,19 @@ from .base import detail_of, finish
 def unit(v):
     v = np.asarray(v, float)
     return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def inside(Q, line):
+    """Even-odd test of 2D points against a closed line."""
+    p = np.asarray(line, float)
+    if np.allclose(p[0], p[-1]):
+        p = p[:-1]
+    x, y = Q[:, 0], Q[:, 1]
+    hit = np.zeros(len(Q), bool)
+    for (x0, y0), (x1, y1) in zip(p, np.roll(p, -1, 0)):
+        if y0 != y1:
+            hit ^= ((y0 > y) != (y1 > y)) & (x < (x1 - x0) * (y - y0) / (y1 - y0) + x0)
+    return hit
 
 
 class Shell:
@@ -331,18 +345,20 @@ def turned(shell, points, radius, mat, detail='near', **kw):
 
 def cap(shell, loops, z, mat, up=1, M=None, occ=1., uv=None):
     """Flat face at height z bounded by outlines (rows of fillet()): the first is the edge, others are holes."""
-    pts, edges, faces = [], [], []
-    for k, loop in enumerate(loops):
+    pts, edges, rims = [], [], []
+    for loop in loops:
         q = np.asarray(loop)[:, :2]
         q = q[:-1] if np.allclose(q[0], q[-1]) else q
         q = q[np.linalg.norm(q - np.roll(q, 1, 0), axis=1) > 1e-7]
         i = np.arange(len(q)) + len(pts)
         pts += [tuple(v) for v in q]
         edges += list(zip(i.tolist(), np.roll(i, -1).tolist()))
-    from mathutils import Vector
-    v, _, f, *_ = delaunay_2d_cdt([Vector(p) for p in pts], edges, [], 3 if len(loops) > 1 else 1, 1e-7)
+        rims.append(q)
+    v, _, f, *_ = delaunay_2d_cdt([Vector(p) for p in pts], edges, [], 0, 1e-7)
     P = np.array([(p[0], p[1], z) for p in v])
-    F = np.concatenate([np.array([(t[0], t[k], t[k + 1]) for k in range(1, len(t) - 1)]) for t in f])
+    F = np.array([tuple(t) for t in f])
+    mid = P[F][:, :, :2].mean(1)
+    F = F[inside(mid, rims[0]) & ~np.any([inside(mid, r) for r in rims[1:]] or [np.zeros(len(mid), bool)], axis=0)]
     N = np.tile((0., 0., float(up)), (len(P), 1))
     return shell.add(P, N, P[:, :2] if uv is None else uv(P[:, :2]), F, mat, occ)
 

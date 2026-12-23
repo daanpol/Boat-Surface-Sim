@@ -19,7 +19,7 @@ from mathutils import Vector
 from mathutils.geometry import delaunay_2d_cdt
 
 from .base import detail_of
-from .shell import Curve, box_outline, frames, sweep, unit
+from .shell import Curve, box_outline, frames, inside, sweep, unit
 
 
 # ---- base surfaces: fn(u, v) -> points ------------------------------------------------------------------
@@ -309,22 +309,6 @@ def nearest(Q, line, closed=False):
     return Net([line], [closed]).query(Q)
 
 
-def inside(Q, line):
-    p = np.asarray(line, float)
-    if np.allclose(p[0], p[-1]):
-        p = p[:-1]
-    x, y = Q[:, 0], Q[:, 1]
-    hit = np.zeros(len(Q), bool)
-    a = p
-    b = np.roll(p, -1, 0)
-    for (x0, y0), (x1, y1) in zip(a, b):
-        if y0 == y1:
-            continue
-        cross = (y0 > y) != (y1 > y)
-        hit ^= cross & (x < (x1 - x0) * (y - y0) / (y1 - y0) + x0)
-    return hit
-
-
 # ---- the cover ------------------------------------------------------------------------------------------
 
 @dataclass
@@ -337,7 +321,7 @@ class Skin:
     slack: float = .0012              # unevenness of the foam
     pulls: list = field(default_factory=list)     # (u, v, length, height): folds that fan out from a corner
     regions: list = field(default_factory=list)   # (closed line, finish): other cloth inside a line
-    dirt: tuple = (.80, .74, .66)     # tint at the bottom of a valley
+    dirt: tuple = (.62, .56, .48)     # tint at the bottom of a valley
     seed: int = 1
     flip: bool = False                # the base normal points into the foam
     shift: tuple = (0., 0.)           # moves the grain, so neighbours differ
@@ -392,7 +376,10 @@ class Skin:
                 g = noise(s, side * .11 + i * 1.7, .0135, self.seed + 5) + .6 * noise(s, side * .23 + i, .031, self.seed + 9)
                 h += seam.pucker * g * np.exp(-d / (r * .9)) * (1 - np.exp(-d / .0022))
             calm = calm * (1 - .75 * np.exp(-d / (r * 1.5)))
-            dirt = np.maximum(dirt, seam.dirt * deep * np.exp(-d / .0021))
+            if seam.fold:       # thread shadow and dust sit on the low side of a lip
+                dirt = np.maximum(dirt, 1.6 * seam.dirt * np.where(side > 0, np.exp(-d / .0006), np.exp(-d / .0017)))
+            else:
+                dirt = np.maximum(dirt, seam.dirt * deep * np.exp(-d / .0021))
         if self.slack:
             a, b = Q.T
             h += self.slack * calm * (.75 * noise(a, b, .145, self.seed) + .45 * noise(a, b, .061, self.seed + 3))
