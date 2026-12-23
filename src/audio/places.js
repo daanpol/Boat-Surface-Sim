@@ -1,0 +1,119 @@
+import {MathUtils} from 'three';
+import {shoreRadius} from '../courses.js';
+const {clamp,smoothstep}=MathUtils;
+const unit=x=>clamp(x,0,1);
+
+// What lives and stands along each course. The numbers are sound pressure
+// levels at 1 m in dB for single calls and at the ear for beds. All of it is
+// quiet and rare: under way the boat covers it, at rest the place comes alive.
+//
+// A course with map data can hand over the real spots as `place`:
+//   {crowd:{x,z}, speakers:[{x,z}], bridge:[[x,z],...], bell:{x,z},
+//    helicopter:{x,y,z}, shore:(x,z)=>metres, forest:0..1}
+const lives={
+  keys:{calls:[
+    {clips:['gull-0','gull-1','gull-2','gull-3','gull-6'],every:[6,17],level:97,range:[22,95],high:[5,26],fly:7,wet:true},
+    {clips:['gull-4','gull-5'],every:[24,60],level:98,range:[45,150],high:[8,30],fly:5,wet:true},
+    {clips:['osprey-0','osprey-1'],every:[35,95],level:98,range:[60,200],high:[15,40],fly:6,day:true}],
+    beds:{},echo:{far:900,hard:.05}},
+  hydro:{calls:[{clips:['gull-1','gull-6','gull-5'],every:[18,55],level:96,range:[50,160],high:[8,30],fly:6}],
+    beds:{crowd:52},crowd:true,echo:{far:1500,hard:.10}},
+  f1:{calls:[{clips:['redwing-0','redwing-1'],every:[7,24],level:93,range:[18,70],high:[1.5,5],fly:0},
+    {clips:['osprey-1'],every:[50,120],level:97,range:[60,160],high:[14,30],fly:5}],
+    beds:{cicada:49,frogs:26},echo:{far:500,hard:.12,wood:.05}},
+  jam:{calls:[{clips:['redwing-0','redwing-1'],every:[5,16],level:93,range:[12,48],high:[1.5,6],fly:0},
+    {clips:['marsh-0','marsh-1'],every:[6,20],level:90,range:[10,40],high:[2,9],fly:0}],
+    beds:{frogs:47,peepers:41,cicada:36},echo:{far:350,hard:.1,wood:.09}},
+  como:{calls:[],bell:true,beds:{},echo:{far:2200,hard:.07,wood:.012}}
+};
+const openSea={calls:[{clips:['gull-0','gull-2','gull-3'],every:[25,80],level:96,range:[40,140],high:[6,28],fly:7,wet:true}],beds:{},echo:null};
+
+// Repeatable random numbers, apart from those of the simulation.
+class Luck{
+  constructor(seed=9){this.s=seed}
+  next(){this.s=(Math.imul(this.s,1664525)+1013904223)>>>0;return this.s/4294967296}
+  span(a,b){return a+(b-a)*this.next()}
+  pick(list){return list[Math.min(list.length-1,Math.floor(this.next()*list.length))]}
+}
+export {Luck};
+
+const level=db=>10**((db-120)/20);
+
+export class Places{
+  constructor(){this.reset()}
+  reset(){this.luck=new Luck(41);this.calls=[];this.due=null;this.bell=null;this.id=undefined;this.clock=0}
+  // Distance to the shore of a course that is only an ellipse, and the way.
+  shore(course,x,z){
+    if(!course?.shore||course.islands)return null;
+    const [cx,cz,rx,rz]=course.shore,a=Math.atan2((z-cz)/rz,(x-cx)/rx),r=shoreRadius(a);
+    const px=cx+rx*r*Math.cos(a),pz=cz+rz*r*Math.sin(a);
+    return {x:px,z:pz,d:Math.hypot(px-x,pz-z)};
+  }
+  // Everything the scene needs from the surroundings at this moment.
+  step({course,place,env,eye,right,dt}){
+    const id=course?.id??'',life=lives[id]??openSea,{luck}=this;
+    if(id!==this.id){this.id=id;this.calls=[];this.due=life.calls.map(c=>luck.span(.4,.8)*c.every[0]);this.toll=luck.span(9,20);this.strikes=0}
+    this.clock+=dt;
+    const events=[],hour=env.hour??12,day=smoothstep(hour,5.2,6.5)*(1-smoothstep(hour,18.6,19.8));
+    const quiet=1-unit(((env.rain??0)/100)*1.6)*.9-unit(((env.wind??0)-14)/12)*.6;
+    life.calls.forEach((c,i)=>{
+      this.due[i]-=dt;
+      if(this.due[i]>0)return;
+      this.due[i]=luck.span(...c.every);
+      if(luck.next()>day*quiet)return;
+      const used=this.calls.map(v=>v.slot),slot=['call0','call1','call2'].find(s=>!used.includes(s));
+      if(!slot)return;
+      const a=luck.span(0,2*Math.PI),r=luck.span(...c.range),h=luck.span(...c.high),turn=luck.span(0,2*Math.PI);
+      this.calls.push({slot,x:eye.x+r*Math.cos(a),y:h,z:eye.z+r*Math.sin(a),vx:c.fly*Math.cos(turn),vz:c.fly*Math.sin(turn),left:7.5,gain:1});
+      events.push({type:'call',slot,clip:luck.pick(c.clips),gain:level(c.level+luck.span(-4,3)),speed:luck.span(.93,1.07)});
+    });
+    for(const c of this.calls){c.x+=c.vx*dt;c.z+=c.vz*dt;c.left-=dt}
+    this.calls=this.calls.filter(c=>c.left>0);
+    const calls=[...this.calls],beds={};
+    for(const [k,db] of Object.entries(life.beds)){
+      if(k==='crowd')continue;
+      const when=k==='cicada'?day:k==='frogs'||k==='peepers'?1-.6*day*smoothstep(hour,8.5,10.5):1;
+      beds[k]=level(db)*when*Math.max(.1,quiet);
+    }
+    const shore=place?.shore?{d:place.shore(eye.x,eye.z)}:this.shore(course,eye.x,eye.z);
+    if(shore){
+      // The woods stand on the bank. Out on the water they are only a haze.
+      const near=1/(1+(shore.d/70)**2);
+      for(const k in beds)beds[k]*=.35+.65*Math.sqrt(near);
+    }
+    if(life.crowd){
+      const at=place?.crowd??{x:-60,z:260},d=Math.max(20,Math.hypot(at.x-eye.x,at.z-eye.z));
+      beds.crowd=level(96)*6/d;
+      const spot=place?.speakers?.[0]??{x:at.x-20,z:at.z-60};
+      this.talk=(this.talk??luck.span(4,10))-dt;
+      if(this.talk<0){this.talk=luck.span(16,42);events.push({type:'call',slot:'speaker',clip:luck.pick(['speaker-0','speaker-1']),gain:level(112),speed:1,cut:2600})}
+      calls.push({slot:'speaker',x:spot.x,y:7,z:spot.z,gain:1});
+    }
+    if(life.bell){
+      const at=place?.bell??{x:-760,z:-420},d=Math.hypot(at.x-eye.x,at.z-eye.z);
+      this.toll-=dt;
+      if(this.toll<0){
+        if(!this.strikes)this.strikes=Math.round(luck.span(5,9));
+        this.strikes--;
+        this.toll=this.strikes?2.35:luck.span(70,150);
+        events.push({type:'call',slot:'call2',clip:'bell',gain:level(119),speed:.94});
+      }
+      // Keep the way alive as long as the last stroke may still travel.
+      calls.push({slot:'call2',x:at.x,y:28,z:at.z,gain:d<2400?1:0});
+    }
+    return {events,calls,beds,echo:this.echo(life,shore,place,eye,right)};
+  }
+  echo(life,shore,place,eye,right){
+    const e=life.echo;
+    if(!e)return null;
+    const walls=[];
+    if(shore){
+      // One way back from the nearest bank, a weaker one from the far side.
+      const pan=shore.x===undefined?.3:clamp(((shore.x-eye.x)*right.x+(shore.z-eye.z)*right.z)/Math.max(1,shore.d),-.85,.85);
+      const near=e.hard*Math.min(1,30/Math.max(12,shore.d));
+      walls.push([2*shore.d+6,near,clamp(3600-6*shore.d,500,3400),pan]);
+      walls.push([2*shore.d+e.far*.6,near*.35,900,-pan]);
+    }else walls.push([e.far,e.hard*.25,700,.4]);
+    return {walls,tail:e.wood?[e.wood,1.1,1500]:null};
+  }
+}
