@@ -47,3 +47,27 @@ def write(file, plants, heights, y_step=1, seed=7):
     planes = np.concatenate([np.frombuffer(out[k].tobytes(), np.uint8) for k in RECORD.names[:-1]])
     pack.write_pack(file, {'trees': (planes, {'count': len(out)})}, species=[str(n) for n in names], cell=CELL, yStep=y_step, cells=cells)
     return f'{len(out)} plants, {len(names)} species, {len(cells)} cells'
+
+
+def scatter(rect, spacing, density, rng, jitter=.42):
+    """Points on a shaken triangular grid. density(x, z) -> 0..1 decides which stay."""
+    x0, z0, x1, z1 = rect
+    rows = np.arange(z0, z1, spacing * .866)
+    cols = np.arange(x0, x1 + spacing, spacing)
+    x = cols[None] + (np.arange(len(rows)) % 2)[:, None] * spacing / 2
+    z = np.broadcast_to(rows[:, None], x.shape)
+    x = (x + rng.uniform(-jitter, jitter, x.shape) * spacing).ravel()
+    z = (z + rng.uniform(-jitter, jitter, z.shape) * spacing).ravel()
+    keep = (x >= x0) & (x < x1) & (z >= z0) & (z < z1)
+    x, z = x[keep], z[keep]
+    keep = rng.random(len(x)) < density(x, z)
+    return x[keep], z[keep]
+
+
+def along(line, spacing, rng, shake=.3):
+    """Points along a polyline [[x, z], ...] for hedges and rows of palms."""
+    p = np.asarray(line, float)
+    s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
+    at = np.arange(spacing / 2, s[-1], spacing)
+    at = at + rng.uniform(-shake, shake, len(at)) * spacing
+    return np.interp(at, s, p[:, 0]), np.interp(at, s, p[:, 1])
