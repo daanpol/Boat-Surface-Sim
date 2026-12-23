@@ -328,10 +328,10 @@ export class Ocean {
       hullRect:U(this.cutout.rect),hullMask:U(this.cutout.texture),
       mirrorVP:U(new THREE.Matrix4()), mirrorMap:U(null), mirrorOn:U(false), skyMirror:U(null)
     };
-    this.swellField=new SwellField(this.uniforms,this.sizes.swellResolution>256?512:384);
+    this.swellField=new SwellField(this.uniforms,this.sizes.crestResolution);
     this.reflectedSky=new SkyMirror(this.uniforms,this.device.hardware);
     Object.assign(this.uniforms,this.swellField.uniforms);
-    this.crests=new FoamField(this.uniforms);
+    this.crests=new FoamField(this.uniforms,this.sizes.crestTrailResolution);
     Object.assign(this.uniforms,this.crests.uniforms);
     loadFoamLook();
     this.uniforms.skyMirror.value=this.reflectedSky.target.texture;
@@ -409,19 +409,21 @@ export class Ocean {
     const f=this.interaction,old=this.profile,u=this.uniforms;
     // Stage new resources first. If a large allocation fails we can
     // retain the previous shader bindings and stop any new FFT worker.
-    let mesh,cutout,waves,detail,foam;
+    let mesh,cutout,waves,detail,foam,swell,crests;
     try{
       if(old.triangles!==profile.triangles)mesh=new SeaGrid(profile.triangles);
       if(changed('cutoutResolution'))cutout=new WaterCutout(sizes.cutoutResolution);
       if(changed('detailResolution'))detail=surfaceTexture(sizes.detailResolution);
       if(changed('foamResolution'))foam=foamTexture(sizes.foamResolution);
+      if(changed('crestResolution'))swell=new SwellField(u,sizes.crestResolution);
+      if(changed('crestTrailResolution'))crests=new FoamField(u,sizes.crestTrailResolution);
       if(this._waveSize(prev)!==this._waveSize(sizes))waves=new WaveMaps(this.mapRenderer,this._waveSize(sizes));
       if(wakeResolution!==f.size||wakeSpacing!==(f.spacing??0)){
         f.setSize(wakeResolution,wakeSpacing);
       }
     }catch(error){
       mesh?.dispose();cutout?.dispose();waves?.dispose();
-      detail?.dispose();foam?.dispose();
+      detail?.dispose();foam?.dispose();swell?.dispose();crests?.dispose();
       throw error;
     }
     // Record explicit overrides even when equal to the current preset:
@@ -442,12 +444,21 @@ export class Ocean {
       u.hullMask.value=cutout.texture;
       u.hullRect.value=cutout.rect;
     }
-    if(waves){
-      this.waves.dispose();
-      this.waves=waves;
-      for(const k in waves.uniforms)u[k].value=waves.uniforms[k].value;
-      waves.uniforms=Object.fromEntries(Object.keys(waves.uniforms).map(k=>[k,u[k]]));
-      if(this.state)this._windSea();
+    // The shaders hold on to the uniform objects. Hand the new values over and
+    // let the new part write into the old objects from now on.
+    const adopt=(part,name)=>{
+      this[name].dispose();
+      for(const k in part.uniforms)u[k].value=part.uniforms[k].value;
+      part.uniforms=Object.fromEntries(Object.keys(part.uniforms).map(k=>[k,u[k]]));
+      this[name]=part;
+    };
+    if(waves)adopt(waves,'waves');
+    if(swell)adopt(swell,'swellField');
+    if(crests)adopt(crests,'crests');
+    if((waves||swell||crests)&&this.state){
+      this.fieldTime=undefined;
+      this.swellField.fit(this.components,u.windDir.value);
+      this._windSea();
     }
     this.profile=profile;
     if(this.target&&(old.reflection!==profile.reflection||changed('reflectionWidth')||changed('refractionWidth')))this._sizeViews();
@@ -653,7 +664,7 @@ export class Ocean {
     const s=this.conditions,u=this.uniforms;
     const wind=Math.max(0,s.wind),flat=!wind&&!this.state.wave;
     this.waves.set(windSea({wind,wave:this.state.wave,cut:this.finestSwell??0,spread:s.spread??1,choppiness:this.state.choppiness}),
-      .55+.75*this.state.choppiness);
+      .55+.75*this.state.choppiness,{scale:clamp(s.normalScale,.2,5),turn:s.normalDirection*Math.PI/180});
     const chop=clamp(s.detail,0,1.5),ripples=clamp(s.microWaves,0,2);
     u.bandGain.value.set(chop,chop,Math.sqrt(chop*ripples),ripples);
     if(flat)u.bandGain.value.set(0,0,1,1);

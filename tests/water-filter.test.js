@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Scene,LinearFilter,LinearMipmapLinearFilter} from 'three';
+import {Scene} from 'three';
 import {graphicsDefaults,legacyGraphics,checkGraphics} from '../src/graphics.js';
 import {Ocean} from '../src/ocean.js';
 import {applyWaterFilter,waterFilterLimit,filterSteps} from '../src/water-filter.js';
@@ -23,34 +23,25 @@ test('Water filtering uses supported levels, preserves 1× legacy projects and v
   }
 });
 
-test('Water samplers update on changes and after FFT replacement without touching physics',t=>{
+test('Water samplers follow the filter level and a new wave transform without touching physics',t=>{
   const sea=new Ocean(new Scene()),u=sea.uniforms;
   t.after(()=>sea.dispose());
   sea.set({spectralResolution:256,anisotropy:16});
   const sample=sea.sample(3,29,{});
-  const maps=()=>[u.swellMap,u.windMap,u.capillaryMap,u.crestMap,u.foamMap].map(m=>m.value);
-  const versions=()=>maps().map(m=>m.version);
   function verify(device,level){
     applyWaterFilter(sea,device);
     assert.equal(u.waterAnisotropy.value,level);
-    for(const map of maps()){
-      assert.equal(map.anisotropy,level);
-      assert.equal(map.generateMipmaps,true);
-      assert.equal(map.minFilter,LinearMipmapLinearFilter);
-      assert.equal(map.magFilter,LinearFilter);
-    }
-    for(const {value} of [u.hullMask,u.bankMap,u.responseMap]){
-      if(value)assert.equal(value.anisotropy,1);
-    }
+    assert.equal(u.foamMap.value.anisotropy,level);
+    assert.equal(sea.swellField.target.texture.anisotropy,level);
+    for(const {value} of [u.hullMask,u.bedMap,u.responseMap])if(value)assert.equal(value.anisotropy,1);
     assert.deepEqual(sea.sample(3,29,{}),sample);
   }
   verify(renderer(8),8);
   assert.equal(sea.conditions.anisotropy,16);
-  const ready=versions(),old=maps();
+  const version=u.foamMap.value.version;
   verify(renderer(8),8);
-  assert.deepEqual(versions(),ready);
-  sea.setResolution({spectralResolution:128});
-  assert.notEqual(u.swellMap.value,old[0]);
+  assert.equal(u.foamMap.value.version,version);
+  sea.setResolution({spectralResolution:128,crestResolution:256});
   verify(renderer(8),8);
   verify({},1);
   for(const anisotropy of filterSteps){

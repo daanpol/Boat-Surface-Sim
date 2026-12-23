@@ -37,6 +37,7 @@ uniform vec2 anchor;
 uniform bool inspectMode,contourWake;
 uniform float shoreFoam,waveHeight,normalIntensity,eyeDepth,squeezeGain,localHs;
 uniform float waterAnisotropy;
+uniform vec4 normalFlow;
 uniform vec3 foamScale; // overall opacity, wake density, waterline density
 uniform vec3 extinction,crestTint;
 uniform vec3 waveTopTint;
@@ -209,7 +210,7 @@ void main(){
     vec4 t=waveTile(i,q,.74*dx,.74*dy,bandTurn[i],bandOrigin[i]);
     // A second, turned copy hides the repeat. Not worth it for the last bit.
     if(crossRipples>0.&&min(lostAlong[i],lostAcross[i])<.86){
-      float k=crossRipples*.8;
+      float k=crossRipples*.8*(i>1?normalFlow.w:1.);
       t=(t+k*waveTile(i,q,.74*dx,.74*dy,bandTurn[i]+crossTurn,bandOrigin[i+4]))*inversesqrt(1.+k*k);
     }
     ripples+=power[i]*t.xy;

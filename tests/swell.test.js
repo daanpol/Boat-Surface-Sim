@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Scene,Vector3} from 'three';
 import {Ocean} from '../src/ocean.js';
-import {spectralDomain} from '../src/sea-distance.js';
 
 const near=(x,y,tol=1.e-9)=>assert.ok(Math.abs(x-y)<tol,`${x} vs ${y}`);
 const variance=waves=>waves.reduce((sum,c)=>sum+.5*c.a**2,0);
@@ -91,60 +90,4 @@ test('Changing the mix over a shoal retains the current depth and phase of all w
   sea.set({swell:1.75});
   assert.equal(sea.waveDepth,depth);
   assert.deepEqual(phases(),before);
-});
-
-if(process.env.CHROME)test('Wind coordinates de-correlate opposite edges of each FFT patch and retain the correct slope',async t=>{
-  const {chromium}=await import('playwright-core');
-  const browser=await chromium.launch({executablePath:process.env.CHROME,
-    args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  t.after(()=>browser.close());
-  const page=await browser.newPage();
-  const result=await page.evaluate(code=>{
-    const canvas=document.createElement('canvas');
-    canvas.width=96;canvas.height=96;
-    const gl=canvas.getContext('webgl2'),program=gl.createProgram();
-    function attach(type,source){
-      const shader=gl.createShader(type);
-      gl.shaderSource(shader,'#version 300 es\n'+source);
-      gl.compileShader(shader);
-      if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
-      gl.attachShader(program,shader);
-    }
-    attach(gl.VERTEX_SHADER,`void main(){
-      gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.);
-    }`);
-    attach(gl.FRAGMENT_SHADER,`precision highp float;
-      ${code}
-      out vec4 colour;
-      uniform float width;
-      vec2 uv(vec2 p){return windDomain(p).xy;}
-      void main(){
-        vec2 p=gl_FragCoord.xy*4.-192.,x=vec2(1.,0.),y=x.yx;
-        vec4 field=windDomain(p);
-        vec2 s=vec2(.6,.8);
-        vec2 numeric=4.*vec2(dot(s,uv(p+.125*x)-uv(p-.125*x)),dot(s,uv(p+.125*y)-uv(p-.125*y)));
-        float error=length(numeric-windGradient(s,field.zw));
-        float dx=length(uv(p+width*x)-field.xy-width*x);
-        float dy=length(uv(p+width*y)-field.xy-width*y);
-        colour=vec4(8.*dx/width,8.*dy/width,100.*error,1.);
-      }`);
-    gl.linkProgram(program);
-    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-    gl.useProgram(program);
-    return [41,8.3,1.57].map(width=>{
-      gl.uniform1f(gl.getUniformLocation(program,'width'),width);
-      gl.drawArrays(gl.TRIANGLES,0,3);
-      const pixels=new Uint8Array(4*96*96);
-      gl.readPixels(0,0,96,96,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
-      let dx=0,dy=0,maxError=0;
-      for(let i=0;i<pixels.length;i+=4){
-        dx+=pixels[i];dy+=pixels[i+1];maxError=Math.max(maxError,pixels[i+2]);
-      }
-      return {dx:dx/(96*96),dy:dy/(96*96),maxError:maxError/25500};
-    });
-  },spectralDomain);
-  for(const {dx,dy,maxError} of result){
-    assert.ok(dx>75&&dy>75,`${dx}, ${dy}`);
-    assert.ok(maxError<.002,String(maxError));
-  }
 });

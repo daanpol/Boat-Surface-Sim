@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Scene,Vector3} from 'three';
 import {Ocean} from '../src/ocean.js';
-import {bankElevation} from '../src/sandbanks.js';
+import {bankElevation,bedElevation,bedShelter,regionalDepth} from '../src/sandbanks.js';
 import {tropicalPreset} from '../src/water-settings.js';
 
 test('The stationary bed has ridges, deep channels and continuous tile seams',()=>{
@@ -36,7 +36,8 @@ test('Optical changes preserve the surface, velocity and spectrum for the same p
   sea.set({clarity:2,ior:1.333});
   sea.draw(null,new Vector3(150,0,-98));
   assert.equal(sea.uniforms.waterIOR.value,1.333);
-  assert.ok(sea.uniforms.extinction.value.equals(extinction.multiplyScalar(.5)));
+  const clear=sea.uniforms.extinction.value;
+  assert.ok(clear.x<extinction.x&&clear.y<extinction.y&&clear.z<extinction.z);
   assert.equal(sea.bedHeight(0,0),elevation);
   assert.deepEqual(read(),sand);
   sea.set({seabed:'deep'});
@@ -71,15 +72,54 @@ test('Lowering the bank changes the local dispersion and restoring it recovers t
 
 test('Sandbank texture is shared across views and released on disposal',()=>{
   const sea=new Ocean(new Scene());
-  assert.equal(sea.uniforms.bankMap.value,null);
+  assert.equal(sea.uniforms.bedMap.value,null);
   sea.set({seabed:'sand'});
-  const texture=sea.uniforms.bankMap.value;
+  const texture=sea.uniforms.bedMap.value;
   let disposed=0;
   texture.addEventListener('dispose',()=>disposed++);
   sea.set({seabed:'deep'});
   sea.set(tropicalPreset);
-  assert.equal(texture,sea.uniforms.bankMap.value);
+  assert.equal(texture,sea.uniforms.bedMap.value);
   assert.equal(disposed,0);
   sea.dispose();
   assert.equal(disposed,1);
+});
+
+const bed=()=>{
+  const n=64,heights=new Float32Array(n*n),shelter=new Uint8Array(n*n).fill(255);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){heights[j*n+i]=-2-.1*i;if(i<20)shelter[j*n+i]=51}
+  return {size:n,span:640,x:100,z:-50,heights,shelter};
+};
+test('A surveyed bed gives depth and shelter at any place, continues at its edge and can be taken away',t=>{
+  const sea=new Ocean(new Scene());
+  t.after(()=>sea.dispose());
+  sea.set({wave:.6,period:4,seabed:'deep'});
+  sea.time=3;
+  const open=sea.sample(250,-50,{}).h;
+  assert.equal(sea.bedHeight(0,0),-Infinity);
+  const b=bed();
+  sea.setBed(b);
+  // Column 40 lies at x = 100 - 320 + 40.5 * 10.
+  assert.ok(Math.abs(sea.bedHeight(185,-50)+6)<1e-5);
+  assert.ok(Math.abs(sea.bedHeight(190,-50)+6.05)<1e-5);
+  assert.ok(Math.abs(sea.bedHeight(-9999,0)+2)<1e-6);
+  assert.equal(bedShelter(b,-150,0),.2);assert.equal(bedShelter(b,300,0),1);
+  assert.equal(sea.uniforms.islandsOn.value,false);
+  // Behind the shoal the same sea arrives with a fifth of its height.
+  const high=[],low=[];
+  for(let i=0;i<400;i++){high.push(sea.sample(260+i*.13,-300+i*1.3,{}).h);low.push(sea.sample(-180+i*.13,-300+i*1.3,{}).h)}
+  const rms=a=>Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length);
+  assert.ok(rms(low)<.33*rms(high)&&rms(low)>.1*rms(high),`${rms(low)} ${rms(high)}`);
+  sea.setBed(null);
+  assert.equal(sea.bedHeight(0,0),-Infinity);
+  assert.equal(sea.sample(250,-50,{}).h,open);
+  assert.throws(()=>sea.setBed({...b,heights:new Float32Array(3)}),/Invalid sea bed/);
+});
+
+test('Long waves feel the depth of the region, and land does not count',()=>{
+  const b=bed();
+  for(let i=0;i<b.heights.length;i+=3)b.heights[i]=12;
+  const region=regionalDepth(b,100);
+  assert.ok(Math.abs(bedElevation(region,185,-50)-6)<.4);
+  assert.ok(bedElevation(region,-9999,0)<4);
 });

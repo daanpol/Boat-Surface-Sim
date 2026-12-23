@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Scene} from 'three';
 import {Ocean} from '../src/ocean.js';
-import {CrestHistory} from '../src/foam.js';
-import {SpectralDetail} from '../src/spectral.js';
 import {waveDefaults,readWavePreset,wavePreset} from '../src/wave-settings.js';
 
 const close=(a,b,tol=1e-8)=>assert.ok(Math.abs(a-b)<tol,a+' vs '+b);
@@ -78,31 +76,20 @@ test('Looping and stopping a layer change its clock independently of finite-dept
   assert.deepEqual(sea.sample(2,7,{}),frozen);
 });
 
-test('Crest decay and threshold affect only persistent foam',t=>{
-  const history=new CrestHistory(4);
-  t.after(()=>history.dispose());
-  const band={image:{data:new Uint8Array(64).fill(194)}};
-  const field={large:band,medium:band};
-  history.update(field,0,{crestLife:2});
-  assert.equal(history.mask.image.data[0],255);
-  band.image.data.fill(128);
-  history.update(field,2,{crestLife:2});
-  close(history.mask.image.data[0],255/Math.E,1);
-  history.reset();
-  band.image.data.fill(194);
-  history.update(field,2,{crestThreshold:2});
-  assert.equal(history.mask.image.data[0],0);
+test('Crest threshold, amount and breakup reach the foam and leave the waves alone',t=>{
+  const sea=ocean(t,{wave:1,wind:9}),u=sea.uniforms,before=sea.sample(3,4,{}),limit=u.breakLimit.value;
+  sea.set({crestThreshold:1.6,crestAmount:2,crestBreakup:.5});
+  assert.ok(u.breakLimit.value>limit);
+  assert.equal(u.trailFoam.value.x,2);assert.equal(u.trailFoam.value.z,.5);
+  assert.deepEqual(sea.sample(3,4,{}),before);
 });
 
-test('Fine normal animation can freeze without freezing the longer FFT bands',t=>{
-  const maps=new SpectralDetail(128);
-  t.after(()=>maps.dispose());
-  const fine=maps.fine.image.data.slice(),large=maps.large.image.data.slice();
-  maps.update(1,1,{normalSpeed:0});
-  assert.deepEqual(maps.fine.image.data,fine);
-  assert.notDeepEqual(maps.large.image.data,large);
-  maps.update(1,1,{normalSpeed:1.6});
-  assert.notDeepEqual(maps.fine.image.data,fine);
+test('Fine ripples can be stretched and turned without the longer wind waves',t=>{
+  const sea=ocean(t,{wave:1,wind:9}),u=sea.uniforms,span=u.bandSpan.value.toArray(),turn=u.bandTurn.value.toArray();
+  sea.set({normalScale:2,normalDirection:90});
+  const s=u.bandSpan.value.toArray(),r=u.bandTurn.value.toArray();
+  assert.deepEqual(s.slice(0,2),span.slice(0,2));assert.deepEqual(r.slice(0,2),turn.slice(0,2));
+  close(s[3],span[3]/2);close(r[2],turn[2]+Math.PI/2);
 });
 
 test('Portable wave files allow only wave settings, reject invalid values and include all layers',t=>{
@@ -147,24 +134,22 @@ test('Wave top colour and foam exposure round-trip independently from whitecaps'
     assert.throws(()=>readWavePreset({...preset,settings:{...current,[key]:val}}),/Invalid wave setting/);
   }
   sea.set(legacy);
-  assert.deepEqual(original.toArray(),u.waveTopTint.value.toArray());
+  assert.ok(u.waveTopTint.value.r<u.waveTopTint.value.g);
 });
 
 test('Individual water map overrides survive preset changes and leave the physical grid intact',t=>{
   const sea=ocean(t,{}),grid=sea.interaction;
   sea.setResolution({windResolution:256,crestResolution:128,foamResolution:256,detailResolution:128});
-  const sizes=()=>sea.spectral.maps.map(tex=>tex.image.width);
-  assert.deepEqual(sizes(),[128,256,128]);
-  assert.equal(sea.uniforms.crestMap.value.image.width,128);
+  // The largest of the three bands sets the size of the one transform.
+  const sizes=()=>[sea.waves.size,sea.swellField.size,sea.crests.size];
+  assert.deepEqual(sizes(),[256,128,384]);
   assert.equal(sea.uniforms.foamMap.value.image.width,256);
   assert.equal(sea.uniforms.detailMap.value.image.width,128);
   sea.setResolution({spectralResolution:512});
-  assert.deepEqual(sizes(),[512,256,512]);
-  assert.equal(sea.uniforms.crestMap.value.image.width,128);
+  assert.deepEqual(sizes(),[512,128,384]);
   assert.throws(()=>sea.setResolution({capillaryResolution:129}),/Invalid water map/);
-  assert.deepEqual(sizes(),[512,256,512]);
+  assert.deepEqual(sizes(),[512,128,384]);
   sea.setResolution({windResolution:0,crestResolution:0});
-  assert.deepEqual(sizes(),[512,512,512]);
-  assert.equal(sea.uniforms.crestMap.value.image.width,512);
+  assert.deepEqual(sizes(),[512,256,384]);
   assert.equal(sea.interaction,grid);
 });

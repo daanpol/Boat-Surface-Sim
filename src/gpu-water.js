@@ -166,18 +166,22 @@ export class WaveMaps{
   }
 
   // `sea` comes from windSea(). Rebuild the amplitudes only when it changes.
-  set(sea,chop){
-    const key=JSON.stringify([sea,chop]);
-    if(key===this.key)return;
-    this.key=key;this.chop=chop;this.time=undefined;
+  // The two finest tiles can be stretched and turned against the wind.
+  set(sea,chop,{scale=1,turn=0}={}){
+    const key=JSON.stringify(sea),fresh=key!==this.key;
+    if(chop!==this.chop)this.time=undefined;
+    this.chop=chop;
     // Without a graphics card only the statistics matter.
-    const layers=seaSpectra(this.gpu?this.size:64,sea),u=this.uniforms;
-    u.bandSpan.value.set(...layers.map(l=>1/l.span));
-    u.bandTurn.value.set(...layers.map(l=>l.turn));
+    if(fresh)this.layers=seaSpectra(this.gpu?this.size:64,sea);
+    const layers=this.layers,u=this.uniforms,fine=i=>i>1;
+    u.bandSpan.value.set(...layers.map((l,i)=>1/(l.span*(fine(i)?scale:1))));
+    u.bandTurn.value.set(...layers.map((l,i)=>l.turn+(fine(i)?turn:0)));
     u.bandAlong.value.set(...layers.map(l=>l.along));
     u.bandAcross.value.set(...layers.map(l=>l.across));
-    u.bandFrom.value.set(...layers.map(l=>l.lostFrom));
-    u.bandTo.value.set(...layers.map(l=>l.lostTo));
+    u.bandFrom.value.set(...layers.map((l,i)=>l.lostFrom+(fine(i)?Math.log2(scale):0)));
+    u.bandTo.value.set(...layers.map((l,i)=>l.lostTo+(fine(i)?Math.log2(scale):0)));
+    if(!fresh)return;
+    this.key=key;this.time=undefined;
     this.height=layers.map(l=>l.height);
     // Waves too short for the finest tile only ever show as roughness.
     const known=layers.reduce((s,l)=>s+l.along+l.across,0);
