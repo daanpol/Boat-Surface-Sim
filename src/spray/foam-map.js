@@ -62,15 +62,15 @@ void main(){
 const stampVertex=/* glsl */`
 in vec3 stampPlace;        // x, z, radius in m
 in vec4 stampLoad;
-uniform vec3 nearRect;
-uniform vec4 nearBox;
+uniform vec3 square;       // centre x and z, 1 / span
+uniform vec4 box;          // offset and scale of the square in clip space
 out vec2 spot;
 flat out vec4 load;
 void main(){
   spot=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
   load=stampLoad;
-  vec2 q=(stampPlace.xy-nearRect.xy)*nearRect.z;
-  gl_Position=vec4(nearBox.xy+nearBox.zw*(2.*q+2.*spot*stampPlace.z*nearRect.z),0.,1.);
+  vec2 q=(stampPlace.xy-square.xy)*square.z;
+  gl_Position=vec4(box.xy+box.zw*(2.*q+2.*spot*stampPlace.z*square.z),0.,1.);
 }`;
 const stampFragment=/* glsl */`
 layout(location=0) out vec4 foam;
@@ -100,19 +100,25 @@ export class FoamMap{
     const U=value=>({value}),box=(x,size)=>new T.Vector4((2*x+size)/this.width-1,size/this.height-1,size/this.width,size/this.height);
     this.uniforms={before:U(null),origin:U(new T.Vector2(near,0)),shift:U(new T.Vector2()),keep:U(new T.Vector3()),
       ticks:U(new T.Vector2()),farRect:U(new T.Vector3(0,0,1/farSpan)),farBox:U(box(near,farSize)),
-      nearRect:U(new T.Vector3()),nearBox:U(box(0,near))};
+      nearRect:U(new T.Vector3())};
     this.fade=screenPass('Foam history',fadeShader,this.uniforms);
-    const quad=new T.InstancedBufferGeometry();
-    quad.setIndex([0,1,2,2,1,3]);
-    this.stamps=new T.InstancedInterleavedBuffer(new Float32Array(7*capacity),7).setUsage(T.DynamicDrawUsage);
-    quad.setAttribute('stampPlace',new T.InterleavedBufferAttribute(this.stamps,3,0));
-    quad.setAttribute('stampLoad',new T.InterleavedBufferAttribute(this.stamps,4,3));
-    const mesh=(name,geometry,vertexShader,fragmentShader,options)=>{
-      const m=new T.Mesh(geometry,new T.ShaderMaterial({name,vertexShader,fragmentShader,uniforms:this.uniforms,glslVersion:T.GLSL3,...options}));
+    const mesh=(name,geometry,vertexShader,fragmentShader,options,extra)=>{
+      const m=new T.Mesh(geometry,new T.ShaderMaterial({name,vertexShader,fragmentShader,uniforms:{...this.uniforms,...extra},glslVersion:T.GLSL3,...options}));
       m.frustumCulled=false;
       return m;
     };
-    this.wash=mesh('Wake stamps',quad,stampVertex,stampFragment,blend(T.MaxEquation));
+    // Round stamps, once for the wash that is drawn afresh around the boat and
+    // once for foam that stays behind in the world.
+    const stamps=(name,count,options,rect,place)=>{
+      const quad=new T.InstancedBufferGeometry(),data=new T.InstancedInterleavedBuffer(new Float32Array(7*count),7).setUsage(T.DynamicDrawUsage);
+      quad.setIndex([0,1,2,2,1,3]);
+      quad.setAttribute('stampPlace',new T.InterleavedBufferAttribute(data,3,0));
+      quad.setAttribute('stampLoad',new T.InterleavedBufferAttribute(data,4,3));
+      const m=mesh(name,quad,stampVertex,stampFragment,options,{square:rect,box:U(place)});
+      return {mesh:m,data,capacity:count,count:0};
+    };
+    this.wash=stamps('Wake stamps',capacity,blend(T.MaxEquation),this.uniforms.nearRect,box(0,near));
+    this.trail=stamps('Wake foam left behind',256,blend(T.AddEquation),this.uniforms.farRect,box(near,farSize));
     this.landing=mesh('Landing spray',new T.BufferGeometry(),landVertex,landFragment,blend(T.AddEquation));
     this.reset();
   }
@@ -124,13 +130,22 @@ export class FoamMap{
     this.landing.geometry=quads;
   }
 
-  reset(){this.blank=true;this.count=0;this.lastTick=0}
+  reset(){this.blank=true;this.wash.count=this.trail.count=0;this.lastTick=0}
 
-  begin(){this.count=0}
-  stamp(x,z,radius,froth,air,crest,agitation){
-    if(this.count===this.capacity)return;
-    const a=this.stamps.array,i=7*this.count++;
-    a[i]=x;a[i+1]=z;a[i+2]=radius;a[i+3]=froth;a[i+4]=air;a[i+5]=crest;a[i+6]=agitation;
+  begin(){this.wash.count=this.trail.count=0}
+  _put(list,x,z,radius,a,b,c,d){
+    if(list.count===list.capacity)return;
+    const v=list.data.array,i=7*list.count++;
+    v[i]=x;v[i+1]=z;v[i+2]=radius;v[i+3]=a;v[i+4]=b;v[i+5]=c;v[i+6]=d;
+  }
+  stamp(x,z,radius,froth,air,crest,agitation){this._put(this.wash,x,z,radius,froth,air,crest,agitation)}
+  // Adds to the foam in the world. Ages and fades from here on.
+  leave(x,z,radius,froth,air){this._put(this.trail,x,z,radius,froth,air,0,0)}
+  _drawStamps(renderer,list){
+    if(!list.count)return;
+    list.data.clearUpdateRanges();list.data.addUpdateRange(0,7*list.count);list.data.needsUpdate=true;
+    list.mesh.geometry.instanceCount=list.count;
+    renderer.render(list.mesh,flatCamera);
   }
 
   // x, z: middle of the far square. keep: share of froth and bubbles left.
@@ -157,14 +172,13 @@ export class FoamMap{
         u.ticks.value.set(this.lastTick,tick);
         renderer.render(this.landing,flatCamera);
       }
+      this._drawStamps(renderer,this.trail);
     });
     part(0,this.near,()=>{
       renderer.setClearColor(0,0);renderer.clear(true,false,false);
-      if(!this.count||!near)return;
+      if(!near)return;
       u.nearRect.value.copy(near);
-      this.stamps.clearUpdateRanges();this.stamps.addUpdateRange(0,7*this.count);this.stamps.needsUpdate=true;
-      this.wash.geometry.instanceCount=this.count;
-      renderer.render(this.wash,flatCamera);
+      this._drawStamps(renderer,this.wash);
     });
     this.write.scissorTest=false;
     renderer.setRenderTarget(target);renderer.autoClear=automatic;
@@ -177,6 +191,7 @@ export class FoamMap{
   dispose(){
     this.read.dispose();this.write.dispose();
     this.fade.geometry.dispose();this.fade.material.dispose();
-    this.wash.geometry.dispose();this.wash.material.dispose();this.landing.material.dispose();
+    for(const {mesh} of [this.wash,this.trail]){mesh.geometry.dispose();mesh.material.dispose()}
+    this.landing.material.dispose();
   }
 }

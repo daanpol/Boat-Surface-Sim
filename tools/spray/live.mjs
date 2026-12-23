@@ -26,7 +26,7 @@ const pageThree={name:'page-three',setup(b){
 }};
 async function bundle(){
   const out=await build({stdin:{contents:"export {SprayField} from './src/spray/index.js';export {Wake} from './src/wake.js';",resolveDir:process.cwd()},
-    bundle:true,format:'iife',globalName:'__hot',target:'es2022',write:false,plugins:[pageThree],loader:{'.glsl':'text'},logLevel:'silent'});
+    bundle:true,format:'iife',globalName:'__hot',target:'es2022',write:false,external:['path','fs','node:fs/promises'],plugins:[pageThree],loader:{'.glsl':'text'},logLevel:'silent'});
   return out.outputFiles[0].text+'\nwindow.__hot=__hot;';
 }
 
@@ -70,7 +70,17 @@ async function open(scene,job){
   return page;
 }
 
-const swap=code=>{
+// The page still holds the maps of its last full build. Hand over the files.
+async function maps(){
+  const names=await fs.readdir('assets/spray');
+  return Object.fromEntries(await Promise.all(names.map(async n=>['spray/'+n,(await fs.readFile('assets/spray/'+n)).toString('base64')])));
+}
+const swap=({code,files})=>{
+  for(const [name,text] of Object.entries(files)){
+    let el=document.getElementById('asset:'+name);
+    if(!el){el=document.createElement('script');el.type='application/octet-stream';el.id='asset:'+name;document.body.append(el)}
+    el.textContent=text;
+  }
   (0,eval)(code);
   const K=window.KEEL,{spray,wake,driveSpray}=K,{SprayField,Wake}=window.__hot;
   const graft=(old,fresh)=>{
@@ -151,7 +161,7 @@ async function serve(name){
     page.problems.length=0;
     if(job.width)await page.setViewportSize({width:job.width,height:job.height});
     if(job.boat&&page.boat!==job.boat){await page.evaluate(id=>KEEL.boatOnly(id),job.boat);page.boat=job.boat}
-    if(job.hot!==false)await page.evaluate(swap,await bundle());
+    if(job.hot!==false)await page.evaluate(swap,{code:await bundle(),files:await maps()});
     await page.evaluate(()=>{KEEL.free=null;KEEL.pause(false)});
     if(job.restart)await page.evaluate(()=>KEEL.action('reset'));
     if(job.env)await page.evaluate(e=>KEEL.set(e),job.env);

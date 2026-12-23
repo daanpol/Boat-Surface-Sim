@@ -26,10 +26,10 @@ export function splashTip(entry,deadrise,out={}){
 
 // Rates at full load and High quality. Areas are the summed cross sections of
 // the drops thrown per second, so opacity does not depend on the parcel count.
-const parcels={sheet:24000,burst:52000,fin:12000};
-const sideArea=2.5;      // m² of drops per m² of water swept by the wet edge
+const parcels={sheet:46000,burst:98000,fin:23000};
+const sideArea=2.6;      // m² of drops per m² of water swept by the wet edge
 const burstArea=1500;    // m²/s in a hard landing of a 3.5 m wide hull
-const finArea=620;       // m²/s for a fully loaded skid fin
+const finArea=420;       // m²/s for a fully loaded skid fin
 const edgeLimit=14;      // emitters per side and kind
 
 // Sources of water thrown by the hull. Reads the contact lines of the pressure
@@ -153,10 +153,10 @@ export class BowSpray{
     s.riseY=Math.min(13*root,push*(1+1.2*this.intensity));s.rise0=.05;s.rise1=.62;s.slow=.34;
     // Slow boats fold a clear, heavy sheet over. Fast ones shred it.
     const torn=smoothstep(speed/root,4,20);
-    s.chaos=.02*speed+.25;s.ragged=.34+.30*torn;s.streaks=.45+.35*torn;
-    s.size=scale*lerp(.050,.072,torn);s.bead=lerp(.013,.010,torn);
+    s.chaos=.011*speed+.2;s.ragged=.52+.30*torn;s.streaks=.45+.35*torn;
+    s.size=scale*lerp(.036,.050,torn);s.bead=lerp(.016,.013,torn);
     s.drag=.30/root;s.aero=lerp(.055,.105,torn);
-    this._add(s,n,area);
+    this._add(s,n,area,speed);
   }
 
   // A hard landing squeezes a second, faster jet out between hull and water.
@@ -174,13 +174,14 @@ export class BowSpray{
     // Along the wedge jet both parts scale together. Keep its direction.
     s.rise0=.72;s.rise1=1;s.slow=.30;
     s.chaos=.04*Math.hypot(lateral,s.riseY)+.2;s.ragged=.62;s.streaks=.7;
-    s.size=.078*scale;s.bead=.013;s.drag=.26/root;s.aero=.062;
-    this._add(s,n,area);
+    s.size=.054*scale;s.bead=.013;s.drag=.26/root;s.aero=.062;
+    this._add(s,n,area,Math.hypot(lateral,s.riseY));
   }
 
-  _add(s,n,area){
+  // Only fast water is torn into droplets fine enough to hang in the air.
+  _add(s,n,area,speed,beads=.62){
     s.area=area/n;
-    this.list.add(s,n,this.drops.take(.62*n),this.mists.take(.021*n));
+    this.list.add(s,n,this.drops.take(beads*n),this.mists.take(.0005*n+.0125*n*smoothstep(speed,9,36)));
   }
 
   // A loaded skid fin raises a narrow fan at the port waterline. The
@@ -200,9 +201,9 @@ export class BowSpray{
     s.sideX=fz*speed;s.sideZ=-fx*speed;s.runX=fx*stats.surge;s.runZ=fz*stats.surge;
     s.sideY=s.runY=s.riseX=s.riseZ=0;s.riseY=speed;
     s.side0=.18;s.side1=.74;s.run0=.10;s.run1=.52;s.rise0=.16;s.rise1=1.02;s.slow=.7;
-    s.chaos=.5;s.ragged=.5;s.streaks=.55;s.size=.085;s.bead=.012;
+    s.chaos=.35;s.ragged=.42;s.streaks=.34;s.size=.034;s.bead=.012;
     s.drag=.24;s.aero=.045;s.life=5;s.lane=211;s.reach=.36;s.beat=s.family=s.bond=s.core=0;
-    this._add(s,n,finArea*strength*dt);
+    this._add(s,n,finArea*strength*dt,stats.surge,1.1);
   }
 
   step(dt,body,sea,boat){
@@ -235,7 +236,7 @@ export class BowSpray{
   _emit(dt,body,boat,fx,fz,scale,root,severity){
     const line=body.waterline,density=this.list.density/root,flow=Math.min(1.5,this.running);
     const run=flow*parcels.sheet*density,burst=severity*parcels.burst*density;
-    const total=Math.min(5200,this.sheets.take((run+burst)*dt));
+    const total=Math.min(9600,this.sheets.take((run+burst)*dt));
     if(!total)return;
     const steady=run/(run+burst);
     // Few emitters with many parcels each. Keep the strongest edges.
@@ -254,7 +255,9 @@ export class BowSpray{
     for(const e of kept){
       const sheets=flowSum?whole(total*steady*e.flow/flowSum):0;
       const swept=e.forward*boat.beam*flow*e.flow/Math.max(1e-6,flowSum);
-      if(sheets)this._sheet(e,sheets,line,fx,fz,scale,root,sideArea*swept*dt);
+      // Slow water leaves in large drops, which hide less for the same volume.
+      const fine=.30+.70*smoothstep(e.forward,8,32);
+      if(sheets)this._sheet(e,sheets,line,fx,fz,scale,root,sideArea*fine*swept*dt);
       const share=hitSum?e.hit/hitSum:0,bursts=whole(total*(1-steady)*share);
       if(bursts)this._burst(e,bursts,line,fx,fz,scale,root,burstArea*scale*severity*share*dt,
         Math.min(1.2,severity*(.62+.38*Math.sqrt(share*kept.length))));

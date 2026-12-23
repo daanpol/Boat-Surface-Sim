@@ -72,7 +72,8 @@ vec3 airAt(vec3 p){
   float behind=-dot(d,hullCourse.xy),across=dot(d,vec2(-hullCourse.y,hullCourse.x));
   float speed=hullCourse.z,reach=hullCourse.w;
   float wake=exp(-max(0.,behind)/(1.6*reach))*smoothstep(-reach,-.5*reach,behind);
-  float narrow=exp(-pow(across/(1.7*hullPlace.w),2.)-pow(max(0.,p.y-hullPlace.y)/(1.3*hullPlace.w),2.));
+  vec2 off=vec2(across/1.7,max(0.,p.y-hullPlace.y)/1.3)/hullPlace.w;
+  float narrow=exp(-dot(off,off));
   air.xz+=hullCourse.xy*(speed*.42*wake*narrow*smoothstep(-.1*reach,.12*reach,behind));
   float stir=.30+.05*length(windSpeed)+.050*speed*exp(-length(d)/(3.*reach));
   return air+stir*eddies(p,clock);
@@ -124,17 +125,25 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   vec3 fold=.40*ripple3(vec2(q*.55,t*6.1))+.27*ripple3(vec2(q*1.7+9.,t*19.))
            +.20*ripple3(vec2(q*4.6+23.,t*53.))+.13*ripple3(vec2(q*11.+41.,t*139.));
   fold=clamp((fold-.5)*2.6,-1.,1.);
-  bool core=c.x<row_core,stray=c.x>.86;
-  float loose=stray?1.:core?.35:.62;
-  float w=clamp(.5+(a.z-.5)*loose+.55*row_ragged*fold.x,0.,1.08);
-  float u=clamp(.5+(b.x-.5)*loose+.62*row_ragged*fold.y,0.,1.12);
+  // Neighbours on the sheet leave with almost the same velocity. That is what
+  // makes rims, ridges and fingers. Only strays scatter around it.
+  bool core=c.x<row_core,stray=c.x>.90;
+  float loose=stray?.85:core?.10:.20;
+  // Water leaves in surges a few metres long. The strong ones carry most of
+  // the water and fly farthest, so dark gaps open between bright fingers.
+  float surge=.58*ripple3(vec2(q*.42+113.,t*8.5)).x+.42*ripple3(vec2(q*1.25+57.,t*25.)).y;
+  surge=smoothstep(.34,.67,surge);
+  float w=clamp(.5+(a.z-.5)*loose+.62*row_ragged*fold.x,0.,1.08);
+  float u=clamp(.44+(b.x-.5)*1.5*loose+.80*row_ragged*fold.y,0.,1.12);
   float v=mix(clamp(.5+(b.y-.5)*(core?.45:1.),0.,1.),w,row_bond);
-  float pace=mix(row_slow,1.,sqrt(b.z))*(1.+.30*row_ragged*fold.z);
+  float pace=mix(row_slow,1.,clamp(.46+.62*row_ragged*fold.z+.52*(surge-.45)+(b.z-.5)*1.5*loose,0.,1.));
+  float lane=opening(q,t);
+  float share=mix(1.,(.03+1.9*surge)*(.12+7.*lane*lane*lane*lane),min(1.,1.25*row_streaks))*(stray?.45:1.);
   if(row_beat>0.)pace*=1.+.028*cos(6.2831853*(t-clock+row_phase)/row_beat);
 
   vec3 away=row_side*mix(row_side0,row_side1,w)+row_run*mix(row_run0,row_run1,v)+row_rise*mix(row_rise0,row_rise1,u);
   vec3 velocity=row_base+pace*away;
-  velocity+=(random3(id,salt+4u)+random3(id,salt+5u)-1.)*row_chaos*(core?.6:stray?1.9:1.);
+  velocity+=(random3(id,salt+4u)+random3(id,salt+5u)-1.)*row_chaos*(core?.6:stray?2.4:1.);
 
   A=vec4(row_origin+best.x*row_edge+(velocity-row_source)*age,age);
   C.w=float(4*int(row_family)+kind)+min(d.z,.9999);
@@ -142,48 +151,55 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   float drag=row_drag,aero;
   if(kind==DROP){
     // Few large drops, many small ones. Small ones stop sooner.
-    float size=row_bead*(.42+.75*d.x+1.5*d.x*d.x*d.x*d.x*d.x*d.x);
+    float size=row_bead*(.34+.7*d.x*d.x+2.6*pow(d.x,14.));
     aero=min(.45,.00052/size);
     C.xyz=vec3(size,.7854*size*size,row_life);
     drag*=.5;
   }else if(kind==MIST){
     // Mist rides with the liquid before it is torn off along the way.
     aero=row_aero*.7;
-    C.xyz=vec3(row_size*(3.2+3.*d.x),row_area*(5.+3.*d.y),26.+5.*d.x);
+    C.xyz=vec3(row_size*(4.6+4.2*d.x),row_area*mix(1.,share,.45)*(4.2+3.*d.y),26.+5.*d.x);
     D.w=.10+1.05*d.y*max(.25,velocity.y/9.80665);
   }else{
-    aero=row_aero*exp2(2.5*(d.x-.5))*(core?.62:1.);
-    C.xyz=vec3(row_size*(.62+.85*d.y),row_area*(.55+.9*d.x),row_life);
+    aero=row_aero*exp2(1.7*(d.x-.5))*(core?.62:1.);
+    C.xyz=vec3(row_size*(.62+.85*d.y),row_area*share*(.55+.9*d.x),row_life);
   }
   B=vec4(velocity,floor(32.*drag+.5)+min(aero,.98));
 }
 `;
 
-// Spray that the wind tears off steep crests. Places are drawn around the
-// camera. Only those on a sharp, raised crest get water.
+// Spray that the wind tears off steep crests. Each parcel looks at a number of
+// places around the camera and leaves from the sharpest raised crest it finds,
+// so the water gathers on the lips that break and nowhere else.
 const crestGLSL=/* glsl */`
 uniform vec4 crestSeek;    // centre x and z, radius, strength 0 to 1
 uniform float crestScale;  // significant wave height, m
 bool crestBorn(int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   uint id=serials[CREST]+uint(n);
+  float e=clamp(.35*crestScale,.5,1.1),best=0.,height=0.,far=0.;
+  vec2 place=vec2(0.);
+  for(uint i=0u;i<14u;i++){
+    vec3 a=random3(id,64u+i);
+    float r=crestSeek.z*pow(a.x,.62),angle=6.2831853*a.y;
+    vec2 p=crestSeek.xy+r*vec2(cos(angle),sin(angle));
+    if(any(greaterThan(abs(seaUV(p)-.5),vec2(.49))))continue;
+    float h=seaHeight(p);
+    float around=.25*(seaHeight(p+vec2(e,0.))+seaHeight(p-vec2(e,0.))+seaHeight(p+vec2(0.,e))+seaHeight(p-vec2(0.,e)));
+    float sharp=(h-around)/(e*e)*max(.2,crestScale),raised=h/max(.12,crestScale);
+    float score=smoothstep(.17,.46,sharp)*smoothstep(.10,.38,raised)*(.55+.45*a.z);
+    if(score>best){best=score;place=p;height=h;far=r;}
+  }
   vec3 a=random3(id,48u),b=random3(id,49u),c=random3(id,50u);
-  // More places nearby, where they are large in the picture.
-  float r=crestSeek.z*pow(a.x,.72),angle=6.2831853*a.y;
-  vec2 p=crestSeek.xy+r*vec2(cos(angle),sin(angle)),uv=seaUV(p);
-  if(any(greaterThan(abs(uv-.5),vec2(.49))))return false;
-  float e=max(.45,1.6*r/crestSeek.z),h=seaHeight(p);
-  float around=.25*(seaHeight(p+vec2(e,0.))+seaHeight(p-vec2(e,0.))+seaHeight(p+vec2(0.,e))+seaHeight(p-vec2(0.,e)));
-  float sharp=(h-around)/(e*e)*max(.2,crestScale);
-  float raised=h/max(.12,crestScale);
-  float strength=smoothstep(.018,.11,sharp)*smoothstep(.10,.42,raised)*crestSeek.w;
-  if(a.z>strength)return false;
-  float wind=length(windSpeed);
+  if(a.x>2.2*best*crestSeek.w)return false;
+  float wind=length(windSpeed),fine=b.x*b.x;
   vec3 blow=vec3(windSpeed.x,0.,windSpeed.y);
-  float fine=b.x;
-  vec3 v=blow*(.35+.40*fine)+vec3(0.,(.6+2.6*b.y*b.y)*(.4+.035*wind),0.)+(c-.5)*(1.+.08*wind);
-  A=vec4(p.x,h+.05,p.y,dt*b.z);
-  B=vec4(v,floor(32.*mix(.9,2.6,fine))+.10);
-  C=vec4(.10+.26*fine,(.010+.030*c.x)*(.5+r/60.),.8+1.9*c.y*crestSeek.w,float(8+CREST)+min(c.z,.9999));
+  // Gusts come in lines across the wind. They let single lips smoke at a time.
+  float gust=ripple3(vec2(dot(place,vec2(-windSpeed.y,windSpeed.x)/max(1.,wind))*.22,clock*.9+dot(place,windSpeed/max(1.,wind))*.05)).x;
+  gust=smoothstep(.25,.75,gust);
+  vec3 v=blow*(.30+.42*fine+.15*gust)+vec3(0.,(.3+2.2*b.y*b.y)*(.35+.045*wind)*(.5+gust),0.)+(c-.5)*(.6+.07*wind);
+  A=vec4(place.x,height+.04,place.y,dt*b.z);
+  B=vec4(v,floor(32.*mix(.9,3.2,fine))+.08);
+  C=vec4((.07+.20*fine)*(1.+far/90.),(.040+.16*c.x*c.x)*(.35+1.5*gust)*(1.+far/45.),.7+(1.2+1.5*fine)*c.y*crestSeek.w,float(8+CREST)+min(c.z,.9999));
   D=vec4(blow*.5,-1.);
   return true;
 }
@@ -262,6 +278,8 @@ void main(){
   nextC=texelFetch(parcelC,at,0);
   nextD=texelFetch(parcelD,at,0);
   if(nextA.w>=0.)fly(uint(index),nextA,nextB,nextC,nextD);
+  // A parcel without a finite place would spoil every map it is added to.
+  if(!(dot(nextA,nextA)+dot(nextB,nextB)<1e14))nextA=vec4(0.,-99.,0.,-1.);
 }
 `;
 

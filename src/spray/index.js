@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {BowSpray} from '../spray.js';
 import {DriveSpray} from '../drive-spray.js';
-import {assetTexture} from '../assets.js';
+import {loadAtlas} from './atlas.js';
 import {Parcels,parcelQuads,budgets} from './parcels.js';
 import {SeaMap} from './sea-map.js';
 import {PlumeLight} from './shading.js';
@@ -9,7 +9,7 @@ import {SprayPicture} from './layers.js';
 
 const {clamp,smoothstep}=T.MathUtils;
 // Size of the soft layer and of the opacity map, as a share of the picture.
-const detail={performance:{soft:.42,eye:.10},high:{soft:.5,eye:.14},ultra:{soft:.75,eye:.2}};
+const detail={performance:{soft:.5,eye:.10},high:{soft:.75,eye:.14},ultra:{soft:1,eye:.2}};
 const chase=[1,2];
 
 // All spray of one boat and of the wave tops around it. Physics steps only
@@ -21,21 +21,23 @@ export class SprayField{
     this.renderer=renderer;this.sea=sea;this.cine=cine;
     this.seaMap=new SeaMap();
     this.parcels=new Parcels({...this.seaMap.uniforms,...sea.interior.uniforms});
-    this.light=new PlumeLight(this.parcels.state);
+    const has=name=>renderer.extensions.has(name);
+    this.light=new PlumeLight(this.parcels.state,has('EXT_float_blend')&&has('OES_texture_float_linear'));
     this.picture=new SprayPicture(this.parcels.state,this.light,sea.interior.uniforms);
     this.bow=new BowSpray(this.parcels.list);
     this.drive=new DriveSpray(this.parcels.list);
     this.eye=new T.PerspectiveCamera();
     this.eye.matrixAutoUpdate=this.eye.matrixWorldAutoUpdate=false;
+    this.hull=new T.Vector3(3,1.5,10);this.pose=new T.Quaternion();
     this.box={ahead:8,astern:20,side:8,top:3};
+    this.path=Array.from({length:120},()=>new T.Vector2());this.walked=0;
     this.place=new T.Vector4(0,0,0,1);this.course=new T.Vector4(0,-1,0,10);this.wind=new T.Vector2();
     this.heading=new T.Vector2(0,-1);this.point=new T.Vector3();this.forward=new T.Vector3();
     this.active=false;this.mode='high';
     this.drops=this.picture.layer;this.target=this.picture.soft;
     scene.add(this.picture.mirrorMesh);
     this._fit();
-    Promise.all(['density','relief'].map(name=>assetTexture('spray/'+name+'.webp',{repeat:false,anisotropy:1})))
-      .then(maps=>this.picture.setAtlas(...maps)).catch(error=>console.error(error));
+    loadAtlas().then(maps=>this.picture.setAtlas(...maps)).catch(error=>console.error(error));
     this.reset();
   }
 
@@ -49,7 +51,7 @@ export class SprayField{
   reset(){
     this.bow.reset();this.drive.reset();this.parcels.reset();
     Object.assign(this.box,{ahead:8,astern:20,side:8,top:3});
-    this.clock=0;this.quiet=Infinity;
+    this.clock=0;this.quiet=Infinity;this.walked=0;
   }
 
   // One physics step. Emitters only, nothing is drawn.
@@ -64,6 +66,8 @@ export class SprayField{
     const stern=this.point.set(0,0,.48*boat.length).sub(body.cg).applyQuaternion(body.q).add(body.pos);
     this.place.set(stern.x,0,stern.z,.5*boat.beam);
     this.course.set(this.heading.x,this.heading.y,speed,boat.length);
+    this.hull.set(boat.beam,boat.height??.4*boat.beam,boat.length);
+    this.pose.copy(body.q);
     const angle=(env.windDirection??env.direction??0)*Math.PI/180,wind=env.wind??0;
     this.wind.set(Math.sin(angle)*wind,-Math.cos(angle)*wind);
     this._measure(dt,this.parcels.list,speed,boat);
@@ -79,10 +83,23 @@ export class SprayField{
     const follow=(key,value)=>{box[key]+=(value-box[key])*(value>box[key]?grow:shrink)};
     follow('astern',clamp(.6*boat.length+speed*(.35+.8*list.airtime),12,115));
     follow('top',clamp(1.2+.85*list.crown,2.5,24));
-    follow('side',clamp(.5*boat.beam+2+.20*speed,4,17));
+    follow('side',clamp(.5*boat.beam+2+.20*speed+this._swerve(),4,26));
     box.ahead=.55*boat.length+1;
     // Seconds since the last water left a source. The longest mist lives 31.
     this.quiet=list.count?0:this.quiet+dt;
+  }
+
+  // In a turn the plume lies beside the axis of the boat. How far, over the
+  // last two seconds of its path.
+  _swerve(){
+    const {path,place,heading}=this;
+    path[this.walked++%path.length].set(place.x,place.z);
+    let far=0;
+    for(let i=Math.max(0,this.walked-path.length);i<this.walked;i+=6){
+      const p=path[i%path.length];
+      far=Math.max(far,Math.abs((p.x-place.x)*-heading.y+(p.y-place.z)*heading.x));
+    }
+    return .8*far;
   }
 
   _crests(dt,env,sea){
@@ -118,6 +135,8 @@ export class SprayField{
     u.sunDir.value.copy(s.keyDir.value);
     colour(u.sunWhite,light.color,light.intensity);
     colour(u.skyWhite,skyLight.color,1.7*(sea.skyIrradiance??skyLight.intensity));
+    // Shaded spray is lit by the blue dome alone, without the warm horizon.
+    u.skyWhite.value.multiply(this.shade??=new T.Vector3(.80,.98,1.15));
     u.seaBody.value.copy(s.seaTint.value).multiplyScalar(.2*(.06+.94*s.day.value));
   }
 
@@ -138,6 +157,11 @@ export class SprayField{
     this.clear??=new T.Color();renderer.getClearColor(this.clear);
     renderer.autoClear=false;
     light.aim(sea.uniforms.keyDir.value,this.point.set(this.place.x,0,this.place.z),this.heading,this.box);
+    // The boat itself keeps the sun from the spray in its lee.
+    const own=light.uniforms,{x:b,y:h,z:l}=this.hull;
+    own.worldToHull.value.copy(sea.interior.uniforms.worldToDry.value);
+    own.hullLow.value.set(-.48*b,.10*h,-.48*l);own.hullHigh.value.set(.48*b,.66*h,.48*l);
+    own.sunInHull.value.copy(sea.uniforms.keyDir.value).applyQuaternion(this.pose.conjugate());this.pose.conjugate();
     light.castShadow(renderer,camera);
     renderer.setRenderTarget(target);renderer.setClearColor(this.clear,alpha);renderer.autoClear=automatic;
     sea.reflectionCam?.layers.enable(2);
@@ -185,7 +209,7 @@ export class SprayField{
     renderer.getClearColor(this.clear);
     renderer.autoClear=false;
     light.look(renderer,eye,size,r.near,r.far,level.eye);
-    picture.uniforms.shadowPower.value=.42*this.sunShare();
+    picture.uniforms.shadowPower.value=.72*this.sunShare();
     picture.render(renderer,eye,{depth,size,scale:level.soft,priorView:priorVP,shutter,delta,
       air:this.airVector(air),twinkle:Math.floor(this.clock*30)});
     renderer.autoClear=automatic;renderer.setClearColor(this.clear,alpha);renderer.setRenderTarget(target);
