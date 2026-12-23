@@ -320,35 +320,42 @@ def blob(rng, wobble=0.16, power=2.4):
 
 
 def bough(rng, twigs, count, size, twig_scale=1.0, dome=0.45, lean=0.75, up=0.25, radial=0.8, wood=WOOD, spread=0.12,
-          inside=None, stems=True, layers=(0.0, -0.22), aspect=1.0, stray=0.5):
-    """Twigs on a dome that faces the viewer. Two layers give the holes in the front one a dark background.
+          sides=8, aspect=1.0):
+    """A branch as it grows: a main stem, side branches with gaps between them, twigs along each and one at every tip.
 
-    stray: share of extra shoots that leave the outline. Without them a card has a round edge, and a crown made of
-    such cards looks like a heap of cabbages."""
+    The gaps matter more than anything else here. A card filled evenly has a round edge, and a crown made of such
+    cards looks like a heap of cabbages. count: twigs in all. dome: how far the middle stands out."""
     out = Soup()
-    inside = inside or blob(rng, 0.30)
-    foot = np.array([0, -0.46 * size, -0.35 * dome * size])
-
-    def put(q, h, tint, scale, outward):
-        p = np.array([q[0] * 0.40 * size * aspect, q[1] * 0.40 * size, h])
-        away = np.array([q[0], q[1], 0])
-        out_dir = unit(away * radial * outward + Y * up + Z * lean * 0.6 / outward + rng.normal(0, 0.22, 3))
-        face = unit(Z + away * 0.5 + rng.normal(0, 0.2, 3))
-        tint *= math.exp(rng.normal(0, spread))
-        out.merge(twigs[int(rng.integers(len(twigs)))], p, frame(out_dir, face), twig_scale * scale * rng.uniform(0.8, 1.12), (tint,) * 3)
-        return p
-    for k, depth in enumerate(layers):
-        for q in poisson(rng, count if k == 0 else int(count * 0.7), inside):
-            r = float(np.hypot(*q))
-            h = dome * size * 0.5 * (math.sqrt(max(0.0, 1 - 0.8 * r * r)) - 0.6) + depth * size
-            p = put(q, h, 1.0 if k == 0 else 0.74, 1.0, 1.0)
-            if stems and k == 0:
-                mid = (foot + p) * 0.5 + np.array([0, 0, -0.1 * size])
-                t = np.linspace(0, 1, 7)[:, None]
-                stem(out, (1 - t) ** 2 * foot + 2 * t * (1 - t) * mid + t * t * p, 0.007 * size, 0.0025 * size, wood, sides=5)
-    for _ in range(int(count * stray)):
-        az = rng.uniform(-0.35 * math.pi, 1.35 * math.pi)          # few of them point back to the branch
-        r = next((x for x in np.linspace(1.3, 0.2, 40) if inside(np.array([x * math.cos(az), x * math.sin(az)]))), 0.6)
-        r *= rng.uniform(0.92, 1.18)
-        put(np.array([r * math.cos(az), r * math.sin(az)]), -0.05 * size, 0.92, 0.72, 2.2)
+    H = size
+    main = curve((0, -0.44 * H, -0.12 * H), unit(Y + X * rng.normal(0, 0.10)), 0.74 * H, (rng.normal(0, 0.35), 0, 0), 12, 0.10, rng)
+    stem(out, main, 0.0075 * H, 0.0030 * H, wood, sides=5)
+    arms = [(main, 0.85, 0.40)]
+    for i in range(sides):
+        t = 0.02 + 0.80 * (i + rng.uniform(0.15, 0.85)) / sides
+        p, d = at(main, t)
+        q = 1 if i % 2 else -1
+        an = math.radians(rng.uniform(46, 74) * (1 - 0.30 * t))
+        L = H * rng.uniform(0.30, 0.50) * (1.12 - 0.65 * t)
+        dd = unit(d * math.cos(an) + X * q * math.sin(an) * aspect + Z * rng.uniform(-0.15, 0.75) * dome * 2)
+        arm = curve(p, dd, L, (0, 0.35 * (up + 0.3), 0), 7, 0.25, rng)
+        stem(out, arm, 0.0042 * H, 0.0020 * H, wood, sides=4)
+        arms.append((arm, L / H, 0.18))
+    weight = np.array([L for _, L, _ in arms])
+    share = np.maximum(2, np.round(count * weight / weight.sum()).astype(int))
+    for (arm, L, first), n in zip(arms, share):
+        for k in range(n):
+            t = 1.0 if k == 0 else first + (1 - first) * (k - rng.uniform(0.1, 0.9)) / max(1, n - 1)
+            p, d = at(arm, min(1.0, max(first, t)))
+            q = 1 if k % 2 else -1
+            across = unit(np.cross(d, Z))
+            turn_out = 0.0 if k == 0 else rng.uniform(0.35, 1.0) * q * radial
+            axis = unit(d + across * turn_out + Z * lean * rng.uniform(-0.25, 0.9) + Y * up * 0.4 + rng.normal(0, 0.12, 3))
+            face = unit(Z + rng.normal(0, 0.30, 3))
+            deep = rng.random() < 0.28          # some twigs hang behind the branch and stay dark
+            tint = math.exp(rng.normal(0, spread)) * (0.78 if deep else 1.0)
+            out.merge(twigs[int(rng.integers(len(twigs)))], p + axis * 0.34 * twig_scale * TWIG * H - Z * (0.20 * H if deep else 0),
+                      frame(axis, face), twig_scale * rng.uniform(0.60, 0.92), (tint,) * 3)
     return out
+
+
+TWIG = 0.40          # length of a twig as a share of its bough: from_twigs() makes tiles with that ratio

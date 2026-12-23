@@ -11,8 +11,13 @@ import grow
 # The tiles hold the colour of a leaf in soft light. In the sun a leaf is read brighter and more yellow, because light
 # bounces between the leaves several times, and its wax reflects 4 to 5 percent in the blue as well. Set against
 # photographs of sunlit crowns next to white sand and concrete.
-SUNLIT = (1.50, 1.28, 2.05)
-SUNLIT_NEEDLES = (1.45, 1.30, 1.55)
+SUNLIT = {
+    grow.conifer: (1.45, 1.30, 1.55),
+    grow.palm: (1.35, 1.24, 1.35),
+    grow.tufts: (1.20, 1.12, 1.15),
+    grow.pads: (1.20, 1.12, 1.15),
+}
+SUNLIT_LEAVES = (1.50, 1.28, 1.85)
 
 # Cypress of open lakes and dwarf stands: flat top, gnarled limbs, a base 2 m across that is .6 m three metres up.
 SQUAT = dict(radius=3.7, base=0.44, shape='umbrella', trunk=0.29, flare=2.5, flare_height=1.05, clumps=36, clump_size=1.0, wobble=0.15, fork=0.78, first_limb=0.45,
@@ -66,11 +71,11 @@ SPECIES = {
         tiles=('poplar_twig', 'poplar_bough'), cards=(0, 12, 4), card_size=(0.60, 1.17, 2.10), lai=4.6, fork=0.75, first_limb=0.35, rise=0.35,
         tint=(0.80, 0.86, 0.90), bumps=0.22, vary=0.09, variants=((191, 1.0), (192, 0.74))),
     'douglas_fir': dict(
-        regions='S', grow=grow.conifer, height=37.0, radius=5.4, base=0.10, shape='cone', trunk=0.46, bark='fir', whorl=5, gap=0.92, droop=0.36,
+        regions='S', grow=grow.conifer, height=37.0, radius=5.4, base=0.10, shape='cone', trunk=0.46, bark='fir', whorl=6, gap=0.80, droop=0.36,
         rise=0.14, hang=0.12, bumps=0.24, gaps=0.12, tiles=('fir_bough', 'fir_side'), lai=6.0, gloss=0.6, vary=0.09,
         variants=((201, 1.0), (202, 0.72), (203, 1.15))),
     'red_cedar': dict(
-        regions='S', grow=grow.conifer, height=29.0, radius=5.0, base=0.03, shape='cone', trunk=0.50, bark='fibre', whorl=6, gap=0.90, droop=0.50,
+        regions='S', grow=grow.conifer, height=29.0, radius=5.0, base=0.03, shape='cone', trunk=0.50, bark='fibre', whorl=7, gap=0.78, droop=0.50,
         rise=0.20, hang=0.10, bumps=0.16, gaps=0.05, tiles=('cedar_bough', 'cedar_side'), lai=6.5, gloss=0.5, vary=0.09,
         variants=((211, 1.0), (212, 0.7))),
     'bigleaf_maple': dict(

@@ -131,6 +131,8 @@ def encode(plant, cols):
     r = float(np.hypot(everything[:, 0], everything[:, 2]).max())
     cards = [c for c in plant.cards[2] or plant.cards[1]]
     reach = max((float(np.hypot(c['p'][0], c['p'][2])) + 0.42 * size_of(c)[1] for c in cards), default=r)
+    dry = [np.hypot(t['pts'][:, 0], t['pts'][:, 2])[t['pts'][:, 1] >= 0] + t['radii'][t['pts'][:, 1] >= 0] for t in tubes]
+    reach = max([reach] + [float(d.max()) for d in dry if len(d)])
     top = max([float(t['pts'][:, 1].max()) for t in tubes] + [float(c['p'][1] + c['axis'][1] * c['size'] * 0.45) for c in cards] +
               [float((x['p'] + x['d'] * x['length'] * 0.8)[1]) for x in f])
     return dict(offset=start, unit=unit, tubes=len(tubes), points=int(sum(len(t['pts']) for t in tubes)),
@@ -201,8 +203,8 @@ def produce(name, spec, table):
         if 'length' in s:
             entry['length'] = s['length']  # the height in a planting list means this for logs
         variants.append(entry)
-    needles, how = spec['grow'] is grow.conifer, spec['grow']
-    tint = [round(a * b, 3) for a, b in zip(spec.get('tint', (1, 1, 1)), S.SUNLIT_NEEDLES if needles else S.SUNLIT)]
+    how = spec['grow']
+    tint = [round(a * b, 3) for a, b in zip(spec.get('tint', (1, 1, 1)), S.SUNLIT.get(how, S.SUNLIT_LEAVES))]
     # base: where the crown begins, as a share of the height. fine: leaf tile for the detail of far pictures.
     base = 0.86 if how is grow.palm else 0 if how in (grow.tufts, grow.pads) else spec.get('base', 0.5)
     v = variants[0]
