@@ -378,32 +378,31 @@ vec3 turned(vec3 v,vec2 cs){return vec3(v.x*cs.x+v.z*cs.y,v.y,v.z*cs.x-v.x*cs.y)
 void main(){
   float noise=grain(0.);
   if(noise>vShare.x||noise<vShare.y)discard;
-  vec4 colour=vec4(0.),shape=vec4(0.),open=vec4(0.);
-  vec2 cell=vSpread.x*vec2(1.,photoStretch);
-  for(int k=0;k<4;k++){
-    float w=k==0?vMix.x:k==1?vMix.y:k==2?vMix.z:vMix.w;
-    if(w<.02)continue;
-    vec4 q=k==0?vView0:k==1?vView1:k==2?vView2:vView3;
-    vec2 corner=k==0?vCell0.xy:k==1?vCell0.zw:k==2?vCell1.xy:vCell1.zw;
-    // One step along the ray to the depth stored in the picture.
-    vec2 st=clamp(q.xy*.5+.5,.004,.996);
-    vec4 s=textureLod(photoShape,corner+st*cell,vSpread.y);
-    // Beside a thin stem there is no depth. Take that of the surroundings.
-    if(s.a<.3)s=textureLod(photoShape,corner+st*cell,vSpread.y+2.5);
-    float z=s.a>.02?s.z/s.a*2.-1.:0.;
-    st=q.xy+q.zw*z;
-    if(max(abs(st.x),abs(st.y))>.99)continue;
-    st=corner+(st*.5+.5)*cell;
-    colour+=w*textureLod(photoColour,st,vSpread.y);
-    shape+=w*textureLod(photoShape,st,vSpread.y);
-    open+=w*textureLod(photoOpen,st,vSpread.y);
-  }
+  // One of the four pictures around this direction, by chance in the ratio of
+  // their weights. Temporal AA does the blending. Without it the nearest wins.
+  vec4 w=vMix;
+  float best=max(max(w.x,w.y),max(w.z,w.w)),pick=hashed>0.?fract(noise*7.31+.37):-1.;
+  int k=pick<0.?(w.x==best?0:w.y==best?1:w.z==best?2:3):pick<w.x?0:pick<w.x+w.y?1:pick<w.x+w.y+w.z?2:3;
+  vec4 q=k==0?vView0:k==1?vView1:k==2?vView2:vView3;
+  vec2 corner=k==0?vCell0.xy:k==1?vCell0.zw:k==2?vCell1.xy:vCell1.zw,cell=vSpread.x*vec2(1.,photoStretch);
+  // One step along the ray to the depth stored in the picture.
+  vec2 st=clamp(q.xy*.5+.5,.004,.996);
+  vec4 s=textureLod(photoShape,corner+st*cell,vSpread.y);
+  // Beside a thin stem there is no depth. Take that of the surroundings.
+  if(s.a<.3)s=textureLod(photoShape,corner+st*cell,vSpread.y+2.5);
+  float z=s.a>.02?s.z/s.a*2.-1.:0.;
+  st=q.xy+q.zw*z;
+  if(max(abs(st.x),abs(st.y))>.99)discard;
+  st=corner+(st*.5+.5)*cell;
+  vec4 colour=textureLod(photoColour,st,vSpread.y),shape=textureLod(photoShape,st,vSpread.y),open=textureLod(photoOpen,st,vSpread.y);
   // The picture knows the shape of the crown, the leaf tile knows the leaves.
   // Its folded middle is laid over the picture at true size and fades by its own mip levels.
   vec4 fine=texture2D(leafColour,vFine.zw+vFineSize*vec2(1.,leafStretch)*(abs(fract(vFine.xy)*2.-1.)*2.-1.));
   if(vFineSize==0.)fine=vec4(vec3(.077),1.);
   float cover=colour.a-.42*(1.-fine.a)*smoothstep(1.,.55,colour.a);
-  float a=(cover-.42)/max(fwidth(cover),.22)+.5;
+  // Neighbours may show other views, so no derivatives here. The edge is about
+  // one texel wide: sharp close by, soft where a texel is smaller than a pixel.
+  float a=(cover-.42)/mix(.30,.75,min(1.,vSpread.y))+.5;
   if(a<mix(.5,fract(noise+.37),.85*hashed))discard;
   float inv=1./max(colour.a,.02);
   vec3 rgb=colour.rgb*inv;rgb*=rgb;
