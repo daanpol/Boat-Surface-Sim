@@ -3,6 +3,7 @@
 // AA does. Built and driven by tools/plants/lab.mjs.
 import * as T from 'three';
 import {loadPlants,Plants} from '../../src/world/plants.js';
+import {shoreList,shoreGround} from '../../src/world/plants-lab.js';
 
 const canvas=document.querySelector('canvas');
 const renderer=new T.WebGLRenderer({canvas,antialias:false,powerPreference:'high-performance'});
@@ -50,24 +51,34 @@ const backdrop=new T.Mesh(new T.SphereGeometry(9000,48,24),new T.ShaderMaterial(
 backdrop.frustumCulled=false;
 scene.add(ground,backdrop);
 
-const kits=new Map();
-let plants;
+const kits=new Map(),shores=new Map();
+let plants,shore;
 async function kitFor(species){
   const key=species.join();
   if(!kits.has(key))kits.set(key,await loadPlants(renderer,species));
   return kits.get(key);
 }
 
+function listOf(want){
+  const species=[...new Set(want.map(p=>p.s))].sort(),data=new Float32Array(6*want.length),kind=new Uint8Array(want.length);
+  want.forEach((p,i)=>{data.set([p.x??0,p.y??0,p.z??0,p.h,p.yaw??i*2.4,p.tint??(i*.618)%1],6*i);kind[i]=species.indexOf(p.s)});
+  return {species,data,kind};
+}
+
 window.lab={
   T,renderer,scene,camera,
   get plants(){return plants},
   // {plants:[{s,h,x,y,z,yaw,tint}], eye, look, fov, sun:[azimuth,elevation], soil:[r,g,b], wind, bias, frames, gain}
-  async shoot({plants:want,eye,look,fov=38,sun:[az,el]=[140,48],soil=[.16,.14,.10],wind=5,bias=1,frames=16,gain=1,time=3}){
-    const species=[...new Set(want.map(p=>p.s))].sort(),t0=performance.now(),kit=await kitFor(species),loadMs=performance.now()-t0;
+  // or region: 'keys' for one of the test shores of plants-lab.js, with the waterline at x = 0
+  async shoot({plants:want,region,eye,look,fov=38,sun:[az,el]=[140,48],soil=[.16,.14,.10],wind=5,bias=1,frames=16,gain=1,time=3}){
+    const list=region?shoreList(region):listOf(want),t0=performance.now(),kit=await kitFor(list.species),loadMs=performance.now()-t0;
     plants?.dispose();
-    const data=new Float32Array(6*want.length),kind=new Uint8Array(want.length);
-    want.forEach((p,i)=>{data.set([p.x??0,p.y??0,p.z??0,p.h,p.yaw??i*2.4,p.tint??(i*.618)%1],6*i);kind[i]=species.indexOf(p.s)});
-    plants=new Plants(kit,{species,data,kind});
+    if(shore)shore.visible=false;
+    if(region){
+      if(!shores.has(region)){const m=shoreGround(region);shores.set(region,m);scene.add(m)}
+      shore=shores.get(region);shore.visible=true;
+    }
+    plants=new Plants(kit,list);
     plants.zoomBias=bias;
     scene.add(plants.root);
     const a=az*Math.PI/180,e=el*Math.PI/180,dir=new T.Vector3(Math.sin(a)*Math.cos(e),Math.sin(e),-Math.cos(a)*Math.cos(e));

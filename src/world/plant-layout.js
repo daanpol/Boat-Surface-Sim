@@ -148,6 +148,12 @@ export class Field{
     this.far=spans();this.mirror=spans();this.shade=spans();
   }
 
+  // Shift the whole field, for scenes that are placed next to something.
+  move(dx,dz){
+    for(let i=0;i<this.count;i++){this.packed[8*i]+=dx;this.packed[8*i+2]+=dz}
+    for(const b of this.blocks)for(const g of [b,...b.cells]){g.x+=dx;g.z+=dz}
+  }
+
   // near(variant) tells whether a variant has a model for the first metres.
   // seen(x,y,z,r) and seenMirrored(...) test a sphere against the two views.
   select(eye,zoom,near,seen,seenMirrored,shadeRange=1150){
