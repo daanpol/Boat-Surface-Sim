@@ -14,4 +14,4 @@ from .shot import camera, shot, sky  # noqa: F401
 from .gauges import compass, gauge, hole, lens  # noqa: F401
 from .switches import *      # noqa: F401,F403
 from .fittings import *      # noqa: F401,F403
-from .displays import garmin, vesselview  # noqa: F401
+from . import controls, displays, wheels  # noqa: F401

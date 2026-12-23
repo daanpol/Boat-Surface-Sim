@@ -46,15 +46,6 @@ def plaque(shape, mat, x0, x1, bevel=.001, bseg=2, holes=()):
     return g.moved(move(x=x1) @ SIDE @ scale(1, 1, 1 if x1 > x0 else -1))
 
 
-def button(d, mat='chrome', seg=14):
-    """Low button-head screw with a small hexagon, as on all billet controls."""
-    r = d / 2
-    if not near():
-        return lathe([(r, 0), (r * .5, r * .45), (0, r * .5)], mat, 7, smooth=80) if d > .008 else Geo()
-    g = lathe([(r, 0), (r * .94, r * .22), (r * .70, r * .44), (r * .40, r * .54), (r * .34, r * .54), (r * .30, r * .20)], mat, seg, smooth=36)
-    return g.add(sheet(circle(r * .34, 6), 'plastic_black', 0., 0.), move(z=r * .24))
-
-
 def stack(shape, rows, mat):
     """Casting through outlines of one family: shape(d) is the outline d inside the largest one, rows are (d, height).
     Walk up the outside and then inwards. The surface is shaded round over all rows."""

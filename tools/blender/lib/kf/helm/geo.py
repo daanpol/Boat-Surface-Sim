@@ -82,8 +82,12 @@ class Geo:
         return Geo(out)
 
     def mirrored(self):
-        """Port and starboard exchanged."""
-        return self.moved(np.diag([-1., 1, 1, 1]))
+        """Port and starboard exchanged. Print stays readable: its area changes sides, its letters do not turn round."""
+        g = self.moved(np.diag([-1., 1, 1, 1]))
+        for c in g.chunks:
+            if c.label:
+                c.uv = c.uv * (-1, 1) + (1, 0)
+        return g
 
     def painted(self, mat, only=None):
         """The same shape in another material (only: a material name to replace)."""

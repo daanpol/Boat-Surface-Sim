@@ -447,11 +447,11 @@ def _windy(radius, tube):
 # ---- Sea Ray SPX: 345 mm, black gloss sectors, soft grips over the ends of three slotted satin blades ------------
 
 def _swoosh(c):
-    """Embossed mark of our own on the hub: three waves."""
-    for k, tone in ((-.5, '#8b8f93'), (.5, '#eef0f2')):
-        for x, y, l in ((-4, -4.5, 9), (0, 0, 14), (4, 4.5, 9)):
-            t = np.linspace(-l, l, 24)
-            c.line(np.stack([x + t * .35 + k * .3, y + t - k * .3 + 2.6 * np.sin(t / l * 3)], 1)[:, ::1], 1.1, tone, .55)
+    """Embossed mark of our own on the hub: a turning wave."""
+    for k, tone in ((-.35, '#85898d'), (.35, '#f0f2f4')):
+        for r, x, a0, a1 in ((13., -4., 20, 135), (10., -1.5, 5, 150), (7., 1., -15, 165)):
+            c.band(x + k, 1. - k, r - .7, r + .3, a0, a1, tone, .6)
+            c.band(-x + k, -1. - k, r - .7, r + .3, a0 + 180, a1 + 180, tone, .6)
 
 
 @kind('searay', .1585, (.0140, .0160), .052)
@@ -808,7 +808,7 @@ COLUMNS.update(mti=(_column_mti, .137), cigarette=(_column_cigarette, .130), win
 # Frame: origin in the middle of the clamp pad, u starboard, v to the bow, w up the steering column (H.at(hub, tilt=65)
 # for a column that leans 25 degrees aft). The rider looks down on w. Read from the rider's view and pwc-074, +/- 6 mm.
 
-BAR = np.array([(0, -.016, 0), (.095, -.018, .003), (.170, -.028, .011), (.247, -.0368, .0158), (.370, -.0540, .0220)])
+BAR = np.array([(0, -.016, 0), (.095, -.018, .003), (.170, -.028, .011), (.2535, -.0377, .0162), (.3775, -.0550, .0224)])
 GRIP_R = .0165
 
 use('plastic_moulded_black', '#202127', .58)
@@ -922,9 +922,9 @@ def _key(w, h, name, draw, M, mat='rubber', d=.0032):
 def _pod(side):
     """Switch pod, drawn for starboard: neck round the bar, body with a flat face for the keys, hand guard ahead of it."""
     top, low = .0335, -.0390
-    face = np.array([(.166, .016), (.206, .028), (.236, .014), (.247, -.022), (.240, -.064), (.214, -.088), (.178, -.083), (.160, -.052), (.157, -.012)])
+    face = np.array([(.166, .016), (.206, .028), (.228, .014), (.2365, -.022), (.232, -.064), (.214, -.088), (.178, -.083), (.160, -.052), (.157, -.012)])
     mid = face.mean(0)
-    body = [(*q, top) for q in face] + [(*(mid + (q - mid) * 1.07), .006) for q in face] + [(*(mid + (q - mid) * (.90, .80)), low) for q in face]
+    body = [(*q, top) for q in face] + [(*(mid + (q - mid) * 1.045), .006) for q in face] + [(*(mid + (q - mid) * (.90, .80)), low) for q in face]
     g = hull(body, 'plastic_satin_pod', .0065, 3)
     neck = []
     for x, r, dv, dw in ((.112, .0215, -.0195, .0045), (.135, .0245, -.022, .006), (.182, .034, -.031, .000)):
@@ -932,8 +932,8 @@ def _pod(side):
             t = math.radians(22.5 + 45 * a)
             neck.append((x, dv + r * math.cos(t), dw + r * math.sin(t) * .92))
     g.add(hull(neck, 'plastic_satin_pod', .0045, 2))
-    guard = [(.150, .020, .020), (.196, .040, .029), (.238, .034, .024), (.258, .018, .012), (.140, .030, -.012), (.196, .066, .002), (.246, .058, -.004), (.264, .034, -.012),
-             (.158, .028, -.044), (.200, .052, -.046), (.244, .042, -.044), (.252, .000, -.036), (.170, -.010, -.046)]
+    guard = [(.150, .020, .020), (.196, .040, .029), (.230, .034, .024), (.244, .018, .012), (.140, .030, -.012), (.196, .066, .002), (.238, .058, -.004), (.252, .034, -.012),
+             (.158, .028, -.044), (.200, .052, -.046), (.236, .042, -.044), (.242, .000, -.036), (.170, -.010, -.046)]
     g.add(hull(guard, 'plastic_moulded_black', .0055, 2))
     # lid seam of the guard and the plug of the loom
     g.add(lathe([(.0125, 0), (.0125, .010, .0012), (.0112, .0115)], 'plastic_moulded_black', 18, pseg=1), frame((.158, -.020, -.030), (-.75, .05, -.66), (0, 1, 0)))
@@ -994,9 +994,9 @@ def _clamp_pad():
     window = rect(.1100, .0200, .0035, 4, 0, -.0020)
     g.add(sheet(outline([(x, y, .014) for x, y in shell], 0., 6), 'plastic_moulded_black', .0360, .0115, 5, holes=[window]), move(z=.0290))
     if near():
-        for x, y, a in ((.0790, -.0130, 84), (.0670, -.0450, 142)):
+        for x, y, a in ((.0782, -.0130, 86), (.0672, -.0436, 40)):
             for k in (-1, 1):
-                g.add(rbox(.0190, .0075, .0060, 'plastic_seadoo_red', .0014, .0010, 1), move(k * x, y, -.0105) @ rot('z', k * a) @ rot('x', 90) @ move(z=-.0030))
+                g.add(rbox(.0200, .0065, .0060, 'plastic_seadoo_red', .0014, .0010, 1), move(k * x, y, -.0105) @ rot('z', k * a) @ rot('x', 90) @ move(z=-.0030))
 
     def word(c):
         c.fill('#c4202f')
