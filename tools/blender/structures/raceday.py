@@ -116,9 +116,10 @@ def hydroplane(lv):
     for kind, F in parts_.items():
         piece = Geo([Chunk(PLAIN, c.P, c.N, c.uv, np.array(F))])
         g.add(piece.painted(GLASS) if kind == 'glass' else slot(piece, kind))
-    cowl = [(-1.12, .40, 1.46, 2.00), (-.75, .43, 1.05, 2.04), (0, .46, .75, 1.98), (.6, .45, .70, 1.80), (1.15, .41, .70, 1.56), (1.65, .33, .70, 1.34)]
+    cowl = [(-1.12, .40, 1.46, 2.00), (-1.02, .42, .72, 2.03), (-.30, .46, .70, 2.01), (.5, .45, .70, 1.78), (1.15, .40, .70, 1.48), (1.65, .30, .70, 1.28)]
     cowl = [cowl[i] for i in pick(lv, range(6), (0, 1, 3, 5), (0, 2, 5))]
-    C = np.array([arch(h, a, b, m, 3.0, z) for z, h, a, b in cowl])
+    C = np.array([arch(h, a, b, m, 2.6, z) for z, h, a, b in cowl])
+    g.add(fan(C[-1], 2, (0, 0, 1)))
     g.add(slot(skin(C, PLAIN, (0, 1.0, .2)), 2))
     if lv < 2:
         k = m // 2

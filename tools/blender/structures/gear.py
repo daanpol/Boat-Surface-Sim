@@ -63,7 +63,11 @@ def roof_peak(w, d, eave, peak, lv, sag=.10, valance=.28, material=CLOTH, cx=0.,
         if valance:
             low = [[A + (B - A) * i + (cx, -dip(i), cz), A + (B - A) * i + (cx, -valance, cz)] for i in np.linspace(0, 1, n)]
             g.add(skin(np.array(low), material, (cx, eave, cz)))
-    return g
+    ends = []                                                        # lid over the opening at the top
+    for sx, sz in ((1, 1), (-1, 1), (-1, -1), (1, -1)):
+        foot = np.array([sx * x, eave, sz * z])
+        ends.append(foot + (np.array([0, peak, 0]) - foot) * (1 - cap / np.linalg.norm(foot[[0, 2]])) + (cx, .004, cz))
+    return g.add(quad(*ends, material) if np.cross(ends[1] - ends[0], ends[2] - ends[0])[1] > 0 else quad(*ends[::-1], material))
 
 
 def tent_3x3(lv):
@@ -259,7 +263,7 @@ def judges_tower(lv):
     w, d = 5.0, 3.6
     x, z, y0 = w / 2 + .1, d / 2 + .1, 6.1
     levels = (.3, 2.2, 4.1, 6.0)
-    g = scaffold(w / 2, d, levels, lv, -w / 4).add(scaffold(w / 2, d, levels, lv, w / 4, brace=lv == 0))
+    g = scaffold(w / 2 - .06, d, levels, lv, -w / 4).add(scaffold(w / 2 - .06, d, levels, lv, w / 4, brace=lv == 0))
     for y in (3.9, 6.0):
         g.add(block(w + .3, .10, d + .3, DECK, 0), move(0, y, 0))
     g.add(rail([(x, 4.0, z), (x, 4.0, -z), (0, 4.0, -z), (-x, 4.0, -z), (-x, 4.0, z)], lv)), g.add(cloth_wall(-x, x, 4.02, 4.98, -z - .02))

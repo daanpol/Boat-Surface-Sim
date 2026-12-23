@@ -195,7 +195,7 @@ class Body:
             self.out.add(skin(np.array(G), material, (0, .5, float(np.clip(np.mean([p[0][2] for p in G]), self.z0 + 1, -self.z0 - 1)))))
         return self
 
-    def line(self, u, lo, hi, w=.010, material=TRIM, rows=6):
+    def line(self, u, lo, hi, w=.010, material=TRIM, rows=5):
         """Shut line across the flank."""
         us = np.atleast_1d(u)
         for m in (1, -1):
@@ -346,7 +346,7 @@ class Body:
 
 def wheel(r, width, rim=.70, spokes=5, level=0, colour=ALLOY):
     """Wheel with its face towards +z (outside), centre at the origin of the face."""
-    n = {0: 16, 1: 9, 2: 6}[level]
+    n = {0: 14, 1: 8, 2: 6}[level]
     rr = r * rim
     if level == 2:                                                  # two discs: far away nobody sees the tread
         return lathe([(r, 0), (0, 0)], TYRE, 7).add(lathe([(rr * .9, .004), (0, .004)], colour, 5))

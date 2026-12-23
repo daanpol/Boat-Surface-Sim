@@ -14,6 +14,7 @@ import st
 from lake import *  # noqa: F401,F403
 
 TOWERS = json.loads((Path(__file__).parent / 'seattle-towers.json').read_text())
+MIRROR = {'dark': '#2a3440', 'blue': '#5d7f95', 'green': '#5f7f80', 'bronze': '#4a3d34', 'pale': '#86a0ae', 'grey': '#5a6a75'}   # glass as it looks from 5 km
 FACE = mat('plain_front', '#ffffff', .55, 0)                          # stone, metal and panels, colour per vertex
 ROOF = mat('gravel_roof', '#8f8d88', .95, 0)
 GLASSES = {'dark': mat('glass_dark', '#0b1014', .08, 0), 'blue': mat('glass_blue', '#2c4a5e', .07, 0), 'green': mat('glass_green', '#2f4c4b', .08, 0), 'bronze': mat('glass_bronze', '#2b211a', .10, 0),
@@ -38,6 +39,22 @@ def ccw(points):
     P = np.asarray(points, float)
     a = np.sum(P[:, 0] * np.roll(P[:, 1], -1) - np.roll(P[:, 0], -1) * P[:, 1])
     return P if a > 0 else P[::-1]
+
+
+def thin(P, tolerance):
+    """Closed outline without the corners that lie within the tolerance of their neighbours' line."""
+    P = list(P)
+    while len(P) > 5:
+        d = []
+        for i in range(len(P)):
+            a, b, c = P[i - 1], P[i], P[(i + 1) % len(P)]
+            e = c - a
+            d.append(abs(e[0] * (b - a)[1] - e[1] * (b - a)[0]) / max(np.linalg.norm(e), .01))
+        i = int(np.argmin(d))
+        if d[i] > tolerance:
+            break
+        P.pop(i)
+    return np.array(P)
 
 
 def cap(points, y, material=ROOF, colour=None):
@@ -81,7 +98,7 @@ def walls(points, rows, rng=None, top=None):
                 ch = g.chunks[0]
             if rng is not None and material.startswith('glass'):
                 ch.N = unit(ch.N + rng.normal(0, .006, 3))
-            shade = 1. if colour is None else rgb(colour)
+            shade = 1. if colour is None else rgb(colour) if isinstance(colour, str) else np.asarray(colour)
             if rng is not None and material.startswith('glass'):
                 shade = rng.uniform(.78, 1.12) * np.ones(3)
             ch.C = np.concatenate([np.tile(np.ones(3) * shade, (4, 1)), np.ones((4, 1))], 1)
@@ -104,9 +121,11 @@ def strips_of(lo, hi, look, level):
             rows += [(y, y1 - 1.6, glass, None), (y1 - 1.6, y1, FACE, colour)]
             y = y1
         return rows
-    pair = storey * {0: 1.0, 1: 3.2}[level]
-    n = max(1, int(round(H / pair)))
+    n = max(1, int(round(H / (storey * {0: 1.0, 1: 2.4}[level]))))
     h = H / n
+    # Panels are never as hard against the glass as their own colour says: blinds, dirt and reflections even them out.
+    k = {0: .30, 1: .62}[level]
+    colour = rgb(colour) * (1 - k) + mean_colour(look) * k
     rows = []
     for i in range(n):
         y = lo + i * h
@@ -116,13 +135,14 @@ def strips_of(lo, hi, look, level):
 
 def mean_colour(look):
     """What is left of a front far away: glass that mirrors a pale sky and its frame."""
-    glass = {'dark': '#2a3440', 'blue': '#5d7f95', 'green': '#5f7f80', 'bronze': '#4a3d34', 'pale': '#86a0ae', 'grey': '#5a6a75'}[look[1]]
     k = look[4]
-    return rgb(glass) * k + rgb(look[2]) * (1 - k)
+    return rgb(MIRROR[look[1]]) * k + rgb(look[2]) * (1 - k)
 
 
 def block_of(points, lo, hi, look, level, rng, roof=True):
     P = ccw(points)
+    if len(P) > 10:                                                  # shallow curves need few corners at this distance
+        P = thin(P, {0: 1.2, 1: 2.5, 2: 4.}[level])
     rows = strips_of(lo, hi, look, level)
     if level == 2:
         g = walls(P, rows)
@@ -240,12 +260,13 @@ def space_needle(level):
         for s in (-1, 1) if level < 2 else (0,):
             path = [d * r + e * s * (.7 + 1.1 * abs(y - 92) / 92) + (0, y, 0) for y, r in legs]
             g.add(ink(sweep(rect(1.5 if level < 2 else 3.0, 1.1), path, FACE, up=d, caps=False), white))
-    g.add(ink(lathe([(2.6, 0), (2.6, 150)], FACE, {0: 8, 1: 6, 2: 4}[level]), '#b9b9b2'))
+    up = Geo()
+    up.add(ink(lathe([(2.6, 0), (2.6, 150)], FACE, {0: 8, 1: 6, 2: 4}[level]), '#b9b9b2'))
     saucer = [(9.5, 146), (12.0, 149.5), (19.8, 153.2), (21.0, 154.4), (20.8, 155.6), (15.5, 156.2), (15.2, 158.8), (17.0, 159.2), (16.4, 160.4), (9.0, 164.5), (4.0, 166.2), (2.6, 170.5), (.8, 173), (.35, 184), (0, 184)]
-    g.add(ink(lathe(saucer if level == 0 else saucer[::2] + saucer[-1:], FACE, n), white))
-    g.add(lathe([(15.7, 156.3), (15.4, 158.7)], GLASSES['dark'], n)) if level < 2 else None
-    g.add(ink(lathe([(16.0, 1), (16.0, 9), (0, 9.5)], FACE, n), '#a9b0b2'))
-    return g.moved(rot('x', -90))
+    up.add(ink(lathe(saucer if level == 0 else saucer[::2] + saucer[-1:], FACE, n), white))
+    up.add(lathe([(15.7, 156.3), (15.4, 158.7)], GLASSES['dark'], n)) if level < 2 else None
+    up.add(ink(lathe([(16.0, 1), (16.0, 9), (0, 9.5)], FACE, n), '#a9b0b2'))
+    return g.add(up, rot('x', -90))
 
 
 def tower(name, level):
