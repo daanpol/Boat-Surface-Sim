@@ -1,6 +1,6 @@
-# Keel 35 · Boat simulator
+# Keel 41 · Boat simulator
 
-[Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md)
+[Download the standalone simulator](https://github.com/daanpol/Boat-Surface-Sim/raw/refs/heads/main/Keel.html) · [Example projects](examples) · [Test results](TESTS.txt) · [Force estimates](ESTIMATES.md) · [Sound and video references](SOUND.md) · [Developer handoff](handoff.md)
 
 Keel runs a six-axis boat simulation with editable mass properties and drive hardware, Gerstner waves, a hull-generated free surface, keyboard and gamepad controls, and CSV export.
 
@@ -27,7 +27,7 @@ Choose a destination or use **Open simulator** for the Aster island demo. The **
 | Adventure | Boat and course | Direct start |
 |---|---|---|
 | Hydroplane race | Unlimited, three laps of a two-mile left oval on Lake Washington | `#hydro` |
-| Offshore race | Vortex 38, Apache 41 or offshore tunnel cat, two laps through the Florida Keys in 2.35 m swell | `#keys` |
+| Offshore race | Cigarette 42X, Apache 41 or MTI 340X, two laps through the Florida Keys in 2.35 m swell | `#keys` |
 | F1 tunnel race | Three laps around the cypress stands in the Florida backwaters | `#f1` |
 | Waterscooter jam | Three laps on a short swamp slalom | `#jam` |
 | Pleasure cruise | Riva Aquarama on Lake Como in evening light, no timer | `#como` |
@@ -44,11 +44,12 @@ The transition uses speed through the water and the hull's level waterline under
 
 | Hull | Level waterline | Reference speed |
 |---|---:|---:|
-| Water scooter | 3.06 m | 10.7 kn |
-| Sport 19 | 5.34 m | 14.1 kn |
-| Riva Aquarama | 7.57 m | 16.7 kn |
-| Vortex 38 | 10.85 m | 20.1 kn |
+| Sea-Doo RXP-X 325 | 3.06 m | 10.6 kn |
+| Sea Ray SPX 190 OB | 5.42 m | 14.2 kn |
+| Mannerfelt B24 | 6.61 m | 15.6 kn |
+| Riva Aquarama Special | 8.26 m | 17.5 kn |
 | Apache 41 Warpath | 11.73 m | 20.9 kn |
+| Cigarette 42X | 11.88 m | 21.0 kn |
 
 These are simulator estimates at the default load. See the [planing model and limits](ESTIMATES.md#planing-monohulls). Aster 12, imported hulls, tunnel boats and the Unlimited keep their previous longitudinal pressure models.
 
@@ -107,6 +108,8 @@ The port sponson carries a canted skid fin. It adds grip during left turns, thro
 
 ## Fleet and water
 
+**Cockpits in 41.** Water and spray are clipped to the stock boats’ passenger spaces as the hull pitches and rolls. Rain still reaches open seats, and the Sea-Doo rider remains exposed. The helm stays in air while inside a dry space even if a wave passes above eye level. Imported models still use the pressure waterline and scene depth. These are visual boundaries. KEEL does not simulate flooding.
+
 The ten WebGL 2 boats use original Blender meshes. Version 35.3 rebuilds the bows as smooth lofts and keeps local photo adjustments behind midships. This leaves 82 of 206 exterior and partial views within 1% at every marked point, down from 159. The measured points alone cannot establish the accuracy of the entire shape. The photo review covers 206 exterior and partial views and 13 component checks, with point-by-point results in [the measurement file](models/photo-checks.json). Open the [fleet notes and references](models/README.md) for the modelling sources and export steps. The [triangle budget](models/triangles.json) includes the stock running gear. Details include sculpted decks and seats, helm instruments, race paint, swept propellers and hydraulic cylinders. Press **1** or click **Helm** to see live instruments, steering and throttle motion. The Apache adds independent port and starboard readouts. Drag to look around and scroll to inspect individual instruments. RPM is estimated and accessory switches are decorative. The finish library includes carbon weave, varnished timber, upholstery, alloy and clear-coated paint. The pressure hulls remain separate from this detail. These are original interpretations of each design.
 
 **Settings → Water & wake** defaults to **128 × 128** samples on each spectral band. The physical hull wave grid remains **256 × 256**. Projects keep their saved choices, including Auto.
@@ -126,7 +129,7 @@ The ten WebGL 2 boats use original Blender meshes. Version 35.3 rebuilds the bow
 - **2 · Eye-level flyby** holds a station ahead of the boat at the driver’s eye height. Each new pass switches sides. Scroll to adjust the lens.
 - **3 · Helicopter** flies in from the aft quarter over 5.5 seconds. After a close pass, it pulls away to show the wake, crosses ahead of the bow and settles alongside on the other side. The operator punches in for a close-up and eases back to a wide lens. The horizon tilts as the helicopter banks. Vibration and small tracking errors move the boat around the frame before the operator corrects. Pausing freezes the zoom and shake. Drag and scroll to adjust the angle and distance throughout. Double-click or press **3** to replay the flight.
 
-**Bow spray.** Look along the waterline in Bow view to see sheets split into fine strands and droplets. Their size, direction and spacing vary along the wet hull. At planing speed the spray follows the water contact back along each side. Pause and orbit to inspect a burst.
+**Spray detail.** Look along the waterline in Bow view or switch to Stern view to see droplets peel off the hull and drive spray. At planing speed the spray follows the water contact back along each side. Pause and orbit to inspect a burst. Sun glints change with your viewing angle while the droplets stay in place.
 
 **Returning spray.** Water from the chines, propellers and jets falls back onto the moving sea. The foam spreads at the landing site and fades after you pass. **Waves → Foam → Wake lifetime** controls how long it lasts, from 0.5 to 9 seconds. New trials use 5 seconds.
 
@@ -168,13 +171,13 @@ The ten WebGL 2 boats use original Blender meshes. Version 35.3 rebuilds the bow
 
 ![Aster 12 climbing a wave with wind blowing spray from nearby crests](examples/Storm.png)
 
-**Lighting** controls the cloud formation, detail, coverage, exposure and tone mapping. The default is High detail with AgX filmic at 0 EV. The weather presets preserve the wave height, period and wind settings.
+**Lighting** controls the cloud formation, detail, coverage, exposure and tone mapping. New trials use High detail with ACES Filmic at 0 EV. Saved tone curves remain selectable. The weather presets preserve the wave height, period and wind settings.
 
 **Waterjet demo** opens from the vessel name in the top bar. Save your design first. The demo loads Aster 12 with twin jets at 90% throttle in **Stern view**. With tropical islands active it starts on the lagoon course. Press B on the keyboard or Xbox controller to deploy the reverse buckets. Press B again to restore the rooster tails. Press N to coast.
 
 ![Aster 12 with both waterjets running in Stern view](examples/Waterjet-demo.png)
 
-**Enable sound** with a click, tap or control key. A gamepad alone may leave audio locked until the browser receives that first interaction. Open **Options** for mute, master volume, engines, and water and weather. **Waves → Stern spray & rooster tail** changes drive spray from 0% to 200% independently of **Bow spray**.
+**Enable sound** with a click, tap or control key. A gamepad alone may leave audio locked until the browser receives that first interaction. Open **Settings → Sound** for mute, master volume, engines, water and weather, wind and helicopter levels. **Waves → Stern spray & rooster tail** changes drive spray from 0% to 200% independently of **Bow spray**.
 
 **Settings → Motion blur strength** runs from 0% to 200% in steps of 5%. The gear in the top bar opens Options. Choose Off (0%), Default (75%) or Strong (150%). The slider takes effect immediately. Save the project to keep the value. Older projects start at 75%. The same panel shows the active colour precision.
 
@@ -202,13 +205,13 @@ The vessel name in the top bar opens the project menu. **Save project** download
 | --- | --- | ---: | --- |
 | Apache 41 Warpath | 12.50 × 2.49 m | 5,216 kg | 2 × 1,000 hp sterndrives |
 | Ocke Mannerfelt B24 | 7.30 × 2.54 m | 1,475 kg | 350 hp sterndrive |
-| Riva Aquarama | 8.02 × 2.62 m | 2,600 kg | 2 × 220 hp inboard shafts with rudders |
-| Sport 19 | 5.80 × 2.20 m | 1,180 kg | 150 hp Mercury outboard |
-| Water scooter | 3.32 × 1.24 m | 475 kg | 170 hp waterjet |
-| Vortex 38 offshore powerboat | 11.58 × 2.80 m | 4,680 kg | 2 × 700 hp Arneson surface drives |
-| Offshore tunnel cat | 10.40 × 3.20 m | 3,550 kg | 2 × 450 hp Mercury outboards |
-| Unlimited hydroplane | 9.20 × 4.35 m | 3,050 kg | 2,700 hp turbine with a surface drive approximation |
-| F1 tunnel racer | 5.20 × 2.20 m | 550 kg | 360 hp Mercury outboard |
+| Riva Aquarama Special | 8.78 × 2.60 m | 2,600 kg | 2 × 220 hp inboard shafts with rudders |
+| Sea Ray SPX 190 OB | 5.94 × 2.54 m | 1,180 kg | 115 hp Mercury outboard |
+| Sea-Doo RXP-X 325 | 3.32 × 1.25 m | 475 kg | 325 hp waterjet |
+| Cigarette 42X | 12.65 × 2.44 m | 4,680 kg | 2 × 860 hp sterndrives |
+| MTI 340X | 10.36 × 3.05 m | 3,550 kg | 2 × 400 hp Mercury outboards |
+| U-11 Miss FLAV-R-PAC | 9.20 × 4.35 m | 3,050 kg | 2,700 hp turbine with a surface drive approximation |
+| DAC F1 · Team Vietnam 1 | 5.20 × 2.20 m | 550 kg | 360 hp Mercury outboard |
 
 These are original study models. The hull lines, CGs, running gear, power ratings and handling are estimates. The named boats draw on the [Warpath listing](https://bringatrailer.com/listing/1984-apache-41-offshore-racing-boat-warpath/), [Riva Aquarama reference](https://www.rivarevival.co.uk/riva-boats/aquarama/) and [F1H2O class overview](https://f1h2o.net/insidef1h2o). Each design has a dedicated pressure shell and cockpit viewpoint. The tunnel hulls admit water between the sponsons. The simulator does not solve trapped air cushions or full racing aerodynamics. The Warpath preset uses 7° maximum helm to limit roll during fast turns.
 
@@ -345,9 +348,13 @@ Select **Bow wave** in the live readout or **Bow view** in the camera menu. Drag
 
 ### Offshore spray demo
 
-Open the boat name menu and choose **Offshore spray demo**. Pick the tunnel cat with twin outboards or the Vortex 38 with surface drives. **Start overhead** shows the two fans leaving the chines. **Start low** shows the rising propeller plume above the wash. Both trials start under way at full throttle. Drag to orbit, use **H** to hide the instruments and press **Space** to pause. Direct launch links use `#spray` for the cat and `#vortex` for the Vortex.
+Open the boat name menu and choose **Offshore spray demo**. Pick the MTI 340X with twin outboards or the Cigarette 42X with twin sterndrives. **Start overhead** shows the two fans leaving the chines. **Start low** shows the rising propeller plume above the wash. Both trials start under way at full throttle. Drag to orbit, use **H** to hide the instruments and press **Space** to pause. Direct launch links use `#spray` for the cat and `#vortex` for the Cigarette.
 
-The fans follow the outside of each wet sponson as the load moves aft. Gravity, air drag and wind act on water that has already left the hull. Blade exposure, drive orientation and thrust shape the rooster tail. Each of the two extra spray layers supports up to 4096 parcels. The renderer shades them as broken, flow-aligned sheets, with a thinner mist layer at speed. These are visual approximations and exert no extra forces. Use **Waves → Bow spray** and **Stern spray & rooster tail** to adjust them separately.
+At planing speed the fans follow the outside of each wet sponson as contact moves aft. The 3D mist field now follows these fans even when the bow lifts clear. It fills the space between the dense sheet and the fine droplets that peel away from it. **Settings → Volumetric spray** controls the mist detail. Air resistance also applies in Off mode.
+
+Each parcel moves relative to the surrounding air. The bow model combines linear drag with a term proportional to the square of that relative speed. Fine spray slows sooner than the denser water, so it trails the hull even in still air. The coefficients approximate groups of droplets. They have no effect on hull resistance or top speed. To compare headwind and crosswind, clear **Wind follows Gerstner 1** and change **Wind travel bearing** from 180° to 90° on a northbound run.
+
+Blade exposure, drive orientation and thrust shape the rooster tail. Each fan pool supports up to 4096 parcels. Use **Waves → Bow spray** and **Stern spray & rooster tail** to adjust them separately.
 
 ### Stern view and drive spray
 
@@ -364,6 +371,10 @@ The scene depth clips the spray against the hull. The renderer composites mist a
 At fresh impacts, nine positions on each side of the wetted bow feed short-lived sheets. Adjacent rows form a surface only while they stay close and retain water contact at emission. Gaps open as the water tears apart. The first eight drive positions can also emit a connected fan. All drives retain their particle and mist effects where applicable. Individual drops and the connected surface move through the air under wind, drag and gravity. The mist field fills the spray plume between the visible drops. These visual layers do not add another force to the vessel.
 
 ### Volumetric vessel spray
+
+The GPU draws 16 fine droplets per simulated bow or drive parcel. Each active spray sheet in the fan pass sheds six groups of four beads. Droplets within a group share an initial direction and separate at different rates. They reuse the simulation buffers and share their parent’s lifetime and water contact. Settling streaks release no new beads.
+
+Close droplets have a shaded rim, a refracted sky gradient and a sun reflection. At a distance the renderer blends those features into a small highlight. With volumetric spray enabled, the surrounding mist attenuates sunlight on individual drops and sheets. The final image blends two possible layer orders to approximate droplets lying in front of and behind the mist. These are visual approximations.
 
 The particle simulation supplies positions, velocity, age and optical weights to separate 3D fields for the bow, drives and near-camera wave crests. Each field follows the live spray in world space. A second trajectory for finer droplets responds more quickly to wind. The mist consumes no additional random numbers, so changing quality leaves the underlying trial reproducible. Heavy droplets and tearing ribbons stay visible within the volume.
 
@@ -407,11 +418,13 @@ All three spray controls work while paused. They change the visibility of airbor
 
 ### Sound
 
-The standalone file includes six loops from five CC0 recordings of motorboats, outboards and a two-stroke Sea-Doo. [Audio credits](src/engine-credits.txt) identify the source recordings. These are representative engine classes. The exact boats were not individually recorded. The simulator combines the loops with boat-specific firing and pump sounds. The hydroplane turbine and electric motor are synthesized. Load, camera position, relative speed and submersion affect the mix.
+The standalone file includes eleven loops from ten CC0 recordings. [Audio credits](src/engine-credits.txt) list the sources. The [listening guide](SOUND.md) covers the ten engine profiles, estimated RPM ranges and reference videos. KEEL combines recordings with synthesized firing, impeller, induction and turbine sounds. Twin engines have slightly different pitch and timing.
+
+**1** selects the helm, with hull vibration, short reflections and wind protection that varies by boat. **2** selects the eye-level pass. Both flyby cameras model approach and recession. **3** selects the helicopter. Cabin noise, rotor slap and airflow follow the aircraft as it moves relative to the boat. Adjust them with **Helicopter** and **Wind**. **Chase camera** keeps the exhaust and stern spray in the foreground.
 
 **Settings → Sound → Engine recordings** accepts one to three steady recordings for the active boat. Choose Idle, Cruise or Full power and enter the source RPM. Each clip must be 0.5–20 seconds and at most 4 MB, in an audio format the browser can decode. Enter increasing RPM values. The engine crossfades the loops as RPM changes. Saving a project embeds the processed clips locally. Remove all clips to restore the stock engine sound.
 
-Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and weather, and 100% stern spray. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
+Pause, opening a dialog or switching to a hidden tab fades the output to silence. Save the project to keep the mix and spray levels. Earlier files start at 55% master, 80% engines, 75% water and weather, 65% wind, 75% helicopter and 100% stern spray. An older project saved with water muted also starts with wind and helicopter muted. Engine speed and acoustic levels are illustrative. The simulator has no measured engine map or calibrated sound-pressure data.
 
 ### Rendering
 
@@ -437,7 +450,11 @@ Reflections share the triangle tree with sun shadows and work with both sun rays
 
 **Ray-traced sun shadows** use a triangle acceleration structure for opaque rigid vessel geometry, including off-camera occluders. On WebGL 2, nearby scenery and moving parts use the visible depth buffer for short contact shadows, so off-screen scenery can be missed. Transparent parts do not cast triangle shadows. For assemblies over 160,000 eligible faces the renderer retains depth rays and shadow maps and shows a warning. The additional sun pass is disabled at night, underwater and in X-ray.
 
-**Lighting → Cloud formation → CDMX Eagle** is the default for new projects. The WebGL 2 renderer uses [nim442’s cdmx-eagle](https://github.com/nim442/cdmx-eagle/tree/94d5096d864e3847968b1efdf0bc9f74d928d27a) condensate volume, turbulent eddies, atmospheric scattering and measured daylight sky. A cached hemisphere supplies the sky, water reflections, underwater views and cloud transmission mask. KEEL approximates the light columns along each occupied ray and blends its own twilight and night sky at low sun angles. The seed moves the cloud field. Detail changes the angular resolution and number of samples. [Licences and credits](vendor/cdmx-eagle/CREDITS.txt) are also embedded in the simulator.
+**Lighting → Clouds** offers three marine formations. **Trade cumulus** is the default, with broken banks of fair-weather cloud. **Cumulus towers** increases the depth of the convection layer. **Storm shelf** puts a low grey ceiling over the water without starting rain. The Weather controls let you bring in rain and lightning separately. **High cirrus** controls the streaks at about 8 km above all three formations. Set it to zero to leave only the lower clouds.
+
+The marine sky uses the condensate and turbulent eddy volumes from [nim442’s cdmx-eagle](https://github.com/nim442/cdmx-eagle/tree/94d5096d864e3847968b1efdf0bc9f74d928d27a). KEEL traces sunlight through the cloud mass, estimates diffuse fill and fades distant banks into the air. The visible sky, reflections and underwater view use the same light and opacity data. The direct view adds finer edge turbulence. Older projects using the `eagle` identifier open with Trade cumulus. The old photographic sky is no longer bundled. [Licences and credits](vendor/cdmx-eagle/CREDITS.txt) are embedded in the simulator.
+
+WebGL 2 caches two hemispheres in one texture. The renderer reprojects them for camera travel and wind and blends between updates over 0.42 s of simulation time. This approximates parallax at representative cloud heights. Performance, High and Ultra use widths of 1536, 3072 and 4096 pixels on hardware. Software rendering uses smaller maps. Higher detail increases GPU memory and the cost of refreshing the cloud volume.
 
 ### Motion blur and colour precision
 
@@ -455,18 +472,30 @@ The **Lighting** panel saves these settings with the project. Older projects sta
 | Sea fog density | 0–100% | Extinction in the marine fog layer. The control is cubic to allow fine changes at the clear end. |
 | Fog scale height | 5–250 m | The mean fog density falls to about 37% of the sea-level value at this height. Wind carries denser patches across the sea. |
 | God rays | 0–200% | Contrast of sunlight passing through openings between clouds. Clear sky and night disable the effect. |
+| High cirrus | 0–200% | Strength of the ice-cloud layer above the three marine formations. |
 | Rain rate | 0–100 mm/h | Wind-driven drops, small rings, short-wave roughness, low cloud, visibility and rain sound. |
 | Lightning | 0–100% | Flash strength and frequency. At zero, the thunder also stops. |
 
 The sky model integrates RGB Rayleigh and Mie scattering, ozone absorption and extinction on a spherical Earth. A small sky texture stores the separate scattering terms for the selected sun elevation and haze. The shader evaluates the angular scattering functions for each camera and reflected ray. Higher-order scattering uses a diffuse approximation. The model uses the atmospheric profiles in [Hillaire, 2020](https://doi.org/10.1111/cgf.14050) and the [spherical ray geometry described by Bruneton](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl.html).
 
-Above the water the renderer integrates a wind-advected 3D density field along each viewing ray up to the water or hull. It projects the visible Cloud Lab formations onto an assumed 550 m cloud base to estimate sunlight along the path and on the water. Integration runs at reduced resolution with depth-aware upsampling before tone mapping. X-ray bypasses this pass and the underwater camera uses separate water optics.
+Above the water the renderer integrates a wind-advected 3D density field along each viewing ray up to the water or hull. It projects the visible clouds onto an assumed 550 m cloud base to estimate sunlight along the path and on the water. Integration runs at reduced resolution with depth-aware upsampling before tone mapping. X-ray bypasses this pass and the underwater camera uses separate water optics.
 
 Lightning generates a branching channel and lights the sky, fog, vessel, rain and water. Thunder follows at the simulated strike distance divided by 343 m/s. **Settings → Water & weather** adjusts the rain and thunder mix. The rainfall rates, strike distances and optical effects are illustrative. No weather observation, certified visibility estimate or additional structural load is implied.
 
 ### Exposure and tone mapping
 
-In **Lighting**, **AgX filmic** rolls bright highlights toward white. **Neutral** uses Khronos PBR Neutral and **Off** disables highlight compression. Exposure runs from −3 to +3 EV. Each additional stop doubles the light entering the display transform. Reset returns to 0 EV. The renderer applies exposure and the selected curve once, after the motion blur and edge filter, before converting to sRGB. X-ray colours and the interface bypass these controls. Projects save these settings and the crest spray level.
+In **Lighting → Sun**, **ACES Filmic** uses the Three.js fitted ACES transform. **AgX filmic** offers softer contrast and rolls bright highlights toward white. **Neutral** uses Khronos PBR Neutral and **Off** disables highlight compression. Exposure runs from −3 to +3 EV. Each additional stop doubles the light entering the display transform. Reset returns to 0 EV. The renderer applies exposure and the selected curve once, after the motion blur and edge filter, before converting to sRGB. X-ray colours and the interface bypass these controls. Projects save these settings and the crest spray level.
+
+**Lighting → Film** selects one of four optional creative film simulations. Start with **Off** to see just the selected tone curve. The profiles are artistic interpretations.
+
+| Film stock | Look |
+| --- | --- |
+| Warm negative 200 | Soft shadows and warm highlights |
+| Coastal slide 50 | Stronger contrast, saturated colours and fine grain |
+| Cinema tungsten 500 | Cool shadows, amber highlights and heavier grain |
+| Silver B&W 400 | Monochrome response and pronounced grain |
+
+**Film strength** blends with the unmodified frame. Zero restores the tone-mapped image exactly. **Grain** follows the simulation clock at 24 frames per second, so it freezes on pause. **Vignette** controls corner light falloff. **Halation** scatters bright scene highlights into their surroundings using a quarter-resolution blur. Turning it down to zero skips those passes. Halation samples the resolved scene before foreground spray and mist. Film colour and grain apply to the composite. X-ray and the interface bypass all film processing.
 
 The main scene, planar reflection, refraction and underwater colour buffers use linear light. The engine tests a colour and depth framebuffer at startup, starting with **RGBA32F**. This stores 32 floating-point bits for each of red, green, blue and alpha. When a GPU lacks full-float rendering or blending, the engine tries RGBA16F and then RGBA8. The active precision is shown under Options. Output precision is limited by the browser and display. The source textures and physics calculations keep their existing formats.
 
@@ -659,9 +688,12 @@ The renderer combines sky reflections with a local mirror of the boat, sun or mo
 
 ### Lighting and the hull
 
-**Lighting → Hull lighting** has two independent sliders. Both default to 100%, accept 0–200% and are included in saved projects. At 0% each added effect is disabled. Normal direct lights and environment reflections remain.
+**Lighting → Materials** adjusts matching PBR finishes throughout the built-in fleet and its drives. Choose paint, carbon, teak, varnished mahogany, upholstery, chrome, brushed metal, rubber or glazing. Roughness offset retains differences between parts. Metalness changes the balance between diffuse colour and tinted reflections. Surface detail controls the strength of the procedural texture and relief. Coated finishes also have clearcoat amount and roughness. Upholstery has a separate sheen control. **Reset this finish** restores just the selected family. Imported materials keep their own properties.
+
+**Lighting → Hull** has three sliders, each ranging from 0 to 200% and starting at 100%. The project file stores these settings and the per-finish edits.
 
 - **Ambient occlusion** reduces indirect light in recesses, under rails and between nearby surfaces. The simulator samples the displayed vessel in a local 3D grid using seven expanding cones. The grid moves with the vessel and works even when an occluder is off screen.
+- **Contact detail** scales the fine component of ambient occlusion on the ten built-in boats. The offline bake traces 64 directions at eligible vertices, with a 19 cm falloff. At zero, the broad volume shading remains. Setting **Ambient occlusion** to zero removes both layers. These controls affect indirect lighting. Instrument displays, navigation light emission and direct sunlight keep their separate lighting.
 - **Global illumination** estimates one diffuse bounce from the colours of surrounding surfaces, plus light returned from the sea. The water tint, sunlight direction, hull attitude and time of day affect the result. Glossy surfaces also sample the ocean spectrum for reflections.
 
 The lighting volume uses static opaque geometry. It captures material and vertex colours, excludes clear glass and moving drive units, and omits texture image detail. The effect applies to opaque lit materials including standard PBR, Lambert and Phong meshes. Very thin fittings and large imported assemblies can lose detail when voxelised. The Aster volume has 64 × 56 × 192 cells. The calculation is a real-time approximation with limited spatial resolution and a single bounce. X-ray bypasses the display hull.
@@ -763,6 +795,7 @@ node tests/wave-layers.mjs
 node tests/sea-controls.mjs
 node tests/sea-appearance.mjs
 node tests/pilot.mjs
+node tests/dry-interior.mjs
 node tests/hydroplane.mjs
 node tests/fleet.mjs
 node tests/power-drives.mjs

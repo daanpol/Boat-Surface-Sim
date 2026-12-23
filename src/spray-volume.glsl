@@ -17,6 +17,7 @@ const vec3 offset=vec3(.39,.17,.045);
 #include <cloudlab_mist>
 #include <sun_visibility>
 #include <spray_air>
+#include <dry_interior>
 
 // A disabled volume has zero extent. Order the layers on the ray
 // and integrate overlapping regions once, irrespective of camera angle.
@@ -28,12 +29,13 @@ vec2 interval(vec3 p,vec3 r,vec3 origin,vec3 extent,float limit){
   float farT=min(limit,min(hi.x,min(hi.y,hi.z)));
   return farT<=nearT?vec2(1e8,-1.):vec2(nearT,farT);
 }
-float density(vec3 p){
+float density(vec3 p,out float bow){
   float k=0.;
   if(bowExtent.x>0.){
     vec3 uv=(p-bowMin)/bowExtent;
     if(all(lessThan(abs(uv-.5),vec3(.5))))k+=textureLod(sprayDensity,uv,0.).r;
   }
+  bow=8.*k;
   if(tailExtent.x>0.){
     vec3 uv=(p-tailMin)/tailExtent;
     if(all(lessThan(abs(uv-.5),vec3(.5))))k+=textureLod(tailDensity,uv,0.).r;
@@ -43,6 +45,10 @@ float density(vec3 p){
     if(all(lessThan(abs(uv-.5),vec3(.5))))k+=textureLod(crestDensity,uv,0.).r;
   }
   return 8.*k;
+}
+float density(vec3 p){
+  float bow;
+  return density(p,bow);
 }
 void main(){
   float z=texture2D(opaqueDepth,uvSpray).r;
@@ -88,11 +94,15 @@ void main(){
     if(t>=a.y)t+=gap;
     if(t>=end)t+=lastGap;
     vec3 p=eye+t*rd;
-    float k=density(p);
-    if(k<.005)continue;
+    float bow;
+    float k=density(p,bow);
+    if(k<.005 || insideBoat(p))continue;
+    float sheet=bow/k;
     // Cloud Lab's three noise bands peel wisps from the atmospheric
     // envelope. Their scale is now centimetres to metres.
-    vec3 q=(p-advect)*vec3(.136,.205,.136);
+    // Chines shed thin shreds of water. Resolve finer, shallower
+    // structures within them than in the tall, rolling stern plume.
+    vec3 q=(p-advect)*mix(vec3(.136,.205,.136),vec3(.49,.76,.49),sheet);
     vec4 billows=noise3(.32*q);
     float detail=boundary(q+.20*(billows.rgb-.5),0.,quality>0);
     detail+=.19*cell(billows)+.10*(billows.r-.5);
@@ -102,6 +112,7 @@ void main(){
     float clump=cell(noise3(q*.61+.024*(billows.brg-.5)));
     float breakup=smoothstep(-.095,.115,clump+.63*detail);
     float local=k*(.15+1.19*breakup)*clamp(.61+8.8*detail,.035,1.8)*smoothstep(.055,.54,t);
+    local*=mix(1.,.72+.35*breakup,sheet);
     // Compact plumes resolve their optical path to the sun live. The
     // wider lobes include radiance from neighbouring droplets.
     float tau=.049*k+.16*density(p+.126*keyDir)+.29*density(p+.346*keyDir);
@@ -114,6 +125,7 @@ void main(){
     vec3 fill=mix(vec3(.29,.49,.79),vec3(1.),openSky);
     vec3 light=direct*(.74*min(phase,4.2)*exp(-tau)+.70*multiple*(.39+.61*openSky))
       +ambient*fill*(.09+.84*openSky);
+    light*=mix(vec3(1.),mix(vec3(.48,.67,.91),vec3(.91,.97,1.),openSky),sheet);
     float w=T*(1.-exp(-local*ds));
     // A ray may end in distant cloud or on a nearby hull. Only the
     // short camera-to-plume path attenuates this sample. Keep internal

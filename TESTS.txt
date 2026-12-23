@@ -1,3 +1,104 @@
+Keel 41 · Cockpit and cabin water exclusion
+
+  * The staged WebGL 2 project built and passed 434 tests under Node 24
+    on Windows with CHROME and KEEL_LARGE_GRID=1. The developer checkout
+    also passed four tests for a separate, unpublished wave experiment.
+  * tests/dry-interior.test.js checks actual exported eye positions on ten
+    stock boats, head travel, changing hull pose, tunnel clearance, the
+    exposed rider and switching to a custom import.
+  * node tests/dry-interior.mjs passed on both standalone builds. WebGL
+    occlusion queries on the offshore demo found one sea draw and 27 spray
+    draws with visible samples outside the test section and none inside.
+    The volume pass had an active cabin transform. These forced probes do
+    not measure the fit of each liner or test physical flooding.
+  * Browser checks passed for bow-render, volumetric-spray, race-cameras,
+    fleet and pilot. The offshore trial showed 5,523 pixels affected by
+    fine drops and 13,291 by fan beads, with zero drift on paused frames.
+    The camera trial retained detectable airborne mist at 26.68 seconds.
+
+Keel 40 · Bow spray and drag
+
+  * npm run build and npm test with CHROME and KEEL_LARGE_GRID=1
+    passed on Windows. All 436 tests ran, including 52 spray and mist
+    checks. New tests compare the air-relative trajectory with a small
+    integration step through a gust and reversal, check relative speed,
+    and follow fine and heavy spray after a turn.
+  * A planing hull with no forward contacts and a wet aft pad produces
+    mist at all three volume qualities. The field clears on losing
+    contact and repeats after hiding and restoring bow spray.
+  * node tests/bow-render.mjs and node tests/volumetric-spray.mjs passed.
+    Chrome showed 5,789 pixels affected by fines and 13,300 by fan beads
+    during the race trial. The High mist pass changed 5,801 pixels in
+    the separate bow scene. Repeated paused frames matched exactly.
+  * Compared KEEL 39 and 40 at three identical camera positions with
+    stern and wave-crest spray hidden. Inspected full WebGL 2 renders
+    with no wind, a 15 m/s crosswind and a 12 m/s headwind.
+
+Keel 39 · Engines and camera sound
+
+  * npm run build and npm test with CHROME and KEEL_LARGE_GRID=1 passed
+    on Windows. All 432 tests ran. The checks include all ten engine
+    profiles, eleven decoded loops, RPM calibration of custom samples,
+    camera velocity and cut resets, wind exposure and closed-helm filtering.
+  * node tests/sound.mjs and node tests/engine-samples.mjs passed in
+    Chrome. Independent faders, pause and mute, jet conversion, user clips
+    and project round trips were exercised on the built Keel.html.
+  * Rendered 40 stereo comparisons with OfflineAudioContext at 32 kHz.
+    Each boat has an eight-second chase, helm, helicopter and flyby trial.
+    The separate 15-second MTI video uses the live simulation mix in three
+    views. Decoded all 450 frames and checked 48 kHz stereo AAC output.
+
+Keel 38 · Spray detail
+
+  * npm run build and npm test with CHROME and KEEL_LARGE_GRID=1 passed
+    on Windows. All 429 tests ran. Bow and drive droplets share the
+    simulation buffers and use stable per-packet copy numbers.
+  * Chrome passed bow-render, spray-sky, volumetric-spray, foam-motion,
+    spindrift and race-cameras. The paused MTI image changed by more than
+    two levels in at least one RGB channel at 7,135 pixels without the fine
+    droplets and at 17,958 pixels without the sheet beads. Restoring both
+    layers produced zero such changes. Airborne mist remained visible at
+    26.68 seconds in the camera test.
+  * Compared matching WebGL 2 views of the MTI 340X, U-11 and Cigarette
+    42X at 1920 × 1080. Verified 450 decoded frames and stereo sound in
+    a 15-second recording. The standalone ZIP extracted byte-for-byte.
+  * Chrome, RTX 5090, #spray at 1920 × 1080, 360 frames per build
+    after warm-up. Mean milliseconds per frame, lower is faster.
+
+    Trial                            Keel 37     Keel 38
+    Six batches of 60 frames           19.92       19.75
+    Same test, reverse load order      24.62       30.79
+    Twelve foreground batches of 30    28.77       28.01
+
+    Timing varied considerably with the run. The last trial brought each
+    page to the foreground before measuring and disabled background
+    throttling. These results do not establish a speedup or a fixed cost.
+
+Keel 37 · Marine atmosphere
+
+  * npm run build and npm test with CHROME and KEEL_LARGE_GRID=1 passed
+    on Windows. All 429 tests ran, including checks for a diffuse twilight
+    contribution, dry shelf lighting and X-ray weather isolation.
+  * Chrome passed tests/sky.mjs, tests/weather.mjs and tests/atmosphere.mjs.
+    Checked the three marine formations, high cirrus, adjacent large seeds,
+    coverage, fog, rain, shafts, pause, saved projects and older settings.
+  * Compared matching WebGL 2 views at several times of day and in rain.
+    These are appearance checks. Photographic accuracy is not measured.
+
+Keel 36 · PBR finishes, ambient occlusion, ACES and film simulation
+
+  * The WebGL 2 build passed all 425 unit and regression tests with Chrome,
+    KEEL_LARGE_GRID=1 and the native reference adapter. WaveWorks stays separate.
+  * tests/pbr-film.test.js checks contact data against all ten exported meshes,
+    finish overrides, validation and the film clock and resource lifecycle.
+  * tests/pbr-film.mjs checks visible contact shading and metalness changes,
+    four film profiles, halation, grain, monochrome output, reset, pause,
+    inspection, project reload and exact F1 capture of a film frame.
+  * tests/sky.mjs and tests/illumination.mjs passed, including legacy projects,
+    restored frames and the X-ray bypass. tests/fleet.mjs verified the launch,
+    propulsion data and save/reload cycle for each selectable fleet design.
+  * The ZIP contains one standalone Keel.html, byte-checked against the build.
+
 Keel 35.3 · Bow lofts
 
   * The WebGL 2 build includes ten rebuilt boats. The largest uses 95,091

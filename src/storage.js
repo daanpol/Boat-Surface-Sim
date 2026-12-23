@@ -1,3 +1,5 @@
+import {filmDefaults,checkFilm} from './film.js';
+import {checkFinishes} from './finish-settings.js';
 import {waveDefaults,checkWaveSettings} from './wave-settings.js';
 import {graphicsDefaults,legacyGraphics,checkGraphics} from './graphics.js';
 import {zipSync,unzipSync,strToU8,strFromU8} from 'three/addons/libs/fflate.module.js';
@@ -17,7 +19,7 @@ export const waterColors=[
   ['atlantic','Atlantic blue'],['coastal','Coastal jade'],
   ['tropical','Tropical turquoise'],['lagoon','Clear lagoon'],['nordic','Nordic slate']
 ];
-export const toneMaps=[['agx','AgX filmic'],['neutral','Neutral'],['off','Off']];
+export const toneMaps=[['aces','ACES Filmic'],['agx','AgX filmic'],['neutral','Neutral'],['off','Off']];
 export const cloudDetails=[[0,'Performance'],[1,'High'],[2,'Ultra']];
 export const sprayVolumes=[['off','Off'],['performance','Performance'],['high','High'],['ultra','Ultra']];
 export const waterResolutions=[['standard','Standard'],['high','High'],['ultra','Ultra']];
@@ -25,13 +27,13 @@ export const wakeResolutions=[128,256,512,1024,2048,4096].map(n=>[n,n+' × '+n])
 export const spectralResolutions=[[0,'Auto'],...wakeResolutions];
 export const triangleOptions=[[0,'Auto'],...waterTriangleCounts.map(n=>[n,n.toLocaleString('en-GB')])];
 export const wakeSpacings=[[0,'Auto'],...[2,4,5,8,10,20,40].map(cm=>[cm/100,cm+' cm'])];
-const lightingDefaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1,
-  haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0};
+const lightingDefaults={...filmDefaults,finishes:Object.freeze({}),contactAO:1,toneMap:'aces',exposure:0,cloudDetail:1,cloudCover:1,
+  haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0,cirrus:1};
 export const lightFoam={foamOpacity:.80,wakeFoam:.75,hullFoam:.70,foamLife:5};
 export const originalFoam={foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9};
 const surfaceDefaults={...waveDefaults,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,normalIntensity:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
 const loadDefaults={groundEffect:true,grip:1,sprayGain:1,driveSprayGain:1,crestSprayGain:1,windLinked:true,windDirection:32,airCdFront:.55,airCdAft:.60,airCdSide:.90};
-const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75};
+export const audioDefaults={volume:.55,engineVolume:.8,waterVolume:.75,windVolume:.65,heliVolume:.75};
 export const pilotDefaults={
   headMotion:true,headMeter:true,headStrength:1,headRoll:.55,headPitch:.35,lookAhead:.35,neckStiffness:1
 };
@@ -65,8 +67,16 @@ export async function importProject(file){
   // Projects predating grid controls used 128² pressure coupling and
   // followed the water preset for their visual spectrum.
   const env={...loadDefaults,choppiness:defaults.choppiness,interaction:defaults.interaction,...surfaceDefaults,...audioDefaults,...lightingDefaults,
-    ...resolutionDefaults,...originalFoam,wakeResolution:128,spectralResolution:0,...legacyGraphics,swell:0,crestShape:0,...pilotDefaults,...spec.env};
+    // The oldest files predate the selector and used AgX.
+    toneMap:'agx',...resolutionDefaults,...originalFoam,wakeResolution:128,spectralResolution:0,...legacyGraphics,swell:0,crestShape:0,...pilotDefaults,...spec.env};
+  // Old projects grouped wind with water. Preserve their silent mix.
+  if(spec.env?.waterVolume===0){
+    if(!('windVolume' in spec.env))env.windVolume=0;
+    if(!('heliVolume' in spec.env))env.heliVolume=0;
+  }
   checkGraphics(env);
+  checkFilm(env);
+  checkFinishes(env.finishes);
   checkMapSizes(env);
   for(const [key,[min,max]] of Object.entries(pilotRanges)){
     if(!Number.isFinite(env[key])||env[key]<min||env[key]>max)throw Error('Invalid pilot motion setting.');
@@ -85,7 +95,7 @@ export async function importProject(file){
     throw Error('Invalid tone mapping or exposure.');
   if(!cloudDetails.some(([id])=>id===env.cloudDetail)||!Number.isFinite(env.cloudCover)||env.cloudCover<0||env.cloudCover>1.5)
     throw Error('Invalid cloud detail or coverage.');
-  for(const [key,min,max] of [['haze',0,3],['fog',0,1],['fogHeight',5,250],['rays',0,2]]){
+  for(const [key,min,max] of [['haze',0,3],['fog',0,1],['fogHeight',5,250],['rays',0,2],['cirrus',0,2]]){
     if(!Number.isFinite(env[key])||env[key]<min||env[key]>max)throw Error('Invalid atmosphere setting.');
   }
   if(!Number.isFinite(env.rain)||env.rain<0||env.rain>100||
@@ -94,8 +104,8 @@ export async function importProject(file){
   for(const key of Object.keys(audioDefaults)){
     if(!Number.isFinite(env[key])||env[key]<0||env[key]>1)throw Error('Invalid sound level.');
   }
-  for(const key of ['ao','gi','reach','grip','sprayGain','driveSprayGain','crestSprayGain','airCdFront','airCdAft','airCdSide']){
-    if(env[key]<0||env[key]>2)throw Error('Invalid load, light or surface setting.');
+  for(const key of ['ao','contactAO','gi','reach','grip','sprayGain','driveSprayGain','crestSprayGain','airCdFront','airCdAft','airCdSide']){
+    if(!Number.isFinite(env[key])||env[key]<0||env[key]>2)throw Error('Invalid load, light or surface setting.');
   }
   if(env.windDirection<0||env.windDirection>360)throw Error('Invalid wind bearing.');
   const triple=a=>Array.isArray(a)&&a.length===3&&a.every(Number.isFinite);

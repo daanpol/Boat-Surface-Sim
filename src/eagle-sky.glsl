@@ -1,129 +1,123 @@
-// CDMX Eagle, nim442 (MIT). WebGL port of the convection pass,
-// droplet scattering and sun-aligned measured upper sky. The dome is
-// independent of camera heading so it also covers offscreen reflections.
+// Marine cloud survey. The lower 3/4 stores premultiplied direct light,
+// diffuse openness, aerial perspective and opacity. The upper quarter
+// holds optically thin ice clouds. No display transform or sky background
+// is baked here. All views light these coefficients at the current hour.
 uniform highp sampler3D condensate,eddy;
-uniform sampler2D measured,air;
 uniform vec3 sun,eye;
-uniform float seconds,seed,coverage,samples;
+uniform vec2 offset;
+uniform float seconds,coverage,samples,depth,storm,haze;
 varying vec2 vUV;
+
+const float width=11200.;
+const float base=550.;
 const float tau=6.28318530718;
-float phase(float mu,float g){
-  return .07957747*(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
+vec4 noise3d(vec3 p){return textureLod(eddy,p,0.);}
+
+// Shear several bands of turbulence into long, fine ice-crystal trails.
+// Curving their fall lines keeps the threads aligned within a cloud bank.
+float cirrus(vec3 view){
+  vec2 p=(eye.xz+view.xz*(8200.-eye.y)/max(.028,view.y))/58000.+offset;
+  p=mat2(.8,-.6,.6,.8)*p;
+  vec3 q=vec3(p*vec2(.73,1.17),.7);
+  vec4 bank=noise3d(q*.59);
+  q.y+=.32*(bank.b-.5)+.042*sin(15.*q.x+5.*bank.a)+.014*(bank.g-.5);
+  vec4 w=noise3d(q*vec3(1.65,2.1,1.));
+  q.y+=.095*(w.a-.5)+.027*(w.r-.5)+.008*(w.g-.5);
+  vec4 tufts=noise3d(q*vec3(3.7,6.2,1.));
+  vec4 threads=noise3d(q*vec3(11.9,21.,1.)+.25*tufts.z);
+  float mask=smoothstep(.41,.68,bank.x*.61+bank.y*.39);
+  float fibre=dot(vec4(w.x,tufts.xy,threads.x),vec4(.32,.23,.17,.28));
+  return smoothstep(.04,.21,view.y)*mask*smoothstep(.42,.76,fibre);
 }
-vec2 dropletPhase(float mu){
-  return vec2(.189*phase(mu,.618)+.752*phase(mu,.831)+.059*phase(mu,-.29),
-              .621*phase(mu,.54)+.379*phase(mu,-.104));
-}
-vec3 rainSource(vec4 optical,vec2 lobes,float powder,float high,vec3 solar,float detail,float below){
-  float t=optical.y,beam=t*t*mix(.479,1.,t);
-  float sky=optical.w,rim=optical.z,crown=sky*sky;
-  float single=lobes.x*beam;
-  float twice=lobes.y*(.424*t+.144*beam+.056*rim*rim);
-  float fill=.0213*rim*rim+.0111*t*rim+.0107*crown;
-  float bounced=(twice+fill)*mix(.8,1.06,high);
-  vec3 diffuse=mix(vec3(.289,.441,.819),vec3(.221,.431,.924),high);
-  vec3 ambient=diffuse*((.098+.384*sky+.21*crown)*(.61+.73*detail));
-  vec3 ground=mix(vec3(.11,.092,.106),vec3(.203,.194,.218),high);
-  return ambient+ground*(.19+.163*below)+solar*(powder*(single*(.733+.56*detail)+bounced));
-}
-// Approximate insolation.wgsl's slanted and vertical columns at occupied
-// samples. This avoids allocating a second pair of 384 x 384 x 48 volumes.
-vec4 opticalField(vec3 p,float density){
-  float up=max(.08,sun.y),remaining=1.-p.z;
-  vec3 stepSun=vec3(sun.xz*(.125/up),1.)*remaining;
-  float path=0.,over=0.;
-  for(int j=0;j<6;j++){
-    float u=(float(j)+.5)/6.;
-    path+=textureLod(condensate,p+stepSun*u,0.).r;
-    over+=textureLod(condensate,p+vec3(0.,0.,remaining*u),0.).r;
+
+// Coordinates in the convection volume use xy for the horizontal plane
+// and z for altitude. Support both isolated towers and low continuous scud.
+float core(vec3 p){
+  float mass=textureLod(condensate,p,0.).r;
+  if(storm>.001){
+    vec4 n=noise3d(p*vec3(1.23,1.23,.6));
+    float layer=smoothstep(.07,.24,p.z+.10*(n.r-.5)+.16*(n.a-.5))*
+      (1.-smoothstep(.41,.89,p.z+.28*(n.b-.5)));
+    mass+=storm*layer*max(0.,.22+.55*(n.g-.5)+.78*(n.b-.46)+.34*(storm-1.));
   }
-  float scale=216.*.0768*remaining/6.;
-  float slant=scale*path/up;
-  return vec4(density,exp(-.417*slant),exp(-.147*slant),exp(-.268*over*scale));
+  return mass;
 }
-vec3 measuredUpper(vec3 d){
-  float h=length(sun.xz);
-  vec2 heading=sun.xz/max(.0001,h);
-  float a=seconds*.0038;
-  vec2 wind=vec2(511.*sin(a),289.*(1.-cos(a)));
-  vec2 shear=-wind/4580.;
-  vec2 view=d.xz+d.y*smoothstep(.031,.247,length(d-sun))*shear;
-  float front=dot(view,heading),left=dot(view,vec2(heading.y,-heading.x));
-  vec2 q=vec2(h*front+sun.y*d.y,h*d.y-sun.y*front);
-  float x=dot(q,vec2(.78975997,-.613416)),z=dot(q,vec2(.613416,.78975997));
-  float latitude=atan(max(0.,z),max(.000001,length(vec2(x,left))));
-  float longitude=atan(left,x+1.e-8);
-  vec2 uv=vec2(fract(.5+(.625097171-longitude)/tau),2.*latitude/tau);
-  vec3 v=textureLod(measured,(vec2(2.)+vec2(4096.,2048.)*uv)/vec2(4100.,1028.),0.).rgb;
-  return 1.58*v/max(vec3(.046),1.-v);
+
+// Short sunward cone, denser near the sample. Evaluate the broad shadow
+// in the parent volume and the first few metres in the eroded surface.
+float shadow(vec3 p,vec3 axis,float local,float cut){
+  float optical=local*16.;
+  float t=0.;
+  float ds=38.;
+  for(int j=0;j<6;j++){
+    if(p.z+axis.z*(t+.5*ds)>.98)break;
+    float m=core(p+axis*(t+.5*ds));
+    optical+=max(0.,m-cut)*ds;
+    t+=ds;
+    ds*=1.68;
+  }
+  return optical;
 }
 void main(){
-  float vHeight=fract(2.*vUV.y);
-  float a=(vUV.x-.5)*tau,pitch=1.57079633*(.468*vHeight/(1.-.532*vHeight));
+  bool ice=vUV.y>.75;
+  float u=ice?(vUV.y-.75)*4.:vUV.y/.75;
+  float a=(vUV.x-.5)*tau,pitch=1.57079633*(.46*u/(1.-.54*u));
   float h=sin(pitch);
-  vec3 d=vec3(sin(a)*cos(pitch),h,cos(a)*cos(pitch));
-  float mu=clamp(dot(d,sun),-1.,1.);
-  float high=smoothstep(.44,.67,sun.y);
-  float cover=min(1.,coverage);
-  vec3 balance=.47*mix(vec3(1.517,1.562,1.662),vec3(1.),smoothstep(.196,.6,sun.y));
-  // Keep the high sky in its own half of the same sampler. Advecting
-  // the low clouds must never drag the sun or upper dome with them.
-  if(vUV.y>.5){
-    vec3 v=textureLod(air,sqrt(vec2(.5-.5*mu,h)),0.).rgb;
-    vec3 clear=v/max(vec3(.009),1.-v)*vec3(.721,.877,1.135);
-    vec3 upper=measuredUpper(d)*2.76;
-    vec3 sky=balance*mix(clear,upper,.912*high*cover*smoothstep(.018,.141,h));
-    gl_FragColor=vec4(sky/(1.+sky),0.);
+  vec3 view=vec3(sin(a)*cos(pitch),h,cos(a)*cos(pitch));
+  if(ice){
+    gl_FragColor=vec4(cirrus(view),0.,0.,0.);
     return;
   }
-  vec3 sky=vec3(0.);
-  vec3 solar=mix(vec3(1.,.781,.492),vec3(1.,.96,.909),high)*mix(13.,20.,high);
-  vec2 lobes=dropletPhase(mu);
-  float fringe=pow(max(0.,mu),19.);
-  float distanceToDeck=(339.-eye.y)/max(.018,h);
-  float opacity=0.;
-  if(h>.074&&distanceToDeck>0.&&distanceToDeck<5900.){
-    vec2 first=(eye.xz+d.xz*distanceToDeck)/1728.+fract((seed-18.)*vec2(.43581,.74851));
-    float steps=ceil(samples*(1.+1.48*(1.-smoothstep(.108,.59,h))));
-    float interval=216./(h*steps);
-    vec3 delta=vec3(d.xz*interval/1728.,1./steps);
-    vec3 advect=vec3(-.000831,.00211,-.002431)*seconds;
-    float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    vec3 q=vec3(first,0.)+delta*(.184+.632*jitter);
-    vec3 light=vec3(0.);
-    float remaining=1.;
-    for(int i=0;i<96;i++){
-      if(float(i)>=steps)break;
-      float mass=textureLod(condensate,q,0.).r;
-      jitter=fract(jitter+.7548777);
-      if(mass>.009){
-        vec4 swirl=textureLod(eddy,q*vec3(14.,14.,1.75)+advect,0.);
-        vec4 small=textureLod(eddy,q*vec3(43.,43.,5.375)+vec3(swirl.ba*.068,swirl.x*.041)+advect*2.23,0.);
-        float shape=dot(swirl.xy,vec2(.493,.241))+dot(small.xy,vec2(.186,.08));
-        float edge=1.-smoothstep(.217,.636,mass);
-        float density=max(0.,mass-.037+(shape-.472)*(.263+.387*edge)+.24*(coverage-1.));
-        if(density>0.){
-          vec4 medium=opticalField(q,mass);
-          float powder=1.-.712*exp(-11.71*density);
-          float slab=exp(-.0811*density*interval);
-          float corona=fringe*medium.y*edge*.072*(.733+.611*small.x);
-          vec3 incident=rainSource(medium,lobes,powder,high,solar,shape,1.-q.z)+solar*corona;
-          light+=incident*(remaining*(1.-slab));
-          remaining*=slab;
-          if(remaining<.009)break;
-        }
-      }
-      q+=delta*(.872+.256*jitter);
-    }
-    float gap=1.-remaining;
-    float column=1.-exp(-distanceToDeck*mix(.000058,.000021,high));
-    vec3 horizon=mix(vec3(.601,.683,.843),vec3(.507,.773,1.181),high);
-    vec3 airLight=mix(light,gap*(horizon+solar*min(.22,phase(mu,.73)*.113)),column);
-    float blend=mix(1.,.366,high)*smoothstep(.074,.164,h)*(1.-smoothstep(167.,339.,eye.y))*cover;
-    opacity=blend*gap;
-    sky=airLight*blend;
+  // Truncate at the marine visibility limit, also for very shallow rays.
+  float start=max(0.,(base-eye.y)/max(.0001,h));
+  float end=min(23700.,(base+.93*depth-eye.y)/max(.0001,h));
+  if(start>=end){gl_FragColor=vec4(0.);return;}
+  vec3 scale=vec3(1./width,1./width,1./depth);
+  vec3 ray=view.xzy*scale;
+  vec3 origin=vec3(eye.xz/width+offset,(eye.y-base)/depth+.06);
+  vec3 axis=sun.xzy*scale;
+  float steps=ceil(min(samples*(1.+1.65*(1.-smoothstep(.08,.51,h))),(end-start)/16.));
+  float ds=(end-start)/steps;
+  vec3 rng=fract(gl_FragCoord.xyx*vec3(.1031,.1030,.0973));
+  rng+=dot(rng,rng.yzx+33.33);
+  float jitter=fract((rng.x+rng.y)*rng.z);
+  float cut=.273+(1.-coverage)*.55;
+  vec3 drift=vec3(-.00043,.00061,-.00039)*seconds;
+  float extinction=.019*(.6+.4*coverage);
+  float T=1.;
+  vec3 sum=vec3(0.);
+  for(int i=0;i<184;i++){
+    if(float(i)>=steps)break;
+    float distanceM=start+ds*(float(i)+.08+.84*jitter);
+    vec3 p=origin+ray*distanceM;
+    jitter=fract(jitter+.618034);
+    // Displace entire lobes together, then erode their edges at two
+    // shorter wavelengths. Avoid resampling the fine field in empty air.
+    vec3 pos=p/scale/width;
+    vec4 large=noise3d(pos*.87+drift);
+    p.xy+=(large.ba-.5)*.22;
+    p.z+=(large.r-.5)*.034;
+    float family=smoothstep(.265,.685,large.b*.68+large.a*.32);
+    float threshold=mix(cut+.33*(.59-family),.078,storm);
+    float raw=core(p);
+    if(raw<max(.008,threshold-.17))continue;
+    vec4 billow=noise3d(pos*4.8+drift*2.);
+    vec4 fine=noise3d(pos*18.7+billow.baa*.135+drift*4.);
+    float detail=dot(vec4(billow.rg,fine.rg)-.51,vec4(.41,.19,.16,.085));
+    float density=max(0.,raw-threshold+detail+.16*(large.g-.5));
+    density*=smoothstep(.0,.14,density);
+    if(density<=0.)continue;
+    float path=shadow(p,axis,density,threshold*.55)*extinction;
+    float direct=.73*exp(-1.5*path)+.27*exp(-.27*path);
+    float openSky=exp(-3.8*core(p+vec3(0.,0.,.155))-2.3*core(p+vec3(0.,0.,.31)));
+    float fill=.105+.44*openSky+.38*p.z;
+    // Detail within the bright surface and soft extinction into the horizon.
+    float soft=smoothstep(0.,.15,density);
+    float vis=exp(-distanceM*(.000042+.000027*haze))*(1.-smoothstep(11000.,23700.,distanceM));
+    float weight=T*(1.-exp(-density*extinction*ds));
+    sum+=weight*vec3(direct*(.56+.44*soft),fill,1.-vis);
+    T-=weight;
+    if(T<.006)break;
   }
-  // Rational encoding preserves highlight headroom in an RGBA8 cache.
-  sky*=balance;
-  gl_FragColor=vec4(sky/(1.+sky),opacity);
+  gl_FragColor=vec4(sum,(1.-T))*smoothstep(0.,.22,coverage);
 }

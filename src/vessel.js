@@ -164,7 +164,7 @@ export function yard(group) {
 export function makeVessel() {
   const group = new THREE.Group();
   group.name = 'Sport cruiser 12';
-  if(installStockModel('aster',group))return {group,lightsAtDusk:group.lightsAtDusk,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9,chineGrip:.3};
+  if(installStockModel('aster',group))return {group,isAster:true,lightsAtDusk:group.lightsAtDusk,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9,chineGrip:.3};
   const f=yard(group);
   const {finish,box,tube,tubeLine,cylinder,quad,ribbon,build}=f;
   const white=finish(0xf2eee6,.23,.09,{surface:'paint'});
@@ -372,5 +372,5 @@ export function makeVessel() {
     light.emissiveIntensity=1+2*amount;
     for(const lamp of navLights)lamp.emissiveIntensity=1+4*amount;
   };
-  return {group,lightsAtDusk,updateInstruments,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9,chineGrip:.3};
+  return {group,isAster:true,lightsAtDusk,updateInstruments,triangles:makeHull(),mass:8500,cg:[0,.86,1.425],length:12,beam:3.5,height:1.9,chineGrip:.3};
 }

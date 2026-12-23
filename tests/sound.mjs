@@ -65,17 +65,22 @@ try {
   await page.locator('#options').click();
   const set=(name,value)=>page.locator('#set-'+name).fill(String(value));
   await set('waterVolume',0);
+  await set('windVolume',0);
   await set('volume',.9);
   const engines=await measure();
   await set('volume',.1);
   const quiet=await measure();
   assert.ok(quiet>.0001&&engines>4*quiet,'Master must scale engine output');
   await set('engineVolume',0);
-  assert.equal(await measure(),0,'Silence with both buses down');
+  assert.equal(await measure(),0,'Helicopter must be silent outside its camera');
   await set('volume',.7);
+  await set('windVolume',.85);
+  const wind=await measure();
+  assert.ok(wind>.001,'Wind must be audible independently');
+  await set('windVolume',0);
   await set('waterVolume',.85);
   const water=await measure();
-  assert.ok(water>.001,'Water and wind must be audible with engines muted');
+  assert.ok(water>.001,'Water must be audible with engines muted');
   await page.locator('#soundToggle').click();
   assert.equal(await measure(),0,'Mute');
   await page.locator('#soundToggle').click();
@@ -93,8 +98,9 @@ try {
   await page.locator('#startJets').click();
   await page.locator('#options').click();
   await set('waterVolume',0);
+  await set('windVolume',0);
   await set('engineVolume',.8);
   const jets=await measure();
   assert.ok(jets>.001,'Jet engines must be audible without water or wind');
-  console.log('Audio output RMS',{demo,engines,quiet,water,jets});
+  console.log('Audio output RMS',{demo,engines,quiet,wind,water,jets});
 } finally {await browser.close()}

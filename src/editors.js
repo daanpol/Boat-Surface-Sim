@@ -1,3 +1,5 @@
+import {filmStocks,filmDefaults,filmKnobs} from './film.js';
+import {finishes,finishDefaults,finishRanges} from './finish-settings.js';
 import {minHz,maxHz} from './frame-limiter.js';
 import {waveRates} from './wave-clock.js';
 import {singleLayer,seaState} from './wave-settings.js';
@@ -6,10 +8,10 @@ import {engineSampleControls} from './engine-samples.js';
 import {filterSteps} from './water-filter.js';
 import {aaOptions,shadowOptions,reflectionOptions,upscaleOptions,graphicsDefaults} from './graphics.js';
 import {hours,download,exportWakeGrid} from './instruments.js';
-import {cloudList} from './clouds.js';
+import {cloudList,marineFormation} from './clouds.js';
 import {Vector3} from 'three';
 import {levelProperties} from './mass-ui.js';
-import {lightFoam,originalFoam,defaults,pilotDefaults,pilotRanges,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
+import {lightFoam,originalFoam,defaults,audioDefaults,pilotDefaults,pilotRanges,waterColors,toneMaps,cloudDetails,sprayVolumes,waterResolutions,wakeResolutions,
   resolutionDefaults,triangleOptions,spectralResolutions,wakeSpacings} from './storage.js';
 import {waterProfile,internalMaps,mapSizes} from './water-resolution.js';
 import {tropicalPreset,windSeaPreset,seabeds,usesSandbanks} from './water-settings.js';
@@ -135,6 +137,8 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
     ${slider('volume','Master volume',0,1,.01,env.volume)}
     ${slider('engineVolume','Engines',0,1,.01,env.engineVolume)}
     ${slider('waterVolume','Water &amp; weather',0,1,.01,env.waterVolume)}
+    ${slider('windVolume','Wind',0,1,.01,env.windVolume)}
+    ${slider('heliVolume','Helicopter',0,1,.01,env.heliVolume)}
     <div id="engineSamples"></div>`;
   const number=$('frameLimit'),range=$('set-frameLimit'),meter=$('frameRate');
   function showRate(){
@@ -243,9 +247,11 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
   showGraphics();
   engineSampleControls($('engineSamples'),sound,boat);
   const toggle=$('soundToggle'),status=$('soundStatus');
+  const buses=Object.keys(audioDefaults).filter(k=>k!=='volume');
+  const silent=()=>buses.every(k=>!env[k]);
   let willMute=false;
   function updateSound(){
-    const state=sound.state,muted=!env.volume||(!env.engineVolume&&!env.waterVolume);
+    const state=sound.state,muted=!env.volume||silent();
     const label=state==='unavailable'?'Unavailable':muted?'Muted':
       state==='running'?'On':state==='locked'?'Off':'Paused';
     if(status.textContent!==label)status.textContent=label;
@@ -256,7 +262,7 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
     if(toggle.textContent!==action)toggle.textContent=action;
     toggle.hidden=state==='unavailable';
   }
-  const levels=['volume','engineVolume','waterVolume'].map(key=>
+  const levels=['volume',...buses].map(key=>
     bind(key,env,updateSound,v=>Math.round(v*100)+'%'));
   toggle.onclick=()=>{
     if(willMute){
@@ -264,9 +270,8 @@ export function renderOptions(env,cine,sound,sea,changeResolution,body,boat,fram
       env.volume=0;
     }else{
       if(!env.volume)env.volume=unmutedLevels.get(env)??defaults.volume;
-      if(!env.engineVolume&&!env.waterVolume){
-        env.engineVolume=defaults.engineVolume;
-        env.waterVolume=defaults.waterVolume;
+      if(silent()){
+        for(const key of buses)env[key]=audioDefaults[key];
       }
       sound.unlock();
     }
@@ -596,6 +601,13 @@ export function lights(env,change){
         <button class="soft" id="resetExposure" aria-label="Reset exposure" title="Reset exposure to 0 EV">Reset</button>
       </div>
       <p>+1 EV doubles the light before tone mapping.</p>
+      <hr><h3>Film simulation</h3>
+      ${option('film','Film stock',filmStocks,env.film)}
+      <div id="filmKnobs">
+        ${Object.entries(filmKnobs).map(([k,label])=>slider(k,label,0,1,.01,env[k])).join('')}
+        <button class="soft" id="resetFilm">Reset film controls</button>
+        <p>Halation adds a soft glow around highlights. Grain follows simulation time at 24 frames per second.</p>
+      </div>
       <hr><h3>Atmosphere</h3>
       <div class="seg" id="airPresets" role="group" aria-label="Atmosphere presets">
         ${airPresets.map(([name])=>'<button>'+name+'</button>').join('')}
@@ -616,20 +628,55 @@ export function lights(env,change){
         ${slider('lightning','Lightning',0,1,.05,env.lightning)}
       </div>
       <p id="weatherHelp">Thunderstorm darkens the sky and keeps your wave and wind settings. Lightning causes intermittent flashes. Set it to zero to disable flashes and thunder.</p>
-      <hr><h3 title="Volume rendering by Lovis Odin">Cloud Lab</h3>
+      <hr><h3>Clouds</h3>
       <div class="grid2">
         ${option('formation','Cloud formation',[['clear','Clear sky'],...cloudList],env.cloud)}
         ${option('cloudDetail','Cloud detail',cloudDetails,env.cloudDetail)}
       </div>
       ${slider('cloudCover','Cloud coverage',0,1.5,.05,env.cloudCover)}
+      <div id="highClouds">${slider('cirrus','High cirrus',0,2,.05,env.cirrus)}</div>
       <div class="row"><label class="field" style="flex:1">Formation seed<input id="seed" type="number" value="${env.seed}" min="0" max="4294967295" step="1"></label><button class="soft" style="align-self:end" id="newSeed">Randomise</button></div>
-      <p>100% keeps the selected formation’s coverage. Ultra adds fine detail and takes longer to render.</p>
+      <p>Randomise changes the cloud layout. High cirrus adds thin, wind-swept streaks above the three marine formations. Ultra gives finer edges and takes longer to render.</p>
     </div>
     <hr><h3>Hull lighting</h3>
     ${slider('ao','Ambient occlusion',0,2,.05,env.ao)}
+    ${slider('contactAO','Contact detail',0,2,.05,env.contactAO)}
     ${slider('gi','Global illumination',0,2,.05,env.gi)}
-    <p>Ambient occlusion shades recesses. Global illumination adds reflected colour from nearby surfaces and water. Set either to zero for comparison.</p>`;
-  for(const key of ['ao','gi'])bind(key,env,()=>{},v=>Math.round(v*100)+'%');
+    <p>Occlusion shades recesses. Contact detail adjusts the finer shadows on built-in boats. Global illumination adds reflected colour from nearby surfaces and water.</p>
+    <hr><h3>PBR materials</h3>
+    ${option('finish','Finish',Object.entries(finishes).map(([id,f])=>[id,f.label]),'paint')}
+    <div id="finishKnobs"></div>
+    <button class="soft" id="resetFinish">Reset this finish</button>
+    <p>Edits apply to matching finishes on the built-in boats and drives. Roughness offset preserves differences between individual parts.</p>`;
+  const showFilm=()=>$('filmKnobs').hidden=env.film==='off';
+  $('film').onchange=e=>{env.film=e.target.value;showFilm()};
+  showFilm();
+  const refreshFilm=Object.keys(filmKnobs).map(key=>bind(key,env,()=>{},v=>Math.round(v*100)+'%'));
+  $('resetFilm').onclick=()=>{
+    for(const key of Object.keys(filmKnobs))env[key]=filmDefaults[key];
+    refreshFilm.forEach(fn=>fn());
+  };
+  function editFinish(){
+    const id=$('finish').value;
+    const values={...finishDefaults(id),...env.finishes[id]};
+    $('finishKnobs').innerHTML=Object.entries(values).map(([key,v])=>{
+      const [label,min,max]=finishRanges[key];
+      return slider('pbr-'+key,label,min,max,key==='clearcoatRoughness'?.005:.01,v);
+    }).join('');
+    for(const [key,value] of Object.entries(values)){
+      const control='pbr-'+key,setting={[control]:value};
+      bind(control,setting,()=>{
+        env.finishes={...env.finishes,[id]:{...env.finishes[id],[key]:setting[control]}};
+      },v=>(key==='roughness'&&v>0?'+':'')+v.toFixed(key==='clearcoatRoughness'?3:2));
+    }
+  }
+  $('finish').onchange=editFinish;
+  $('resetFinish').onclick=()=>{
+    const profiles={...env.finishes};
+    delete profiles[$('finish').value];env.finishes=profiles;editFinish();
+  };
+  editFinish();
+  for(const key of ['ao','contactAO','gi'])bind(key,env,()=>{},v=>Math.round(v*100)+'%');
   const manually=()=>{env.cycle=0;$('cycle').value=0;refresh();change()};
   const time=bind('hour',env,manually,hours);
   const buttons=$('lightPresets').querySelectorAll('button');
@@ -638,10 +685,11 @@ export function lights(env,change){
   $('toneMap').onchange=e=>env.toneMap=e.target.value;
   const exposure=bind('exposure',env,()=>{},v=>(v>0?'+':'')+v.toFixed(1)+' EV');
   $('resetExposure').onclick=()=>{env.exposure=defaults.exposure;exposure()};
-  $('formation').onchange=e=>{env.cloud=e.target.value;change()};
+  $('formation').onchange=e=>{env.cloud=e.target.value;refresh();change()};
   $('cloudDetail').onchange=e=>{env.cloudDetail=Number(e.target.value);change()};
   const percent=v=>Math.round(v*100)+'%';
   const cover=bind('cloudCover',env,change,percent);
+  bind('cirrus',env,change,percent);
   $('newSeed').onclick=()=>{$('seed').value=env.seed=Math.floor(Math.random()*50000);change()};
   $('seed').onchange=e=>{if(e.target.value&&e.target.checkValidity())env.seed=Number(e.target.value);else e.target.value=env.seed;change()};
   function presetGroup(id,choices,formats){
@@ -678,6 +726,7 @@ export function lights(env,change){
   $('set-lightning').setAttribute('aria-describedby','weatherHelp');
   $('weatherPresets').lastElementChild.setAttribute('aria-describedby','weatherHelp');
   function refresh(){
+    $('highClouds').hidden=!marineFormation(env.cloud);
     time();
     buttons.forEach((b,i)=>{
       const active=Math.abs(env.hour-presets[i][1])<.01;

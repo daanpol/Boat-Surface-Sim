@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {sprayAirGLSL} from './spray-air.js';
+import {sprayVertexGLSL} from './spray-air.js';
 import {sprayDepthGLSL} from './spray-render.js';
 
 // Fine spray detaches as the sheet rolls over. It loses its ballistic speed
@@ -10,7 +10,7 @@ const {clamp,smoothstep}=T.MathUtils;
 const vertexShader=/* glsl */`
 attribute vec4 aerosol,shape,flow;
 uniform vec3 tint,beam,lightDir;
-${sprayAirGLSL}
+${sprayVertexGLSL}
 varying float dropTransmission;
 varying vec3 radiance;
 varying vec2 coord;
@@ -28,7 +28,7 @@ void main(){
   float glare=pow(max(0.,dot(normalize(aerosol.xyz-cameraPosition),lightDir)),5.);
   radiance=tint*vec3(.95,1.04,1.13)+beam*(.14+.52*glare);
   dropTransmission=sprayAir.x<0.?-1.:sprayTransmission(cameraPosition,aerosol.xyz,length(p.xyz));
-  gl_Position=projectionMatrix*p;
+  gl_Position=projectSpray(p);
 }`;
 const fragmentShader=/* glsl */`
 uniform sampler2D fibres;

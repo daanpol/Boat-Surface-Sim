@@ -45,6 +45,8 @@ if(process.env.CHROME)test('GPU wave optics conserve a flat reflection and retur
       uniform float time,day,flash;
       uniform sampler2D foamMap;
       vec3 skyColor(vec3 ray){return vec3(0.);}
+      const bool hasClouds=false,clearSky=true;
+      vec3 withClouds(vec3 sky,vec3 ray,float lod){return sky;}
       vec3 weatherLight(vec3 sky,vec3 ray,float lod){return sky;}
       ${source}
       out vec4 result;

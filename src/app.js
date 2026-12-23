@@ -41,7 +41,7 @@ import {massEditor} from './mass-ui.js';
 import {waves,lights,dataEditor,renderOptions} from './editors.js';
 import {waterProfile,mapSizes} from './water-resolution.js';
 import {mirrorScale} from './ray-reflections.js';
-import {originalFoam,defaults,pilotDefaults,exportProject,importProject,resolutionDefaults} from './storage.js';
+import {originalFoam,defaults,pilotDefaults,audioDefaults,exportProject,importProject,resolutionDefaults} from './storage.js';
 import {Survey,createDials,instruments,readings,Recorder} from './instruments.js';
 
 const $=id=>document.getElementById(id);
@@ -92,8 +92,8 @@ const land=new Archipelago(scene);
 const waveworks=typeof __KEEL_WAVEWORKS__==='function'?__KEEL_WAVEWORKS__(renderer):null;
 const sea=new Ocean(scene,cine.format,renderer,waveworks),clouds=new CloudLayer(sea,renderer.getContext(),notify,()=>new EagleSky(renderer,sea.uniforms)),wake=new Wake();
 const spray=new BowSpray(scene),driveSpray=new DriveSpray(scene),hullLight=new HullLighting(sea);
-const spindrift=new Spindrift(scene),rain=new Rain(scene);
-cine.spray=new SprayVolume(cine.format,sea.uniforms,spray,driveSpray,spindrift);
+const spindrift=new Spindrift(scene),rain=new Rain(scene,sea.interior.uniforms);
+cine.spray=new SprayVolume(cine.format,sea.uniforms,spray,driveSpray,spindrift,sea.interior.uniforms);
 const sound=new MarineSound();
 function unlockSound(event){
   if(!event.isTrusted||navigator.userActivation?.isActive===false)return;
@@ -155,7 +155,7 @@ function install(next,config,settings){
   if(next.group.helmRig)next.helm=next.group.helmRig.eye;
   const sim=makeBody(next),air=new WindLoad(next);
   leaveCourse();
-  hullLight.install(next.group);
+  hullLight.install(next.group,drives.materials);
   if(boat)releaseModel(boat.group);
   boat=next;body=sim;aero=air;boat.designDraft=body.designDraft;
   setContours(false);flybyReturn=null;
@@ -186,10 +186,9 @@ function demo(jets=false,roll=0){
     base.hp=jets?320:260;
     base.thrust=Math.round(bollardThrust(base,vessel));
   }
-  const {volume,engineVolume,waterVolume}=env;
   const pair=[-.61,.61].map(x=>({...base,x}));
   if(jets){pair[0].roll=roll;pair[1].roll=-roll}
-  install(vessel,pair,{...defaults,volume,engineVolume,waterVolume,...resolutionValues(env),...Object.fromEntries(Object.keys({...graphicsDefaults,...pilotDefaults}).map(k=>[k,env[k]]))});
+  install(vessel,pair,{...defaults,...resolutionValues(env),...Object.fromEntries(Object.keys({...graphicsDefaults,...audioDefaults,...pilotDefaults}).map(k=>[k,env[k]]))});
 }
 function applyMass(values){
   try{
@@ -224,7 +223,7 @@ function leaveCourse(){
 function startAdventure(course,id,pace=true){
   const {boat:next,items:hardware}=makeDesign(id);
   const settings={...defaults,...resolutionValues(env),...Object.fromEntries(
-    Object.keys({...graphicsDefaults,...pilotDefaults,volume:0,engineVolume:0,waterVolume:0,waveFPS:defaults.waveFPS}).map(k=>[k,env[k]])),
+    Object.keys({...graphicsDefaults,...audioDefaults,...pilotDefaults,waveFPS:defaults.waveFPS}).map(k=>[k,env[k]])),
     islands:false,seabed:'deep',...course?.env};
   if(!course)Object.assign(settings,{wave:.065,wind:5,direction:180,steepness:.6,wakeResolution:256,wakeSpacing:0});
   install(next,hardware,settings);
@@ -253,6 +252,7 @@ function firstSample(){
 function syncHull(){
   group.quaternion.copy(body.q);
   group.position.copy(body.cg).applyQuaternion(body.q).negate().add(body.pos);
+  sea.interior.update(boat,group.position,group.quaternion);
   survey.sync(boat,body,env.xray,active==='vessel');
   boat.updateInstruments?.(body);
   boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3);
@@ -495,7 +495,7 @@ function help(){
   <p>Aster starts underway. Reset starts a stationary trial. Wake shows hull-generated changes with blue depressions, orange crests and contours every 0.10 m. Its graph follows the centreline. Depression is the deepest drop in the grid. Select it for a close view astern. Toggle Wake off to see the same surface without contours. Bow wave measures the rise just outside the forward waterline. Select that reading to inspect the bow or return to your last camera.</p>
   <p>For a spray test, select Waves → Head seas while underway, then Bow view. Choose Stern view to inspect a drive or open the Waterjet demo in the vessel menu. Storm strips spray from wave crests. The three spray sliders affect visibility only. Data shows impact loads, wind forces and sideslip.</p>
   ${body.foils?'<p>¹ Pull back to raise the nose. Release the stick to return to the setting on the slider. Press P or tap the angle to set zero. Air loads must be enabled.</p>':''}
-  <p>Tap Enable sound or press a control key. Options has separate volume controls for engines, water and wind. Pause silences the simulator.</p>
+  <p>Tap Enable sound or press a control key. Options has separate volume controls for engines, water and weather, wind and helicopter audio. Pause silences the simulator.</p>
   <p>Orbit can cross the waterline. Underwater stays submerged. Drag vertically to change depth and horizontally to circle the boat. Right-drag or slide two fingers to pan. I and K move toward bow and stern. J and L move toward port and starboard.</p>
   <p>Flyby alternates low and high tripod pans with moving shots. Eye-level flyby tracks the driver’s height as you pass. Helicopter banks through passes, zooms in on the boat and pulls back to reveal the wake. Expect a tilted horizon and some camera shake. Drag to change the angle and scroll to adjust the distance. Double-click to restart a shot. Adjust Wake lifetime under Waves → Foam to change how long spray lingers on the water. V or Xbox X toggles X-ray in any camera. Open Data for waterline measurements or Wake map for an overhead view.</p>
   <p>Chase recentres automatically. Fixed follow keeps a constant offset astern. Press Escape to close an editor.</p>`);
@@ -505,7 +505,7 @@ function about(){
   <h3>Water and motion</h3><p>The six-axis hull model uses clipped triangles for buoyancy, skin friction, pressure drag and slamming, following Jacques Kerner’s two articles. ${waveworks?'This test uses NVIDIA WaveWorks 2.2 wind waves compiled to WebAssembly, with two optional Gerstner layers. KEEL computes the hull wake, foam and spray.':'A local wave solver adds the moving hull’s effect to up to 84 Gerstner components in three independent layers.'} The resulting water height and velocity feed back into hull loads.</p>
   <p>Waves → Hull interaction controls this effect. Data → Wake map shows how the hull raises or depresses the surface. Sandbanks change wave propagation and add estimates for squat and resistance. Hull and drive contacts use a rigid bed with friction. Depth is measured at the centre of gravity. Clearance includes drive tips.</p>
   <p>Drive loads, windage, drag, slamming and the default inertia are estimates. This program does not predict flooding, ventilation in detail or certified stability. Validate assumptions against measured data.</p>
-  <h3>Graphics</h3><p>WebGL 2 is active. Set the frame limit in Settings and the wave update rate in Waves. Hull physics runs at 60 Hz.</p><p>Three.js, cdmx-eagle by nim442 and Cloud Lab by Lovis Odin. Cloud volumes respond to wind and sunlight. Lighting controls atmospheric scattering, fog, cloud shadows, rain, lightning, exposure and tone mapping. Lightning is off by default. Thunder follows the flash after a distance delay. CAD import uses Open CASCADE through occt-import-js.</p>
+  <h3>Graphics</h3><p>WebGL 2 is active. Set the frame limit in Settings and the wave update rate in Waves. Hull physics runs at 60 Hz.</p><p>Three.js, cdmx-eagle by nim442 and Cloud Lab by Lovis Odin. Cloud volumes respond to wind and sunlight. Lighting controls atmospheric scattering, fog, cloud shadows, rain, lightning, exposure and tone mapping. Under Film, choose a stock and adjust grain, halation and vignette. Hull controls ambient occlusion and light bounce. Materials adjusts PBR finishes for matching parts across the fleet. Lightning is off by default. Thunder follows the flash after a distance delay. CAD import uses Open CASCADE through occt-import-js.</p>
   <button id="licence" class="soft">Third-party notices</button>`);
   $('licence').onclick=()=>{showDialog('Third-party notices','<pre id="credits"></pre>');$('credits').textContent=$('licences').content.textContent};
 }
@@ -575,7 +575,7 @@ async function openSaved(file){
 $('load').onchange=e=>{const f=e.target.files[0];if(f)openSaved(f);e.target.value=''};
 document.addEventListener('drop',e=>{if(e.dataTransfer.files.length===1&&/\.keel$/i.test(e.dataTransfer.files[0].name))openSaved(e.dataTransfer.files[0])});
 function chooseBoat(){
-  fleetDialog({renderer,modal,showDialog,closeDialog,releaseModel,notify,active:boat.fleetId,
+  fleetDialog({renderer,env,modal,showDialog,closeDialog,releaseModel,notify,active:boat.fleetId,
     launch({boat:next,items:hardware}){
       install(next,hardware,{...env});
       paused=false;pilot.yaw=1.1;pilot.pitch=.19;pilot.distance=1.12;pilot.snap=true;
@@ -729,7 +729,7 @@ function frame(now){
   pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea,env);
   if(trial)markGate(trial,camera,env.xray||pilot.mode===7);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.shot,
-    cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,
+    cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,filmSettings:env,
     antiAliasing:env.antiAliasing,upscaler:env.upscaler,fsrSharpness:env.fsrSharpness,
     rayShadows:env.rayShadows,hullRoot:boat.group};
   let depth;
@@ -738,7 +738,7 @@ function frame(now){
     land.update(camera.position,sea.uniforms.islandsOn.value&&!env.xray,sea.uniforms);
     courseScene?.update(trial,sea,!env.xray);
     land.temporal=false;
-    clouds.update(env,elapsed,now,camera.position);
+    clouds.update(env,elapsed,now,camera.position,displayState.paused);
     spray.draw(sea,cine.size.y,env.xray,env.sprayGain);
     driveSpray.draw(sea,cine.size.y,env.xray,env.driveSprayGain);
     if(!env.xray)sea.cutout.update(body,boat);

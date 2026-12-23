@@ -33,6 +33,7 @@ export function splashTip(entry,deadrise,out={}){
 export class SprayPool{
   constructor(scene,name,capacity,{lanes=0,rows,bow=false}={}){
     Object.assign(this,makeSprayMesh(name,capacity,lanes>0,bow));
+    this.isBow=bow;
     if(lanes){
       this.film=new SprayFilm(this.mesh,lanes,rows);
       this.settling=new SpraySettling();
@@ -88,6 +89,7 @@ export class SprayPool{
     fine.x=d.x;fine.y=d.y;fine.z=d.z;
     fine.vx=d.vx;fine.vy=d.vy;fine.vz=d.vz;
     fine.drag=d.drag*(d.mist?1.31:1.75+.47*d.seed);
+    fine.aero=d.aero>0?d.aero+.088+.045*d.seed:0;
   }
 
   _advance(dt,sea,env){
@@ -217,6 +219,7 @@ export class BowSpray extends SprayPool{
       const type=this.random(),size=this.random();
       d.chine=false;d.mist=+(type<.24);d.sheet=+(type>=.24&&type<.59);d.seed=seed;
       d.drag=d.mist?3.2:d.sheet?.87:.65-.23*size;
+      d.aero=d.mist?.125:d.sheet?.031:.06-.038*size;
       d.diameter=d.mist?.19+.29*size:d.sheet?.072+.104*size:.012+.016*size;
       d.alpha=d.mist?.24:d.sheet?.61:.82;
       d.age=0;d.life=d.mist?.67:d.sheet?.20:Math.min(1.85,.29+2*d.vy/g);
@@ -296,6 +299,7 @@ export class BowSpray extends SprayPool{
         p.z=line[i+2]+t*dz+fx*side*.025*scale;
         p.waterY=line[i+1]+t*dy;p.y=p.waterY+.012*scale;
         p.drag=(.80+.08*ripple)/root;
+        p.aero=.018;
         p.alpha=(.68+.21*this.intensity)*smoothstep(rise/root,.36,2.1)*(1-.7*u*u);
       }
     }
@@ -340,6 +344,7 @@ export class BowSpray extends SprayPool{
       d.mist=mist?1:0;d.sheet=sheet?1:0;d.seed=this.random();
       const size=this.random();
       d.drag=(mist ? 2.45+1.65*d.seed : sheet ? .72+.32*d.seed : .79-.43*size)/root;
+      d.aero=mist?.155-.05*size:sheet?.038-.016*size:.064-.044*size;
       const diameter=mist ? .23+.37*size : sheet ? .076+.118*size : .007+.017*size**2;
       d.diameter=scale*diameter*(1+(mist ? .37 : sheet ? .42 : .12)*strength);
       d.alpha=mist ? .16+.14*d.seed : sheet ? .52+.25*d.seed : .75+.24*d.seed;

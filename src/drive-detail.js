@@ -14,7 +14,7 @@ export function finishes(){
     black:paint(0x12171d,.235,.22,'paint'),red:paint(0xea1834,.25,.17,'paint'),
     dark:paint(0x2b3945,.27,.39,'paint'),rubber:paint(0x0d1318,.77,.02,'rubber'),
     steel:paint(0xc0ccd6,.205,.74,'chrome'),bronze:paint(0xd19a55,.27,.62,'alloy'),
-    graphite:paint(0x566373,.30,.62,'alloy'),white:paint(0xf4f7f8,.28,.14),
+    graphite:paint(0x566373,.30,.62,'alloy'),white:paint(0xf4f7f8,.28,.14,'paint'),
     accent:paint(0x30bcc7,.28,.17,'paint'),
     wire:new T.LineBasicMaterial({color:0x42f6ee,transparent:true,opacity:.98,depthTest:false,depthWrite:false,toneMapped:false})
   };

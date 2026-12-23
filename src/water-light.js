@@ -1,6 +1,7 @@
 import {foamHeightGLSL} from './foam.js';
 import {waveReflection} from './wave-reflection.js';
 import {hullReflectionGLSL,mirrorScale} from './ray-reflections.js';
+import {dryInteriorGLSL} from './dry-interior.js';
 import {waterFilterGLSL} from './water-filter.js';
 import {surfaceDetail} from './surface-detail.js';
 import {bankGLSL} from './sandbanks.js';
@@ -13,6 +14,7 @@ export function waterFragment(atmosphere,harmonics){
   return /* glsl */`
 #include <common>
 #include <packing>
+${dryInteriorGLSL}
 #ifdef KEEL_WATER_SHADOWS
 #include <lights_pars_begin>
 #include <shadowmap_pars_fragment>
@@ -308,7 +310,7 @@ void main(){
     // Finish the derivative quad before removing dry pixels. Otherwise
     // adjacent fragments can read undefined slopes along the beach or
     // hull, causing tiny changes even when simulation time is frozen.
-    if(shell.r>.65 || (islandsOn&&beachDepth<=0.))discard;
+    if(shell.r>.65 || (islandsOn&&beachDepth<=0.) || insideBoat(world))discard;
     if(eyeDepth>0.){
       // Below water the interface normal points towards the eye. Beyond
       // Snell's window only the reflected underwater scene is visible.
@@ -342,8 +344,8 @@ void main(){
       vec3 light=vec3(0.);
       if(transmission>.001){
         light=skyColor(through);
-        if(hasClouds&&!clearSky)light=withClouds(light,through,.65);
         light+=keyRGB*pow(max(0.,dot(through,keyDir)),380.)*1.75;
+        if(hasClouds&&!clearSky)light=withClouds(light,through,.65);
         light=weatherLight(light,through,.65);
         if(underOn){
           vec3 ray=mat3(viewMatrix)*through;

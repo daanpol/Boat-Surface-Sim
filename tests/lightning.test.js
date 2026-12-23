@@ -32,6 +32,20 @@ test('Lightning is opt-in. The channel, fading light and delayed thunder follow 
   assert.equal(sky.uniforms.rainRate.value,.35);
 });
 
+test('A shelf can shade a dry sea, while inspection and zero cover remove it',t=>{
+  const sky=new Weather();
+  t.after(()=>sky.dispose());
+  const u=sky.uniforms,env={cloud:'shelf',cloudCover:1,rain:0};
+  sky.set(env,0);
+  assert.ok(u.overcast.value>.8);
+  assert.equal(u.rainRate.value,0);
+  sky.set({...env,cloudCover:0},0);
+  assert.equal(u.overcast.value,0);
+  sky.set({...env,xray:true,rain:100,lightning:1},0);
+  assert.equal(u.overcast.value,0);
+  assert.equal(u.rainRate.value,0);
+});
+
 test('Successive discharges vary in direction and shape, reset repeats the first storm',t=>{
   const sky=new Weather();
   t.after(()=>sky.dispose());

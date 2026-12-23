@@ -1,6 +1,7 @@
 import {seaState} from './wave-settings.js';
 import {Matrix4,Vector2} from 'three';
 import {voxelHull} from './voxel.js';
+import {setFinish} from './marine-finish.js';
 
 // Sample the vessel in its own coordinate system. Positions, occupancy and
 // albedo stay fixed as the boat pitches. Sun and ocean lighting rotate relative
@@ -60,9 +61,22 @@ const indirect=/* glsl */`
     vec3 wn=normalize(inverseTransformDirection(normal,viewMatrix));
     vec3 bn=normalize(mat3(worldToHull)*wn);
     vec4 response=deckLight(marinePoint,bn);
-    float dark=clamp(1.05*hullGains.x*response.a,0.,.79);
+    // Coarse cones share a footprint with the contact bake. Leave some
+    // fill in a shaded cabin instead of extinguishing the same light twice.
+    float dark=min(.72,.80*hullGains.x*response.a);
     reflectedLight.indirectDiffuse*=1.-dark;
-    reflectedLight.indirectSpecular*=1.-.83*dark;
+    #if defined(STANDARD) && defined(USE_ENVMAP)
+      reflectedLight.indirectSpecular*=computeSpecularOcclusion(
+        saturate(dot(geometryNormal,geometryViewDir)),1.-.72*dark,material.roughness);
+    #else
+      reflectedLight.indirectSpecular*=1.-.83*dark;
+    #endif
+    #ifdef USE_CLEARCOAT
+      clearcoatSpecularIndirect*=1.-dark;
+    #endif
+    #ifdef USE_SHEEN
+      sheenSpecularIndirect*=1.-dark;
+    #endif
     // Diffuse colour transfer and a broad blue-green return from the
     // sea. Focused light moves over the lower topsides in a running sea.
     float h=max(.0,marineWorld.y-waterLevel);
@@ -85,7 +99,11 @@ const indirect=/* glsl */`
       // Use the same wind-aligned Fourier texture as the visible ocean.
       vec3 sight=normalize(cameraPosition-marineWorld);
       vec3 ray=reflect(-sight,wn);
-      float gloss=1.-smoothstep(.20,.64,roughnessFactor);
+      float gloss=1.-smoothstep(.20,.64,material.roughness);
+      vec3 fresnel=F_Schlick(material.specularColor,1.,saturate(dot(wn,sight)));
+      // Metal has no diffuse lobe. Light from a nearby seat or the sea
+      // still reaches the metal through its coloured specular response.
+      reflectedLight.indirectSpecular+=hullGains.y*metalnessFactor*fresnel*returnLight*.64;
       if(ray.y<-.01 && gloss>.001 && hullGains.y>.001){
         vec2 point=marineWorld.xz+ray.xz*h/max(.045,-ray.y);
         vec2 axis=vec2(-marineWind.y,marineWind.x);
@@ -94,10 +112,9 @@ const indirect=/* glsl */`
         vec2 grad=marineWind*wave.x+axis*wave.y;
         vec3 reflectedSky=reflect(ray,normalize(vec3(-grad.x,1.,-grad.y)));
         float glimmer=pow(max(0.,dot(reflectedSky,marineSun)),54.);
-        float f0=.035+.39*pow(1.-clamp(dot(wn,sight),0.,1.),5.);
         vec3 spark=vec3(.17,.34,.45)*max(.0,.56+wave.y*3.)+marineKey*glimmer*3.1;
         float coverage=smoothstep(.01,.19,-ray.y)*(1.-dark);
-        reflectedLight.indirectSpecular+=hullGains.y*gloss*f0*spark*coverage*(.03+.97*marineDay);
+        reflectedLight.indirectSpecular+=hullGains.y*gloss*fresnel*spark*coverage*(.03+.97*marineDay);
       }
     #endif
   }
@@ -114,7 +131,7 @@ export class HullLighting {
       marineTime:u.time,waterLevel:u.mirrorLevel,marineEnergy:{value:0}
     };
   }
-  install(root){
+  install(root,hardware={}){
     const uniforms=this.uniforms;
     const {texture,origin,size,cell}=voxelHull(root);
     uniforms.hullVolume.value?.dispose();
@@ -124,9 +141,12 @@ export class HullLighting {
     uniforms.cellSize.value=cell;
     this.root=root;
     const installed=new Set();
+    this.finishes=new Set(Object.values(hardware));
+    this.lastProfiles=null;
     root.traverse(mesh=>{
       if(!mesh.isMesh)return;
       for(const mat of [mesh.material].flat()){
+        if(mat?.userData?.surface)this.finishes.add(mat);
         if(!mat||installed.has(mat)||mat.transparent||!(mat.isMeshStandardMaterial||mat.isMeshPhongMaterial||mat.isMeshLambertMaterial))continue;
         installed.add(mat);
         const hook=mat.onBeforeCompile,prior=mat.customProgramCacheKey();
@@ -157,7 +177,12 @@ export class HullLighting {
     this.root.updateWorldMatrix(true,false);
     const u=this.uniforms;
     u.worldToHull.value.copy(this.root.matrixWorld).invert();
-    u.hullGains.value.set(env.ao,env.gi);
+    const contact=env.xray?0:(env.ao??1)*(env.contactAO??1);
+    if(this.lastProfiles!==env.finishes||this.lastContact!==contact){
+      for(const m of this.finishes)setFinish(m,env);
+      this.lastProfiles=env.finishes;this.lastContact=contact;
+    }
+    u.hullGains.value.set(env.xray?0:env.ao,env.xray?0:env.gi);
     u.marineEnergy.value=Math.min(1,env.wind*.12+seaState(env).wave*.47);
   }
   dispose(){

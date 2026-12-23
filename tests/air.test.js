@@ -78,6 +78,16 @@ test('Sky tables remain finite through twilight and reproduce the same light aft
   assert.deepEqual(sky.data,copy);
 });
 
+test('The diffuse sky bounce persists briefly after direct sea-level sunlight disappears',t=>{
+  const sky=new SkyRadiance();
+  t.after(()=>sky.dispose());
+  sky.update(-.055,1);
+  assert.equal(solarTransmission(-.055).length(),0);
+  assert.ok(DataUtils.fromHalfFloat(sky.data[3])>0);
+  sky.update(-.81,1);
+  assert.equal(sky.data[3],0);
+});
+
 test('Light varies with solar azimuth near sunset and the aerosol contribution vanishes in clear air',t=>{
   const sky=new SkyRadiance();
   t.after(()=>sky.dispose());

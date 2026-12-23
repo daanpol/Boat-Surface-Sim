@@ -1,15 +1,20 @@
+import {dryInteriorGLSL} from './dry-interior.js';
 import {flight} from './spray-motion.js';
 import {seaState} from './wave-settings.js';
 import * as T from 'three';
-import {sprayAirGLSL} from './spray-air.js';
+import {dropVertexGLSL,dropFragmentGLSL} from './spray-droplets.js';
+import {sprayVertexGLSL} from './spray-air.js';
 
 // The particle layer is resolved at the same size as the scene. The
 // geometry is translucent and never changes the ocean/hull depth.
 export const sprayDepthGLSL=/* glsl */`
+${dryInteriorGLSL}
+varying vec3 sprayWorld;
 uniform sampler2D sprayDepth;
 varying float dropTransmission;
 void testDropDepth(){
   if(dropTransmission>=0. && gl_FragCoord.z>texelFetch(sprayDepth,ivec2(gl_FragCoord.xy),0).r)discard;
+  if(insideBoat(sprayWorld))discard;
 }
 float dropWeight(){
   return dropTransmission<0.?1.:dropTransmission;
@@ -50,13 +55,13 @@ attribute vec2 opacitySeed;
 #endif
 uniform float bufferHeight;
 ${dropMotionGLSL}
-${sprayAirGLSL}
+${sprayVertexGLSL}
 varying float dropTransmission;
-uniform bool volumeMist;
 uniform vec3 tint,beam,lightDir;
 varying vec2 coord;
 varying vec4 style;
 varying vec3 radiance;
+${dropVertexGLSL}
 
 void main(){
   vec3 centre=originSize.xyz;
@@ -72,26 +77,29 @@ void main(){
     if(mode>.5)axis=mix(stream,velocity,mode>1.5 ? 0. : smoothstep(.10,.74,age));
   #endif
   #ifdef FINES
-    // Each copy samples a different fraction of the finer trajectory.
-    // The tiny velocity spread widens the fan with flight time. All
-    // variation is in world space and follows the simulation clock.
+    // Each group peels along a common ligament. Neighbouring drops start
+    // together, then separate as the smaller ones lose speed in the air.
+    float strand=floor(position.z*.25);
+    vec3 packet=random3(seed*173.+strand*113.);
     vec3 h=random3(seed*179.+position.z*29.);
     vec3 kick=random3(seed*47.+position.z*101.)-.5;
-    float spread=min(.62,release.w)*(.35+.18*min(16.,length(stream)));
-    #ifdef BOW_SPRAY
-      spread*=1.24+.55*h.y;
-    #endif
-    centre+=breakup.xyz*(.16+.84*h.z)+kick*spread;
-    axis=velocity+kick*(spread/max(.01,release.w));
-    diameter*=mode<.5 ? .27+.56*h.x : mode>1.5 ? .058+.102*h.x : .015+.026*h.x;
-    float torn=smoothstep(.04,.31,age);
-    alpha*=mode<.5 ? .65 : mode>1.5 ? .46+.79*torn : .71+1.40*torn;
-    #ifdef BOW_SPRAY
-      diameter*=.36+.56*h.y*h.y;
-      alpha*=1.24;
-    #endif
-    alpha*=.50+.67*h.z;
-    seed=h.y;
+    float t=release.w;
+    float drag=3.9-2.55*h.x;
+    float decay=exp(-drag*t);
+    float flight=(1.-decay)/drag;
+    float spread=min(7.,.5+.18*length(stream));
+    vec3 dv=(packet-.5+kick*(.16+.48*packet.y))*spread;
+    float drift=(.1+.68*packet.z+.22*h.z)*(1.-.52*h.x);
+    centre+=breakup.xyz*drift+dv*flight;
+    velocity+=dv*decay+breakup.xyz*drift*(1.55/max(.04,t));
+    // A widening mist packet is not an ever larger individual droplet.
+    float size=h.x*h.x;
+    float scale=mode<.5?.24+.55*size:mode>1.5?.022+.072*size:.008+.028*size;
+    diameter=min(diameter*scale,.0028+.0085*size*size);
+    float torn=smoothstep(.01,.15,age);
+    alpha*=(mode<.5?.62:mode>1.5?.69+1.04*torn:1.75+1.68*torn)*(.59+.64*h.y);
+    alpha*=smoothstep(.0,.043,t);
+    seed=h.z;
     mode=0.;
   #endif
   #if !defined(FINES) && !defined(SPINDRIFT)
@@ -102,6 +110,21 @@ void main(){
       return;
     }
   #endif
+  coord=2.*position.xy;
+  if(mode<.5){
+    #ifndef FINES
+      // The dense core is carried by sheets, not centimetre-wide dots.
+      diameter=min(diameter,.009+.007*seed);
+    #endif
+    #ifdef BOW_SPRAY
+      // The visible fragments of a hard bow impact atomise quickly.
+      // Preserve the carrier trajectory for mist and water re-entry.
+      alpha*=1.-.85*smoothstep(.08,.58,release.w)*smoothstep(4.,19.,length(release.xyz));
+    #endif
+    style=vec4(0.,seed,mode,age);
+    projectDrop(centre,velocity,diameter,seed,coord,alpha,style.x,radiance);
+    return;
+  }
   vec4 p=modelViewMatrix*vec4(centre,1.);
   vec3 v=mat3(modelViewMatrix)*axis;
   vec2 flow=v.xy-p.xy*(v.z/min(-.1,p.z));
@@ -110,22 +133,7 @@ void main(){
   vec2 across=vec2(-along.y,along.x);
   float unitPerPx=max(.00001,-2.*p.z/(bufferHeight*projectionMatrix[1][1]));
   float width=max(1.38*unitPerPx,diameter);
-  coord=2.*position.xy;
-  float streak=min(3.9*width,speed*.0045);
-  #ifdef FINES
-    streak=min(4.5*width,speed*.006);
-  #endif
-  #ifndef SPINDRIFT
-    // At race speed the resolved fans carry the white core. Shorten the
-    // individual glints and let loose droplets lose contrast in flight.
-    float racing=smoothstep(8.,23.,length(release.xyz));
-    if(mode<.5){
-      alpha*=1.-racing*(.49+.42*smoothstep(.04,.44,release.w));
-      streak*=1.-.75*racing;
-    }else if(mode>1.5){
-      alpha*=1.-.51*racing;
-    }
-  #endif
+  float streak=0.;
   #ifdef SPINDRIFT
     if(mode>.5){
       streak=min(6.7*width,speed*.245);
@@ -133,6 +141,7 @@ void main(){
     }
   #else
     if(mode>1.5){
+      alpha*=1.-.51*smoothstep(8.,23.,length(release.xyz));
       // Extend the strip in 3D along its local trajectory. Its near end
       // cannot reach upstream past the point of emission. The corners
       // retain separate depth values against the sea and the hull.
@@ -150,38 +159,17 @@ void main(){
     }
     alpha*=smoothstep(.2,1.3,-p.z);
   #endif
-  // Integrate small airborne droplets in the plane of the sensor. Camera
-  // tracking can cancel a fast droplet's ground speed or amplify it.
-  if(mode<.5 && dropExposure.x>0.){
-    vec2 motion=dropTravel(centre,velocity,p);
-    float span=length(motion);
-    if(span>.001){
-      along=motion/span;
-      across=vec2(-along.y,along.x);
-      float extent=min(20.*unitPerPx,span);
-      alpha*=min(1.,(width+streak)/(width+extent));
-      streak=extent;
-    }
-  }
   p.xy+=.5*(across*width*coord.x+along*(width+streak)*coord.y);
   float coverage=clamp(diameter/width,0.,1.);
   style=vec4(alpha*coverage,seed,mode,age);
 
-  // Bright forward scattering when looking into the light, a cool sky
-  // fill in shadow, and isolated sunlit facets on the heavy droplets.
   float mu=max(0.,dot(normalize(centre-cameraPosition),lightDir));
   float edge=mu*mu*mu*mu;
-  float silver=edge*edge;
-  float sparkle=mode<.5 ? 6.4*pow(seed,10.) : 0.;
-  #ifdef BOW_SPRAY
-    sparkle*=.48;
-  #endif
-  radiance=tint*(.73+.37*seed)+beam*(.34+.42*edge+1.65*silver+sparkle);
+  float sun=dropSun(centre);
+  radiance=tint*(.73+.37*seed)*mix(vec3(.58,.73,.89),vec3(1.),sun)
+          +beam*(.34+.42*edge+1.65*edge*edge)*(.17+.83*sun);
   dropTransmission=sprayAir.x<0.?-1.:sprayTransmission(cameraPosition,centre,length(p.xyz));
-  // Dark refracted facets separate the occasional sun glints from a
-  // bright cloud backdrop. A parcel keeps its seed across frames.
-  if(mode<.5)radiance*=.18+1.04*smoothstep(.06,.68,seed);
-  gl_Position=projectionMatrix*p;
+  gl_Position=projectSpray(p);
 }`;
 
 const sheetNoise=/* glsl */`
@@ -204,6 +192,7 @@ varying vec4 style;
 varying vec3 radiance;
 ${sprayDepthGLSL}
 ${sheetNoise}
+${dropFragmentGLSL}
 void main(){
   testDropDepth();
   float r2=dot(coord,coord);
@@ -224,14 +213,14 @@ void main(){
     float mask=(1.-smoothstep(.46,1.,abs(x)))*(1.-smoothstep(.42,1.,r2));
     opacity=mask*smoothstep(.30,.61,wet);
     if(style.z>2.5)opacity=mask*smoothstep(.13,.51,wet+.15*age);
-    #ifdef BOW_SPRAY
+    #ifndef SPINDRIFT
       // Thin strands between connected water and the free spray. Filter
       // them back to mean coverage when they no longer span a pixel.
       vec2 uv=vec2(23.*x+3.1*holes,8.*t-5.*age)+style.y*71.;
       float detail=1.-smoothstep(.42,1.3,length(fwidth(uv)));
       float fleck=noise2(uv);
-      opacity*=mix(.78,smoothstep(.22,.62,fleck+.20*wet),detail);
-      light*=1.+detail*.75*(fleck-.5);
+      opacity*=mix(.75,smoothstep(.30,.73,fleck+.20*wet),detail);
+      light*=1.+detail*1.14*(fleck-.56);
     #endif
     light*=mix(vec3(.48,.75,.86),vec3(1.36),smoothstep(.32,.68,rib));
   }else if(style.z>.5){
@@ -256,10 +245,7 @@ void main(){
   }else
   #endif
   {
-    // Smooth, short, tapered droplet highlights, with subpixel coverage
-    // handled by the vertex shader. No thresholded sparkle or lens stars.
-    opacity=(1.-smoothstep(.05,.96,r2))*(.80+.20*coord.y);
-    light*=.80+.45*max(0.,1.-r2);
+    opacity=dropSurface(coord,light);
   }
   float a=opacity*style.x;
   if(a<.003)discard;
@@ -275,6 +261,7 @@ export function makeSprayMesh(name,capacity,vessel,bow=false){
   const buffer=dynamic(10),flight=vessel?dynamic(8):null;
   const uniforms={dropPrior:{value:new T.Matrix4()},dropExposure:{value:new T.Vector4(0,0,0,0)},
     sprayDepth:{value:null},sprayAir:{value:new T.Vector3(-1,0,1)},
+    dropDensity:{value:null},dropMin:{value:new T.Vector3()},dropExtent:{value:new T.Vector3()},
     volumeMist:{value:false},tint:{value:new T.Vector3()},lightDir:{value:new T.Vector3(0,1,0)},
     beam:{value:new T.Vector3()},bufferHeight:{value:720}};
   function layer(copies){
@@ -307,7 +294,7 @@ export function makeSprayMesh(name,capacity,vessel,bow=false){
     mesh.frustumCulled=false;mesh.renderOrder=copies>1?6:5;
     return mesh;
   }
-  const mesh=layer(1),fines=vessel?layer(bow?8:4):null;
+  const mesh=layer(1),fines=vessel?layer(16):null;
   if(bow&&fines){
     mesh.material.defines.BOW_SPRAY=1;
     fines.material.defines.BOW_SPRAY=1;
@@ -341,7 +328,7 @@ export class SprayFilm{
       blending:T.CustomBlending,blendSrc:T.SrcAlphaFactor,blendDst:T.OneMinusSrcAlphaFactor,
       blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
       vertexShader:`
-        ${sprayAirGLSL}
+        ${sprayVertexGLSL}
         varying float dropTransmission;
         attribute vec4 film;
         varying vec4 vFilm;
@@ -350,7 +337,7 @@ export class SprayFilm{
           vFilm=film;
           eye=cameraPosition-position;
           dropTransmission=sprayAir.x<0.?-1.:sprayTransmission(cameraPosition,position,length(eye));
-          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+          gl_Position=projectSpray(modelViewMatrix*vec4(position,1.));
         }`,
       fragmentShader:`
         varying vec4 vFilm;

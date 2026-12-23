@@ -37,6 +37,8 @@ try {
   await frame();
   await open();
   assert.match(await page.textContent('#engineVoice'),/recordings with synthesized/);
+  await page.fill('#set-windVolume','0.37');
+  await page.fill('#set-heliVolume','0.68');
   await page.fill('#clipRPM','825');
   await upload('idle.wav',110);
   await status('idle.wav');
@@ -55,6 +57,8 @@ try {
   await click('#project');
   const bytes=await download(()=>page.getByRole('button',{name:'Save project',exact:true}).click());
   const files=unzipSync(bytes),config=JSON.parse(strFromU8(files['keel.json']));
+  assert.equal(config.env.windVolume,.37);
+  assert.equal(config.env.heliVolume,.68);
   assert.equal(config.engineSamples[0].rpm,825);
   assert.equal(config.engineSamples[1],null);
   assert.equal(config.engineSamples[2].name,'full.wav');
@@ -66,6 +70,8 @@ try {
   await page.waitForFunction(()=>document.querySelector('#name').textContent==='Recorded boat',null,{polling:100});
   await frame();
   await open();
+  assert.equal(await page.inputValue('#set-windVolume'),'0.37');
+  assert.equal(await page.inputValue('#set-heliVolume'),'0.68');
   await status('idle.wav');
   await click('#clipRemove');
   await page.selectOption('#clipSlot',{index:2});

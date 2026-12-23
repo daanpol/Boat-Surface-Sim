@@ -1,7 +1,9 @@
 import {seaState} from './wave-settings.js';
 // Offline camera-relative marine audio. The standalone file embeds field
 // recordings and combines them with generated engine and weather layers.
-import {engineProfile,engineMixer,clipDefaults} from './engine-voices.js';
+import {Listener} from './listener.js';
+import {playbackBuffer} from './engine-samples.js';
+import {engineProfile,engineMixer,clipDefaults,decodeRecording} from './engine-voices.js';
 import { Vector3, MathUtils } from 'three';
 const { clamp } = MathUtils;
 const unit = x => clamp(x, 0, 1);
@@ -129,7 +131,7 @@ function sources(ctx) {
       const n=noise();
       low+=.35*(n-low);
       x[i]=.53*low+.27*(n-low)+.14*Math.sin(262*a+flutter)+.11*Math.sin(524*a)
-           +.31*Math.sin(1715*a+flutter)+.095*Math.sin(3430*a+2*flutter);
+           +.127*Math.sin(1715*a+flutter)+.044*Math.sin(3430*a+2*flutter);
     }
   }
   const sea = stereo(7,x=>{
@@ -161,8 +163,7 @@ function sources(ctx) {
     sea,
     stern:stereo(3,x=>combustion(x,[1,.56,.67,1,.61,.96,1,.57])),
     jet:stereo(3,x=>{combustion(x,[1,.75,.9,.72,.95,.8]);rotor(x,true)}),
-    triple:stereo(3,x=>{combustion(x,[1,.84,.93]);rotor(x,true)}),
-    four:stereo(3,x=>combustion(x,[1,.92,.97,.85])),
+    pump:stereo(3,x=>rotor(x,true)),
     turbine:stereo(3,turbine),
     electric:stereo(3,x=>rotor(x,false)),
     rain:stereo(5,rainfall)
@@ -236,14 +237,34 @@ function mixer(ctx) {
   const master=channel(ctx,limiter);
   limiter.connect(ctx.destination);
   filter.connect(rumble).connect(master.bus);
-  const engines=channel(ctx,filter), water=channel(ctx,filter);
+  // Rotor and airflow live at the camera. The distant boat and the
+  // weather have their own propagation filters before the depth filter.
+  const air=channel(ctx,filter), heli=channel(ctx,filter);
+  const external=ctx.createBiquadFilter(), hull=ctx.createBiquadFilter();
+  external.type=hull.type='lowpass';
+  external.Q.value=0;
+  hull.frequency.value=245;
+  hull.Q.value=3;
+  external.connect(filter);
+  const direct=channel(ctx,external), structure=channel(ctx,filter), reflections=channel(ctx,external);
+  const engines=channel(ctx,direct.bus), water=channel(ctx,external);
+  engines.bus.connect(hull).connect(structure.bus);
+  const early=ctx.createDelay(.05);
+  early.delayTime.value=.014;
+  engines.bus.connect(early).connect(reflections.bus);
+  const field=name=>playbackBuffer(ctx,[decodeRecording(name)],18000);
   const b=sources(ctx);
   return {
-    master,engines,water,filter,
+    master,engines,water,filter,air,heli,external,direct,structure,reflections,
+    cabin:layer(ctx,field('cabin'),heli.bus,'lowpass',0,1.14,.135),
+    blades:layer(ctx,field('blades'),heli.bus,'lowpass',.72,1,.115),
+    rotorWash:layer(ctx,b.sea,heli.bus,'bandpass',1.31,.84,.16),
+    airRush:layer(ctx,b.sea,air.bus,'bandpass',3.3,.77,.1),
+    buffet:layer(ctx,b.sea,air.bus,'bandpass',.87,.63,.084),
+    slipstream:layer(ctx,b.sea,air.bus,'bandpass',6.3,1.26,.1),
     motors:engineMixer(ctx,b,(buffer,offset=0)=>layer(ctx,buffer,engines.bus,'lowpass',offset)),
     prop:layer(ctx,b.sea,engines.bus,'bandpass',.5,.87),
     wash:layer(ctx,b.sea,water.bus,'bandpass',2,1.1),
-    wind:layer(ctx,b.sea,water.bus,'bandpass',3.3,.77),
     swell:layer(ctx,b.sea,water.bus,'bandpass',4.2,.96),
     hiss:layer(ctx,b.sea,water.bus,'bandpass',5.1,1.17),
     drops:layer(ctx,b.rain,water.bus,'lowpass',0,1,.085),
@@ -263,8 +284,30 @@ function sourceAt(point,body,eye,right) {
     gain:1/Math.sqrt(1+(distance/16)**2)};
 }
 
+function localSound(m,scene,env,submerged,now){
+  const {airspeed,exposure,cross,bank,heli}=scene;
+  m.air.level(submerged?0:unit(env.windVolume??env.waterVolume??.65));
+  m.heli.level(submerged||!heli?0:unit(env.heliVolume??.75));
+  const wind=1-Math.exp(-airspeed/23);
+  const gust=1+.14*Math.sin(1.72*now)+.11*Math.sin(.49*now)+.065*Math.sin(4.7*now);
+  const pressure=exposure*wind*gust;
+  const flutter=1+.28*Math.sin(now*6.8+Math.sin(now*2.35))+.18*Math.sin(now*15.3);
+  m.buffet(.44*pressure*wind*flutter,59+76*wind,cross*.44,.57+.17*wind);
+  m.airRush(.39*pressure,195+495*wind,cross*.54,.64+.29*wind);
+  m.slipstream(.255*pressure*wind,1740+1970*wind,cross*.7,.94+.37*wind);
+  if(!heli)return;
+  // The governor holds rotor speed nearly constant while blade loading
+  // changes with manoeuvres. Neither is coupled to the throttle of the boat.
+  const lift=.48*Math.abs(bank)+.45*wind+.07*Math.sin(now*1.17);
+  const govern=1+.009*Math.sin(now*1.63)-.014*lift;
+  m.cabin(.173+.061*lift,1900+360*lift,-.12+bank*.09,1.14*govern,.41);
+  m.blades(.129+.095*lift,3750+1780*lift,.16+.13*bank,govern,.39);
+  m.rotorWash(.126+.16*lift,355+265*lift,bank*.31,.8+.04*lift);
+}
+
 export class MarineSound {
   constructor() {
+    this.listener=new Listener();
     this.reset();
     this.visibility=()=>{ if (document.hidden) this.mix?.master.level(0); };
   }
@@ -294,8 +337,7 @@ export class MarineSound {
   reset() {
     this.mix?.master.level(0);
     this.peak=this.hit=this.splash=0;
-    this.lastShot=null;
-    this.lastEye??=new Vector3();
+    this.listener.reset();
   }
   // Capture short peaks between draws, including at accelerated trial rates.
   capture(body) {
@@ -316,24 +358,17 @@ export class MarineSound {
     const now=this.ctx.currentTime;
     m.master.level(unit(env.volume??.55));
     m.engines.level(unit(env.engineVolume??.8));
-    m.water.level(unit(env.waterVolume??.75));
     const eye=camera.position, right=new Vector3(1,0,0).applyQuaternion(camera.quaternion);
     const depth=sea.uniforms.eyeDepth.value, submerged=depth>0;
-    const helm=pilot.mode===3, flyby=pilot.mode===6;
-    const range=eye.distanceTo(body.pos), near=1/Math.sqrt(1+(range/18)**2);
-    m.filter.frequency.setTargetAtTime(submerged ? 520/(1+.08*depth) : (helm?5900:15600)*(.28+.72*near),now,.05);
-
-    // Relative radial velocity, including the flyby station's dolly.
-    // Never differentiate a camera cut or interpret orbit input as motion.
-    let doppler=1;
-    if (flyby && pilot.shot && pilot.shot===this.lastShot && sea.time>this.lastTime) {
-      const relative=eye.clone().sub(this.lastEye).divideScalar(sea.time-this.lastTime).sub(body.v);
-      const radial=relative.dot(eye.clone().sub(body.pos).normalize());
-      const c=submerged?1480:343;
-      doppler=c/(c+clamp(radial,-75,75));
-    }
-    this.lastShot=flyby?pilot.shot:null;
-    this.lastEye.copy(eye); this.lastTime=sea.time;
+    const scene=this.listener.sample({body,boat,pilot,camera,sea,env},right);
+    const {helm,doppler,near}=scene;
+    m.water.level(unit(env.waterVolume??.75)*scene.water);
+    m.direct.level(scene.direct);
+    m.structure.level(scene.structure);
+    m.reflections.level(scene.structure*.27);
+    m.external.frequency.setTargetAtTime(scene.cutoff,now,.057);
+    m.filter.frequency.setTargetAtTime(submerged?520/(1+.08*depth):18000,now,.05);
+    localSound(m,scene,env,submerged,now);
 
     const groups=driveMix(drives,pilot.input,boat);
     m.motors.prune(groups);
@@ -350,11 +385,8 @@ export class MarineSound {
     const s=body.stats, time=sea.time;
     const motion=Math.hypot(s.surge||0,1.6*(s.sway||0));
     const flow=s.wetted>0 ? unit(motion/16)**.7 : 0;
-    const wind=unit((flyby?env.wind:s.apparentWind??env.wind)/24);
     const swell=unit(seaState(env).wave/2.5);
-    const heave=.86+.19*Math.sin(TAU*time/Math.max(1,env.period)+.8)+.09*Math.sin(time*2.7);
-    const breeze=.86+.12*Math.sin(time*1.72)+.11*Math.sin(time*.49);
-    m.wind(submerged?0:(.015+.25*wind)*breeze,110+480*wind);
+    const heave=.86+.19*Math.sin(TAU*time/Math.max(1,env.period??4)+.8)+.09*Math.sin(time*2.7);
     m.swell((.035+.13*swell)*heave,175+270*swell);
     m.wash(near*flow*.23*heave,295+810*flow);
     m.hiss((.008+.058*swell)*heave+near*flow*.075,2400+1400*flow);
@@ -369,14 +401,14 @@ export class MarineSound {
     m.thunder(.68*thunder,66+39*thunder);
     m.peal(.32*thunder*thunder,204+686*thunder);
     const plume=.14*(driveSpray.sternIntensity||0)+.26*(driveSpray.jetIntensity||0);
-    m.spray(near*plume+.15*bucket,1700+1750*(driveSpray.intensity||0),aft);
+    m.spray(near*plume*(pilot.mode===9?1.32:1)+.15*bucket,1700+1750*(driveSpray.intensity||0),aft);
 
     this.capture(body);
     this.hit=Math.max(this.peak,this.hit*Math.exp(-dt/.094));
     this.splash=Math.max(this.peak,this.splash*Math.exp(-dt/.46));
     this.peak=0;
     const bow=sourceAt(new Vector3(0,0,-.36*boat.length),body,eye,right);
-    m.thud(1.05*bow.gain*this.hit,clamp(98*(8500/body.mass)**.18,62,185),bow.pan);
+    m.thud((1.05+1.36*scene.structure)*bow.gain*this.hit,clamp(98*(8500/body.mass)**.18,62,185),bow.pan);
     m.crack(.5*bow.gain*this.splash,770+1920*this.hit,bow.pan);
   }
 }

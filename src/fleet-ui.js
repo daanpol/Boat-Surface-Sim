@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {setFinish} from './marine-finish.js';
 import {Drives,ratedHorsepower} from './drives.js';
 import {makeDesign,designs} from './fleet.js';
 
@@ -7,7 +8,7 @@ const fmt=x=>Math.round(x).toLocaleString('en-GB');
 
 // Draw the actual design (including its stock equipment) only on selection
 // and on rotation. Share the main renderer, never the active boat or camera.
-function preview(renderer,canvas){
+function preview(renderer,canvas,env){
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.05,110);
   const target=new T.WebGLRenderTarget(canvas.width,canvas.height,{samples:4});
   target.texture.colorSpace=T.SRGBColorSpace;
@@ -21,6 +22,7 @@ function preview(renderer,canvas){
   light(0x99dfff,2.8,-5,4,2);
   light(0xe4f6ff,1.3,1,1,5);
   const hardware=new Drives(scene);
+  for(const mat of Object.values(hardware.materials))setFinish(mat,env);
   let group,base,yaw=1.025,pitch=.41;
   function paint(){
     if(!group)return;
@@ -60,7 +62,9 @@ function preview(renderer,canvas){
   };
   return {
     select({boat,items}){
-      base=boat;group=boat.group;scene.add(group);hardware.rebuild(items,boat);
+      base=boat;group=boat.group;
+      group.traverse(mesh=>{if(mesh.material)setFinish(mesh.material,env)});
+      scene.add(group);hardware.rebuild(items,boat);
       hardware.units.forEach((g,i)=>{
         const d=items[i];g.root.position.set(d.x,d.y,d.z);g.joint.rotation.x=-T.MathUtils.degToRad(d.trim);
         if(g.gate)g.gate.rotation.x=-Math.PI*.5;
@@ -71,7 +75,7 @@ function preview(renderer,canvas){
   };
 }
 
-export function fleetDialog({renderer,modal,showDialog,closeDialog,releaseModel,launch,active,notify}){
+export function fleetDialog({renderer,env={},modal,showDialog,closeDialog,releaseModel,launch,active,notify}){
   showDialog('Choose a boat',`<div id="fleet">
     <div id="fleetList" role="group" aria-label="Boat designs">${designs.map(([id,name,kind])=>
       `<button data-boat="${id}" aria-pressed="false"><b>${name}</b><small>${kind}</small></button>`).join('')}</div>
@@ -86,7 +90,7 @@ export function fleetDialog({renderer,modal,showDialog,closeDialog,releaseModel,
       <button id="launchBoat" class="primary">Start trial</button>
     </div>
   </div>`);
-  const viewer=preview(renderer,$('boatPreview'));
+  const viewer=preview(renderer,$('boatPreview'),env);
   let current;
   function select(id){
     if(current?.boat.fleetId===id)return;

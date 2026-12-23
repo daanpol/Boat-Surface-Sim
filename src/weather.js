@@ -59,8 +59,10 @@ export class Weather{
     if(!this.power&&env.lightning>0)this.start=time;
     this.power=env.lightning??0;
     this.seed=env.seed??18;
-    const rain=this.uniforms.rainRate.value=(env.rain??0)/100;
-    this.uniforms.overcast.value=1-Math.exp(-4.6*Math.pow(rain,.68)-.67*this.power);
+    const rain=this.uniforms.rainRate.value=env.xray?0:(env.rain??0)/100;
+    const shelf=!env.clear&&env.cloud==='shelf'?.86*T.MathUtils.smoothstep(env.cloudCover??1,0,.7):0;
+    const wet=1-Math.exp(-4.6*Math.pow(rain,.68)-.67*this.power);
+    this.uniforms.overcast.value=env.xray?0:Math.max(shelf,wet);
   }
   reset(){this.start=0;this.flash=this.thunder=this.uniforms.flash.value=0}
   update(time,inspect=false){
@@ -117,7 +119,9 @@ vec3 weatherLight(vec3 sky,vec3 ray,float lod){
     vec3 base=mix(vec3(.006,.010,.025),vec3(.19,.254,.34),day);
     base=mix(base,vec3(.165,.124,.13),.37*dusk);
     vec3 layer=base*(.26+1.22*grey+.42*exp(-max(0.,ray.y)*11.));
-    float density=clamp(overcast*(1.05+.19*(.48-grey)),0.,1.);
+    // Keep the 3D shelf visible through gaps in the lower rain curtain.
+    float veil=eagleDome&&hasClouds&&!clearSky?.22+.78*exp(-max(0.,ray.y)*24.):1.;
+    float density=veil*clamp(overcast*(1.05+.19*(.48-grey)),0.,1.);
     sky=mix(sky,layer,density);
   }
   if(flash>.001){

@@ -89,17 +89,47 @@ export class MistField {
     }
   }
 
+  // Integrate the breaking chine sheet between the heavy water and its
+  // entrained edge. Distribute a fixed optical area across this thickness,
+  // so stretching in a crosswind opens up the plume instead of whitening it.
+  _bowFans(fans){
+    const b=fans.buffer.array,stride=fans.buffer.stride;
+    for(let i=0,k=0;i<fans.count;i++,k+=stride){
+      const age=b[k+9],time=b[k+10],d=b[k+3],alpha=b[k+7];
+      if(!(alpha>.002&&d>0))continue;
+      const x=b[k],y=b[k+1],z=b[k+2];
+      const dx=b[k+16],dy=b[k+17],dz=b[k+18];
+      const slip=Math.sqrt(dx*dx+dy*dy+dz*dz);
+      const speed=Math.sqrt(b[k+4]**2+b[k+5]**2+b[k+6]**2);
+      const stretch=Math.min(3.2*d,time*speed,b[k+11]*speed);
+      const shedding=MathUtils.smoothstep(time,.003,.085);
+      const edge=(.15+.49*shedding)*(.80+.20*b[k+8]);
+      const area=alpha*d*(d+.38*stretch)*(.065+.133*shedding)*(1-.84*age*age);
+      const r=.77*d+.12*stretch;
+      const spread=Math.min(.56,.135*slip);
+      this._site(x,y,z,r,area*(1-edge));
+      this._site(x+.43*dx,y+.43*dy,z+.43*dz,1.14*r+spread,area*edge*.56);
+      this._site(x+.89*dx,y+.89*dy,z+.89*dz,1.31*r+spread,area*edge*.44);
+    }
+  }
+
   _collect(pool){
     this.used=this.area=this.moment=0;
     this.x0=this.y0=this.z0=Infinity;
     this.x1=this.y1=this.z1=-Infinity;
     if(!pool.flight)return this._spindrift(pool);
     const b=pool.buffer.array,f=pool.flight.array;
-    if(this.sites.length<pool.count*15)this.sites=new Float32Array(pool.count*15);
+    const fans=pool.isBow?pool.fans:null;
+    const capacity=15*(pool.count+(fans?.count??0));
+    if(this.sites.length<capacity)this.sites=new Float32Array(2*capacity);
+    if(fans?.count)this._bowFans(fans);
     for(let j=0,i=0,k=0;j<pool.count;j++,i+=10,k+=8){
       const x=b[i],y=b[i+1],z=b[i+2],d=b[i+3],mode=b[i+7],alpha=b[i+8];
       if(!(alpha>.001&&d>0))continue;
       const age=f[k+7],dx=f[k+4],dy=f[k+5],dz=f[k+6];
+      // Distant single beads remain in the full-resolution mesh. Their
+      // tiny kernels would otherwise stretch the voxel grid far astern.
+      if(fans&&mode<.5&&f[k+3]>.42)continue;
       // Infer optical cross section from the current draw diameter and
       // fading opacity. The factors assign a fraction of each parcel to
       // unresolved mist while leaving the visible drops to the mesh.
@@ -107,7 +137,7 @@ export class MistField {
       // leave a thinner aerosol veil so it doesn't hide the blade sheets.
       const speed2=f[k]*f[k]+f[k+1]*f[k+1]+f[k+2]*f[k+2];
       const resolved=pool.fans?.count?MathUtils.smoothstep(speed2,9*9,24*24):0;
-      const area=alpha*d*d*(1-.63*resolved);
+      const area=alpha*d*d*(1-(fans?.55:.63)*resolved);
       const fine=.13+.35*age;
       const drift=Math.sqrt(dx*dx+dy*dy+dz*dz);
       if(mode<.5){
@@ -134,7 +164,7 @@ export class MistField {
   }
 
   update(pool,quality=1){
-    if(!pool.mesh.visible||!pool.count)return false;
+    if(!pool.mesh.visible||!(pool.count||(pool.isBow&&pool.fans.count)))return false;
     this._collect(pool);
     if(!this.used)return false;
     this._resize(quality);

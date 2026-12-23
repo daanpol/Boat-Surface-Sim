@@ -27,6 +27,9 @@ await page.addInitScript(()=>{
           const counts=window.sprayDraws;
           counts[layer]=Math.max(counts[layer],args[4]);
           if(layer==='fines')counts.copies=quads;
+          // Keep the underlying sheet (first quad) when isolating beads.
+          if(layer==='sheets'&&window.omit==='beads')args[1]=6;
+          if(layer==='fines'&&window.omit==='fines')return;
         }
       }
       return fn.apply(this,args);
@@ -52,8 +55,7 @@ const snap=async(name,steps=1)=>{
   }else{
     assert.ok(liquid>50&&liquid<=3072);
     assert.equal(fines,liquid);
-    const drive=['sterndrives','twin jets','restored jets','bucket'].includes(name);
-    assert.equal(copies,drive?4:8);
+    assert.equal(copies,16);
   }
   return liquid;
 };
@@ -111,5 +113,35 @@ try{
  await page.keyboard.press('Space');await page.keyboard.press('b');
  await snap('bucket',20);
  await page.keyboard.press('n');await snap('coasting',42);
+ // Check the final image too. A missing shader branch or an opaque mist
+ // pass could hide whole families of droplets despite correct draw counts.
+ await page.goto(new URL('../Keel.html?detail#spray',import.meta.url).href);
+ await snap('race',6);
+ await page.keyboard.press('Space');
+ const detail=await page.evaluate(()=>{
+   const gl=document.querySelector('#scene').getContext('webgl2');
+   const {drawingBufferWidth:w,drawingBufferHeight:h}=gl;
+   function frame(omit=null){
+     window.omit=omit;
+     window.mainTick(window.t+=100);
+     const pixels=new Uint8Array(w*h*4);
+     gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+     return pixels;
+   }
+   frame();
+   const full=frame();
+   function changed(other){
+     let count=0;
+     for(let i=0;i<full.length;i+=4){
+       if(Math.max(Math.abs(full[i]-other[i]),Math.abs(full[i+1]-other[i+1]),Math.abs(full[i+2]-other[i+2]))>2)count++;
+     }
+     return count;
+   }
+   return {fines:changed(frame('fines')),beads:changed(frame('beads')),drift:changed(frame()),error:gl.getError()};
+ });
+ console.log('Visible droplets',detail);
+ assert.equal(detail.error,0);
+ assert.equal(detail.drift,0);
+ assert.ok(detail.fines>100&&detail.beads>100);
  assert.deepEqual(errors,[]);
 }finally {await b.close()}

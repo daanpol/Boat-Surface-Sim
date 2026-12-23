@@ -32,12 +32,13 @@ try {
     [...document.querySelectorAll('#pop button')].find(b=>b.textContent==='Stern view').click();
     document.querySelector('[data-id="light"]').click();
   });
-  const defaults={toneMap:'agx',exposure:0,cloudDetail:1,cloudCover:1};
-  const saved={toneMap:'neutral',exposure:.7,cloudDetail:2,cloudCover:1.25};
+  const defaults={toneMap:'aces',exposure:0,cloudDetail:1,cloudCover:1,cirrus:1};
+  const saved={toneMap:'neutral',exposure:.7,cloudDetail:2,cloudCover:1.25,cirrus:1.65};
   const settings=()=>page.evaluate(()=>({
     toneMap:document.querySelector('#toneMap').value,
     exposure:Number(document.querySelector('#set-exposure').value),
     cloudDetail:Number(document.querySelector('#cloudDetail').value),
+    cirrus:Number(document.querySelector('#set-cirrus').value),
     cloudCover:Number(document.querySelector('#set-cloudCover').value)
   }));
   assert.deepEqual(await settings(),defaults);
@@ -50,7 +51,7 @@ try {
     const set=(key,value)=>{
       const el=document.getElementById(key)||document.getElementById('set-'+key);
       el.value=String(value);
-      el.dispatchEvent(new Event(el.tagName==='SELECT'?'change':'input'));
+      el.dispatchEvent(new Event(el.tagName==='SELECT'||key==='seed'?'change':'input'));
     };
     let t=1000;
     function frame(){
@@ -73,30 +74,45 @@ try {
     }
     frame();
     const base=frame();
+    set('cirrus',0);const bare=frame();
+    set('cirrus',2);const ice=frame();
+    set('cirrus',1);
+    set('formation','tower');const towers=frame();
+    set('formation','shelf');const shelf=frame();
+    set('formation','eagle');
+    set('seed',4294967294);const near=frame();
+    set('seed',4294967295);const far=frame();
+    set('seed',18);
     set('cloudDetail',0);const low=frame();
     set('cloudDetail',2);const high=frame();
     set('cloudDetail',1);
     set('cloudCover',0);const empty=frame();
     set('formation','clear');set('cloudCover',1);const clear=frame();
+    if(!document.getElementById('highClouds').hidden)throw Error('Clear sky still offers cirrus');
     set('formation','eagle');
+    if(document.getElementById('highClouds').hidden)throw Error('Missing cirrus control');
     set('exposure',-1);const dark=frame();
     set('exposure',1);const bright=frame();
     document.querySelector('#resetExposure').click();
     set('toneMap','neutral');const neutral=frame();
     set('toneMap','off');const off=frame();
-    set('toneMap','agx');const restored=frame();
+    set('toneMap','agx');const agx=frame();
+    set('toneMap','aces');const restored=frame();
     document.querySelector('#xray').click();
     if(document.querySelector('[data-id="light"]').getAttribute('aria-pressed')!=='true')
       throw Error('X-ray must preserve the open lighting editor');
     const inspection=frame();
+    set('formation','tower');
     for(const [key,value] of Object.entries(saved))set(key,value);
     const inspectionAfter=frame();
     document.querySelector('#xray').click();
     return {
       pixels:w*h,skyPixels:(base.length-skyStart)/4,
       coverage:changed(base,empty,skyStart),clear:changed(empty,clear,skyStart),
+      ice:changed(bare,ice,skyStart),towers:changed(base,towers,skyStart),
+      shelf:changed(towers,shelf,skyStart),seeds:changed(near,far,skyStart),
       detail:changed(low,high,skyStart),luminance:[mean(dark),mean(base),mean(bright)],
-      tone:[changed(base,neutral),changed(base,off),changed(neutral,off)],
+      tone:[changed(base,agx),changed(base,neutral),changed(base,off),changed(neutral,off)],
       paused:changed(base,restored,0,0),xray:changed(inspection,inspectionAfter,0,0)
     };
   },saved);
@@ -104,6 +120,8 @@ try {
   assert.deepEqual(errors,[]);
   assert.ok(results.coverage>.01*results.skyPixels,'Coverage must affect the visible sky');
   assert.equal(results.clear,0,'Zero coverage should match Clear sky');
+  for(const key of ['ice','towers','shelf','seeds'])
+    assert.ok(results[key]>.001*results.skyPixels,key+' must change sky pixels');
   assert.ok(results.detail>.001*results.skyPixels,'Detail presets must change the cloud rendering');
   const [dark,normal,bright]=results.luminance;
   assert.ok(dark+5<normal&&normal+5<bright,'Exposure must change scene brightness in both directions');
@@ -118,6 +136,7 @@ try {
   await page.getByRole('button',{name:'Save project',exact:true}).click();
   const bytes=await readFile(await (await pending).path());
   const files=unzipSync(bytes),config=JSON.parse(strFromU8(files['keel.json']));
+  assert.equal(config.env.cloud,'tower');
   for(const [key,value] of Object.entries(saved)){
     assert.equal(config.env[key],value,key);
     delete config.env[key];
@@ -126,11 +145,12 @@ try {
     await page.setInputFiles('#load',{name:'sky.keel',mimeType:'application/octet-stream',buffer:Buffer.from(data)});
     await page.waitForFunction(n=>document.getElementById('name').textContent===n,name,{polling:100});
     await page.locator('[data-id="light"]').click();
+    assert.equal(await page.inputValue('#formation'),'tower');
     assert.deepEqual(await settings(),expected);
   }
   config.name='Legacy sky';
   files['keel.json']=strToU8(JSON.stringify(config));
-  await load(zipSync(files),config.name,defaults);
+  await load(zipSync(files),config.name,{...defaults,toneMap:'agx'});
   await load(bytes,'Aster 12',saved);
   assert.deepEqual(errors,[]);
   console.log('Sky detail, coverage, exposure, tone mapping, X-ray, paused frames and saved projects passed.');

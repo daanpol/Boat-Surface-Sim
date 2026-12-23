@@ -1,4 +1,4 @@
-# KEEL 35.3 fleet studies
+# KEEL 36 fleet studies
 
 The ten visible models are built from new Blender geometry in [fleet.py](../tools/fleet.py). No simulator display mesh is imported into Blender. Hydrodynamic calculations use separate pressure surfaces. The B24 uses an additional pressure shell generated from its Blender stations. The real boats supply visual references. Cockpit layouts, colours and small graphics are interpretations, and KEEL’s equipment can differ from the photographed equipment.
 
@@ -12,11 +12,16 @@ The builder runs in an empty background scene. It overwrites the generated model
 node tools/studio-dials.mjs
 blender -b --factory-startup --python-exit-code 1 --python tools/fleet.py
 node tools/studio-gear.mjs
+node tools/bake-ao.mjs
 npm.cmd run build
-node --test tests/blender-fleet.test.js tests/bow-lofts.test.js
+node --test tests/blender-fleet.test.js tests/bow-lofts.test.js tests/pbr-film.test.js
 ```
 
 [Triangle budgets](triangles.json) include standard running gear and movable appendages. The simulator loads only the active design and the selected preview. The engine converts Blender coordinates to Y up and negative Z forward and keeps the original steering and throttle pivots.
+
+## Contact shading in 36
+
+After changing a mesh, run `node tools/bake-ao.mjs`. It builds a triangle hierarchy from the exported Blender geometry, traces short cosine-weighted rays and saves one normalized byte per vertex in [contact-ao.gz](contact-ao.gz). The archive includes the mesh digests checked by the regression suite. Moving controls only cast baked shadows within their own pivot group. The baker skips glazing and instrument faces, and reduces the influence on long edges to limit interpolation across entire panels. Broad ambient occlusion still runs on the live hull volume. The additional data leaves triangle counts, pressure surfaces and physical motion unchanged.
 
 ## Bow lofts in 35.3
 

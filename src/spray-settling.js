@@ -25,6 +25,7 @@ export class SpraySettling {
     const p=this.air[this.count++]??=fanDrop();
     p.x=d.x;p.y=d.y;p.z=d.z;
     p.vx=d.vx;p.vy=d.vy;p.vz=d.vz;p.drag=d.drag;
+    p.aero=d.aero??0;
     p.life=d.life;p.age=d.age;p.seed=d.seed;
     p.size=fan?d.size:d.diameter;
     p.load=clamp(d.alpha*(fan?1.6:d.sheet?1.12:d.mist?1.5:.38),0,1);

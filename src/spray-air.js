@@ -9,3 +9,11 @@ float sprayTransmission(vec3 eye,vec3 p,float distanceToEye){
   float extinction=sprayAir.x*exp(-height/sprayAir.z)+sprayAir.y*exp(-height/370.);
   return exp(-extinction*distanceToEye);
 }`;
+
+export const sprayVertexGLSL=sprayAirGLSL+/* glsl */`
+varying vec3 sprayWorld;
+vec4 projectSpray(vec4 p){
+  sprayWorld=cameraPosition+p.xyz*mat3(viewMatrix);
+  return projectionMatrix*p;
+}
+`;

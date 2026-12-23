@@ -112,10 +112,14 @@ void main(){
     float reach=(1.-exp(-fullPath*.00085))*smoothstep(20.,165.,fullPath);
     float amount=shaft*reach*lowSun*(1.-overcast)*smoothstep(.41,.97,mu)
       *smoothstep(.000006,.00003,aerosolExt+mistExt);
-    float shade=min(.76,amount*.56*(1.-visibility));
+    // The sky already includes direct forward scattering. Add only
+    // the contrast caused by a partially obscured sun. A clear path
+    // must not brighten the entire frame as a cloud drifts away.
+    float shade=min(.64,amount*.41*(1.-visibility));
     T*=1.-shade;
     inscatter*=1.-.77*shade;
-    inscatter+=direct*(.46*hg+.13)*visibility*amount;
+    float shaftContrast=visibility*(1.-visibility);
+    inscatter+=direct*(.21*hg+.12)*shaftContrast*amount;
   }
   gl_FragColor=vec4(inscatter,T);
 }
@@ -181,7 +185,7 @@ export class AirVolume{
     u.invProject.value=camera.projectionMatrixInverse;
     u.eyeToWorld.value=camera.matrixWorld;
     u.opaqueDepth.value=depth;
-    u.aerosolExt.value=.000006+(s.haze??1)*(.000019+.0000016*sea.uniforms.wind.value);
+    u.aerosolExt.value=.000003+(s.haze??1)*(.000012+.0000012*sea.uniforms.wind.value);
     u.mistExt.value=fogExtinction(s.fog??.12)+.000024*(s.rain??0);
     u.heightScale.value=s.fogHeight??55;
     u.shaftPower.value=s.rays??1;

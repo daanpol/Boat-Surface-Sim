@@ -1,13 +1,15 @@
 import {MeshPhysicalMaterial,MeshStandardMaterial} from 'three';
+import {finishes} from './finish-settings.js';
 
 // Finish coordinates travel with the object in metres. Batched yard panels
 // need neither an atlas nor an unwrapped UV channel. Surface is a uniform,
 // so a change of timber or trim does not require another shader program.
-const surfaces=['paint','carbon','teak','mahogany','leather','chrome','alloy','rubber','glass'];
-const coats={paint:[.72,.13],carbon:[.56,.16],mahogany:[.84,.113],glass:[.64,.075]};
+const surfaces=Object.keys(finishes);
+const controls=new WeakMap();
 const parameters=/* glsl */`
 varying vec3 yardPoint;
 uniform int yardSurface;
+uniform float yardDetail;
 ${surfaces.map((s,i)=>'const int yard_'+s+'='+i+';').join('\n')}
 
 // Smooth value noise. All patterns fade out as the pixel footprint grows
@@ -34,6 +36,8 @@ const pattern=/* glsl */`
   // Oblique projection avoids poles on the port/starboard and end faces.
   vec2 p=vec2(yardPoint.x+.81*yardPoint.y,yardPoint.z-.53*yardPoint.y);
   float relief=0.;
+  vec3 substrate=diffuseColor.rgb;
+  float baseRough=roughnessFactor;
   if(yardSurface==yard_paint){
     float fleck=yardNoise(p*467.)*fine;
     float peel=yardNoise(p*114.)*nearGrain;
@@ -84,7 +88,9 @@ const pattern=/* glsl */`
     roughnessFactor+=metal*.21*brush;
     relief=.000077*metal*brush;
   }
-  roughnessFactor=clamp(roughnessFactor,.0525,1.);
+  diffuseColor.rgb=max(vec3(0.),mix(substrate,diffuseColor.rgb,yardDetail));
+  roughnessFactor=clamp(mix(baseRough,roughnessFactor,yardDetail),.0525,1.);
+  relief*=yardDetail;
   // Surface gradient of the height in view metres. Keep the varnish's
   // smooth outer interface separate from relief in the substrate.
   vec3 x=-dFdx(vViewPosition),y=-dFdy(vViewPosition);
@@ -116,30 +122,99 @@ const studio=/* glsl */`
 #endif
 `;
 
-export function yardMaterial(color,roughness,metalness,{surface,...options}={}){
-  const Material=Object.hasOwn(coats,surface)?MeshPhysicalMaterial:MeshStandardMaterial;
-  return marineFinish(new Material({color,roughness,metalness,...options}),surface);
+// Only indirect illumination loses visibility. Direct sun, navigation
+// lights and emissive instrument faces retain their independent lighting.
+const contactShadow=/* glsl */`
+{
+  float visibility=max(.12,1.-yardOcclusion*yardContactGain);
+  reflectedLight.indirectDiffuse*=visibility;
+  #if defined( USE_ENVMAP )
+    reflectedLight.indirectSpecular*=computeSpecularOcclusion(
+      saturate(dot(geometryNormal,geometryViewDir)),mix(1.,visibility,.73),material.roughness);
+  #else
+    reflectedLight.indirectSpecular*=visibility;
+  #endif
+  #ifdef USE_CLEARCOAT
+    clearcoatSpecularIndirect*=visibility;
+  #endif
+  #ifdef USE_SHEEN
+    sheenSpecularIndirect*=visibility;
+  #endif
+}
+`;
+
+export function yardMaterial(color,roughness,metalness,{surface,contact=false,...options}={}){
+  const physical=finishes[surface]?.clearcoat||surface==='leather';
+  const Material=physical?MeshPhysicalMaterial:MeshStandardMaterial;
+  return marineFinish(new Material({color,roughness,metalness,...options}),surface,contact);
 }
 
-export function marineFinish(material,surface){
+export function marineFinish(material,surface,contact=false){
   if(!surface)return material;
   const id=surfaces.indexOf(surface);
   if(id<0)throw new RangeError('Unknown marine finish '+surface);
-  if(material.isMeshPhysicalMaterial&&coats[surface]){
-    [material.clearcoat,material.clearcoatRoughness]=coats[surface];
+  const preset=finishes[surface];
+  if(material.isMeshPhysicalMaterial){
+    if(preset.clearcoat){
+      material.clearcoat=preset.clearcoat;
+      material.clearcoatRoughness=preset.clearcoatRoughness;
+    }
+    if(surface==='glass')material.ior=1.52;
+    if(surface==='leather'){
+      material.sheen=preset.sheen;
+      material.sheenRoughness=.68;
+      material.sheenColor.copy(material.color).lerp({r:1,g:1,b:1},.28);
+    }
   }
   material.userData.surface=surface;
+  const state={roughness:material.roughness,metalness:material.metalness,detail:{value:1},contact:{value:.62}};
+  controls.set(material,state);
   const hook=material.onBeforeCompile,prior=material.customProgramCacheKey();
   material.onBeforeCompile=function(shader,renderer){
     hook.call(this,shader,renderer);
     shader.uniforms.yardSurface={value:id};
+    shader.uniforms.yardDetail=state.detail;
     shader.vertexShader='varying vec3 yardPoint;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\nyardPoint=transformed;');
     shader.fragmentShader=parameters+shader.fragmentShader
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+pattern)
       .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n'+studio);
+    if(contact){
+      shader.uniforms.yardContactGain=state.contact;
+      shader.vertexShader='attribute float yardContact; varying float yardOcclusion;\n'+shader.vertexShader
+        .replace('#include <begin_vertex>','#include <begin_vertex>\nyardOcclusion=yardContact;');
+      shader.fragmentShader='varying float yardOcclusion; uniform float yardContactGain;\n'+shader.fragmentShader
+        .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+contactShadow);
+    }
+    if(surface==='glass'&&this.transparent){
+      // A low-tint screen is more reflective when seen nearly edge-on.
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float rim=pow(1.-saturate(dot(normal,geometryViewDir)),5.);
+        diffuseColor.a+=.68*(1.-diffuseColor.a)*rim;
+        #include <opaque_fragment>`);
+    }
   };
-  material.customProgramCacheKey=()=>prior+'-marine-finish-v1';
+  material.customProgramCacheKey=()=>prior+'-marine-finish-v2-'+(contact?'ao':'plain')+
+    (surface==='glass'&&material.transparent?'-screen':'');
   material.needsUpdate=true;
   return material;
+}
+
+// The chooser and the trial own different material instances. Apply edits
+// from the original roughness each time, so moving a slider never accumulates.
+export function setFinish(material,env){
+  const state=controls.get(material);
+  if(!state)return;
+  const id=material.userData.surface,base=finishes[id],edit=env.finishes?.[id];
+  material.roughness=Math.min(1,Math.max(.0525,state.roughness+(edit?.roughness??0)));
+  // Standalone users of the lighting hook may supply their own metalness.
+  // Only projects with a finish library opt into its family defaults.
+  material.metalness=edit?.metalness??(env.finishes?base.metalness:state.metalness);
+  if(base.clearcoat){
+    material.clearcoat=edit?.clearcoat??base.clearcoat;
+    material.clearcoatRoughness=edit?.clearcoatRoughness??base.clearcoatRoughness;
+  }
+  if(base.sheen)material.sheen=edit?.sheen??base.sheen;
+  state.detail.value=edit?.detail??1;
+  state.contact.value=env.xray?0:.62*(env.contactAO??1)*(env.ao??1);
 }

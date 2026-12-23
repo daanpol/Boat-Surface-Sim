@@ -27,7 +27,8 @@ export class SunMask{
     this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
     const uniforms={};
     for(const k of ['keyDir','keyRGB','day','dusk','night','time','wind','windDir','foamMap',
-       'eagleDome','eagleOrigin','cloudLayer','cloudCover','cloudDetail','cloudEye','clearSky','cloudDeck','hasClouds'])uniforms[k]=shared[k];
+       'eagleDome','eagleOrigin','cloudAir','cloudPrevious','cloudBlend','cloudLayer','cloudCover',
+       'cloudDetail','cloudEye','clearSky','cloudDeck','hasClouds'])uniforms[k]=shared[k];
     this.mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
       name:'Cloud shadow projection',uniforms,fragmentShader:fragment,
       vertexShader:`varying vec2 uvSky;

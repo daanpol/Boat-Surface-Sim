@@ -1,6 +1,6 @@
-KEEL marine engine sound recordings
+KEEL marine engine and helicopter sound recordings
 
-These field recordings from Freesound are dedicated to the public domain
+These field recordings from Freesound and BigSoundBank are dedicated to the public domain
 under CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/
 They represent categories of boat engines. No factory or model-specific
 recording is implied. Playback RPM anchor points are estimates.
@@ -15,6 +15,16 @@ recording is implied. Playback RPM anchor points are estimates.
   https://freesound.org/people/kyles/sounds/637742/
   kyles – speed boat outboard motor medium high gear +waves splash.flac
   https://freesound.org/people/kyles/sounds/454199/
+  kyles – outboard motor boat onboard high speed
+  https://freesound.org/people/kyles/sounds/637744/
+  holderall – Open header V8 cars idling and revving (idle texture)
+  https://freesound.org/people/holderall/sounds/432508/
+  craigsmith – Large Boat Motor Idling
+  https://freesound.org/people/craigsmith/sounds/481136/
+  qubodup – Helicopter Rotor Loop
+  https://freesound.org/people/qubodup/sounds/187681/
+  Joseph Sardin – Helicopter 1 (BigSoundBank)
+  https://bigsoundbank.com/helicopter-1-s0263.html
 
 CC0 audio mirrors and attribution records
   https://github.com/bob6664569/open-water/blob/285b6ce32057c70191a7fe16c31d979fa383ac64/site/assets/audio/LICENSES.md

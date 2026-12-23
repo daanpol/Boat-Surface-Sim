@@ -1,3 +1,4 @@
+import {dryInteriorGLSL} from './dry-interior.js';
 import * as T from 'three';
 
 const capacity=49152;
@@ -9,6 +10,7 @@ const vertexShader=/* glsl */`
 attribute vec4 dropSeed;
 uniform float time,bufferHeight,intensity;
 uniform vec2 windVelocity;
+varying vec3 rainWorld;
 varying vec2 coord;
 varying float strength;
 void main(){
@@ -40,6 +42,7 @@ void main(){
   float shutter=min(.014+.008*jitter.y,.084*distanceM/max(.1,speed));
   vec3 p=centre+position.y*shutter*v;
   p.xy+=width*(position.x*across+position.y*axis);
+  rainWorld=cameraPosition+p*mat3(viewMatrix);
   gl_Position=projectionMatrix*vec4(p,1.);
 
   float fade=smoothstep(.78,2.7,distanceM)*(1.-smoothstep(.31,.5,distanceM/span));
@@ -47,19 +50,21 @@ void main(){
   strength=fade*coverage*(.36+.34*size)*(.60+.54*jitter.x)*(.74+.26*intensity);
 }`;
 const fragmentShader=/* glsl */`
+${dryInteriorGLSL}
 uniform vec3 tint;
+varying vec3 rainWorld;
 varying vec2 coord;
 varying float strength;
 void main(){
   float mask=(1.-smoothstep(.06,1.,abs(coord.x)))*(1.-smoothstep(.52,1.,abs(coord.y)));
   float alpha=mask*strength*(.88+.12*coord.y);
-  if(alpha<.003)discard;
+  if(alpha<.003 || insideBoat(rainWorld,true))discard;
   gl_FragColor=vec4(tint,alpha);
   #include <colorspace_fragment>
 }`;
 
 export class Rain{
-  constructor(scene){
+  constructor(scene,interior){
     const geometry=new T.InstancedBufferGeometry();
     const plane=new T.PlaneGeometry(1,1);
     geometry.setIndex(plane.index);
@@ -72,7 +77,7 @@ export class Rain{
       seeds[i]=seed>>>16;
     }
     geometry.setAttribute('dropSeed',new T.InstancedBufferAttribute(seeds,4,true));
-    const u=this.uniforms={time:{value:0},bufferHeight:{value:1},intensity:{value:0},
+    const u=this.uniforms={...interior,time:{value:0},bufferHeight:{value:1},intensity:{value:0},
       windVelocity:{value:new T.Vector2()},tint:{value:new T.Vector3()}};
     const material=new T.ShaderMaterial({
       name:'Rain streaks',vertexShader,fragmentShader,uniforms:u,

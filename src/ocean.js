@@ -18,6 +18,7 @@ import {GPUWaterMaps,graphicsDevice} from './gpu-water.js';
 import {foamTexture,CrestHistory} from './foam.js';
 import {CrestTrails} from './crest-trails.js';
 import {HullWaves} from './interaction.js';
+import {DryInterior} from './dry-interior.js';
 import {WaterCutout} from './cutout.js';
 import {waterFragment} from './water-light.js';
 import {spectralDomain,gridShader} from './sea-distance.js';
@@ -543,7 +544,8 @@ export class Ocean {
     this.crests=this.spectral.crests??new CrestHistory(this.sizes.crestResolution);
     this.level={};
     const U=value=>({value});
-    this.uniforms={
+    this.interior=new DryInterior();
+    this.uniforms={...this.interior.uniforms,
       ...this.weather.uniforms,skyRadiance:U(this.air.texture),solarBeam:U(this.air.sunlight),
       sunMask:U(null),cloudShadow:U(false),
       day:U(1), dusk:U(0), night:U(0), time:U(0), wind:U(0), windDir:U(new THREE.Vector2()),
@@ -554,7 +556,9 @@ export class Ocean {
       inspectMode:U(false),contourWake:U(false), waveHeight:U(0), chop:U(0), choppiness:U(.5), detailMap:U(surfaceTexture(this.sizes.detailResolution)),
       harmonics:U(this.harmonics), hostMap:U(null), hostRect:U(new THREE.Vector4(0,0,0,0)),
       orbital:U(this.orbital),waveCount:U(0),localHs:U(0),islandsOn:U(false),
-      eagleDome:U(false),eagleOrigin:U(new THREE.Vector4()),hasClouds:U(false), cloudLayer:U(null), clearSky:U(false),
+      eagleDome:U(false),eagleOrigin:U(new THREE.Vector4()),cloudAir:U(new THREE.Vector3()),cloudEddies:U(null),
+      cloudPrevious:U(new THREE.Vector3()),cloudBlend:U(new THREE.Vector2()),
+      hasClouds:U(false),cloudLayer:U(null),clearSky:U(false),
       cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),cloudEye:U(new THREE.Vector3()),
       swellMap:U(this.spectral.large),windMap:U(this.spectral.medium),capillaryMap:U(this.spectral.fine),
       foamMap:U(foamTexture(this.sizes.foamResolution)),crestMap:U(this.crests.mask),spectrumGain:U(new THREE.Vector3()),microGain:U(0),waterAnisotropy:U(1),waveReach:U(1),shallows:U(0),
@@ -569,7 +573,7 @@ export class Ocean {
       mirrorVP:U(new THREE.Matrix4()), mirrorMap:U(null), mirrorOn:U(false)
     };
     this.sky=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.ShaderMaterial({
-      name:'Marine sky', uniforms:this.uniforms,
+      name:'Marine sky', uniforms:this.uniforms,defines:{KEEL_SKY_VIEW:1},
       vertexShader:skyVertex,fragmentShader:skyFragment,
       side:THREE.BackSide,depthWrite:false, toneMapped:false
     }));
@@ -715,6 +719,8 @@ export class Ocean {
     u.cloudCover.value=clamp(s.cloudCover??1,0,1.5);
     u.cloudDetail.value=s.cloudDetail??1;
     u.clearSky.value=!!s.clear||u.cloudCover.value===0;
+    u.cloudAir.value.x=s.cirrus??1;
+    u.cloudAir.value.y=u.overcast.value;
     u.waveHeight.value=state.wave;
     u.choppiness.value=clamp(state.choppiness,0,1);
     const palette=waters[s.waterColor]??waters.atlantic;
@@ -1101,6 +1107,7 @@ export class Ocean {
     const u=this.uniforms;
     const t=(hour-12)*Math.PI/12;
     const elevation=.96*Math.cos(t), h=Math.sin(elevation);
+    u.cloudAir.value.z=h;
     const day=u.day.value=smoothstep(h,-.21,.38);
     const dusk=u.dusk.value=1-smoothstep(Math.abs(h),.018,.366);
     const night=u.night.value=1-smoothstep(h,-.21,-.055);
@@ -1120,7 +1127,7 @@ export class Ocean {
     rgb.multiplyScalar(.26+.82*day);
     // Solar attenuation already colours the beam. As cloud thickens,
     // move energy from the directional source to a softer sky dome.
-    const cover=clamp(u.overcast.value,0,1);
+    const cover=clamp(u.cloudAir.value.y,0,1);
     const high=smoothstep(h,.02,.65);
     const direct=(.19+.13*night)+(2.26+1.00*high)*beamWeight;
     this.directBase=xray?.8:direct*(1-.94*cover);
@@ -1240,7 +1247,7 @@ export class Ocean {
     }else this.trails?.reset();
     if(renderer&&!this.conditions.xray){
       const eye=camera.position;
-      u.eyeDepth.value=Math.max(0,this.sample(eye.x,eye.z,this.level).h-eye.y);
+      u.eyeDepth.value=this.interior.contains(eye)?0:Math.max(0,this.sample(eye.x,eye.z,this.level).h-eye.y);
       u.mirrorLevel.value=this.sample(p.x,p.z,this.level).h;
       if(u.spectrumGain.value.x>0){
         this.spectral.update(visualTime,u.waterAnisotropy.value,this.conditions);

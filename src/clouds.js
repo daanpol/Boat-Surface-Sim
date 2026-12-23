@@ -3,7 +3,9 @@ import {createCloudRenderer,clouds} from '../vendor/cloud-lab/index.mjs';
 import {cloudState} from './cloud-state.js';
 import cached from './clouds.png';
 
-export const cloudList=[['eagle','CDMX Eagle'],...Object.entries(clouds).map(([id,f])=>[id,f.name])];
+const marine=[['eagle','Trade cumulus'],['tower','Cumulus towers'],['shelf','Storm shelf']];
+export const marineFormation=type=>marine.some(([id])=>id===type);
+export const cloudList=[...marine,...Object.entries(clouds).map(([id,f])=>[id,f.name])];
 const deck=type=>type==='stratocumulus'||type==='sea';
 const init=t=>{
   // The channels are linear scattering coefficients. Premultiply before
@@ -26,22 +28,23 @@ export class CloudLayer{
     this.canvas=document.createElement('canvas');
   }
 
-  async update(env,time,now,eye){
+  async update(env,time,now,eye,paused=false){
     if(env.xray||env.cloud==='clear'||env.cloudCover===0){this.request=null;return}
     const quality=env.cloudDetail??1, type=env.cloud;
     const tag=[type,env.seed,quality].join('/');
     this.request=tag;
-    if(type==='eagle'&&this.createEagle&&!this.eagleFailed){
+    const volume=marineFormation(type);
+    if(volume&&this.createEagle&&!this.eagleFailed){
       try{
         this.eagle??=this.createEagle();
-        const map=this.eagle.render(env,time,eye,this.software);
+        const map=this.eagle.render(env,time,eye,this.software,paused);
         this.sea.setClouds(map,false,true);
         this.last=tag;this.active=true;return;
       }catch(error){
-        this.eagleFailed=true;console.warn(error);this.notify("CDMX sky unavailable. Using cumulus.");
+        this.eagleFailed=true;console.warn(error);this.notify("Marine sky unavailable. Using cumulus.");
       }
     }
-    if(type==='eagle'){this.sea.setClouds(this.cached);this.active=false;this.last=null;return}
+    if(volume){this.sea.setClouds(this.cached);this.active=false;this.last=null;return}
     // The full-resolution reference formation is pre-integrated. Its
     // lighting and wind advection are evaluated live, including at night.
     if(type==='cumulus'&&env.seed===18&&!this.cacheFailed){

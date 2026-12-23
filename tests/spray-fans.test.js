@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {Group,Quaternion,Vector3} from 'three';
 import {sheetNoise} from '../src/spray-motion.js';
 import {BowSpray} from '../src/spray.js';
+import {MistField} from '../src/mist-field.js';
 import {Drives,makeDrive} from '../src/drives.js';
 import {DriveSpray} from '../src/drive-spray.js';
 
@@ -19,6 +20,63 @@ function planingBody(){
     aftCount:2,aftContacts:[contact(-1,0),contact(1,6)],waterline:[-1.35,0,.75,-1.48,0,1.55,1.35,0,.75,1.48,0,1.55]};
 }
 
+test('A wet planing pad alone feeds the volume at all qualities, then clears after losing contact',t=>{
+  const bow=new BowSpray(new Group()),field=new MistField(),body=planingBody();
+  t.after(()=>{bow.dispose();field.dispose()});
+  const step=()=>{
+    for(let i=2;i<body.waterline.length;i+=3)body.waterline[i]-=26*dt;
+    bow.step(dt,body,sea,boat,{wind:4,windDirection:90});
+  };
+  for(let i=0;i<35;i++)step();
+  bow.draw(sea,720,false);
+  assert.equal(bow.count,0);
+  assert.ok(bow.fans.count>500);
+  for(const q of [0,1,2]){
+    assert.ok(field.update(bow,q));
+    const {width:nx,height:ny,depth:nz,data}=field.texture.image;
+    const heights=new Set(),sides=new Set();
+    for(let z=0,i=0;z<nz;z++)for(let y=0;y<ny;y++)for(let x=0;x<nx;x++,i++){
+      if(data[i]<3)continue;
+      heights.add(y);
+      sides.add(Math.sign(field.min.x+(x+.5)*field.span.x/nx));
+    }
+    assert.ok(heights.size>3&&sides.has(-1)&&sides.has(1));
+    assert.ok(field.density.every(Number.isFinite));
+    const snapshot=data.slice();
+    bow.draw(sea,720,false,0);
+    assert.equal(field.update(bow,q),false);
+    bow.draw(sea,720,false);
+    field.update(bow,q);
+    assert.deepEqual(field.texture.image.data,snapshot);
+  }
+  body.aftCount=0;
+  for(let i=0;i<120;i++)step();
+  bow.draw(sea,720,false);
+  assert.equal(bow.fans.count,0);
+  assert.equal(field.update(bow,2),false);
+});
+
+test('Airborne chine spray separates by inertia and retains its release course as the hull turns',t=>{
+  function burst(wind,windDirection){
+    const s=new BowSpray(new Group()),body=planingBody();
+    t.after(()=>s.dispose());
+    s.step(dt,body,sea,boat,{});
+    const d=live(s.fans).find(p=>p.vz< -22&&p.vy>1.45);
+    assert.ok(d);
+    body.aftCount=0;
+    body.q.setFromAxisAngle(new Vector3(0,1,0),Math.PI);
+    for(let i=0;i<11;i++)s.step(dt,body,sea,boat,{wind,windDirection});
+    assert.ok(live(s.fans).includes(d));
+    assert.ok(d.vz<0);
+    return d;
+  }
+  const calm=burst(0,0),head=burst(16,180),tail=burst(16,0),cross=burst(16,90);
+  assert.ok(head.z>calm.z&&calm.z>tail.z);
+  assert.ok(calm.fine.z>calm.z+.45);
+  assert.ok(cross.fine.x-calm.fine.x>cross.x-calm.x);
+  assert.ok(cross.x>calm.x);
+});
+
 test('Spray breakup varies smoothly along the hull and independently across sides',()=>{
   const port=[],starboard=[];
   for(let i=0;i<60;i++){
@@ -33,17 +91,21 @@ test('Spray breakup varies smoothly along the hull and independently across side
   assert.notDeepEqual(port,starboard);
 });
 
-test('Bow breakup uses shared buffers, stays fixed on pause and repeats on reset',t=>{
+test('Bow and drive droplets share buffers, stay fixed on pause and repeat on reset',t=>{
   const scene=new Group(),bow=new BowSpray(scene),drive=new DriveSpray(scene);
   t.after(()=>{bow.dispose();drive.dispose()});
   const body=planingBody(),fan=bow.fans;
-  for(const [spray,grains,quads] of [[bow,8,7],[drive,4,1]]){
+  for(const spray of [bow,drive]){
     const fines=spray.fines.geometry,fanMesh=spray.fans.mesh.geometry;
     assert.equal(fines.getAttribute('originSize').data,spray.buffer);
     assert.equal(fines.getAttribute('breakup').data,spray.flight);
-    assert.equal(fines.index.count,grains*6);
+    assert.equal(fines.index.count,16*6);
     assert.equal(fanMesh.getAttribute('parcel').data,spray.fans.buffer);
-    assert.equal(fanMesh.index.count,quads*6);
+    assert.equal(fanMesh.index.count,25*6);
+    // The local bead number is independent of the order of the live pool.
+    for(const [geometry,n] of [[fines,16],[fanMesh,25]]){
+      for(let i=0;i<4*n;i++)assert.equal(geometry.getAttribute('position').getZ(i),i>>2);
+    }
   }
   function burst(){
     for(let i=0;i<12;i++)bow.step(dt,body,sea,boat,{wind:0});

@@ -65,11 +65,11 @@ try{
     assert.equal(state.error,0);assert.equal(state.view,mode);
     assert.ok(state.rect[2]>0&&state.rect[3]>0);
     if(label&&process.env.KEEL_SHOTS)
-      await page.screenshot({path:join(process.env.KEEL_SHOTS,'KEEL-35-'+label+'.png')});
+      await page.screenshot({path:join(process.env.KEEL_SHOTS,'KEEL-41-'+label+'.png')});
     return state;
   }
   await page.goto(new URL('../Keel.html#spray',import.meta.url).href);
-  assert.equal(await page.textContent('#buildNo'),'35');
+  assert.equal(await page.textContent('#buildNo'),'41');
   await key('h');
   await shot(2,'Orbit camera','spray');
   await key('2');

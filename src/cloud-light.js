@@ -9,6 +9,9 @@ uniform int cloudDetail;
 uniform vec3 cloudEye;
 uniform bool eagleDome;
 uniform vec4 eagleOrigin;
+uniform vec3 cloudPrevious;
+uniform vec2 cloudBlend; // current atlas slot and previous survey weight
+uniform vec3 cloudAir; // cirrus amount, rain deck weight, solar elevation sine
 
 // All three views share a cloud base. The centre view looks up farther
 // and includes more of the underside in the atlas.
@@ -91,33 +94,103 @@ vec3 lightVolume(vec3 sky,vec4 cloud,vec3 ray,float visibility,inout float trans
   return sky*(1.-alpha*cloud.a)+alpha*lit;
 }
 
+// Intersect the actual viewing ray with the layer, then look back from
+// the last survey position. This also handles camera motion in altitude.
+vec2 cloudUV(vec3 ray,vec3 anchor,vec2 shift,float altitude,float low,float span,float guard,float slot){
+  float up=max(1.,altitude-anchor.y)*ray.y;
+  vec2 flatRay=ray.xz*max(1.,altitude-cloudEye.y)+shift*ray.y;
+  float azimuth=atan(flatRay.x,flatRay.y+1.e-8)/6.28318530718+.5;
+  float pitch=atan(up,max(1.e-7,length(flatRay)))*.63661977;
+  return vec2(azimuth,.5*(slot+low+clamp(span*pitch/(.46+.54*pitch),guard,span-guard)));
+}
+
+#ifdef KEEL_SKY_VIEW
+uniform highp sampler3D cloudEddies;
+// Resolve frayed edges smaller than one survey texel in the direct view.
+// The perturbation is in advected world space, never screen coordinates.
+vec3 cloudDetailAt(vec3 ray){
+  float height=max(1.,eagleOrigin.w-cloudEye.y);
+  vec3 p=ray*(height/(.32+.68*ray.y));
+  p.xz+=cloudEye.xz-time*windDir*wind;
+  vec4 billows=textureLod(cloudEddies,p*.0042,0.)-.51;
+  vec4 fringe=textureLod(cloudEddies,p*.014+billows.bba*.13,0.)-.51;
+  vec4 threads=textureLod(cloudEddies,p*.033+fringe.baa*.12,0.)-.51;
+  return billows.rgb+.46*fringe.rgb+.19*threads.rgb;
+}
+#endif
+
+vec3 marineSky(vec3 sky,vec3 ray,vec2 shift,float lod,out float transmission){
+  float border=min(.12,2.9*exp2(max(1.25,lod))/float(textureSize(cloudLayer,0).y));
+  vec3 sampleDir=ray;
+  float edgeDetail=0.;
+  #ifdef KEEL_SKY_VIEW
+    vec3 n=cloudDetailAt(ray);
+    sampleDir.y+=.012*n.y;
+    sampleDir.xz+=.018*n.xz;
+    edgeDetail=.42*n.x+.26*n.y+.31*n.z;
+  #endif
+  vec2 uv=cloudUV(sampleDir,eagleOrigin.xyz,shift,eagleOrigin.w,0.,.75,border,cloudBlend.x);
+  float filterLod=max(lod,1.14-.32*smoothstep(.06,.4,ray.y));
+  vec4 field=textureLod(cloudLayer,uv,filterLod);
+  vec3 iceDir=mix(ray,sampleDir,.45);
+  vec2 upper=cloudUV(iceDir,eagleOrigin.xyz,shift,8200.,.75,.25,border,cloudBlend.x);
+  float iceMass=textureLod(cloudLayer,upper,lod).r;
+  if(cloudBlend.y>0.){
+    vec2 delta=shift+(eagleOrigin.xz-cloudPrevious.xz);
+    vec2 prev=cloudUV(sampleDir,cloudPrevious,delta,eagleOrigin.w,0.,.75,border,1.-cloudBlend.x);
+    vec2 prevIce=cloudUV(iceDir,cloudPrevious,delta,8200.,.75,.25,border,1.-cloudBlend.x);
+    field=mix(field,textureLod(cloudLayer,prev,filterLod),cloudBlend.y);
+    iceMass=mix(iceMass,textureLod(cloudLayer,prevIce,lod).r,cloudBlend.y);
+  }
+  #ifdef KEEL_SKY_VIEW
+    float alpha=field.a;
+    float edge=alpha*(1.-alpha);
+    float dense=clamp(alpha+edge*(.68*(alpha-.5)+1.62*edgeDetail),0.,1.);
+    field*=dense/max(1.e-5,alpha);
+    field.r*=max(.05,1.+edgeDetail*(.19+.83*edge));
+    field.g*=1.+.14*edgeDetail;
+  #endif
+  float veil=iceMass*cloudAir.x*min(1.,cloudCover)*.26;
+  transmission=(1.-field.a)*(1.-veil);
+  if(dot(sky,sky)==0.)return sky; // shadow survey
+
+  float altitude=cloudAir.z,storm=cloudAir.y;
+  float noon=smoothstep(.03,.46,altitude);
+  float pale=smoothstep(-.095,.14,altitude);
+  float mu=clamp(dot(ray,keyDir),-1.,1.);
+  float toward=max(0.,mu);
+  float silver=pow(toward,36.);
+  // Sunlight reaches ice crystals and high crowns after the sea is dark.
+  vec3 warm=mix(vec3(1.,.215,.065),vec3(1.,.682,.32),smoothstep(-.022,.114,altitude));
+  vec3 sunTint=mix(warm,vec3(1.,.94,.845),noon);
+  float light=smoothstep(-.05,.084,altitude);
+  vec3 source=mix(vec3(.015,.031,.072)*night,
+                  sunTint*(.85+.36*noon),light);
+  vec3 ice=mix(vec3(.024,.041,.087),vec3(1.05,1.24,1.51),pale);
+  ice+=sunTint*smoothstep(-.10,.005,altitude)*(.67+2.6*silver);
+  sky=mix(sky,ice,veil);
+
+  float opacity=field.a;
+  float air=clamp(field.b/max(.001,opacity),0.,1.);
+  vec3 cool=mix(vec3(.011,.022,.053),vec3(.189,.255,.37),pale);
+  cool+=dusk*vec3(.086,.042,.049)*smoothstep(-.12,.01,altitude);
+  vec3 bounce=cool*(.43*opacity+1.05*field.g);
+  float phase=.82+.33*mu*mu+.61*pow(toward,6.)+1.8*silver;
+  vec3 direct=source*phase*(1.97*field.r+.04*field.g);
+  // Cool folded rain bases with light leaking through the thinner parts.
+  bounce*=1.-.62*storm;
+  direct*=1.-.92*storm;
+  vec3 lit=bounce+direct;
+  return sky*(1.-opacity)+mix(lit,sky*opacity,air);
+}
+
 vec3 traceClouds(vec3 sky,vec3 ray,float lod,out float transmission){
   transmission=1.;
   if(ray.y<=0.||cloudCover<=0.)return sky;
   float t=time*wind;
   float y=ray.y;
   vec2 origin=cloudEye.xz-windDir*t;
-  if(eagleDome){
-    vec2 shift=origin-eagleOrigin.xz;
-    float base=max(30.,407.-cloudEye.y);
-    vec2 axis=ray.xz*(1.+(eagleOrigin.y-cloudEye.y)/max(30.,407.-eagleOrigin.y))+
-              shift*y/base;
-    float azimuth=atan(axis.x,axis.y+1.e-8)/6.28318530718+.5;
-    float h=atan(y,max(1.e-7,length(axis)))*.63661977;
-    float border=min(.24,exp2(lod)/float(textureSize(cloudLayer,0).y));
-    vec4 field=textureLod(cloudLayer,vec2(azimuth,min(.5-border,.5*h/(.468+.532*h))),lod);
-    transmission=1.-field.a;
-    if(length(sky)==0.)return sky;
-    float highAngle=atan(ray.x,ray.z+1.e-8)/6.28318530718+.5;
-    float pitch=asin(min(1.,y))*.63661977;
-    vec2 highUV=vec2(highAngle,.5+max(border,.5*pitch/(.468+.532*pitch)));
-    vec3 upper=textureLod(cloudLayer,highUV,lod).rgb;
-    vec3 surface=field.rgb/max(vec3(.016),1.-field.rgb)+transmission*upper/max(vec3(.016),1.-upper);
-    float horizon=smoothstep(.0,.13,y);
-    float lit=day*(1.-.7*dusk);
-    vec3 twilight=sky*transmission+vec3(.014,.023,.049)*field.a;
-    return mix(twilight,surface,horizon*lit);
-  }
+  if(eagleDome)return marineSky(sky,ray,origin-eagleOrigin.xz,lod,transmission);
   // Advect with the wind, giving the nearest clouds more parallax. Slow
   // eddies change the outlines without moving the observer's horizon.
   vec2 plane=ray.xz/(.12+y);

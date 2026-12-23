@@ -5,7 +5,7 @@ import {engineProfile,decodeRecording} from '../src/engine-voices.js';
 import {makeLoop,readEngineSamples,writeEngineSamples,sampleGains} from '../src/engine-samples.js';
 
 const fleet={
-  warpath:'stern',aquarama:'shaft',offshore:'stern',sport:'mercury',
+  aster:'stern',b24:'stern',warpath:'stern',aquarama:'shaft',offshore:'stern',sport:'mercury',
   cat:'mercury',f1:'mercury',unlimited:'arneson',pwc:'jet'
 };
 
@@ -24,14 +24,14 @@ test('Each vessel has its own RPM range. Engine load follows shaft kW at speed',
     drives.items[0].hp=0;
     assert.deepEqual(driveMix(drives,{throttle:1},{fleetId}),{});
   }
-  assert.equal(models.size,8);
+  assert.equal(models.size,10);
 });
 
-test('All six field recording loops decode with finite samples and joined boundaries',()=>{
-  const names=new Set();
+test('All eleven field recording loops decode with finite samples and joined boundaries',()=>{
+  const names=new Set(['cabin','blades']);
   for(const [fleetId,type] of Object.entries(fleet))
     for(const [name] of engineProfile(type,{fleetId}).anchors)names.add(name);
-  assert.equal(names.size,6);
+  assert.equal(names.size,11);
   for(const name of names){
     const y=decodeRecording(name);
     assert.ok(y.length>=18000);
@@ -83,7 +83,7 @@ test('Loop preparation and project transfer preserve stereo, reject invalid audi
   assert.throws(()=>makeLoop({...clip,getChannelData:()=>new Float32Array(sampleRate)}));
 });
 
-if(process.env.CHROME)test('Offline playback switches all eight boat voices and tracks calibration of custom samples',async()=>{
+if(process.env.CHROME)test('Offline playback switches all ten boat voices and tracks calibration of custom samples',async()=>{
   const {chromium}=await import('playwright-core');
   const {build}=await import('esbuild');
   const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`
@@ -98,35 +98,35 @@ if(process.env.CHROME)test('Offline playback switches all eight boat voices and 
       const {MarineSound,Vector3,Quaternion}=window.audio;
       const rate=48000;
       window.AudioContext=class extends OfflineAudioContext {
-        constructor(){super(2,rate*12,rate)}
+        constructor(){super(2,rate*14,rate)}
       };
       const sound=new MarineSound();
       sound.unlock();
       const ctx=sound.ctx;
       const body={pos:new Vector3(),v:new Vector3(),q:new Quaternion(),cg:new Vector3(),mass:5400,stats:{}};
       const d={type:'stern',x:0,y:0,z:4,thrust:14000,enabled:true};
-      const args={body,boat:{length:12},dt:.05,pilot:{input:{throttle:1},mode:0},
+      const args={body,boat:{length:14},dt:.05,pilot:{input:{throttle:1},mode:0},
         camera:{position:new Vector3(0,3,14),quaternion:new Quaternion()},
         sea:{time:0,uniforms:{eyeDepth:{value:0}}},env:{wave:.4,wind:8,period:4,volume:.7,waterVolume:0},
         drives:{items:[d],telemetry:[{immersion:1,thrust:14000}]}};
       const omega=2*Math.PI*320/24000;
       const recording={rpm:5050,channels:[Float32Array.from({length:24000},(_,i)=>.2*Math.sin(i*omega))]};
-      const updates=Array.from({length:240},(_,i)=>ctx.suspend(i/20).then(()=>{
+      const updates=Array.from({length:280},(_,i)=>ctx.suspend(i/20).then(()=>{
         const n=Math.floor(i/20);
         args.sea.time=i/20;
-        if(n<8){
+        if(n<10){
           [args.boat.fleetId,d.type]=Object.entries(list)[n];
         }else{
           d.type='stern';
           args.boat={length:10,engineSamples:[recording]};
-          if(n===10)recording.rpm=2525;
+          if(n===12)recording.rpm=2525;
         }
         sound.update(args);
         return ctx.resume();
       }));
       const b=await ctx.startRendering();await Promise.all(updates);
       const x=b.getChannelData(0);
-      return Array.from({length:12},(_,k)=>{
+      return Array.from({length:14},(_,k)=>{
         const start=(k+.5)*rate,z=x.slice(start,start+rate/2);
         // The separate, broadband propeller wake is audible at the
         // engine bus. Project the output on each expected engine tone.
@@ -144,7 +144,7 @@ if(process.env.CHROME)test('Offline playback switches all eight boat voices and 
       });
     },fleet);
     assert.ok(result.every(segment=>segment.peak<1&&segment.level>.01));
-    assert.ok(result[9].low>.03 && result[9].low>10*result[9].high);
-    assert.ok(result[11].high>.03 && result[11].high>10*result[11].low);
+    assert.ok(result[11].low>.03 && result[11].low>10*result[11].high);
+    assert.ok(result[13].high>.03 && result[13].high>10*result[13].low);
   } finally {await browser.close();}
 });

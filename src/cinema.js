@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {filmShader,Film} from './film.js';
 import {TemporalAA} from './temporal-aa.js';
 import {SpatialAA} from './spatial-aa.js';
 import {RayShadows} from './ray-shadows.js';
@@ -69,14 +70,16 @@ uniform bool inspectView,edgeFilter,encodedPass;
 uniform vec2 jitterDelta;
 uniform int displayCurve;
 ${airResolve}
-// Three supplies the reference AgX and Khronos PBR Neutral transforms.
+// Three supplies ACES Filmic, AgX and Khronos PBR Neutral.
 // Keep the exposure uniform separate from the renderer's material lighting.
 #define toneMappingExposure photoScale
 #include <tonemapping_pars_fragment>
 #undef toneMappingExposure
+${filmShader}
 vec3 displayColour(vec3 linearRGB){
   vec3 c=max(linearRGB,vec3(0.));
   if(inspectView)return c;
+  if(displayCurve==3)return ACESFilmicToneMapping(c);
   if(displayCurve==1)return AgXToneMapping(c);
   if(displayCurve==2)return NeutralToneMapping(c);
   return c*photoScale;
@@ -160,8 +163,9 @@ void main(){
   // Atmosphere stops at the opaque surface, often kilometres behind a
   // splash. Composite foreground droplets and mist at their own distances.
   colour=aerial(colour);
+  vec4 drops=vec4(0.);
   if(dropsEnabled){
-    vec4 drops=texture2D(sprayDrops,tex);
+    drops=texture2D(sprayDrops,tex);
     colour=drops.rgb+(1.-drops.a)*colour;
   }
   if(sprayEnabled){
@@ -182,10 +186,19 @@ void main(){
     }
     mist/=max(total,.024);
     colour=mist.rgb+(1.-mist.a)*colour;
+    // The plume and liquid overlap. Approximate a fraction of the beads
+    // on the near face by mixing the two premultiplied compositing orders.
+    // Opaque water and hull depth were already tested in both passes.
+    colour+=.32*(mist.a*drops.rgb-drops.a*mist.rgb);
   }
   // Integrate light before compressing highlights. The following chunk is
   // the single conversion from linear display RGB to the output transfer.
-  gl_FragColor=vec4(displayColour(colour),1.);
+  vec3 display;
+  if(stock>0){
+    display=developFilm(displayColour(exposeFilm(colour)));
+    if(filmControls.x<1.)display=mix(displayColour(colour),display,filmControls.x);
+  }else display=displayColour(colour);
+  gl_FragColor=vec4(display,1.);
   if(encodedPass)gl_FragColor=sRGBTransferOETF(gl_FragColor);
   else {
     #include <colorspace_fragment>
@@ -252,13 +265,14 @@ export class Cinema {
     this.size=new T.Vector2();
     const m=this.motion=new Exposure();
     const U=value=>({value});
-    this.uniforms={linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
+    this.film=new Film();
+    this.uniforms={...this.film.uniforms,linearFrame:U(this.target.texture),sceneDepth:U(this.target.depthTexture),
       worldMotion:U(m.world),boatMotion:U(m.boat),verticalMotion:U(m.vertical),worldW:U(m.worldW),
       dropsEnabled:U(false),sprayDrops:U(null),
       sprayEnabled:U(false),sprayVolume:U(null),spraySize:U(new T.Vector2()),
       airEnabled:U(false),airVolume:U(null),airSize:U(new T.Vector2()),nearOverRange:U(0),
       edgeFilter:U(true),encodedPass:U(false),jitterDelta:U(new T.Vector2()),
-      pixels:U(this.size),shutterScale:U(0),waterSharpness:U(0),inspectView:U(false),displayCurve:U(1),photoScale:U(1)};
+      pixels:U(this.size),shutterScale:U(0),waterSharpness:U(0),inspectView:U(false),displayCurve:U(3),photoScale:U(1)};
     const tri=new T.BufferGeometry();
     tri.setAttribute('position',new T.Float32BufferAttribute([-1,-1,0,3,-1,0,-1,3,0],3));
     this.screen=new T.Mesh(tri,new T.ShaderMaterial({name:'Linear shutter resolve',
@@ -359,8 +373,9 @@ export class Cinema {
     u.linearFrame.value=frame;
     u.inspectView.value=state.inspect;
     u.waterSharpness.value=sea.profile?.sharpness??0;
-    u.displayCurve.value=state.toneMap==='off'?0:state.toneMap==='neutral'?2:1;
+    u.displayCurve.value=state.toneMap==='off'?0:state.toneMap==='neutral'?2:state.toneMap==='agx'?1:3;
     u.photoScale.value=2**T.MathUtils.clamp(state.exposure??0,-3,3);
+    this.film.prepare(renderer,frame,this.size,state,u.photoScale.value);
     const spatial=mode==='fxaa'||mode==='smaa';
     u.encodedPass.value=spatial||this.scaled;
     if(!u.encodedPass.value){
@@ -384,7 +399,7 @@ export class Cinema {
   }
   dispose(){
     this.spray?.dispose();this.air?.dispose();this.target.dispose();
-    this.taa.dispose();this.spatial.dispose();this.fidelity.dispose();this.rayShadows.dispose();
+    this.taa.dispose();this.spatial.dispose();this.fidelity.dispose();this.rayShadows.dispose();this.film.dispose();
     this.display?.dispose();this.copy.material.dispose();
     this.screen.geometry.dispose();this.screen.material.dispose();
   }

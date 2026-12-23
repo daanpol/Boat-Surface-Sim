@@ -6,7 +6,7 @@ const pages={
     ['Graphics','#graphicsHeader','render anti aliasing taa fxaa smaa shadows water mipmaps reflections ray tracing roughness fsr upscaling volumetric spray quality precision'],
     ['Grids','#resolutionReset','water wake resolution spectral fft grid spacing internal maps triangles atlas'],
     ['Camera','#cameraTitle','motion blur pilot neck head cockpit g meter levelling horizon turns strength stiffness'],
-    ['Audio','#soundHeader','volume water weather engine samples sound mute']]],
+    ['Audio','#soundHeader','volume water weather engine samples sound mute wind helicopter rotor cockpit']]],
   waves:['Waves',[
     ['Sea','#seaStates','wave fps rate presets storm flat head seas sandbanks layers swell gerstner height period resolution spread choppiness direction animation'],
     ['Wind','#windTitle','direction bearing loads air drag windage resistance ground effect'],
@@ -14,11 +14,13 @@ const pages={
     ['Foam','#foamTitle','foam motion blur opacity wake wash hull lifetime whitecaps crest height threshold compression decay trail shore'],
     ['Spray','#sprayTitle','bow stern rooster tail crest spray intensity boat grip hull interaction']]],
   light:['Lighting',[
-    ['Sun','#lightPresets','time sunrise sunset midday night local hour 24 cycle exposure tone mapping'],
+    ['Sun','#lightPresets','time sunrise sunset midday night local hour 24 cycle exposure tone mapping aces agx neutral'],
+    ['Film','#film','film simulation grain halation vignette stock negative slide cinema silver black white'],
     ['Air','#airPresets','atmosphere haze fog rays'],
     ['Weather','#weatherPresets','rain lightning storm thunder wind'],
-    ['Clouds','#formation','cloud lab formation coverage seed detail sky'],
-    ['Hull','#set-ao','lighting occlusion global illumination bounce gi ao']]],
+    ['Clouds','#formation','cloud lab formation coverage seed detail sky trade cumulus towers storm shelf cirrus'],
+    ['Hull','#set-ao','lighting occlusion global illumination contact bounce gi ao'],
+    ['Materials','#finish','pbr finish material roughness metalness clearcoat coat detail sheen paint glass leather chrome carbon mahogany teak alloy']]],
   vessel:['Vessel',[
     ['Design','#chooseBoat','boat fleet hull choose boat'],
     ['Mass','#weigh','weight list density kg draft gravity inertia cg'],
@@ -49,7 +51,7 @@ const targets=[
   ['waves','Bow spray','#set-sprayGain','hull water splash particles'],
   ['waves','Stern spray','#set-driveSprayGain','jet thrust rooster tail particles'],
   ['waves','Crest spray','#set-crestSprayGain','storm wind particles mist spindrift'],
-  ['light','Sun exposure','#set-exposure','tone mapping time lighting'],
+  ['light','Sun exposure','#set-exposure','tone mapping time lighting aces filmic'],
   ['light','Hull lighting','#set-gi','ambient occlusion global illumination bounce'],
   ['vessel','Pilot eye position','#resetEye','helm cockpit seat height']
 ];
@@ -103,7 +105,8 @@ export function settingsDock(open,modal){
       let index=0;
       for(let i=1;i<groups.length;i++){
         const control=editor.querySelector(groups[i][1]);
-        if(control&&control.getBoundingClientRect().top<=y)index=i;
+        const row=control?.closest('.slider,.field,.split')??control;
+        if(row&&row.getBoundingClientRect().top<=y)index=i;
       }
       if(editor.scrollHeight>editor.clientHeight&&editor.scrollTop+editor.clientHeight>=editor.scrollHeight-2)index=groups.length-1;
       buttons.forEach((b,i)=>b.setAttribute('aria-current',i===index?'location':'false'));

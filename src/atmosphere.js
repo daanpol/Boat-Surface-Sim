@@ -1,6 +1,6 @@
 import {DataTexture,DataUtils,HalfFloatType,LinearFilter,MathUtils,RGBAFormat,Vector3} from 'three';
 
-// Sea-level single scattering on a spherical Earth. Distances are km.
+// Marine atmosphere on a spherical Earth. Distances are km.
 // RGB extinction coefficients and density profiles follow Hillaire (2020),
 // doi:10.1111/cgf.14050. Solar and display gains are calibrated for KEEL.
 const R=6360,top=R+100;
@@ -39,7 +39,7 @@ export function solarTransmission(mu,haze=1,out=new Vector3()){
 
 // Sun paths are indexed by altitude and angle above the local tangent.
 // Squared coordinates concentrate samples in the lower air and near sunset.
-const H=48,S=160,Y=40,X=20,N=28;
+const H=48,S=160,Y=40,X=20,N=36;
 let lut;
 function paths(){
   const table=new Float32Array(S*H*3),c=[];
@@ -78,12 +78,18 @@ export class SkyRadiance{
       const v=(y/(Y-1))**2,w=sqrt(1-v*v),end=limit(R,v);
       sum.fill(0);
       let viewR=0,viewM=0,viewO=0;
+      let diffuse=0;
       for(let s=0;s<N;s++){
         const ds=end*(2*s+1)/(N*N),t=end*(s*s+s+.5)/(N*N);
         const h=altitude(R,v,t),r=R+h,m=horizon(r);
         const dsR=ds*exp(-h/8),dsM=ds*exp(-h/1.2)*haze,dsO=ds*ozoneLayer(h);
         const fy=min(H-1.00001,(H-1)*sqrt(h*.01)),row=Math.floor(fy);
         const a=(R+t*v)*mu/r,b=t*w*sh/r;
+        // Approximate a second, diffuse sky bounce. The illuminated upper
+        // atmosphere still lights lower, shadowed air during civil twilight.
+        // Store it separately from the two directional scattering terms.
+        const skyFill=smoothstep(a-m,-.135,.045)*(.11+.26*exp(-h/8));
+        diffuse+=skyFill*(dsR*beta[1]+dsM*aerosol)*exp(-viewR*beta[1]-viewM*extinction);
         for(let x=0;x<X;x++){
           const local=a+b*(2*x/(X-1)-1);
           if(local<=m-.0047)continue; // Earth shadow.
@@ -103,6 +109,7 @@ export class SkyRadiance{
       }
       for(let x=0;x<X;x++){
         const i=(y*X+x)*4;
+        this.data[i+3]=toHalf(diffuse);
         for(let k=0;k<3;k++){
           this.data[i+k]=toHalf(sum[x*6+k]);
           this.data[i+X*Y*4+k]=toHalf(sum[x*6+3+k]);
@@ -115,7 +122,6 @@ export class SkyRadiance{
 }
 
 // Sea-level sky as seen by the camera, specular reflection or Snell window.
-// The small isotropic component approximates higher-order scattering.
 export const skyGLSL=/* glsl */`
 uniform sampler2D skyRadiance;
 uniform vec3 solarBeam;
@@ -123,16 +129,24 @@ vec3 skyColor(vec3 ray) {
   float y=clamp(ray.y,0.,1.);
   float cosAz=dot(ray.xz,sun.xz)/max(.0001,length(ray.xz)*length(sun.xz));
   vec2 uv=vec2(.5+.475*clamp(cosAz,-1.,1.),(.5+39.*sqrt(y))/80.);
-  vec3 rayleigh=textureLod(skyRadiance,uv,0.).rgb;
+  vec4 column=textureLod(skyRadiance,uv,0.);
   vec3 mie=textureLod(skyRadiance,uv+vec2(0.,.5),0.).rgb;
   float mu=clamp(dot(ray,sun),-1.,1.);
   float molecular=.0596831*(1.+mu*mu);
-  const float g=.80;
-  float phase=.07957747*(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
-  vec3 radiance=12.*(rayleigh*(molecular+.012)+mie*(phase+.012));
-  vec3 twilight=vec3(.029,.042,.080)*exp(-4.*y)*smoothstep(-.19,.015,sun.y);
-  vec3 dark=mix(vec3(.015,.028,.058),vec3(.001,.003,.012),1.-exp(-5.*y));
-  vec3 balance=mix(vec3(1.09,.98,1.),vec3(.66,.93,1.32),smoothstep(.06,.39,sun.y));
-  return radiance*balance+twilight+dark*night;
+  // Two aerosol sizes produce a broad maritime aureole and a tighter halo.
+  float phase=.07957747*(.906*.4671/pow(1.5329-1.46*mu,1.5)
+                        +.094*.0975/pow(1.9025-1.90*mu,1.5));
+  float noon=smoothstep(.015,.39,sun.y);
+  vec3 white=mix(vec3(1.25,1.04,1.15),vec3(.484,.786,1.21),noon);
+  vec3 scatter=column.rgb*molecular+mie*phase;
+  vec3 horizon=mix(vec3(.46,.312,.40),vec3(.40,.66,1.04),noon);
+  vec3 bounce=column.a*horizon*(.25+.27*noon);
+  float afterglow=smoothstep(-.18,-.045,sun.y)*(1.-smoothstep(-.015,.145,sun.y));
+  vec3 twilight=vec3(.034,.068,.181)*exp(-2.8*y);
+  twilight+=vec3(.38,.083,.045)*exp(-11.*y)*pow(max(0.,mu),4.);
+  float moon=max(0.,dot(ray,keyDir));
+  vec3 dark=mix(vec3(.0012,.0027,.010),vec3(.014,.025,.059),exp(-7.*y));
+  dark+=vec3(.015,.026,.057)*pow(moon,14.);
+  return 8.6*scatter*white+bounce+twilight*afterglow+dark*night;
 }
 `;

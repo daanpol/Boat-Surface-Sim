@@ -4,10 +4,11 @@ import fragment from './spray-volume.glsl';
 import {sunVisibility} from './sun-mask.js';
 import {colourTarget} from './cinema.js';
 import {MistField} from './mist-field.js';
+import {dryInteriorGLSL} from './dry-interior.js';
 import {sprayAirGLSL} from './spray-air.js';
 
 export class SprayVolume{
-  constructor(format,shared,bow,tail,crests){
+  constructor(format,shared,bow,tail,crests,interior){
 
     this.drops=colourTarget(1,1,format);
     this.drops.depthBuffer=false;
@@ -24,7 +25,7 @@ export class SprayVolume{
     cells.minFilter=cells.magFilter=T.LinearFilter;
     cells.needsUpdate=true;
     const U=value=>({value});
-    const u=this.uniforms={cells:U(cells),invProject:U(null),eyeToWorld:U(null),opaqueDepth:U(null),
+    const u=this.uniforms={...interior,cells:U(cells),invProject:U(null),eyeToWorld:U(null),opaqueDepth:U(null),
       quality:U(1),sprayAir:U(new T.Vector3())};
     const layer=(pool,name,sampler)=>({
       pool,field:new MistField(),density:u[sampler]=U(null),
@@ -32,13 +33,19 @@ export class SprayVolume{
     });
     this.layers=[layer(bow,'bow','sprayDensity'),layer(tail,'tail','tailDensity'),
       layer(crests,'crest','crestDensity')];
+    // Fan materials copy uniforms at construction. Bind every child once,
+    // including the fallback path when volume transport is disabled.
+    for(const {pool} of this.layers)pool.mesh.traverse(obj=>{
+      if(obj.material?.uniforms)Object.assign(obj.material.uniforms,interior);
+    });
     for(const k of ['sun','keyDir','keyRGB','day','dusk','overcast','flash','time','windDir','wind','sunMask','cloudShadow'])
       u[k]=shared[k];
     this.mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
       name:'Cloud Lab spray transport',uniforms:u,
       vertexShader:'varying vec2 uvSpray;void main(){uvSpray=uv;gl_Position=vec4(position.xy,0.,1.);}',
       fragmentShader:fragment.replace('#include <sun_visibility>',sunVisibility)
-        .replace('#include <spray_air>',sprayAirGLSL),
+        .replace('#include <spray_air>',sprayAirGLSL)
+        .replace('#include <dry_interior>',dryInteriorGLSL),
       depthTest:false,depthWrite:false,blending:T.NoBlending,toneMapped:false
     }));
     this.mesh.frustumCulled=false;
@@ -50,21 +57,26 @@ export class SprayVolume{
     for(const layer of this.layers){
       const {pool,field,density,min,extent}=layer;
       let active=false;
-      if(quality>=0&&pool.mesh.visible&&pool.count){
+      const bowSheets=pool.isBow&&pool.fans.count;
+      if(quality>=0&&pool.mesh.visible&&(pool.count||bowSheets)){
         // Reuse world-space density, never the projected plume. Camera,
         // light and occlusion are evaluated on every displayed frame.
-        const version=pool.buffer.version;
-        if(!pool.flight||layer.version!==version||layer.quality!==quality){
+        const version=pool.buffer.version,fanVersion=bowSheets?pool.fans.buffer.version:0;
+        if(!pool.flight||layer.version!==version||layer.fanVersion!==fanVersion||layer.quality!==quality){
           layer.occupied=field.update(pool,quality);
-          layer.version=version;layer.quality=quality;
+          layer.version=version;layer.fanVersion=fanVersion;layer.quality=quality;
         }
         active=layer.occupied;
       }
-      pool.mesh.material.uniforms.volumeMist.value=active;
+      const spray=pool.mesh.material.uniforms;
+      spray.volumeMist.value=active;
+      spray.dropDensity.value=active?field.texture:null;
       if(!active){extent.value.setScalar(0);continue}
       this.active=true;
       min.value.copy(field.min);
       extent.value.copy(field.span);
+      spray.dropMin.value=field.min;
+      spray.dropExtent.value=field.span;
       density.value=field.texture;
     }
   }

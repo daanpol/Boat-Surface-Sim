@@ -80,9 +80,9 @@ dialog.float{background:#0e1b29;color:var(--fg);width:min(520px,94vw);max-height
 #weatherPresets button:last-child{flex:2.1}
 @media(max-width:365px){#airPresets,#weatherPresets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 #lightPresets button.on,#airPresets button.on,#weatherPresets button.on,#blurPresets button.on,#sandbanks[aria-pressed=true]{color:var(--a);background:#19393f}
-:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover,#airControls input,#weatherControls input,#waterOptics input){height:24px;margin:0;background-size:100% 4px;background-position:center;background-repeat:no-repeat;touch-action:pan-y}
-:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover,#airControls input,#weatherControls input,#waterOptics input)::-webkit-slider-thumb{height:16px;width:16px}
-:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover,#airControls input,#weatherControls input,#waterOptics input)::-moz-range-thumb{height:16px;width:16px}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-windVolume,#set-heliVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover,#airControls input,#weatherControls input,#waterOptics input){height:24px;margin:0;background-size:100% 4px;background-position:center;background-repeat:no-repeat;touch-action:pan-y}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-windVolume,#set-heliVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover,#airControls input,#weatherControls input,#waterOptics input)::-webkit-slider-thumb{height:16px;width:16px}
+:is(#set-blur,#set-volume,#set-engineVolume,#set-waterVolume,#set-windVolume,#set-heliVolume,#set-sprayGain,#set-driveSprayGain,#set-exposure,#set-cloudCover,#airControls input,#weatherControls input,#waterOptics input)::-moz-range-thumb{height:16px;width:16px}
 @media(max-width:1100px){
  #options span{display:none}
  #options,#help{padding:0;width:36px}
@@ -574,8 +574,9 @@ dialog:has(#fleet){width:min(856px,96vw)}
 .findSettings #settingsSearch{width:0;min-width:0;flex:1;background:none;border:none;padding:0;font:500 12px 'Inter Variable',sans-serif;color:white;outline:none}
 .findSettings input::placeholder{color:#aabfce}
 .findSettings kbd{font:10px Plex,monospace;border:1px solid #35475b;color:#8da6b6;border-radius:4px;padding:2px 4px}
-#settingsLinks{display:flex;gap:3px;margin-top:9px;overflow-x:auto;scrollbar-width:thin}
+#settingsLinks{display:flex;flex-wrap:wrap;gap:3px;margin-top:9px;overflow-x:auto;scrollbar-width:thin}
 #settingsLinks button{padding:0 7px;font-size:11px;color:#b1c2cf;flex:1;height:27px;border-radius:6px}
+@media(min-width:576px){#settingsLinks:has(:nth-child(7)) button{padding-inline:4px}}
 #settingsLinks [aria-current=location]{background:#214442;color:#93ffeb}
 #settingsResults{position:absolute;top:96px;left:var(--edge);right:var(--edge);padding:6px;background:#1a2e3e;border:1px solid #466072;border-radius:9px;box-shadow:0 12px 32px #020e1ccc;z-index:5;overflow:auto;max-height:calc(100% - 112px);font-size:12px}
 #settingsResults button{width:100%;justify-content:space-between;font-size:12px;padding:0 10px}
@@ -603,3 +604,6 @@ dialog:has(#fleet){width:min(856px,96vw)}
   #settingsLinks button{font-size:10px;padding:0 4px}
   .findSettings kbd{display:none}
 }
+#filmKnobs:not([hidden]),#finishKnobs{display:grid;gap:10px}
+#filmKnobs .slider,#finishKnobs .slider{gap:3px}
+#filmKnobs .soft,#resetFinish{justify-self:start}

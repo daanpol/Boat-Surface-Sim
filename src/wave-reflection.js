@@ -30,7 +30,9 @@ vec3 crestReturn(vec3 column,vec3 upwelling,vec3 through,vec3 normal,
   vec3 source=upwelling+column*(.5+.5*max(0.,-bounce.y));
   if(inside<1.){
     vec3 outRay=refract(through,-back,waterIOR);
-    vec3 sky=weatherLight(skyColor(outRay),outRay,2.);
+    vec3 sky=skyColor(outRay);
+    if(hasClouds&&!clearSky)sky=withClouds(sky,outRay,2.);
+    sky=weatherLight(sky,outRay,2.);
     source=mix(mix(upwelling,sky,smoothstep(.0,.08,outRay.y)),source,inside);
   }
   float coverage=ridge*(1.-smoothstep(.55*maxPath,maxPath,path));
