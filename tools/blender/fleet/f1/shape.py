@@ -185,7 +185,8 @@ def deck(x, z):
     low, high = outer_deck(x, z), bridge(x, z)
     across = 1 - fade(*RISER, x)
     along = 1 - fade(*RISER_END, z)
-    return low + (high - low) * across * along
+    nose = np.maximum(1 - np.maximum(z - leading(x), 0) / .20, 0) ** 2.5 * (1 - fade(.655, .715, x))
+    return low + (high - low) * across * along - .058 * nose
 
 
 def leading(x):
@@ -250,39 +251,25 @@ def on_flank(y, z):
     return c[..., 0] + c[..., 1] * t + c[..., 2] * t * t
 
 
-def _side(x, y, z):
-    c, t = _flank(z), (y - .58) / .2
+def _side(x, y, c):
+    t = (y - .58) / .2
     slope = (c[..., 1] + 2 * c[..., 2] * t) / .2
     return (x - (c[..., 0] + c[..., 1] * t + c[..., 2] * t * t)) / np.sqrt(1 + slope ** 2)
 
 
-def _top(x, y, z):
-    h = _shoulder(np.minimum(z, 2.3))
-    return (y - h[..., 0] + h[..., 1] * x * x) / np.sqrt(1 + (2 * h[..., 1] * x) ** 2)
+def _top(x, y, c):
+    return (y - c[..., 0] + c[..., 1] * x * x) / np.sqrt(1 + (2 * c[..., 1] * x) ** 2)
 
 
-def _dome(x, y, z):
+def _dome(x, y, c):
     """Canopy and spine: x^2 = q d / (1 + k d) at a depth d under the crest."""
-    v = _upper(np.clip(z, _T['ZU'][0], _T['ZU'][-1]))
-    d, q, k = v[..., 0] - y, np.exp(v[..., 1]), np.maximum(v[..., 2], 0)
-    p = np.maximum(d, 0)
-    n = 1 + k * p
+    d, q, k = c[..., 0] - y, np.exp(c[..., 1]), np.maximum(c[..., 2], 0)
+    n = 1 + k * np.maximum(d, 0)
     x2, slope = np.where(d > 0, q * d / n, q * d), np.where(d > 0, q / n ** 2, q)
     return (x * x - x2) / np.sqrt(4 * x * x + slope ** 2 + 1e-6)
 
 
-def _under(x, y, z):
-    return pod_bottom(z) - y
-
-
-def _nose_round(z):
-    """Shrinks the sections of the centre hull to a blunt end over the last 6 cm."""
-    s = np.clip((NOSE + .06 - z) / .06, 0, 1)
-    return np.sqrt(np.maximum(1 - s ** 2, 0)) * .75 + .25 * (1 - s) ** .5
-
-
-# Air duct on the engine cover: a hood over the spine that runs out aft around the engine.
-HOOD = 1.375            # station of its front edge at the top, 1.415 at the foot
+# Air duct on the engine cover: a hood over the spine that runs out aft around the engine. Top, half breadth, foot.
 _hood = _line('''
     1.300  1.1760 .1340 .8300
     1.420  1.1710 .1340 .8280
@@ -293,25 +280,41 @@ _hood = _line('''
     2.033  1.0760 .1220 .7900
     2.150  1.0680 .1160 .7800
     2.300  1.0640 .1080 .7700
-    2.620  1.0500 .0950 .7400''', .003)      # top, half breadth, lower edge
+    2.620  1.0500 .0950 .7400''', .003)
 
 
-def _hooded(x, y, z):
-    v = _hood(z)
-    top, foot = v[..., 0], v[..., 2]
+def _hooded(x, y, c, z):
+    top, foot = c[..., 0], c[..., 2]
     # Under the name plate the side draws in a little before it meets the flank.
-    half = v[..., 1] - .012 * fade(.95, .87, y) * (1 - fade(1.45, 1.85, z))
-    r = np.minimum((top - foot) / 2, v[..., 1])       # round arch above, upright sides below
+    half = c[..., 1] - .012 * fade(.95, .87, y) * (1 - fade(1.45, 1.85, z))
+    r = np.minimum((top - foot) / 2, c[..., 1])       # round arch above, upright sides below
     rise = np.maximum(y - (top - r), 0)
     return (np.sqrt((x / half) ** 2 + (rise / r) ** 2) - 1) * np.minimum(half, r)
 
 
+def section(z, hood=False):
+    """The skin at stations z as a function (x, y) -> signed distance. Everything that depends on z is read once."""
+    z = np.asarray(z, float)
+    side, top, under = _flank(z), _shoulder(np.minimum(z, 2.3)), pod_bottom(z)
+    over = _hood(z) if hood else _upper(np.clip(z, _T['ZU'][0], _T['ZU'][-1]))
+
+    def field(x, y):
+        x = np.abs(x)
+        low = smax(_side(x, y, side), _top(x, y, top), R_SHOULDER)
+        out = smin(low, _hooded(x, y, over, z), .018 + .020 * fade(1.45, 1.9, z)) if hood else smin(low, _dome(x, y, over), R_LEDGE)
+        return smax(out, under - y, .014)
+    return field
+
+
 def solid(x, y, z, hood=False):
     """Signed distance (about, metres) to the skin of centre hull, canopy and spine. Negative inside."""
-    x = np.abs(x)
-    low = smax(_side(x, y, z), _top(x, y, z), R_SHOULDER)
-    out = smin(low, _hooded(x, y, z), .018) if hood else smin(low, _dome(x, y, z), R_LEDGE)
-    return smax(out, _under(x, y, z), .014)
+    return section(z, hood)(x, y)
+
+
+def _nose_round(z):
+    """Shrinks the sections of the centre hull to a blunt end over the last centimetres."""
+    s = np.clip((NOSE + .05 - z) / .05, 0, 1)
+    return np.sqrt(np.maximum(1 - s ** 2, 0))
 
 
 def axis(z):
@@ -322,18 +325,19 @@ def axis(z):
 _axis = pchip([-2.52, -2.2, -1.9, -1.4, -.9, -.3, .6, 1.4, 2.0, 2.6], [.378, .44, .47, .56, .62, .62, .60, .58, .50, .36])
 
 
-def _ray(a, z, field, reach=.95):
+def _ray(a, z, hood=False, reach=.95):
     a, z = np.broadcast_arrays(np.asarray(a, float), np.asarray(z, float))
     shape, a, z = a.shape, a.ravel(), z.ravel()
     c, s, y0 = np.cos(a), np.sin(a), axis(z)
     # First crossing on a coarse walk outwards, then bisection.
     r = np.linspace(.004, reach, 60)
-    F = np.stack([field(c * q, y0 + s * q, z) for q in r], 1)
+    field = section(z, hood)
+    F = np.stack([field(c * q, y0 + s * q) for q in r], 1)
     i = np.argmax(F > 0, 1)
     lo, hi = r[np.maximum(i - 1, 0)], r[i]
     for _ in range(34):
         mid = (lo + hi) / 2
-        out = field(c * mid, y0 + s * mid, z) > 0
+        out = field(c * mid, y0 + s * mid) > 0
         lo, hi = np.where(out, lo, mid), np.where(out, mid, hi)
     d = (lo + hi) / 2
     return np.stack([c * d, y0 + s * d, z], -1).reshape(*shape, 3)
@@ -342,14 +346,12 @@ def _ray(a, z, field, reach=.95):
 def body(a, z):
     """Skin of centre hull, canopy and spine in direction a (radians, 0 outboard, pi/2 up, -pi/2 down)."""
     z = np.asarray(z, float)
-    q = np.maximum(z, NOSE + .06)
-    p = _ray(a, q, lambda x, y, s: solid(x, y, s))
-    return _blunt(p, z)
+    return _blunt(_ray(a, np.maximum(z, NOSE + .05)), z)
 
 
 def aft_body(a, z):
     """The same behind the front edge of the air duct."""
-    return _ray(a, np.asarray(z, float), lambda x, y, s: solid(x, y, s, True))
+    return _ray(a, z, True)
 
 
 def _blunt(p, z):
@@ -364,10 +366,10 @@ def _blunt(p, z):
 def on_body(y, z, hood=False):
     """Half breadth of the skin at a height and station."""
     y, z = np.broadcast_arrays(np.asarray(y, float), np.asarray(z, float))
-    lo, hi = np.zeros(y.shape), np.full(y.shape, .7)
+    lo, hi, field = np.zeros(y.shape), np.full(y.shape, .7), section(z, hood)
     for _ in range(40):
         mid = (lo + hi) / 2
-        out = solid(mid, y, z, hood) > 0
+        out = field(mid, y) > 0
         lo, hi = np.where(out, lo, mid), np.where(out, mid, hi)
     return (lo + hi) / 2
 
@@ -416,3 +418,15 @@ SEAM = _loop([(0, .8655, -1.4285), (.100, .8655, -1.4150), (.187, .866, -1.3690)
 HATCH = _loop([(0, 1.134, -1.0330), (.128, 1.129, -.9980), (.200, 1.122, -.9000), (.2375, 1.116, -.7500), (.242, 1.110, -.6270), (.231, 1.109, -.5090),
                (.218, 1.121, -.4510), (.195, 1.153, -.4020), (.147, 1.216, -.3650), (.068, 1.274, -.3390), (0, 1.290, -.3290)],
               [0, .1, .1, .2, .2, .1, .1, .1, .1, .1, 0])
+
+
+# Aft edge of the engine cover and of the tray beside the engine, from the top of the centreline down (x, y, z).
+TAIL = np.array([(0, 1.0648, 2.264), (.040, 1.058, 2.263), (.076, 1.037, 2.255), (.100, 1.010, 2.228), (.112, .985, 2.178), (.117, .960, 2.148), (.119, .930, 2.139),
+                 (.119, .890, 2.150), (.120, .800, 2.185), (.127, .717, 2.219), (.147, .648, 2.246), (.160, .585, 2.268), (.163, .555, 2.288), (.162, .537, 2.325),
+                 (.158, .526, 2.395), (.152, .517, 2.487), (.145, .508, 2.585)])
+TRANSOM = ((.505, 2.600), (.178, 2.494))        # its upper and lower edge (y, z)
+
+
+def lip(y):
+    """Station of the front edge of the air duct at a height."""
+    return HOOD + .042 * np.clip((1.171 - np.asarray(y, float)) / (1.171 - .885), 0, 1)
