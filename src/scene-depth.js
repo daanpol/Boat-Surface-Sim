@@ -31,6 +31,16 @@ export function matchDepth(renderer,...cameras){
   }
 }
 
+// three r180 forgets one thing under reversed depth: a polygon offset that
+// lifts a decal towards the eye pushes it away. Turn the sign where it lands.
+export function matchOffsets(renderer){
+  const gl=renderer.getContext();
+  if(!renderer.capabilities?.reversedDepthBuffer||gl.keelOffsets)return;
+  const offset=gl.polygonOffset.bind(gl);
+  gl.polygonOffset=(factor,units)=>offset(-factor,-units);
+  gl.keelOffsets=true;
+}
+
 // Distance along the view axis = planes.x/(nearness+planes.y). An empty
 // pixel has nearness 0 and lands on the far plane.
 export function depthPlanes(camera,out){

@@ -2,6 +2,7 @@ import {bankGLSL} from './sandbanks.js';
 import {windFrameGLSL} from './water-surface.js';
 import {colourTarget} from './cinema.js';
 import * as T from 'three';
+import {depthGLSL} from './scene-depth.js';
 
 // Depth-resolved water-column lighting. Use the actual scene depth so a hull
 // passing the lens stays crisp while objects across the basin lose contrast.
@@ -14,6 +15,7 @@ void main(){
   gl_Position=vec4(position.xy,0.,1.);
 }`;
 const fragment=/* glsl */`
+${depthGLSL}
 varying vec2 screen;
 uniform sampler2D frame,depthMap,foamMap;
 uniform mat4 invProject,eyeToWorld;
@@ -23,8 +25,8 @@ uniform vec2 anchor;
 ${windFrameGLSL}
 ${bankGLSL}
 void main(){
-  float depth=texture2D(depthMap,screen).x;
-  vec4 hit=invProject*vec4(screen*2.-1.,depth*2.-1.,1.);
+  float stored=texture2D(depthMap,screen).x,depth=1.-nearness(stored);
+  vec4 hit=invProject*vec4(screen*2.-1.,clipDepth(stored),1.);
   vec3 ray=normalize(mat3(eyeToWorld)*hit.xyz);
   float path=depth>.999999?110.:min(110.,length(hit.xyz)/max(.000001,hit.w));
   vec3 origin=eyeToWorld[3].xyz;
