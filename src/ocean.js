@@ -18,6 +18,7 @@ import {SkyMirror,atmosphere} from './sky-mirror.js';
 import {waterVertex,breaker} from './water-surface.js';
 import {seaOptics} from './water-optics.js';
 import {foamTexture} from './foam.js';
+import {FoamField,breakingLimit} from './whitecaps.js';
 import {HullWaves} from './interaction.js';
 import {DryInterior} from './dry-interior.js';
 import {WaterCutout} from './cutout.js';
@@ -294,7 +295,6 @@ export class Ocean {
     this.waves=new WaveMaps(this.mapRenderer,this._waveSize(this.sizes));
     this.interaction=new HullWaves(this.conditions.wakeResolution);
     this.cutout=new WaterCutout(this.sizes.cutoutResolution);
-    this.crests={reset(){}};
     this.level={};
     const U=value=>({value});
     this.interior=new DryInterior();
@@ -313,10 +313,11 @@ export class Ocean {
       hasClouds:U(false),cloudLayer:U(null),clearSky:U(false),
       cloudDeck:U(false),cloudCover:U(1),cloudDetail:U(1),cloudEye:U(new THREE.Vector3()),
       foamMap:U(foamTexture(this.sizes.foamResolution)),waterAnisotropy:U(1),waveReach:U(1),shallows:U(0),
-      bandGain:U(new THREE.Vector4()),bandOrigin:U(Array.from({length:8},()=>new THREE.Vector2())),crossTurn:U(.43),
+      bandGain:U(new THREE.Vector4()),bandOrigin:U(Array.from({length:8},()=>new THREE.Vector2())),crossTurn:U(.43),squeezeGain:U(1),
       anchor:U(new THREE.Vector2()),gridFocus:U(this.seaGrid.focus),gridEye:U(new THREE.Vector3()),
       bedMap:U(null),bedKind:U(null),bedRect:U(new THREE.Vector4()),lensActivity:U(0),bankDepth:U(0),
       extinction:U(new THREE.Vector3()),seaAbsorb:U(new THREE.Vector3()),seaScatter:U(new THREE.Vector3()),seaBody:U(new THREE.Vector3()),waterIOR:U(0),
+      inshoreAbsorb:U(new THREE.Vector3()),inshoreScatter:U(new THREE.Vector3()),inshoreBody:U(new THREE.Vector3()),
       seaTint:U(new THREE.Vector3()),crestTint:U(new THREE.Vector3()),
       waveTopTint:U(new THREE.Color()),waveTopThreshold:U(.27),
       foamScale:U(new THREE.Vector3(1,1,1)),capStrength:U(1),foamHeight:U(0),hullZone:U(new THREE.Vector4()),mirrorLevel:U(0),eyeDepth:U(0),
@@ -328,6 +329,8 @@ export class Ocean {
     this.swellField=new SwellField(this.uniforms,this.sizes.swellResolution>256?512:384);
     this.reflectedSky=new SkyMirror(this.uniforms,this.device.hardware);
     Object.assign(this.uniforms,this.swellField.uniforms);
+    this.crests=new FoamField(this.uniforms);
+    Object.assign(this.uniforms,this.crests.uniforms);
     this.uniforms.skyMirror.value=this.reflectedSky.target.texture;
     this.sky=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.ShaderMaterial({
       name:'Marine sky', uniforms:this.uniforms,defines:{KEEL_SKY_VIEW:1},
@@ -493,6 +496,11 @@ export class Ocean {
     u.seaScatter.value.fromArray(optics.scatter);
     u.extinction.value.fromArray(optics.extinction);
     u.seaBody.value.fromArray(optics.body);
+    // Water behind shelter can be of another type, usually greener.
+    const inshore=this.bed?.inshore?seaOptics(this.bed.inshore,s.clarity):optics;
+    u.inshoreAbsorb.value.fromArray(inshore.absorb);
+    u.inshoreScatter.value.fromArray(inshore.scatter);
+    u.inshoreBody.value.fromArray(inshore.body);
     u.seaTint.value.fromArray(optics.reflectance);
     // Light that has crossed a crest or a cloud of bubbles keeps the bands
     // that a metre and a half of this water lets through.
@@ -644,6 +652,22 @@ export class Ocean {
     const chop=clamp(s.detail,0,1.5),ripples=clamp(s.microWaves,0,2);
     u.bandGain.value.set(chop,chop,Math.sqrt(chop*ripples),ripples);
     if(flat)u.bandGain.value.set(0,0,1,1);
+    // How strongly the breaking waves squeeze the surface, as a standard
+    // deviation. The slope variance times the sideways motion gives it.
+    const a=u.bandAlong.value,b=u.bandAcross.value,own=u.swellSpread.value;
+    const spread=Math.sqrt((own.x+own.y)*this.chop**2+chop*chop*this.waves.chop**2*(a.x+b.x+a.y+b.y));
+    u.breakSpread.value=Math.max(.01,spread);
+    u.breakLimit.value=breakingLimit({wind,spread,strength:clamp(s.whitecaps,0,2),threshold:s.crestThreshold});
+    u.squeezeGain.value=this.waves.chop;
+  }
+
+  // The part of the squeeze that a picture with this texel can show.
+  squeezeSeen(texel){
+    const u=this.uniforms,a=u.bandAlong.value,b=u.bandAcross.value,g=u.bandGain.value,own=u.swellSpread.value;
+    const kept=(from,to)=>1-smoothstep(Math.log2(texel),from,to),w=this.waves.chop**2,long=(own.x+own.y)*this.chop**2;
+    const first=g.x*g.x*w*(a.x+b.x),second=g.y*g.y*w*(a.y+b.y);
+    return Math.sqrt((long*kept(own.z,own.w)+first*kept(u.bandFrom.value.x,u.bandTo.value.x)
+      +second*kept(u.bandFrom.value.y,u.bandTo.value.y))/Math.max(1e-9,long+first+second));
   }
 
   _fitCrests(){
@@ -1010,6 +1034,8 @@ export class Ocean {
         this.fieldTime=visualTime;(this.fieldEye??=new THREE.Vector3()).copy(eye);
       }
       this._anchorField();
+      if(this.localHs>0||u.wind.value>0)this.crests.update(this.passes,this,eye,visualTime);
+      this.crests.place(u.anchor.value,u.windDir.value);
     }
     // Diffuse return from the column keeps underwater geometry readable.
     // The driving light above the water retains its physical direction.
@@ -1074,7 +1100,7 @@ export class Ocean {
     this.column?.dispose();
     this.occlusion?.dispose();this.air.dispose();this.weather.dispose();
     this.interaction.dispose();this.cutout.dispose();
-    this.waves.dispose();this.swellField.dispose();this.reflectedSky.dispose();this.passes?.dispose();
+    this.waves.dispose();this.swellField.dispose();this.crests.dispose();this.reflectedSky.dispose();this.passes?.dispose();
     this.uniforms.foamMap.value.dispose();
     this.demoBed?.dispose();this.bedMap?.dispose();
     this.target?.dispose(); this.light.shadow.dispose();

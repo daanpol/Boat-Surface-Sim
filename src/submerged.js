@@ -16,7 +16,7 @@ const fragment=/* glsl */`
 varying vec2 screen;
 uniform sampler2D frame,depthMap,foamMap;
 uniform mat4 invProject,eyeToWorld;
-uniform vec3 sun,keyDir,sunPower,skyPower,seaBody,extinction;
+uniform vec3 sun,keyDir,sunPower,skyPower,extinction;
 uniform float time,day,eyeDepth,mirrorLevel,flash,overcast,waterIOR;
 ${bankGLSL}
 void main(){
@@ -27,7 +27,7 @@ void main(){
   vec3 origin=eyeToWorld[3].xyz;
   bool isBed=false;
   if(shallows>0.){
-    float floorHit=traceBed(origin,ray,path);
+    float floorHit=traceBed(origin,ray,path,0.);
     if(floorHit<path){
       isBed=true;
       path=floorHit;
@@ -54,9 +54,10 @@ void main(){
   // Light that is left at the depth of the lens, scattered once more towards
   // it. Looking up there is more of it, and more again around the sun.
   vec3 skyIn=skyPower,sunIn=sunPower*max(0.,keyDir.y);
-  vec3 dim=seaAbsorb+seaScatter;
+  pickWater(origin.xz);
+  vec3 dim=dimming;
   vec3 here=(sunIn+skyIn)*exp(-dim*eyeDepth);
-  vec3 fog=here*(seaBody*(1.2+7.*viewUp)+.012*viewUp*exp(-3.*dim));
+  vec3 fog=here*(upward*(1.2+7.*viewUp)+.012*viewUp*exp(-3.*dim));
   fog+=sunIn*exp(-dim*eyeDepth*1.3)*(.004+.05*veil)*(.10+.90*viewUp+1.8*forward)*direct*exp(-2.*dim);
   vec4 raw=texture2D(frame,screen);
   vec3 rgb;
@@ -84,7 +85,7 @@ export class WaterColumn{
   constructor(shared,format){
     const uniforms={};
     for(const k of ['islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bedMap','bedKind','bedRect','bankDepth','waterIOR','extinction',
-      'seaAbsorb','seaScatter','seaBody','sunPower','skyPower','shallows','flash','overcast','foamMap','keyDir','time','day','eyeDepth','mirrorLevel'])
+      'seaAbsorb','seaScatter','seaBody','inshoreAbsorb','inshoreScatter','inshoreBody','sunPower','skyPower','shallows','flash','overcast','foamMap','keyDir','time','day','eyeDepth','mirrorLevel'])
       uniforms[k]=shared[k];
     this.target=colourTarget(1,1,format,true);
     this.size=new T.Vector2();

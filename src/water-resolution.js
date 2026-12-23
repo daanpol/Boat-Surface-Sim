@@ -52,11 +52,11 @@ export function mapSizes(s,p,hardware){
   };
 }
 
-// New trials pin the three wind bands at 128² independently of optical
-// quality. A saved or selected zero still means the preset's Auto size.
+// New trials pin the wind sea at 256² independently of optical quality. A
+// smaller transform repeats its pattern sooner. Zero means the preset's size.
 export const resolutionDefaults={
   ...mapDefaults,
-  waterResolution:'high',waterTriangles:0,spectralResolution:128,wakeResolution:256,wakeSpacing:0
+  waterResolution:'high',waterTriangles:0,spectralResolution:256,wakeResolution:256,wakeSpacing:0
 };
 
 // Reflection widths are for a discrete GPU and for software WebGL.

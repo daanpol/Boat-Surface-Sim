@@ -6,6 +6,8 @@ import {rainWater} from './weather.js';
 import {opticsGLSL} from './water-optics.js';
 import {skyMirrorGLSL} from './sky-mirror.js';
 import {swellFieldGLSL} from './swell-field.js';
+import {foamGLSL} from './whitecaps.js';
+import {sunVisibility} from './sun-mask.js';
 import {windFrameGLSL} from './water-surface.js';
 
 // The visible sea. Lengths are metres, light is linear RGB radiance, the sun
@@ -23,7 +25,8 @@ ${dryInteriorGLSL}
 #endif
 uniform vec3 sun,keyDir,keyRGB,sunPower,skyPower;
 uniform float time,day,dusk,night,wind,rainRate,overcast,flash;
-uniform sampler2D foamMap;
+// The wake code and the bed use the lace as their noise. Saves a sampler.
+#define foamMap foamLace
 varying vec3 world;
 varying vec2 localXZ,materialXZ,rippleXZ,foamVelocity,hullSlope;
 varying vec4 resolvedSwell,reprojection,cameraClip;
@@ -31,10 +34,10 @@ varying vec3 hullWave;
 varying float swellGain,waterSpeed;
 uniform vec4 hostRect;
 uniform bool inspectMode,contourWake;
-uniform float waveHeight,normalIntensity,eyeDepth,foamShutter,capStrength;
+uniform float waveHeight,normalIntensity,eyeDepth,squeezeGain,localHs;
 uniform float waterAnisotropy;
 uniform vec3 foamScale; // overall opacity, wake density, waterline density
-uniform vec3 seaBody,extinction;
+uniform vec3 extinction,crestTint;
 uniform vec3 waveTopTint;
 uniform float waveTopThreshold;
 uniform vec2 cameraRange;
@@ -45,6 +48,8 @@ ${opticsGLSL}
 ${skyMirrorGLSL}
 ${swellFieldGLSL}
 ${windFrameGLSL}
+${foamGLSL}
+${sunVisibility}
 ${bankGLSL}
 ${rainWater}
 ${hullReflectionGLSL}
@@ -75,6 +80,20 @@ vec4 inspection(float dist){
     base=mix(base,mix(tint,vec3(1.),.65),.74*contour);
   }
   return vec4(base,mix(.20,.69,response)+(.73-.48*response)*grid);
+}
+
+// Air never blows evenly. Gusts roughen some patches, others stay smooth, and
+// films of plankton and oil draw smooth lanes along the wind. x is the local
+// wind over the mean, y the share of smooth film.
+vec2 windPatches(vec2 q,float width){
+  float lod=log2(max(1e-3,width*2.2));
+  vec2 p=q-vec2(.55*wind*time,0.);
+  float gust=.58*textureLod(foamLace,p*vec2(.0023,.0036)+foamOrigin[1],lod).a
+            +.42*textureLod(foamLace,p.yx*.0097+foamOrigin[0],lod+2.).a;
+  float lane=textureLod(foamLace,q*vec2(.0031,.031)+.2*gust,lod+2.).b;
+  float calm=1.-smoothstep(2.,5.5,wind);
+  float film=mix(.6*smoothstep(.70,.93,lane),smoothstep(.52,.72,gust),calm);
+  return vec2(1.+mix(.95,1.5,calm)*(gust-.5),film);
 }
 
 // Distance along the view axis to what the opaque pass has drawn.
@@ -154,8 +173,12 @@ void main(){
   vec2 foot=max(vec2(length(vec2(dx.x,dy.x)),length(vec2(dx.y,dy.y))),vec2(major/max(1.,waterAnisotropy)));
   vec4 lostAlong=smoothstep(bandFrom,bandTo,vec4(log2(.74*foot.x)));
   vec4 lostAcross=smoothstep(bandFrom,bandTo,vec4(log2(.74*foot.y)));
-  vec4 power=bandGain*(1.-.85*clamp(wakeSlick,0.,1.));
-  float squeeze=swell.z,lift=swell.w;
+  vec2 patches=windPatches(q,major);
+  float capillary=clamp((wind*patches.x-1.1)/max(.7,wind-1.1),0.,1.9);
+  float smoothed=(1.-.8*patches.y)*(1.-.85*clamp(wakeSlick,0.,1.));
+  vec4 power=bandGain*vec4(1.,mix(1.,patches.x,.45),mix(1.,patches.x,.9)*smoothed,capillary*smoothed);
+  if(wind==0.)power.w=bandGain.w;
+  float squeeze=swell.z,lift=swell.w,steep=sqrt(dot(bandAlong.xy,bandGain.xy*bandGain.xy)+1e-6);
   for(int i=0;i<4;i++){
     if(power[i]<=0.||min(lostAlong[i],lostAcross[i])>.99)continue;
     vec4 t=waveTile(i,q,.74*dx,.74*dy,bandTurn[i],bandOrigin[i]);
@@ -166,12 +189,19 @@ void main(){
     ripples+=power[i]*t.xy;
     squeeze+=power[i]*t.w;
     lift+=power[i]*t.b;
+    if(i==1){
+      // Short ripples gather on the front of the longer waves and leave
+      // their backs smooth.
+      float front=-ripples.x/steep;
+      power.zw*=.92*(1.+.72*front/sqrt(1.+front*front));
+    }
   }
   // Waves pile up and steepen where the longer ones squeeze the surface.
   ripples*=1.+clamp(swell.z,-.4,.6);
   slope+=normalIntensity*fromWind(ripples);
   vec4 energy=power*power;
   vec2 rough=vec2(dot(bandAlong*energy,lostAlong),dot(bandAcross*energy,lostAcross))+bareSlope*energy.w;
+  float unseen=sqrt(squeezeGain*squeezeGain*dot(energy.xy,(bandAlong.xy+bandAcross.xy)*.5*(lostAlong.xy+lostAcross.xy)));
   rough=rough*normalIntensity*normalIntensity+swellSpread.xy*swellGain*swellGain
     *smoothstep(swellSpread.zz,swellSpread.ww,log2(foot));
   if(rainRate>0.&&pixel<.096&&dist<95.){
@@ -195,11 +225,23 @@ void main(){
   #ifdef KEEL_WATER_SHADOWS
     shade=getShadowMask();
   #endif
+  if(cloudShadow)shade*=mix(.06,1.,incidentSun(world-cameraPosition,cameraPosition.y));
   vec3 skyIn=skyPower;
   vec3 longNormal=normalize(vec3(-swell.x-hullSlope.x,1.,-swell.y-hullSlope.y));
   float sunHeight=max(0.,dot(longNormal,keyDir));
   vec3 sunIn=sunPower*(sunHeight*(1.-waterReflectance(sunHeight,1./waterIOR))*mix(.35,1.,shade));
-  vec3 body=seaBody*(sunIn+.93*skyIn);
+  pickWater(world.xz);
+  vec3 body=upward*(sunIn+.93*skyIn);
+
+  // Foam on the surface and the pale cloud of bubbles below it.
+  vec3 caps=foamAt(rippleXZ,dFdx(rippleXZ),dFdy(rippleXZ));
+  float chance=6.*below((squeeze-breakLimit)/max(.22*breakSpread,unseen));
+  float froth=mix(min(1.2,chance),caps.x,caps.z)*trailFoam.x,age=caps.y*caps.z;
+  float contact=foamScale.z*shell.g*smoothstep(.03,.41,hullWave.y+.38*max(0.,hullWave.x));
+  age=(age*froth+wakeAge*wakeFroth)/max(.001,froth+wakeFroth+contact);
+  float air=clamp(1.-(1.-clamp(wakeAir,0.,1.))*(1.-.55*froth*exp(-.5*age))*(1.-.7*contact),0.,1.);
+  froth+=wakeFroth+contact;
+  body=mix(body,(sunIn+.93*skyIn)*crestTint*.22,air);
   vec3 color;
   if(eyeDepth>0.){
     vec3 inward=-n;
@@ -234,9 +276,9 @@ void main(){
     // 4. What comes up through the surface.
     vec3 through=refract(-eye,normalize(vec3(-slope.x,1.,-slope.y)),1./waterIOR),up=body;
     through.y=min(through.y,-.55);through=normalize(through);
-    vec3 dim=seaAbsorb+seaScatter;
-    if(shallows>0.&&beachDepth<34.&&dist<2600.){
-      float reach=traceBed(world,through,60.);
+    vec3 dim=dimming;
+    if(shallows>0.&&beachDepth<40.){
+      float reach=traceBed(world,through,60.,pixel);
       if(reach<59.){
         vec3 bottom=bedRadiance(world+through*reach,max(.002,pixel),sunIn,.93*skyIn);
         vec3 seenThrough=exp(-dim*reach);
@@ -246,7 +288,7 @@ void main(){
     if(underOn&&dist<160.){
       vec4 thing=submergedScene(through,8.);
       if(thing.a>=0.){
-        vec3 seenThrough=exp(-(dim+.6*seaScatter)*thing.a*1.6);
+        vec3 seenThrough=exp(-dim*thing.a*1.6);
         up=body*(1.-seenThrough)+thing.rgb*seenThrough*.9;
       }
     }
@@ -259,6 +301,15 @@ void main(){
       shine*=sparks(q,dx,dy,images,time);
     }
     color+=sunPower*(shade*(1.-covered)*(1.-.94*overcast)*shine);
+  }
+  if(froth>.003&&foamScale.x>0.){
+    Foam f=foamFilm(froth,age,q,dx,dy,pixel);
+    vec2 lean_=.55*(slope-swell.xy)+swell.xy+f.slope;
+    vec3 fn=normalize(vec3(-lean_.x,1.,-lean_.y));
+    float direct=max(0.,(dot(fn,keyDir)+.12)/1.12)*shade;
+    vec3 lit=(sunPower*direct+skyPower*(.5+.5*fn.y)*(.72+.28*f.depth))*.31831;
+    vec3 white=mix(vec3(.40,.45,.46),vec3(.90,.92,.93),f.depth)*(.80+.40*f.shine);
+    color=mix(color,eyeDepth>0.?.4*lit*crestTint:lit*white,f.cover*foamScale.x);
   }
   float shadow=shade;
   /* KEEL_WAKE_COLOUR */

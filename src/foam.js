@@ -1,8 +1,9 @@
 import {bakeLenses} from './caustics.js';
-import {DataTexture,RGFormat,RGBAFormat,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three';
+import {DataTexture,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter} from 'three';
 
-// Periodic turbulence and irregular bubble boundaries. Bake once per process
-// so white water on the crests and on the propeller wash shares a texture.
+// Periodic turbulence, irregular cell walls and the caustic lens. Clouds, rain
+// decks and the sea bed read it as noise. The foam itself has its own pictures,
+// see whitecaps.js.
 let tile;
 function generate(N) {
   let seed=970388;
@@ -58,57 +59,4 @@ export function foamTexture(N=512){
   tex.generateMipmaps=true;
   tex.needsUpdate=true;
   return tex;
-}
-
-// Feather only above the cutoff. The same gate controls fresh pixels
-// and injection into the moving trail, in metres above mean water.
-export const foamHeightGLSL=/* glsl */`
-uniform float foamHeight;
-float crestGate(float h){
-  return foamHeight<=0.?1.:smoothstep(foamHeight,foamHeight+clamp(.17*foamHeight,.045,.30),h);
-}
-`;
-// Decay with elapsed simulation time, independent of the display rate.
-export function foamRetention(dt,life=.75){
-  return dt>0&&dt<Math.max(3,life*8)?Math.exp(-dt/life):0;
-}
-export class CrestHistory {
-  constructor(size=128) {
-    // Only the two large cascades contribute to foam. At 4096² the
-    // compact RG mask and 16-bit history save 96 MiB of CPU memory.
-    const compact=size>=512;
-    this.channels=compact?2:4;
-    this.range=compact?65535:1;
-    this.values=compact?new Uint16Array(2*size*size):new Float32Array(2*size*size);
-    this.mask=new DataTexture(new Uint8Array(this.channels*size*size),size,size,compact?RGFormat:RGBAFormat);
-    this.mask.wrapS=this.mask.wrapT=RepeatWrapping;
-    this.mask.magFilter=LinearFilter;this.mask.minFilter=LinearMipmapLinearFilter;
-    this.mask.generateMipmaps=true;
-  }
-  update(spectral,time,{crestLife,crestThreshold=1}={}) {
-    if(spectral.ready===false)return;
-    if(spectral.background)time=spectral.time;
-    if(this.last===time)return;
-    const dt=time-this.last;
-    this.last=time;
-    const retain=foamRetention(dt,crestLife),bias=(crestThreshold-1)*35;
-    const a=spectral.large.image.data,b=spectral.medium.image.data;
-    const out=this.mask.image.data,history=this.values;
-    const range=this.range,step=this.channels;
-    const n=this.mask.image.width,na=spectral.large.image.width??n,nb=spectral.medium.image.width??n;
-    for(let y=0,k=0,j=0;y<n;y++){
-      const ra=Math.floor(y*na/n)*na,rb=Math.floor(y*nb/n)*nb;
-      for(let x=0;x<n;x++,k+=2,j+=step){
-        const ia=(ra+Math.floor(x*na/n))*4+3,ib=(rb+Math.floor(x*nb/n))*4+3;
-        // Compression lives in the alpha channel, centred on 128.
-        const large=Math.max(history[k]/range*retain,Math.min(1,(a[ia]-167-bias)/27));
-        const small=Math.max(history[k+1]/range*retain*retain,Math.min(1,(b[ib]-172-bias)/28));
-        history[k]=large*range;history[k+1]=small*range;
-        out[j]=255*large;out[j+1]=255*small;
-      }
-    }
-    this.mask.needsUpdate=true;
-  }
-  reset(){this.last=undefined;this.values.fill(0)}
-  dispose(){this.mask.dispose()}
 }

@@ -126,6 +126,11 @@ float bedLevel(vec4 t){
   return islandsOn?max(y,islandY(t.a)):y;
 }
 float bedY(vec2 p){return bedLevel(bedTexel(p,0.));}
+// Mean level under a patch of the given width.
+float bedAt(vec2 p,float width){
+  float cell=bedRect.z>0.?1./(bedRect.z*bedRect.w):1.;
+  return bedLevel(bedTexel(p,max(0.,log2(width/cell))));
+}
 float seaShare(vec2 p){return shallows>0.&&bedRect.z>0.?bedTexel(p,0.).g:1.;}
 // The demo islands end at 560 m. Ease into open water beyond, or their
 // repeated bed would flatten waves where nobody can see a shore.
@@ -139,10 +144,18 @@ export const bankGLSL=/* glsl */`
 uniform sampler2D hullMask,bedKind;
 uniform vec4 hullRect;
 uniform float lensActivity,causticGain;
-uniform vec3 seaAbsorb,seaScatter;
+uniform vec3 seaAbsorb,seaScatter,seaBody,inshoreAbsorb,inshoreScatter,inshoreBody;
 ${bedGLSL}
+// The water at the place in hand. pickWater() has to run before the rest.
+vec3 dimming,upward;
+void pickWater(vec2 p){
+  float open=seaShare(p);
+  dimming=mix(inshoreAbsorb+inshoreScatter,seaAbsorb+seaScatter,open);
+  upward=mix(inshoreBody,seaBody,open);
+}
 vec3 bedNormal(vec2 p,float width){
   float h=bedRect.z>0.?max(1.,.5*width):max(.5,.5*width);
+  if(width>2.5)return vec3(0.,1.,0.);
   return normalize(vec3(bedY(p-vec2(h,0.))-bedY(p+vec2(h,0.)),2.*h,bedY(p-vec2(0.,h))-bedY(p+vec2(0.,h))));
 }
 vec3 sunInWater(){
@@ -151,7 +164,9 @@ vec3 sunInWater(){
 // Follow a ray to the bed. From above, a few corrections of the straight
 // distance are enough, the bed is flat compared with the ray. An oblique view
 // from under the surface can cross a channel wall first, so march there.
-float traceBed(vec3 start,vec3 ray,float limit){
+float traceBed(vec3 start,vec3 ray,float limit,float width){
+  // From far away one pixel holds more bed than any detour of the ray.
+  if(width>2.5)return clamp((start.y-bedAt(start.xz,width))/max(.05,-ray.y),0.,limit);
   if(ray.y<-.30){
     float d=clamp((start.y-bedY(start.xz))/-ray.y,0.,limit);
     for(int i=0;i<3;i++)d=clamp(mix(d,(start.y-bedY(start.xz+ray.xz*d))/-ray.y,.85),0.,limit);
@@ -256,11 +271,10 @@ vec3 bedRadiance(vec3 hit,float footprint,vec3 sunIn,vec3 skyIn){
   vec3 L=sunInWater(),n=bedNormal(p,footprint);
   n=normalize(n+sharp*edge.x*.10*cos(phase)*vec3(31.,0.,-19.)/36.4);
   float sunPath=depth/max(.2,L.y),mu=max(0.,dot(n,L))/max(.2,L.y);
-  vec3 diffuse=seaAbsorb+seaScatter;
   vec2 lens=p+L.xz*sunPath;
-  vec3 light=skyIn*exp(-1.2*diffuse*depth);
+  vec3 light=skyIn*exp(-1.2*dimming*depth);
   float direct=hullSun(lens,sunPath)*mu;
-  if(direct>.001)light+=sunIn*exp(-diffuse*sunPath)*direct*focusedLight(lens,sunPath,footprint/max(.35,mu));
+  if(direct>.001)light+=sunIn*exp(-dimming*sunPath)*direct*focusedLight(lens,sunPath,footprint/max(.35,mu));
   return albedo*light*.31831;
 }
 `;
