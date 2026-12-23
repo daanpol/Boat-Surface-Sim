@@ -58,32 +58,13 @@ const normalGLSL=/* glsl */`
         }
       }
     }
+    // The water shader owns the look of all foam. Hand over what is there.
+    wakeFroth=1.15*wakeCell.r;
+    wakeAir=wakeCell.g;
+    wakeSlick=.7*wakeCell.a*(1.-wakeCell.r);
+    wakeAge=2.;
 `;
-const wakeGLSL=/* glsl */`
-    if(foamScale.x*foamScale.y>0. && wakeCell.r+wakeCell.g>.004){
-      vec2 pLocal=wakeP+wakeWarp*.57+ripples*.036;
-      float lod=log2(max(.0001,pixel*trailRect.w*float(textureSize(foamMap,0).x)));
-      // Only fresh prop wash shares the boat's heading. Old turns keep
-      // their position and pick up the local orbital motion of the water.
-      float jet=wakeCell.a*(1.-smoothstep(1.,6.,length(wakeP-trailRect.xy*trailRect.w)));
-      vec2 flow=(foamVelocity-.38*jet*wakeVelocity)*trailRect.w;
-      vec4 rafts=foamFilm(pLocal*.22+time*vec2(-.011,.016),max(.0,lod-2.6),flow*.22+vec2(.011,-.016));
-      vec4 films=foamFilm(pLocal*.93+time*vec2(.019,-.032)+rafts.rb*.071,max(.0,lod-.65),flow*.93+vec2(-.019,.032));
-      vec4 beads=foamFilm(pLocal*2.85-wakeWarp*.15,max(.0,lod+1.),flow*2.85);
-      float gaps=.38*rafts.r+.29*films.b+.19*films.r+.14*beads.b;
-      float rims=.61*films.g+.39*beads.g;
-      float density=foamScale.y*wakeCell.r*(.68+.54*rafts.b);
-      float foam=smoothstep(.40,1.05,density+2.85*(gaps-.5)+.22*rims);
-      float lace=smoothstep(.12,.61,density+.77*(gaps-.5))*rims;
-      foam=clamp(.83*foam+.49*lace,0.,1.)*smoothstep(.008,.44,density);
-      float bubbles=clamp(foamScale.y*wakeCell.g*(.53+.8*rafts.b+1.05*(films.b-.5)),0.,1.);
-      vec3 lightWake=(.048+.952*day)*vec3(1.,1.-.20*dusk,1.-.38*dusk)*(.55+.45*shadow);
-      vec3 blueWake=lightWake*vec3(.034,.32,.366);
-      vec3 whiteWake=lightWake*vec3(.79,.92,.97)*(.58+.26*beads.r+.32*films.r+.26*rims);
-      color=mix(color,blueWake,.57*foamScale.x*bubbles);
-      color=mix(color,whiteWake,foamScale.x*min(.96,.85*foam+.13*density));
-    }
-`;
+const wakeGLSL='';
 
 export class Wake {
   constructor(N=352){
