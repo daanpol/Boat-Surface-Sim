@@ -141,8 +141,8 @@ def _look(t, name, color, rough, metal):
         t.put(b['Coat Weight'], 1.)
         t.put(b['Coat Roughness'], .02)
         if surface == 'mahogany':
-            g = t.new('ShaderNodeTexNoise', {'Vector': t.uv(110, 5), 'Detail': 6., 'Distortion': .4}).outputs[0]
-            ramp = t.new('ShaderNodeMix', {'Factor': g, 'A': tuple(x * .45 for x in color[:3]) + (1,), 'B': tuple(min(1, x * 1.9) for x in color[:3]) + (1,)}, data_type='RGBA')
+            g = t.new('ShaderNodeTexNoise', {'Vector': t.uv(190, 3.2), 'Detail': 5., 'Distortion': .3}).outputs[0]
+            ramp = t.new('ShaderNodeMix', {'Factor': g, 'A': tuple(x * .62 for x in color[:3]) + (1,), 'B': tuple(min(1, x * 1.55) for x in color[:3]) + (1,)}, data_type='RGBA')
             t.put(b['Base Color'], next(o for o in ramp.outputs if o.type == 'RGBA'))
     elif surface == 'fabric':
         t.put(b['Sheen Weight'], .2)
@@ -152,10 +152,27 @@ def _look(t, name, color, rough, metal):
         c = (tint,) * 3 if tint else tuple(.55 + .45 * x ** .5 for x in color[:3])
         see = t.new('ShaderNodeBsdfTransparent', {'Color': (*c, 1.)}).outputs[0]
         gloss = t.new('ShaderNodeBsdfGlossy', {'Roughness': rough, 'Color': (1, 1, 1, 1)}).outputs[0]
-        mix = t.new('ShaderNodeMixShader', {0: t.new('ShaderNodeFresnel', {'IOR': 1.5}).outputs[0]})
+        # Schlick for a thin pane, the same from both sides (a Fresnel node would reflect totally from the back)
+        g = t.new('ShaderNodeNewGeometry')
+        cos = t.math('ABSOLUTE', t.new('ShaderNodeVectorMath', {0: g.outputs['Normal'], 1: g.outputs['Incoming']}, operation='DOT_PRODUCT').outputs['Value'])
+        f = t.math('MULTIPLY_ADD', t.math('POWER', t.math('SUBTRACT', 1., cos), 5.), .92)
+        f.node.inputs[2].default_value = .08
+        mix = t.new('ShaderNodeMixShader', {0: f})
         t.put(mix.inputs[1], see)
         t.put(mix.inputs[2], gloss)
         t.put(out.inputs['Surface'], mix.outputs[0])
+
+
+def _tinted(t):
+    """Multiply the base colour by the colour of the points, as the engine does. Meshes without colour stay as they are."""
+    base = t.bsdf.inputs['Base Color']
+    a = t.new('ShaderNodeVertexColor', layer_name='Color')
+    seen = t.math('GREATER_THAN', a.outputs['Alpha'], .001)
+    white = t.new('ShaderNodeMix', {'Factor': seen, 'A': (1, 1, 1, 1)}, data_type='RGBA')
+    t.t.links.new(a.outputs['Color'], next(i for i in white.inputs if i.name == 'B' and i.type == 'RGBA'))
+    out = next(o for o in white.outputs if o.type == 'RGBA')
+    mul = t.new('ShaderNodeVectorMath', {0: base.links[0].from_socket if base.is_linked else tuple(base.default_value)[:3], 1: out}, operation='MULTIPLY')
+    t.put(base, mul.outputs[0])
 
 
 def blender(name, print_image=None):
@@ -188,6 +205,7 @@ def blender(name, print_image=None):
         t.put(b['Emission Strength'], .35)
     if os.environ.get('KF_PLAIN') != '1':
         _look(t, name, rgb, rough, metal)
+        _tinted(t)
     mat.use_backface_culling = not name.startswith('glass')
     return mat
 
