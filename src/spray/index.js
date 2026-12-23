@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {BowSpray} from '../spray.js';
 import {DriveSpray} from '../drive-spray.js';
-import {assetTexture} from '../assets.js';
+import {loadAtlas} from './atlas.js';
 import {Parcels,parcelQuads,budgets} from './parcels.js';
 import {SeaMap} from './sea-map.js';
 import {PlumeLight} from './shading.js';
@@ -9,7 +9,7 @@ import {SprayPicture} from './layers.js';
 
 const {clamp,smoothstep}=T.MathUtils;
 // Size of the soft layer and of the opacity map, as a share of the picture.
-const detail={performance:{soft:.42,eye:.10},high:{soft:.5,eye:.14},ultra:{soft:.75,eye:.2}};
+const detail={performance:{soft:.5,eye:.10},high:{soft:.75,eye:.14},ultra:{soft:1,eye:.2}};
 const chase=[1,2];
 
 // All spray of one boat and of the wave tops around it. Physics steps only
@@ -34,8 +34,7 @@ export class SprayField{
     this.drops=this.picture.layer;this.target=this.picture.soft;
     scene.add(this.picture.mirrorMesh);
     this._fit();
-    Promise.all(['density','relief'].map(name=>assetTexture('spray/'+name+'.webp',{repeat:false,anisotropy:1})))
-      .then(maps=>this.picture.setAtlas(...maps)).catch(error=>console.error(error));
+    loadAtlas().then(maps=>this.picture.setAtlas(...maps)).catch(error=>console.error(error));
     this.reset();
   }
 

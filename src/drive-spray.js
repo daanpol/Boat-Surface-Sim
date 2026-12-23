@@ -9,10 +9,10 @@ const outlet=()=>({point:new Vector3(),velocity:new Vector3(),axis:new Vector3()
 
 // Parcels per second and m² of drop cross section per second for one unit at
 // its reference power. Both grow with the installation as noted in _source.
-const parcels={jet:7600,wash:5200,blades:11000,surface:17000};
+const parcels={jet:14500,wash:10000,blades:21000,surface:33000};
 const areas={jet:300,wash:170,blades:520,surface:980};
 // Clusters that may be in the air at once from all drives, High quality.
-const airborne=74000;
+const airborne=145000;
 
 // T = rho A V (V-U) at a nozzle. For a propeller, the equivalent ideal
 // disk sees the mean of inflow and far-wake speed. These velocities seed
@@ -137,8 +137,8 @@ export class DriveSpray{
     const e=this._place(s,index,p.x+a.x*s.reach,w.h+.03*scale,p.z+a.z*s.reach,.42*scale,speed*lift*(.62+.38*exposure));
     e.side0=-.27;e.side1=.27;e.run0=.60;e.run1=1;e.rise0=.03;e.rise1=.20;
     e.slow=.62;e.core=.35;e.chaos=.022*speed+.3;e.ragged=.42;e.streaks=.55;
-    e.size=.085*scale*size;e.bead=.011;e.drag=.62/root;e.aero=.05;
-    this._add(s,e,n,areas.wash*power*size*scale**2*forward*dt,.55,.018);
+    e.size=.060*scale*size;e.bead=.011;e.drag=.62/root;e.aero=.05;
+    this._add(s,e,n,areas.wash*power*size*scale**2*forward*dt,.55,.009);
   }
 
   // The rising blade throws a tall, narrow ridge. Single passes stay visible
@@ -152,8 +152,8 @@ export class DriveSpray{
     e.side0=-.075;e.side1=.075;e.run0=.68;e.run1=1.02;e.rise0=.16;e.rise1=1.10;
     e.slow=.93;e.core=.30;e.chaos=.018*s.speed+.35;e.ragged=.40;e.streaks=.50;
     e.beat=s.period;e.phase=s.pass;
-    e.size=.095*scale*size;e.bead=.012;e.drag=.20/root;e.aero=surface?.024:.034;
-    this._add(s,e,n,(surface?areas.surface:areas.blades)*power*size*scale**2*s.chop*dt,.60,.026);
+    e.size=.066*scale*size;e.bead=.012;e.drag=.20/root;e.aero=surface?.024:.034;
+    this._add(s,e,n,(surface?areas.surface:areas.blades)*power*size*scale**2*s.chop*dt,.60,.013);
   }
 
   // A directed jet keeps a fast core. Slower drops strip from its edge.
@@ -165,13 +165,13 @@ export class DriveSpray{
     let e=this._place(s,index,p.x+a.x*s.reach,y,p.z+a.z*s.reach,.25*scale,speed*lift);
     e.side0=-.075;e.side1=.075;e.run0=.88;e.run1=1;e.rise0=.09;e.rise1=.205;
     e.slow=.92;e.core=.5;e.chaos=.012*speed+.2;e.ragged=.30;e.streaks=.45;
-    e.size=.060*scale*size;e.bead=.010;e.drag=.34/root;e.aero=.030;
-    this._add(s,e,s.wash.take(dt*.72*parcels.jet*s.rate*forward*budget*density),.72*area,.5,.012);
+    e.size=.042*scale*size;e.bead=.010;e.drag=.34/root;e.aero=.030;
+    this._add(s,e,s.wash.take(dt*.72*parcels.jet*s.rate*forward*budget*density),.72*area,.5,.006);
     e=this._place(s,index+.4,p.x+a.x*s.reach,y,p.z+a.z*s.reach,.25*scale,shear*(.4+.6*exposure));
     e.side0=-.19;e.side1=.19;e.run0=.60;e.run1=.90;e.rise0=.22;e.rise1=.50;
     e.slow=.8;e.core=.2;e.chaos=.03*speed+.3;e.ragged=.5;e.streaks=.6;
-    e.size=.075*scale*size;e.bead=.010;e.drag=.7/root;e.aero=.055;
-    this._add(s,e,s.edge.take(dt*.28*parcels.jet*s.rate*forward*budget*density),.28*area,.7,.03);
+    e.size=.052*scale*size;e.bead=.010;e.drag=.7/root;e.aero=.055;
+    this._add(s,e,s.edge.take(dt*.28*parcels.jet*s.rate*forward*budget*density),.28*area,.7,.015);
   }
 
   // The bucket splits the stream and turns it forward. A reversing propeller
@@ -185,9 +185,9 @@ export class DriveSpray{
       const e=this._place(s,index+(side>0?.2:.7),p.x+a.x*.1*scale+r.x*out,y,p.z+a.z*.1*scale+r.z*out,.12*scale,speed*lift);
       e.side0=side*.30;e.side1=side*.54;e.run0=-.14;e.run1=-.35;e.rise0=.10;e.rise1=.30;
       e.slow=.7;e.core=0;e.chaos=.03*speed+.3;e.ragged=.5;e.streaks=.5;
-      e.size=.075*scale*size;e.bead=.011;e.drag=.8/root;e.aero=.055;
+      e.size=.052*scale*size;e.bead=.011;e.drag=.8/root;e.aero=.055;
       const tally=side>0?s.edge:s.wash;
-      this._add(s,e,tally.take(dt*.5*parcels.wash*s.rate*reverse*budget*this.list.density),.5*area,.6,.02);
+      this._add(s,e,tally.take(dt*.5*parcels.wash*s.rate*reverse*budget*this.list.density),.5*area,.6,.01);
     }
   }
 

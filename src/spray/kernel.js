@@ -72,7 +72,8 @@ vec3 airAt(vec3 p){
   float behind=-dot(d,hullCourse.xy),across=dot(d,vec2(-hullCourse.y,hullCourse.x));
   float speed=hullCourse.z,reach=hullCourse.w;
   float wake=exp(-max(0.,behind)/(1.6*reach))*smoothstep(-reach,-.5*reach,behind);
-  float narrow=exp(-pow(across/(1.7*hullPlace.w),2.)-pow(max(0.,p.y-hullPlace.y)/(1.3*hullPlace.w),2.));
+  vec2 off=vec2(across/1.7,max(0.,p.y-hullPlace.y)/1.3)/hullPlace.w;
+  float narrow=exp(-dot(off,off));
   air.xz+=hullCourse.xy*(speed*.42*wake*narrow*smoothstep(-.1*reach,.12*reach,behind));
   float stir=.30+.05*length(windSpeed)+.050*speed*exp(-length(d)/(3.*reach));
   return air+stir*eddies(p,clock);
@@ -129,7 +130,12 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   float w=clamp(.5+(a.z-.5)*loose+.55*row_ragged*fold.x,0.,1.08);
   float u=clamp(.5+(b.x-.5)*loose+.62*row_ragged*fold.y,0.,1.12);
   float v=mix(clamp(.5+(b.y-.5)*(core?.45:1.),0.,1.),w,row_bond);
-  float pace=mix(row_slow,1.,sqrt(b.z))*(1.+.30*row_ragged*fold.z);
+  // Water leaves in surges a few metres long. The strong ones carry most of
+  // the water and fly farthest, so dark gaps open between bright fingers.
+  float surge=.58*ripple3(vec2(q*.42+113.,t*8.5)).x+.42*ripple3(vec2(q*1.25+57.,t*25.)).y;
+  surge=smoothstep(.34,.67,surge);
+  float pace=mix(row_slow,1.,sqrt(b.z))*(1.+.30*row_ragged*fold.z)*mix(1.-.34*row_ragged,1.+.10*row_ragged,surge);
+  float share=mix(1.,.03+1.9*surge,min(1.,1.25*row_streaks));
   if(row_beat>0.)pace*=1.+.028*cos(6.2831853*(t-clock+row_phase)/row_beat);
 
   vec3 away=row_side*mix(row_side0,row_side1,w)+row_run*mix(row_run0,row_run1,v)+row_rise*mix(row_rise0,row_rise1,u);
@@ -142,18 +148,18 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   float drag=row_drag,aero;
   if(kind==DROP){
     // Few large drops, many small ones. Small ones stop sooner.
-    float size=row_bead*(.42+.75*d.x+1.5*d.x*d.x*d.x*d.x*d.x*d.x);
+    float size=row_bead*(.55+.8*d.x+1.6*d.x*d.x*d.x*d.x*d.x*d.x);
     aero=min(.45,.00052/size);
     C.xyz=vec3(size,.7854*size*size,row_life);
     drag*=.5;
   }else if(kind==MIST){
     // Mist rides with the liquid before it is torn off along the way.
     aero=row_aero*.7;
-    C.xyz=vec3(row_size*(3.2+3.*d.x),row_area*(5.+3.*d.y),26.+5.*d.x);
+    C.xyz=vec3(row_size*(4.6+4.2*d.x),row_area*share*(10.+6.*d.y),26.+5.*d.x);
     D.w=.10+1.05*d.y*max(.25,velocity.y/9.80665);
   }else{
     aero=row_aero*exp2(2.5*(d.x-.5))*(core?.62:1.);
-    C.xyz=vec3(row_size*(.62+.85*d.y),row_area*(.55+.9*d.x),row_life);
+    C.xyz=vec3(row_size*(.62+.85*d.y),row_area*share*(.55+.9*d.x),row_life);
   }
   B=vec4(velocity,floor(32.*drag+.5)+min(aero,.98));
 }
@@ -262,6 +268,8 @@ void main(){
   nextC=texelFetch(parcelC,at,0);
   nextD=texelFetch(parcelD,at,0);
   if(nextA.w>=0.)fly(uint(index),nextA,nextB,nextC,nextD);
+  // A parcel without a finite place would spoil every map it is added to.
+  if(!(dot(nextA,nextA)+dot(nextB,nextB)<1e14))nextA=vec4(0.,-99.,0.,-1.);
 }
 `;
 

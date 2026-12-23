@@ -10,14 +10,14 @@ float radiusOf(int kind,vec4 c,float age){
   float seed=seedOf(c);
   if(kind==MIST)return c.x+.34*sqrt(age)+.034*age;
   if(kind==CREST)return c.x+(.35+.5*seed)*age;
-  return c.x*(.5+.5*smoothstep(0.,.07,age))+(.085+.125*seed)*pow(age,.8);
+  return c.x*(.5+.5*smoothstep(0.,.07,age))+(.065+.095*seed)*pow(age,.8);
 }
 // A sheet is clear water at first. Its cross section grows as it shatters.
 float areaOf(int kind,vec4 c,float age){
   float rest=age/c.z,area=c.y*familyGain[familyOf(c)];
   if(kind==MIST)return area*smoothstep(0.,.45,age)*(1.-smoothstep(.40,1.,rest));
   if(kind==CREST)return area*smoothstep(0.,.05,age)*(1.-smoothstep(.45,1.,rest));
-  return area*(.34+.66*smoothstep(.01,.17,age))*(1.-smoothstep(.82,1.,rest));
+  return area*(.16+.84*smoothstep(.01,.16,age))*(1.-smoothstep(.82,1.,rest));
 }
 bool parcelAt(int id,out vec4 a,out vec4 b,out vec4 c,out vec4 d,out int kind){
   ivec2 at=ivec2(id%textureSize(parcelA,0).x,id/textureSize(parcelA,0).x);
@@ -69,7 +69,8 @@ float viewSlice(float distanceM){return (log(max(distanceM,.01))-viewRange.x)*vi
 float viewClear(vec2 uv,float distanceM){
   uv=clamp(uv,0.,1.);
   vec4 a=textureLod(viewNear,uv,0.),b=textureLod(viewFar,uv,0.);
-  return exp(-depthBefore(a,b,viewSlice(distanceM)));
+  // Kept above zero: the weights of a pixel are divided by their sum.
+  return exp(-min(8.,depthBefore(a,b,viewSlice(distanceM))));
 }`;
 
 // Radiance of white, lit spray. Sun and sky are given as the radiance of a
@@ -79,7 +80,8 @@ uniform vec3 sunWhite,skyWhite,sunDir;
 // Drops far larger than the wavelength, 1/sr: a strong forward lobe over a
 // weak, even background. It integrates to one over the sphere.
 float dropPhase(float mu){return .02337/pow(1.6084-1.56*mu,1.5)+.0199;}
-vec3 sprayRadiance(vec3 p,vec3 ray,vec2 depth,float bulk){
+// Returns the share of the sun and of the sky, which is all that ever differs.
+vec2 sprayGlow(vec3 ray,vec2 depth,float bulk){
   float mu=dot(ray,sunDir);
   // Thin spray shows single scattering: dim with the sun behind you, a glow
   // against it. In thick spray light bounces from drop to drop and comes out
@@ -87,8 +89,8 @@ vec3 sprayRadiance(vec3 p,vec3 ray,vec2 depth,float bulk){
   float thick=1.-exp(-.75*max(depth.y,bulk));
   float once=3.14159*dropPhase(mu)*exp(-.85*depth.x);
   float often=thick*(.90-.16*mu)/(1.+.50*depth.x+.045*depth.x*depth.x);
-  float open=mix(1.,.40+.60*exp(-.33*depth.x),thick);
-  return sunWhite*(once+often)+skyWhite*open*vec3(.94,.99,1.05);
+  float open=mix(1.,.42+.58*exp(-.30*depth.x),thick);
+  return vec2(once+often,open);
 }`;
 
 // Depth of the scene as a distance along the view axis. Works with ordinary
@@ -177,7 +179,7 @@ void main(){
 // chase camera must still see its boat.
 export const thinGLSL=/* glsl */`
 float nearFade(float z,vec3 thinning){
-  return smoothstep(.35,1.8,z)*mix(1.,smoothstep(thinning.x,thinning.y,z),thinning.z);
+  return smoothstep(.5,3.2,z)*mix(1.,smoothstep(thinning.x,thinning.y,z),thinning.z);
 }`;
 
 function layerTarget(name,width,height){

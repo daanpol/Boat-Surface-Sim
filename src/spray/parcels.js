@@ -7,9 +7,9 @@ import {kinds,stepShader,screenVertex} from './kernel.js';
 // out by a hard landing. The CPU only knows how many were born and when.
 const width=512;
 export const budgets={
-  performance:{density:.5,rows:{cluster:128,drop:96,mist:28,crest:20}},
-  high:{density:1,rows:{cluster:240,drop:192,mist:56,crest:40}},
-  ultra:{density:2,rows:{cluster:480,drop:384,mist:112,crest:80}}
+  performance:{density:.4,rows:{cluster:192,drop:128,mist:28,crest:20}},
+  high:{density:1,rows:{cluster:464,drop:320,mist:56,crest:40}},
+  ultra:{density:2,rows:{cluster:928,drop:640,mist:112,crest:80}}
 };
 const order=Object.keys(kinds);
 const maxQueue=24;

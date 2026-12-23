@@ -26,7 +26,7 @@ export function splashTip(entry,deadrise,out={}){
 
 // Rates at full load and High quality. Areas are the summed cross sections of
 // the drops thrown per second, so opacity does not depend on the parcel count.
-const parcels={sheet:24000,burst:52000,fin:12000};
+const parcels={sheet:46000,burst:98000,fin:23000};
 const sideArea=2.5;      // m² of drops per m² of water swept by the wet edge
 const burstArea=1500;    // m²/s in a hard landing of a 3.5 m wide hull
 const finArea=620;       // m²/s for a fully loaded skid fin
@@ -154,7 +154,7 @@ export class BowSpray{
     // Slow boats fold a clear, heavy sheet over. Fast ones shred it.
     const torn=smoothstep(speed/root,4,20);
     s.chaos=.02*speed+.25;s.ragged=.34+.30*torn;s.streaks=.45+.35*torn;
-    s.size=scale*lerp(.050,.072,torn);s.bead=lerp(.013,.010,torn);
+    s.size=scale*lerp(.036,.050,torn);s.bead=lerp(.013,.010,torn);
     s.drag=.30/root;s.aero=lerp(.055,.105,torn);
     this._add(s,n,area);
   }
@@ -174,13 +174,13 @@ export class BowSpray{
     // Along the wedge jet both parts scale together. Keep its direction.
     s.rise0=.72;s.rise1=1;s.slow=.30;
     s.chaos=.04*Math.hypot(lateral,s.riseY)+.2;s.ragged=.62;s.streaks=.7;
-    s.size=.078*scale;s.bead=.013;s.drag=.26/root;s.aero=.062;
+    s.size=.054*scale;s.bead=.013;s.drag=.26/root;s.aero=.062;
     this._add(s,n,area);
   }
 
   _add(s,n,area){
     s.area=area/n;
-    this.list.add(s,n,this.drops.take(.62*n),this.mists.take(.021*n));
+    this.list.add(s,n,this.drops.take(.62*n),this.mists.take(.011*n));
   }
 
   // A loaded skid fin raises a narrow fan at the port waterline. The
@@ -200,7 +200,7 @@ export class BowSpray{
     s.sideX=fz*speed;s.sideZ=-fx*speed;s.runX=fx*stats.surge;s.runZ=fz*stats.surge;
     s.sideY=s.runY=s.riseX=s.riseZ=0;s.riseY=speed;
     s.side0=.18;s.side1=.74;s.run0=.10;s.run1=.52;s.rise0=.16;s.rise1=1.02;s.slow=.7;
-    s.chaos=.5;s.ragged=.5;s.streaks=.55;s.size=.085;s.bead=.012;
+    s.chaos=.5;s.ragged=.5;s.streaks=.55;s.size=.060;s.bead=.012;
     s.drag=.24;s.aero=.045;s.life=5;s.lane=211;s.reach=.36;s.beat=s.family=s.bond=s.core=0;
     this._add(s,n,finArea*strength*dt);
   }
@@ -235,7 +235,7 @@ export class BowSpray{
   _emit(dt,body,boat,fx,fz,scale,root,severity){
     const line=body.waterline,density=this.list.density/root,flow=Math.min(1.5,this.running);
     const run=flow*parcels.sheet*density,burst=severity*parcels.burst*density;
-    const total=Math.min(5200,this.sheets.take((run+burst)*dt));
+    const total=Math.min(9600,this.sheets.take((run+burst)*dt));
     if(!total)return;
     const steady=run/(run+burst);
     // Few emitters with many parcels each. Keep the strongest edges.
