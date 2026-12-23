@@ -558,9 +558,10 @@ def loft(sections, mat, n=None, k=None, closed=False, flip=False):
     return patch(S, mat, wrap_v=closed, flip=flip)
 
 
-def stitches(path, ups, mat='fabric_thread', pitch=.0078, length=.0060, width=.0013, height=.0008, slant=7., side=0.):
+def stitches(path, ups, mat='fabric_thread', pitch=.0078, length=.0060, width=.0013, height=.0008, slant=7., side=0., plain=False):
     """A seam of single thread stitches on a surface. ups: surface normal (one or per point). side: offset to the
-    right of the walk, so the two rows of a twin seam can share one path."""
+    right of the walk, so the two rows of a twin seam can share one path. plain: 4 triangles a stitch instead of 12,
+    for seams that nobody sees from closer than about 0.8 m."""
     if not near():
         return Geo()
     P = np.asarray(path, float)
@@ -578,12 +579,14 @@ def stitches(path, ups, mat='fabric_thread', pitch=.0078, length=.0060, width=.0
     a = math.radians(slant)
     d, r = d * math.cos(a) + r * math.sin(a), r * math.cos(a) - d * math.sin(a)
     V, N = [], []
-    for l, h, w, tip in ((-.5, 0, .55, -.8), (-.28, 1, 1, -.25), (.28, 1, 1, .25), (.5, 0, .55, .8)):
+    rows = ((-.44, .7, .9, -.4), (.44, .7, .9, .4)) if plain else ((-.5, 0, .55, -.8), (-.28, 1, 1, -.25), (.28, 1, 1, .25), (.5, 0, .55, .8))
+    for l, h, w, tip in rows:
         for x, y, nx in ((-1, 0, -.85), (0, 1, 0), (1, 0, .85)):
             V.append(c + d * (l * length) + r * (x * w * width / 2) + u * (h * y * height - .0001))
             N.append(unit(u + r * nx + d * tip))
-    F = (grid_faces(4, 3)[None] + (np.arange(n) * 12)[:, None, None]).reshape(-1, 3)
-    return chunk(mat, np.stack(V, 1), np.stack(N, 1), np.zeros((n * 12, 2)), F)
+    k = len(V)
+    F = (grid_faces(len(rows), 3)[None] + (np.arange(n) * k)[:, None, None]).reshape(-1, 3)
+    return chunk(mat, np.stack(V, 1), np.stack(N, 1), np.zeros((n * k, 2)), F)
 
 
 def ring_of(part, count, radius, start=90., turn=True):

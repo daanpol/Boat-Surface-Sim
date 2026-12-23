@@ -27,11 +27,14 @@ from .switches import knob, mercury_mark, nut, printed
 MM = .001
 
 mats.use('alloy_brushed_black', '#46474c', .36, 1.)          # painted trim of the plotters: dark, but a metal highlight
-mats.use('plastic_gloss_violet', '#2a1470', .05, 1.)         # coated glass: what it mirrors turns violet, black stays black
+mats.use('plastic_gloss_violet', '#421478', .05, 1.)         # coated glass: what it mirrors turns violet, black stays black
 mats.use('plastic_satin_graphite', '#303134', .42)
 mats.use('plastic_cover_grey', '#cfd1d3', .55)
 mats.use('plastic_satin_charcoal', '#26282b', .46)
+mats.use('plastic_satin_silver', '#94948e', .42)
 mats.use('rubber_key', '#1b1c1f', .62)
+mats.use('rubber_key_red', '#a3202a', .55)
+mats.use('rubber_key_amber', '#d79a1c', .55)
 mats.use('light_white_dim', '#3d4045', .25)                  # LEDs that are off: the engine lights them by their colour word
 mats.use('light_green_dim', '#17301f', .25)
 mats.use('light_amber_dim', '#3a2a12', .25)
@@ -166,7 +169,7 @@ def garmin_word(c, x, y, h, ink):
         t = np.radians(np.linspace(a0, a1, n))
         return np.stack([cx + rx * np.cos(t), cy + ry * np.sin(t)], 1)
     G = [np.concatenate([bow(.575, .5, .575, .5, 38, 322), bow(.575, .5, .575 - s, .5 - s, 322, 38)]), T([(.62, .54), (1.15, .54), (1.15, .09), (.93, .09), (.93, .34), (.62, .34)])]
-    A = [T([(0, 0), (.235, 0), (.33, .20), (.76, .20), (.855, 0), (1.09, 0), (.655, 1), (.435, 1)]), T([(.415, .38), (.545, .70), (.675, .38)])[::-1]]
+    A = [T([(0, 0), (.235, 0), (.33, .20), (.76, .20), (.855, 0), (1.09, 0), (.655, 1), (.435, 1)]), T([(.415, .38), (.545, .70), (.675, .38)])]       # the counter runs the other way round
     bowl = np.concatenate([[(.1, 1)], bow(.66, .675, .325, .325, 90, -90, 14), [(.1, .35), (.1, .35 + s * .9)], bow(.66, .675, .325 - s, .325 - s, -90, 90, 14), [(.1, 1 - s)]])
     R = [T([(0, 0), (0, 1), (s, 1), (s, 0)]), bowl, T([(.48, .40), (.74, .40), (1.01, 0), (.74, 0)])]
     M = [T([(0, 0), (0, 1), (.25, 1), (.595, .38), (.94, 1), (1.19, 1), (1.19, 0), (.97, 0), (.97, .62), (.64, .04), (.55, .04), (.22, .62), (.22, 0)])]
@@ -206,7 +209,7 @@ GARMIN = {
     '8622': dict(size=(528, 351), glass=326, open=(478, 269, 0, 2.4), deep=18, r=7, word=(45.5, 27.5), power=(236, -149, 3.5)),
     '8612': dict(size=(303, 216), glass=195, open=(257, 145, -7.3, .5), deep=15, r=6, word=(30, 20.5), power=(131, 71, 2.7), door=(21, 53)),
     '7612': dict(size=(332, 227), glass=205, open=(261, 163, -10.2, .6), deep=15, r=6, word=(31.4, 21.6), power=(142.5, 77, 2.9), door=(22, 57)),
-    '7': dict(size=(224, 143), glass=124, open=(154.2, 86.7, 0, 3), deep=13, r=6, word=(30, 19), power=(96, -48, 2.6), trim='plastic_satin_black'),
+    '7': dict(size=(223, 132), open=(154.2, 86.7, 0, 4), deep=13, word=(30, 13), power=(84, -53, 2.6), taper=7),
 }
 INK = '#e4e6e8'
 
@@ -216,32 +219,47 @@ def garmin(node, at, model='8622', page='garmin_engine', cover=False):
     '8612' 12 inch, '7612' the 12 inch unit in the photos of the 2016 Cigarette, '7' 7 inch (Sea Ray).
     cover: with the grey sun cover on. Returns the screen node, None under a cover."""
     s = GARMIN[model]
-    (w, h), deep, gh = s['size'], s['deep'] * MM, s['glass'] * MM
+    (w, h), deep, taper = s['size'], s['deep'] * MM, s.get('taper', 0)
     if cover:
-        node.add(garmin_cover(w + 3, h - 8, 7) if model == '7' else garmin_cover(w + 3, h + 3), at)
+        node.add(garmin_cover(w + 3, h + 3, taper), at)
         return None
-    lip, gap, a, b = 1.6 * MM, .55 * MM, w / 2 * MM, h / 2 * MM
-    v0 = gh / 2 + gap
-    pane = rect(2 * (a - lip), gh, .5 * MM, 1)
-    g = _rim(rect(2 * a, 2 * v0, 0, 1), [(0, 0), (0, deep - .0004, .0008), (.0010, deep - .0004), (.0010, deep - .0012)], 'plastic_satin_black')
-    if near():
-        g.add(_area(rect(2 * a - .002, 2 * v0, 0, 1), deep - .0012, 'plastic_satin_black', [_inset(pane, .001)], .1))
-    corner = s['r'] * MM
-    for side in (1, -1):                                       # trims with round outer corners, falling to the panel
-        q = outline([(-a * side, v0 * side), (a * side, v0 * side), (a * side, b * side, corner), (-a * side, b * side, corner)][::-side], 0., 4)
-        g.add(_hill(q, lambda u, v, k=side: deep * (.99 - .47 * (v * k - v0) / (b - v0)), s.get('trim', 'alloy_brushed_black'), .0009))
     pic = _fit(page, *s['open'])
-    g.add(_glass(pane, pic, deep))
-    middle = s['open'][2]
+    if taper and not near():
+        return _plain(node, at, _cut_corners(w, h, taper), deep, page, pic)
+    g = _pane_case(_cut_corners(w, h, taper), deep, pic, lip=.0026, soft=.0016) if taper else _trimmed(s, pic)
+    middle, gh = s['open'][2], s.get('glass')
     size, high = s['word']
     x, y, r = s['power']
     g.add(_print(f'garmin_word_{size:g}', size + 2, size / GARMIN_WORD + 2, lambda c: garmin_word(c, 0, 0, size / GARMIN_WORD, INK), middle, high - h / 2, deep, ppm=9))
     g.add(_print(f'power_{r}', r * 2 + 1.5, r * 2 + 1.5, lambda c: power_mark(c, 0, -.1, r, INK, r * .23), x, y, deep, ppm=9))
-    if 'door' in s and near():
+    if 'door' in s and near():                                 # the units with card slots
         g.add(_print('gpsmap_xsv', 39, 4.5, lambda c: c.text('GPSMAP XSV', 0, 0, 2.9, INK, 'bold', sx=1.35, fit=38), middle - s['open'][0] / 2 + 19.5, h / 2 - 21, deep, ppm=9))
-        g.add(_card_door(*s['door'], deep).moved(move(a - (2.6 + s['door'][0] / 2) * MM, -gh / 2 + (1.8 + s['door'][1] / 2) * MM)))
+        g.add(_card_door(*s['door'], deep).moved(move((w / 2 - 2.6 - s['door'][0] / 2) * MM, (1.8 + s['door'][1] / 2 - gh / 2) * MM)))
     node.add(g, at)
     return _picture(node, at, page, pic, deep)
+
+
+def _trimmed(s, pic):
+    """Case of the large plotters: glass between two metal trims."""
+    a, b, deep, corner = (x * MM for x in (s['size'][0] / 2, s['size'][1] / 2, s['deep'], s['r']))
+    v0 = s['glass'] / 2 * MM + .00055
+    pane = rect(2 * a - .0032, s['glass'] * MM, .0005, 1)
+    g = _rim(rect(2 * a, 2 * v0, 0, 1), [(0, 0), (0, deep - .0004, .0008), (.0010, deep - .0004), (.0010, deep - .0012)], 'plastic_satin_black')
+    if near():
+        g.add(_area(rect(2 * a - .002, 2 * v0, 0, 1), deep - .0012, 'plastic_satin_black', [_inset(pane, .001)], .1))
+    for side in (1, -1):                                       # round outer corners, falling to the panel
+        q = outline([(-a * side, v0 * side), (a * side, v0 * side), (a * side, b * side, corner), (-a * side, b * side, corner)][::-side], 0., 4)
+        g.add(_hill(q, lambda u, v, k=side: deep * (.99 - .47 * (v * k - v0) / (b - v0)), 'alloy_brushed_black', .0009))
+    return g.add(_glass(pane, pic, deep))
+
+
+def _cut_corners(w, h, taper, notch=False):
+    """Outline of the 7 inch unit and of its cover, mm: narrower below, flat cut corners. notch: scoops for the thumbs."""
+    a, b, c = w / 2, h / 2, 9
+    side = lambda v: a - taper * (b - v) / (2 * b)
+    scoop = [(side(-28.5), -28.5, 4), (side(-21) - 4.6, -21, 10), (side(2) - 4.6, 2, 10), (side(9.5), 9.5, 4)] if notch else []
+    half = [(a - taper - 2 * c, -b), (side(c - b), c - b), *scoop, (a, b - c), (a - 2.2 * c, b)]
+    return outline([tuple(x * MM for x in q) for q in half + [(-u, *q) for u, *q in half[::-1]]], 5 * MM, 4)
 
 
 def _card_door(w, h, z):
@@ -265,38 +283,37 @@ def garmin_cover(w, h, taper=0.):
     if not taper:
         g, top = _wave_cover(a, b, d)
     else:
-        k, c = taper * MM, 9 * MM
-        side = lambda v: a - k * (b - v) / (2 * b)
-        half = [(a - k - 2 * c, -b), (side(c - b), c - b), (side(-.0285), -.0285, .004), (side(-.021) - .0046, -.021, .010), (side(.002) - .0046, .002, .010), (side(.0095), .0095, .004), (a, b - c), (a - 2.2 * c, b)]
-        shape = outline(half + [(-u, *q) for u, *q in half[::-1]], .005, 4)
+        shape = _cut_corners(w, h, taper, True)
         top = lambda u, v: d - .0016 * ((u / a) ** 4 + (v / b) ** 4)
         g = _hill(shape, top, 'plastic_cover_grey', .003, .022, 4) if near() else _slab(shape, d, 'plastic_cover_grey')
 
+    k = size / GARMIN_WORD                                      # height of the letters, the unit of the drawing
+
     def ink(c):
-        garmin_word(c, 0, -c.h * .22, size / GARMIN_WORD, '#56616f')
-        x, y, r = size * .445, c.h * .20, size * .050
-        c.shape([outline([(x - r * 1.15, y - r, r * .3), (x + r * 1.15, y - r, r * .3), (x, y + r, r * .3)], 0.)[0]], '#2f97e0')
+        garmin_word(c, 0, -.48 * k, k, '#56616f')
+        c.shape([outline([(2.47 * k, .24 * k, .09 * k), (3.29 * k, .24 * k, .09 * k), (2.88 * k, .97 * k, .09 * k)], 0.)[0]], '#2f97e0')
     skin = Surf(lambda u, v: np.stack([u, v, top(u, v)], 1))
-    return g.add(printed(f'disp_garmin_cover_{w:g}', size * 1.02 * MM, size * .30 * MM, ink, surf=(skin, 0, h * .06 * MM), ppm=max(3.2, 900 / size)))
+    return g.add(printed(f'disp_garmin_cover_{w:g}', size * 1.02 * MM, 2.2 * k * MM, ink, surf=(skin, 0, h * .04 * MM), lift=.0006, ppm=max(3.2, 900 / size)))
 
 
-def _wave_cover(a, b, d, edge=.0036, high=.0014):
+def _wave_cover(a, b, d, edge=.0036, high=.0019):
     """Shell of the big cover and its height function. The rows of the mesh follow the crests, so that these stay sharp."""
     shape = rect(2 * a, 2 * b, .006, 4)
     crests = [(np.polyfit(*zip(*q), 2), q[0][0], q[-1][0]) for q in WAVES]
+    level = lambda q, x: np.polyval(q[0], np.clip(x, q[1], q[2]))
 
     def rise(x, y):
         h = 0.
-        for line, x0, x1 in crests:
-            t = np.clip((2 * x - x0 - x1) / (x1 - x0), -1, 1)
-            e = y - np.polyval(line, x)
+        for q in crests:
+            t = np.clip((2 * x - q[1] - q[2]) / (q[2] - q[1]), -1, 1)
+            e = y - level(q, x)
             h = h + (1 - t * t) ** 1.5 * np.exp(-np.where(e > 0, e / .16, -e / .07))
         return high * h * (1 - x ** 8) * (1 - y ** 8)
     top = lambda u, v: d + rise(np.clip(u / a, -1, 1), np.clip(v / b, -1, 1))
     if not near():
         return _slab(shape, d, 'plastic_cover_grey'), top
     x = np.linspace(-1, 1, 23)
-    rows = [np.full(len(x), -1.), *[np.polyval(q[0], x) for q in crests], np.full(len(x), 1.)]
+    rows = [np.full(len(x), -1.), *[level(q, x) for q in crests], np.full(len(x), 1.)]
     y = [rows[0]]
     for i, (lo, hi) in enumerate(zip(rows, rows[1:])):         # a few rows close to every crest, both of its sides apart
         k = np.minimum(1, (hi - lo) / .62)
@@ -337,6 +354,7 @@ def vesselview(node, at, model='903', page=None, cover=False):
 
 
 def _vesselview9(node, at, w, h, page):
+    """9 inch unit: coated pane, two long bars that round off to the panel, two flat short ones."""
     deep, bar, side, gap = 12 * MM, 7.5 * MM, 3.4 * MM, .4 * MM
     a, b = w / 2 * MM, h / 2 * MM
     pic = _fit(page, 192, 112)
@@ -369,6 +387,7 @@ def _vesselview9(node, at, w, h, page):
 
 
 def _vesselview4(node, at, w, h, page):
+    """Small unit: pane above, strip with five round keys below, both let into a graphite case."""
     deep = 13 * MM
     case = rect(w * MM, h * MM, 3 * MM)
     pic = _fit(page, 63, 50, 0, 3.6)
@@ -457,8 +476,8 @@ def p70(node, at, page='p70'):
     shape = outline([tuple(x * MM for x in q) for q in half + [(-q[0], *q[1:]) for q in half[::-1]]], 0., 5)
     top, pic = .0152, _fit(page, 73, 55, 0, 13.0)
     if not near():
-        return _plain(node, at, shape, top, page, pic, 'plastic_grey')
-    g = _rim(shape, [(.0012, 0), (0, .004, .002), (.0003, .0105, .0022), (.0024, .0125)], 'plastic_grey')
+        return _plain(node, at, shape, top, page, pic, 'plastic_satin_silver')
+    g = _rim(shape, [(.0012, 0), (0, .004, .002), (.0003, .0105, .0022), (.0024, .0125)], 'plastic_satin_silver')
     front = _inset(shape, .0021)
     g.add(_rim(front, [(0, .0118), (0, top, .0022), (.0024, top)], 'plastic_satin_black'))
     window = rect(.0850, .0655, .004, 4, 0, .0135)
@@ -471,7 +490,8 @@ def p70(node, at, page='p70'):
         for k in (-1, 1):
             g.add(_cap(rect(.0270, .0105, .003, 3), .0011, 'rubber_key', top, .0008, s * 35.2, -35.2 + k * 6.3))
         g.add(_cap(rect(.0275, .0013, .0004, 1), .0007, 'alloy_polished', top, .0003, s * 35.4, -35.2))
-        g.add(_print(f'p70_{s}', 25, 20, lambda c, s=s: (c.text('MODE' if s < 0 else 'MENU', 0, 6.1, 2., ink, 'uib'), c.text('STANDBY' if s < 0 else 'AUTO', 0, -6.3, 2.2, red if s < 0 else ink, 'uib')), s * 35.2, -35.2, top + .0011, ppm=9))
+        upper, lower, tone = ('MODE', 'STANDBY', red) if s < 0 else ('MENU', 'AUTO', ink)
+        g.add(_print(f'p70_{upper}', 25, 20, lambda c: c.text(upper, 0, 6.1, 2., ink, 'uib').text(lower, 0, -6.3, 2.2, tone, 'uib'), s * 35.2, -35.2, top + .0011, ppm=9))
     g.add(lathe([(.0165, 0), (.0165, .0012, .0006), (.0146, .0016), (.0144, .0004)], 'plastic_satin_black', 30, pseg=2), move(0, -.0350, top))
     g.add(knob(.028, 'knurled', 'rubber_key', .0135), move(0, -.0350, top + .0004))
     node.add(g, at)
@@ -607,6 +627,7 @@ def motec(node, at, page='aim_h1', bracket=0.):
 
 
 def _aim(node, at, model, page):
+    """AiM body: anodised case, glass front with everything printed on it, push buttons in the sides."""
     s = LOGGERS[model]
     shape, deep, pic = _mirrored(s['half']), s['deep'] * MM, _fit(page, *s['open'])
     if not near():
@@ -644,6 +665,7 @@ def _aim(node, at, model, page):
 
 
 def _c127(node, at, model, page):
+    """MoTeC body: solid front with a recessed window under an arched edge, every lamp in its own collar."""
     deep, floor = .0249, .0212
     t = np.radians(np.linspace(90 - 12.6, 90 + 12.6, 9))
     arch = lambda r, top: [(r * math.cos(x), top - r + r * math.sin(x)) for x in t]
@@ -656,7 +678,7 @@ def _c127(node, at, model, page):
     g.add(_area(_inset(shape, .0013), deep, 'alloy_anodised_black', [_inset(window, -.0005)]))
     g.add(_rim(window, [(-.0005, deep), (0, deep, .0005), (.0016, floor)], 'alloy_anodised_black'))
     g.add(_area(_inset(window, .0010), floor + .0001, 'plastic_gloss_black'))
-    collar = lathe([(.0039, 0), (.0039, .0008, .0004), (.0030, .0008), (.0027, 0)], 'alloy_anodised_black', 14, pseg=1)
+    collar = lathe([(.0039, 0), (.0036, .0008), (.0027, .0007)], 'alloy_anodised_black', 14, smooth=75)
     lens = lambda m: lathe([(.0028, .0001), (.0018, .0005), (0, .0007)], m, 10, smooth=70)
     u = np.linspace(-38.7, 38.7, 10)
     places = [(x, 55.2 - 412 + math.sqrt(412 ** 2 - x * x)) for x in u]
@@ -745,6 +767,3 @@ def simrad(node, at, page='simrad'):
     node.add(g, at)
     return _picture(node, at, page, pic, deep)
 
-
-mats.use('rubber_key_red', '#a3202a', .55)
-mats.use('rubber_key_amber', '#d79a1c', .55)
