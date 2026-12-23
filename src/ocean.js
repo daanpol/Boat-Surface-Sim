@@ -1020,9 +1020,9 @@ export class Ocean {
     this.light.intensity=this.directBase+1.1*u.flash.value;
     // The display pipeline balances sun, sky and probe in one place.
     this.relight?.();
-    u.sunPower.value.copy(this.light.color).multiplyScalar(this.light.intensity);
-    if(this.daylight)u.skyPower.value.copy(this.daylight.sky);
-    else u.skyPower.value.copy(this.skyLight.color).multiplyScalar(this.skyLight.intensity);
+    const power=(light,out)=>out.set(light.color.r,light.color.g,light.color.b).multiplyScalar(light.intensity);
+    power(this.light,u.sunPower.value);
+    if(this.daylight)u.skyPower.value.copy(this.daylight.sky);else power(this.skyLight,u.skyPower.value);
     if(renderer&&!this.conditions.xray)this.air.update(u.sun.value.y,this.conditions.haze??1);
     this._reflect(camera,renderer);
     u.cloudShadow.value=!!(renderer&&!this.conditions.xray&&u.hasClouds.value&&!u.clearSky.value&&u.sun.value.y>.002);
