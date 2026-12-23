@@ -20,7 +20,7 @@ marks.json (pixels of the original files, origin top left):
 
 starboard/port: a mirrored pair of points, x > 0. free: any single point. lens: 35 mm equivalent focal length from the
 EXIF data or the camera's lenses (DJI Mavic 4: 28, 70, 168), "about": true when it is a guess. from: rough camera place in
-hull-local metres. fixed: known coordinates (length over all, centreline x = 0, keel y = 0: one photo out of the water).
+hull-local metres. up: what points up in the picture, [-1, 0, 0] when a plan has port on top. fixed: known coordinates (length over all, centreline x = 0, keel y = 0: one photo out of the water).
 start: a rough guess for every point, for example read from the plan photo at the right scale.
 """
 import json
@@ -55,10 +55,10 @@ def _vector(R):
     return a / (2 * math.sin(a)) * np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
 
 
-def _look(eye, target):
+def _look(eye, target, up=None):
     f = np.asarray(target, float) - eye
     f /= np.linalg.norm(f)
-    up = np.array([0, 1., 0]) if abs(f[1]) < .95 else np.array([1., 0, 0])     # plan photos: starboard up
+    up = np.asarray(up or ([0, 1., 0] if abs(f[1]) < .95 else [1., 0, 0]), float)     # plan photos: starboard up
     r = np.cross(f, up)
     r /= np.linalg.norm(r)
     return np.stack([r, np.cross(f, r), f])         # right, down, forward
@@ -94,7 +94,7 @@ def calibrate(boat, save=True, rounds=(60, 8, 3)):
     C = np.zeros((len(keys), 7))
     for c, k in enumerate(keys):
         eye = np.array(data['photos'][k]['from'], float)
-        C[c] = [*_vector(_look(eye, middle)), *eye, logf0[c]]
+        C[c] = [*_vector(_look(eye, middle, data['photos'][k].get('up'))), *eye, logf0[c]]
     flip = np.stack([sign, np.ones_like(sign), np.ones_like(sign)], 1)
     fixed = [(index[n], a, v) for n, p in data.get('fixed', {}).items() if n in index for a, v in enumerate(p) if v is not None]
     nc, n = C.size, C.size + X0.size
