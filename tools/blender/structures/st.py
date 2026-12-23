@@ -193,25 +193,36 @@ def occlude(geos, reach, rays=48, floor=None, least=.06, blockers=()):
     r, a = np.sqrt(i / rays), i * math.pi * (3 - math.sqrt(5))
     dirs = np.stack([r * np.cos(a), r * np.sin(a), np.sqrt(1 - r * r)], 1)
     seen = {}
+
+    def openness(p, n):
+        key = (*np.round(p * 100), *np.round(n * 3))
+        if key not in seen:
+            s = (1., 0, 0) if abs(n[0]) < .8 else (0, 1., 0)
+            a = unit(np.cross(n, s))
+            D = dirs[:, :1] * a + dirs[:, 1:2] * np.cross(n, a) + dirs[:, 2:] * n
+            start, hit = Vector(p + n * .004), 0.
+            for d in D:
+                q = tree.ray_cast(start, Vector(d), reach)
+                if q[0] is not None:
+                    hit += 1 - (q[3] / reach) ** 1.5
+            seen[key] = max(least, 1 - hit / rays)
+        return seen[key]
     for g in geos:
         for c in g.chunks:
-            ao = np.ones(len(c.P))
-            S = np.where(np.abs(c.N[:, :1]) < .8, [[1., 0, 0]], [[0, 1., 0]])
-            A = unit(np.cross(c.N, S))
-            B = np.cross(c.N, A)
-            for j in range(len(c.P)):
-                key = (*np.round(c.P[j] * 200), *np.round(c.N[j] * 3))
-                if key not in seen:
-                    D = dirs[:, :1] * A[j] + dirs[:, 1:2] * B[j] + dirs[:, 2:] * c.N[j]
-                    start, hit = Vector(c.P[j] + c.N[j] * .004), 0.
-                    for d in D:
-                        q = tree.ray_cast(start, Vector(d), reach)
-                        if q[0] is not None:
-                            hit += 1 - (q[3] / reach) ** 1.5
-                    seen[key] = max(least, 1 - hit / rays)
-                ao[j] = seen[key]
+            # A corner often sits inside a post or behind a trim board. What counts is the face next to it:
+            # measure a little way into every triangle and take the mean.
+            total, weight = np.zeros(len(c.P)), np.zeros(len(c.P))
+            for f in c.F:
+                P, mid = c.P[f], c.P[f].mean(0)
+                w = np.linalg.norm(np.cross(P[1] - P[0], P[2] - P[0])) ** .5
+                for i, q in zip(f, P):
+                    step = mid - q
+                    d = np.linalg.norm(step)
+                    if d > 0:
+                        total[i] += w * openness(q + step * min(.3, .5 / d), c.N[i])
+                        weight[i] += w
             c.C = np.ones((len(c.P), 4)) if c.C is None else c.C.copy()
-            c.C[:, 3] *= ao
+            c.C[:, 3] *= np.where(weight > 0, total / np.maximum(weight, 1e-9), 1)
 
 
 # ---- Blender --------------------------------------------------------------------------------------

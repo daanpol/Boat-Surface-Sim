@@ -108,7 +108,8 @@ export class Batch{
     this.capacity=rows*ROW;this.count=0;this.parts=store.parts;
     this.data=new Float32Array(this.capacity*TEXELS*4);
     this.instances=new T.DataTexture(this.data,ROW*TEXELS,rows,T.RGBAFormat,T.FloatType);
-    this.instances.needsUpdate=true;
+    this.instances.needsUpdate=true;this.sent=false;
+    this.instances.onUpdate=()=>{this.sent=true};
     const n=this.capacity;
     this.part=new Uint16Array(n);this.x=new Float32Array(n);this.y=new Float32Array(n);this.z=new Float32Array(n);this.r=new Float32Array(n);this.grain=new Float32Array(n);
     this.level=new Int8Array(n).fill(-1);this.from=new Int8Array(n).fill(-1);this.fade=new Float32Array(n);
@@ -170,8 +171,14 @@ export class Batch{
       }else if(fade[i]<1){fade[i]=Math.min(1,fade[i]+step);if(fade[i]>=1)from[i]=-1}
     }
     if(this.high!==undefined){
-      const row=ROW*TEXELS*4,a=Math.floor(this.low/ROW)*row,b=(Math.floor(this.high/ROW)+1)*row,t=this.instances;
-      t.clearUpdateRanges();t.addUpdateRange(a,b-a);t.needsUpdate=true;
+      // Before the first draw the whole texture is still on its way. After that
+      // send only rows with moved parts: one range may not cross a row.
+      const row=ROW*TEXELS*4,t=this.instances;
+      if(this.sent){
+        t.clearUpdateRanges();
+        for(let k=Math.floor(this.low/ROW);k<=Math.floor(this.high/ROW);k++)t.addUpdateRange(k*row,row);
+      }
+      t.needsUpdate=true;
       this.low=this.high=undefined;
     }
   }
