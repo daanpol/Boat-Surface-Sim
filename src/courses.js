@@ -129,7 +129,10 @@ function pacePath(course){
 // travel time with a corner speed limit. The same timing table drives the
 // visible ghost and split comparisons.
 export class PaceLine{
-  constructor(course){
+  // flying: it crosses the line at speed at time zero and may be asked for
+  // negative times, the approach.
+  constructor(course,{flying=false}={}){
+    this.flying=flying;
     const {curve,at,samples:n}=pacePath(course);
     this.curve=curve;
     this.times=[0];
@@ -156,10 +159,11 @@ export class PaceLine{
   // Ramp up linearly over four seconds from the standing start.
   timeAt(lap,gate){
     const t=lap*this.period+this.gateTimes[gate];
-    return t<2?Math.sqrt(t*8):t+2;
+    return this.flying?t:t<2?Math.sqrt(t*8):t+2;
   }
   sample(time){
-    const phase=((time<4?time*time/8:time-2)+this.offset+this.period)%this.period;
+    const run=this.flying?time:time<4?time*time/8:time-2;
+    const phase=((run+this.offset)%this.period+this.period)%this.period;
     const t=this.times;
     let a=0,b=t.length-1;
     while(b-a>1){
@@ -169,7 +173,7 @@ export class PaceLine{
     const u=(a+(phase-t[a])/(t[b]-t[a]))/(t.length-1);
     this.curve.getPoint(u,this.position);
     this.curve.getTangent(u,this.direction);
-    this.speed=this.speeds[a]*MathUtils.clamp(time/4,0,1);
+    this.speed=this.speeds[a]*(this.flying?1:MathUtils.clamp(time/4,0,1));
     return this.position;
   }
 }
@@ -186,20 +190,35 @@ function gap(solid,x,z){
   return Math.hypot(Math.max(0,along),Math.max(0,across))+Math.min(0,Math.max(along,across));
 }
 
+// Where a boat stands to the plane of a gate: metres past it and to the side.
+const past=(g,x,z)=>(x-g.x)*g.dx+(z-g.z)*g.dz;
+const beside=(g,x,z)=>(x-g.x)*g.dz-(z-g.z)*g.dx;
+
+// How a race starts. throttle: the clock runs with the first throttle. lights:
+// at go(). line: a rolling start, the clock runs from the timing line. clock:
+// a rolling start against a running clock, being early costs a minute.
 export class TimeTrial{
-  constructor(course,beam,pace=false){
+  constructor(course,beam,pace=false,{start='throttle',missPenalty=30,earlyPenalty=60}={}){
+    Object.assign(this,{start,missPenalty,earlyPenalty});
     this.course=course;
     this.radius=beam*.5;
     this.solids=[...course.trees.map(([x,z])=>({x,z,r:.65,name:'Tree strike'})),
       ...(course.solids??[]).filter(o=>!(o.y0>headroom))];
-    if(pace&&course.laps)this.pace=new PaceLine(course);
+    if(pace&&course.laps)this.pace=new PaceLine(course,{flying:start==='line'||start==='clock'});
     this.reset();
   }
   reset(){
     const {x=0,z=0}=this.course.start??{};
     this.next=1;this.splits=[];this.time=0;this.started=false;
     this.result='';this.x=x;this.z=z;this.delta=null;this.near=null;
+    this.penalty=this.missed=0;this.passes=[];this.early=false;this.wide=false;
   }
+  // The boat was put somewhere else. Do not sweep the way it never went.
+  launch({x,z}){this.x=x;this.z=z;this.near=null}
+  // Seconds before the start as a negative time, so the pace boat approaches too.
+  countdown(time){if(!this.started)this.time=time}
+  go(){if(!this.started){this.started=true;this.time=Math.max(0,this.time)}}
+  get total(){return this.time+this.penalty}
   get target(){return this.course.gates[this.next]}
   // The hull is a row of circles from bow to stern. Sweep them over the whole
   // tick, so that a fast boat cannot jump a pier.
@@ -218,31 +237,55 @@ export class TimeTrial{
     }
     return '';
   }
+  // Count the mark the boat was looking for and look for the next one.
+  pass(time,missed=false){
+    const {gates,laps}=this.course,gate=this.next,lap=this.splits.length;
+    if(missed){this.missed++;this.penalty+=this.missPenalty}
+    if(this.pace)this.delta=time+this.penalty-this.pace.timeAt(lap+(gate?0:1),gate);
+    this.passes.push({lap,gate,time,delta:this.delta,missed});
+    this.wide=false;
+    if(!gate){
+      this.splits.push(time);
+      if(this.splits.length===laps){this.time=time;this.result='Finished';return}
+    }
+    this.next=(gate+1)%gates.length;
+  }
+  // Fraction of this tick at which the boat goes through a gate, or -1.
+  through(g,x,z,wide=g.half){
+    const from=past(g,this.x,this.z),to=past(g,x,z);
+    if(!(from<0&&to>=0))return -1;
+    const f=from/(from-to);
+    return Math.abs(beside(g,this.x+f*(x-this.x),this.z+f*(z-this.z)))<=wide?f:-1;
+  }
+  begin(dt,x,z){
+    const over=this.through(this.course.gates[0]??{},x,z,1.5*this.course.gates[0]?.half);
+    if(this.start==='line'&&over>=0){this.started=true;this.time=-dt*over;return}
+    if(this.start==='clock'){
+      if(over>=0&&!this.early&&this.time+dt*over<0){this.early=true;this.penalty+=this.earlyPenalty}
+      this.time+=dt;
+      if(this.time>=0){this.started=true;this.time-=dt}
+    }
+  }
   step(dt,body,throttle){
     if(this.result)return;
-    const {x,z}=body.pos,{gates,laps}=this.course;
-    if(!this.started&&Math.abs(throttle)>.01)this.started=true;
-    const dx=x-this.x,dz=z-this.z;
-    this.result=this.collides(body,x,z,dx,dz)||(onLand(this.course,x,z,this.radius)?'Aground':'');
+    const {x,z}=body.pos,{gates}=this.course;
+    if(!this.started&&this.start==='throttle'&&Math.abs(throttle)>.01)this.started=true;
+    this.result=this.collides(body,x,z,x-this.x,z-this.z)||(onLand(this.course,x,z,this.radius)?'Aground':'');
     if(this.result)return;
+    if(!this.started&&gates.length)this.begin(dt,x,z);
     const g=this.target;
     if(g&&this.started){
-      const from=(this.x-g.x)*g.dx+(this.z-g.z)*g.dz;
-      const travel=dx*g.dx+dz*g.dz;
-      if(from<0&&from+travel>=0){
-        const f=-from/travel;
-        const across=(this.x+f*dx-g.x)*g.dz-(this.z+f*dz-g.z)*g.dx;
-        if(Math.abs(across)<=g.half){
-          if(this.pace)this.delta=this.time+dt*f-this.pace.timeAt(this.splits.length+(this.next?0:1),this.next);
-          if(!this.next){
-            this.splits.push(this.time+dt*f);
-            if(this.splits.length===laps){
-              this.time=this.splits.at(-1);this.result='Finished';return;
-            }
-          }
-          this.next=(this.next+1)%gates.length;
-        }
-      }
+      const hit=this.through(g,x,z),after=gates[(this.next+1)%gates.length];
+      // Boats may not go back for a mark. One that was passed on the wrong side
+      // is lost when the boat has gone on for a while, or takes the next mark.
+      if(hit<0&&this.through(g,x,z,Math.max(3*g.half,120))>=0)this.wide=true;
+      const ahead=past(g,x,z);
+      if(this.wide&&ahead<0)this.wide=false;
+      const skipped=this.next?this.through(after,x,z):-1;
+      if(hit>=0)this.pass(this.time+dt*hit);
+      else if(this.wide&&ahead>Math.min(150,g.leg/3))this.pass(this.time+dt,true);
+      else if(skipped>=0){this.pass(this.time+dt*skipped,true);if(!this.result)this.pass(this.time+dt*skipped)}
+      if(this.result)return;
       this.time+=dt;
     }
     this.x=x;this.z=z;
