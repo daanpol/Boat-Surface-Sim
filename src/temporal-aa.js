@@ -91,11 +91,12 @@ void main(){
 
   // An edge moves with the surface in front of it. Take depth and tag from
   // the nearest of the five closest pixels.
-  float front=here,tag=c.a;
+  float front=here,back=here,tag=c.a;
   vec2 shift=vec2(0.);
   for(int i=0;i<4;i++){
     vec2 d=vec2(i==0?1.:i==1?-1.:0.,i==2?1.:i==3?-1.:0.);
     float n=nearness(textureLod(sceneDepth,uv0+d/vec2(size),0.).r);
+    back=min(back,n);
     if(n>front*1.02){
       vec4 other=texelFetch(sceneColour,clamp(pixel+ivec2(d),ivec2(0),top),0);
       if(!isLive(other.a)){front=n;tag=other.a;shift=d/vec2(size);}
@@ -133,8 +134,9 @@ void main(){
   float gap=max(0.,abs(past.a*48.-before)-slack);
   float still=1.-smoothstep(.05,.70,speed);
   // At rest the jitter alone lets a subpixel silhouette come and go. Accept
-  // that history, the clipping below keeps it honest.
-  float trust=max(1.-smoothstep(.05,.22,gap),.85*still);
+  // the other side of an edge while that surface is still in sight here.
+  float outside=abs(past.a*48.-clamp(past.a*48.,octaves(front),octaves(back)));
+  float trust=max(1.-smoothstep(.05,.22,gap),.85*still*step(outside,.06+slack));
   if(trust<.01)return;
   vec3 history=squeeze(past.rgb);
   float width=mix(1.5,water?.95:1.15,smoothstep(.3,6.,speed));
