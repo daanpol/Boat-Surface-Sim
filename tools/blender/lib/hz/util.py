@@ -81,10 +81,18 @@ def timer(label):
         log(f'{label}: {time.perf_counter() - t:.2f}s')
 
 
+_HELD = False
+
+
 @contextlib.contextmanager
 def gpu_slot(slots=None, timeout=3600.0, poll=0.25):
     """Hold one of N machine-wide GPU slots (file locks in <TMP>/locks) while rendering or baking, so ten parallel
-    builders do not all hit the GPU at once. Locks are released automatically if the process dies."""
+    builders do not all hit the GPU at once. Locks are released automatically if the process dies.
+    Inside another gpu_slot() of the same process it is free: wrap a series of pictures to queue only once."""
+    global _HELD
+    if _HELD:
+        yield -1
+        return
     from . import paths
     slots = int(slots or os.environ.get('HZ_GPU_SLOTS') or 3)
     lock_dir = paths.TMP / 'locks'
@@ -101,9 +109,11 @@ def gpu_slot(slots=None, timeout=3600.0, poll=0.25):
                 continue
             if waited:
                 log(f'gpu slot {i} acquired')
+            _HELD = True
             try:
                 yield i
             finally:
+                _HELD = False
                 try:
                     _unlock(f)
                 finally:
