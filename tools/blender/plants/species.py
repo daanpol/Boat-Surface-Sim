@@ -10,10 +10,10 @@ import grow
 SPECIES = {
     # ---------------------------------------------------------------- Florida Keys
     'red_mangrove': dict(
-        regions='K', wet=True, grow=grow.broadleaf, height=5.6, radius=3.1, base=0.20, shape='dome', trunk=0.085, bark='grey', root_bark='root',
-        stems=3, stem_spread=0.22, stem_gap=0.25, fork=0.42, clumps=30, clump_size=0.86, tiles=('mangrove_twig', 'mangrove_bough'),
-        cards=(26, 8, 3), card_size=(0.64, 1.18, 1.75), leaf_up=0.35, lai=6.0, extras=(grow.prop_roots,), foot=1.7, flare=0.0,
-        rise=0.35, bumps=0.20, gloss=1.25, vary=0.10, variants=((11, 1.0), (12, 0.74), (13, 1.32), (14, 1.0))),
+        regions='K', wet=True, grow=grow.broadleaf, height=5.6, radius=3.2, base=0.12, shape='dome', trunk=0.085, bark='grey', root_bark='root',
+        stems=3, stem_spread=0.22, stem_gap=0.25, fork=0.42, clumps=40, clump_size=0.92, tiles=('mangrove_twig', 'mangrove_bough'),
+        cards=(22, 6, 2), card_size=(0.66, 1.25, 1.95), leaf_up=0.35, lai=5.0, shell=0.40, extras=(grow.prop_roots,), foot=1.7, flare=0.0,
+        rise=0.35, bumps=0.12, gloss=1.25, vary=0.10, variants=((11, 1.0), (12, 0.74), (13, 1.32), (14, 1.0))),
     'black_mangrove': dict(
         regions='K', grow=grow.broadleaf, height=8.2, radius=3.1, base=0.24, shape='oval', trunk=0.14, bark='furrowed', stems=2,
         stem_spread=0.2, stem_gap=0.2, clumps=32, clump_size=0.95, tiles=('lance_twig', 'lance_bough'), cards=(0, 9, 3),
@@ -112,6 +112,18 @@ SPECIES = {
         regions='CS', grow=grow.broadleaf, height=16.5, radius=6.9, base=0.20, shape='round', trunk=0.45, bark='furrowed', clumps=46, clump_size=1.65,
         tiles=('oak_twig', 'oak_bough'), cards=(0, 9, 3), card_size=(0.6, 2.05, 3.3), lai=5.2, fork=0.26, bumps=0.24, wobble=0.12, vary=0.14,
         variants=((341, 1.0), (342, 0.75), (343, 1.1))),
+    'beech': dict(
+        regions='C', grow=grow.broadleaf, height=20.0, radius=6.2, base=0.20, shape='oval', trunk=0.40, bark='grey', clumps=48, clump_size=1.55,
+        tiles=('tropic_twig', 'tropic_bough'), cards=(0, 9, 3), card_size=(0.7, 2.0, 3.2), lai=6.0, fork=0.45, bumps=0.16, tint=(0.96, 0.98, 1.0),
+        vary=0.11, variants=((347, 1.0), (348, 0.75))),
+    'plane_pollard': dict(
+        regions='C', grow=grow.broadleaf, height=6.8, radius=3.1, base=0.42, shape='round', trunk=0.24, bark='plane', clumps=26, clump_size=1.05,
+        tiles=('maple_twig', 'maple_bough'), cards=(0, 8, 3), card_size=(0.8, 1.35, 2.1), lai=5.0, fork=0.02, first_limb=0.92, rise=0.5,
+        tint=(1.12, 1.08, 1.0), bumps=0.10, vary=0.08, variants=((349, 1.0), (350, 0.85))),
+    'lebanon_cedar': dict(
+        regions='C', grow=grow.conifer, height=22.0, radius=8.5, base=0.10, shape='spreading', trunk=0.70, bark='fir', whorl=5, gap=1.55, droop=0.02,
+        rise=0.10, hang=-0.05, bumps=0.3, gaps=0.22, tiles=('fir_bough', 'fir_bough'), card_size=(0, 2.6, 4.2), lai=4.5, tint=(1.02, 1.08, 1.30),
+        gloss=0.6, flat=0.8, vary=0.06, variants=((353, 1.0), (354, 0.75))),
     'holm_oak': dict(
         regions='C', grow=grow.broadleaf, height=12.0, radius=5.2, base=0.16, shape='round', trunk=0.36, bark='furrowed', clumps=44, clump_size=1.35,
         tiles=('liveoak_twig', 'liveoak_bough'), cards=(0, 9, 3), card_size=(0.55, 1.7, 2.7), lai=6.5, fork=0.25, bumps=0.18, vary=0.08,

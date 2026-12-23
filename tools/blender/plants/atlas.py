@@ -24,6 +24,7 @@ import tiles  # noqa: E402
 COLUMNS = 8
 MARGIN = 3          # pixels kept empty around a tile
 FIXED = {'coco_side', 'blades', 'lawn'}       # these fill their tile on purpose
+LOOSE = {'reeds', 'sawgrass', 'dunegrass', 'moss', 'casuarina', 'willow'}      # single blades may leave the tile
 
 ap = hz.parser('plant card atlas')
 ap.add_argument('--only', default='')
@@ -61,7 +62,7 @@ def build_mesh(spots, rows, shrink):
         c = p * k
         lim = np.array([t.w, t.h]) / 2 - MARGIN / args.cell
         # A crown card with a straight edge shows. Shrink the few plants that outgrew their tile.
-        big = np.percentile(np.abs(c[q.ravel(), :2]) / lim, 99.6) if name not in FIXED else 1
+        big = np.percentile(np.abs(c[q.ravel(), :2]) / lim, 96 if name in LOOSE else 99.6) if name not in FIXED else 1
         shrink[name] = max(1.0, float(big))
         c = c / shrink[name]
         out = np.any(np.abs(c[:, :2]) > lim, axis=1)
@@ -146,7 +147,7 @@ def materials():
     # Leaves deeper in the twig lie in the shadow of the outer ones, whatever the sun does.
     ao = n.new('ShaderNodeMapRange')
     n.link(n.occlusion(), ao.inputs['Value'])
-    ao.inputs['To Min'].default_value = 0.30
+    ao.inputs['To Min'].default_value = 0.50
     scale = n.new('ShaderNodeVectorMath', operation='SCALE')
     n.link(color, scale.inputs[0])
     n.link(ao.outputs[0], scale.inputs['Scale'])
