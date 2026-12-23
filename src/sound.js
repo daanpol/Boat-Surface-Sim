@@ -4,7 +4,7 @@
 import {Vector3} from 'three';
 import {clipDefaults,engineProfile} from './engine-voices.js';
 import {powertrain} from './powertrain.js';
-import {Scene,volumes} from './audio/scene.js';
+import {Scene,cueVolume} from './audio/scene.js';
 import {Blows,slamEvent} from './audio/blows.js';
 import {Places} from './audio/places.js';
 import {Mask} from './audio/mask.js';
@@ -80,9 +80,9 @@ export class MarineSound{
   // After every physics step, so a short blow between two pictures counts.
   capture(body,dt=STEP){this.blows.step(body,dt)}
   sampleDefaults(boat){return clipDefaults(boat,this.boat===boat?this.primaryType:undefined)}
-  // Switch sounds of the menus: move select back toggle slide start gate lap
-  // finish count go warn camera. They also work while the trial is paused.
-  ui(name,gain=1){this.node?.post({ui:name,gain})}
+  // Interface sounds, also while the trial is paused: move select back change
+  // shutter denied light go mark missed lap record finish warn.
+  cue(name,{value}={}){this.node?.post({cue:name,value,gain:this.cueGain??1})}
 
   // One voice per engine. A new boat, new drives or new recordings replace
   // the voices, the old ones fade out by themselves.
@@ -113,6 +113,7 @@ export class MarineSound{
     this.boat=boat;
     this.primaryType=drives.items.find(d=>d.enabled&&d.type!=='electric'&&engineProfile(d.type,boat))?.type;
     this.clock+=dt;
+    this.cueGain=cueVolume(env);
     if(!this.node||paused||globalThis.document?.hidden||env.volume===0){
       this.hush();this.blows.take();this.sent=this.clock;
       return;
@@ -151,4 +152,3 @@ export class MarineSound{
   // Level of the scene in dB SPL and gain of the slow ear, for tests.
   async measure(){return this.node?.probe()}
 }
-export {volumes};

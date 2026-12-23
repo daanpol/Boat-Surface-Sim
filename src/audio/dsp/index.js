@@ -7,11 +7,12 @@ import {wind} from './wind.js';
 import {heli} from './heli.js';
 import {weather} from './weather.js';
 import {small} from './small.js';
+import {cues} from './cues.js';
 import {master} from './master.js';
 import {core} from './core.js';
 import {slots} from '../slots.js';
 
-const parts=[prims,space,rooms,hull,water,wind,heli,weather,small,master,core];
+const parts=[prims,space,rooms,hull,water,wind,heli,weather,small,cues,master,core];
 
 // The same engine for Node (tests, offline renders) and for the worklet.
 export function makeWorld(rate=48000){
@@ -26,7 +27,7 @@ function processor(){
       super();
       this.world=new K.World();this.inputs=[];
       this.port.onmessage=e=>{
-        if(e.data.probe)this.port.postMessage({...this.world.stats});
+        if(e.data.probe)this.port.postMessage({...this.world.stats,buses:this.world.levels()});
         else if(e.data.end)this.over=true;
         else this.world.message(e.data);
       };

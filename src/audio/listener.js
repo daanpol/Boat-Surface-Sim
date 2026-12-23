@@ -13,9 +13,10 @@ const {clamp}=MathUtils;
 const views={
   0:{place:'follow',air:.30},1:{place:'follow',air:.36},2:{place:'follow',air:.36},4:{place:'follow',air:.32},5:{place:'follow',air:.32},
   3:{place:'helm'},6:{place:'shore',air:.8},7:{place:'follow',air:0},8:{place:'deck',air:.62},9:{place:'deck',air:.5},
-  10:{place:'shore',air:.8},11:{place:'heli',air:.55}
+  10:{place:'shore',air:.8},11:{place:'heli',air:.55},
+  12:{place:'follow',air:.3},13:{place:'deck',air:.62},14:{place:'shore',air:.8},15:{place:'follow',air:.34}
 };
-const helms={bare:{air:.92,solid:.62,room:.1},screen:{air:.55,solid:.72,room:.3},canopy:{air:.16,solid:1,room:1}};
+const helms={bare:{air:.92,solid:.62,room:.1},screen:{air:.8,solid:.72,room:.3},canopy:{air:.16,solid:1,room:1}};
 
 export class Listener{
   constructor(){
@@ -55,7 +56,7 @@ export class Listener{
     this.mode=mode;this.shot=shot;this.body=body;this.time=sea.time;this.eye.copy(eye);
     return {mode,place:view.place,inside,shell,helm,physical,tracked,cut,
       helmet:inside?helm.helmet:0,mask:inside&&helm.mask,
-      exposure:air*(shell==='screen'?1-.6*helm.shelter:1),shelter:inside?helm.shelter:0,solid,room,
+      exposure:air*(shell==='screen'?1-.45*helm.shelter:1),shelter:inside?helm.shelter:0,solid,room,
       airspeed,cross,speed,wind:flow,depth,under:depth>0,bank:view.place==='heli'?clamp((shot?.bank??0)*10,-1,1):0};
   }
 }

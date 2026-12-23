@@ -3,7 +3,7 @@
 // numbers per frame: gain, distance, closing speed, direction x y z, corner
 // of the air, mirror image gain, its extra way, share for the room.
 export const parts=['exhaust','intake','mech','prop'];
-const world=[['bow','water'],['chineP','water'],['chineS','water'],['stern','water'],['wake','water'],['blow','water'],
+const world=[['bow','water'],['chineP','water'],['chineS','water'],['stern','water'],['wake','water'],['blow','blow'],
   ['rotor','heli'],['turbine','heli'],['call0','places'],['call1','places'],['call2','places'],['speaker','places'],
   ['cap0','water'],['cap1','water']];
 const engines=4*parts.length;

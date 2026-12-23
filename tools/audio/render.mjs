@@ -50,7 +50,7 @@ export async function writeWav(file,channels,rate=RATE){
 }
 
 // A stand-in for the engine voices: firing pulses with the right level.
-class Standin{
+export class Standin{
   constructor(e){
     this.e=e;this.p=0;this.low=0;this.x=[0,1,2,3].map(()=>new Float32Array(BLOCK));this.s=7;
     this.loud=e.kind==='turbine'?122:e.places.exhaust.wet?112:127;

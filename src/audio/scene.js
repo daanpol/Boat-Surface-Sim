@@ -38,11 +38,13 @@ export function mirror(distance,source,ear,wave){
 
 // Volumes are saved with the project. Their defaults give the balance that
 // the mix was made for, so a slider at its default has gain 1.
-const normal={volume:.55,engineVolume:.8,waterVolume:.75,windVolume:.65,heliVolume:.75};
+const normal={volume:.55,engineVolume:.8,waterVolume:.75,windVolume:.65,heliVolume:.75,uiVolume:.6};
 const fader=(env,key)=>unit(env[key]??normal[key])/normal[key];
+export const cueVolume=env=>fader(env,'uiVolume')*fader(env,'volume');
 export function volumes(env){
-  return {master:fader(env,'volume'),engines:fader(env,'engineVolume'),water:fader(env,'waterVolume'),
-    wind:fader(env,'windVolume'),heli:fader(env,'heliVolume'),places:fader(env,'waterVolume'),ui:1};
+  const water=fader(env,'waterVolume');
+  return {master:fader(env,'volume'),engines:fader(env,'engineVolume'),water,blow:water,
+    wind:fader(env,'windVolume'),heli:fader(env,'heliVolume'),places:water};
 }
 
 const joined=(...hz)=>1/Math.sqrt(hz.reduce((s,f)=>s+1/(f*f),0));

@@ -4,7 +4,7 @@ export function core(K){
   const {max,min,exp}=Math;
   const N=K.block,S=K.slots,rate=K.rate;
   const pair=()=>[K.fresh(),K.fresh()];
-  const buses=['engines','water','wind','heli','places'];
+  const buses=['engines','water','blow','wind','heli','places'];
 
   // The shell of a helmet: dull, with a hum near 280 Hz and a little leak.
   class Helmet{
@@ -29,15 +29,17 @@ export function core(K){
       const clips=this.clips={};
       this.emitters=Array.from({length:S.count},()=>new K.Emitter());
       this.bus=Object.fromEntries([...buses,'room','ui','near'].map(k=>[k,pair()]));
-      this.vol=Object.fromEntries([...buses,'ui'].map(k=>[k,new K.Glide(1,.03)]));
+      this.vol=Object.fromEntries(buses.map(k=>[k,new K.Glide(1,.03)]));
       this.loud=new K.Glide(0,.03);this.power=new K.Glide(0,.014);
       this.water=new K.Water(clips);this.hull=new K.Hull(clips);this.wind=new K.Wind();
       this.heli=new K.Heli(clips);this.weather=new K.Weather(clips);this.places=new K.Places(clips);
-      this.crew=new K.Crew(clips);this.menu=new K.Menu();
+      this.crew=new K.Crew(clips);this.cues=new K.Cues(clips);this.cueGain=1;this.idle=99;
       this.room=new K.Room();this.echo=new K.Echo();
       this.helmet=new Helmet();this.lid=[0,1].map(()=>new K.Svf(20000,.6));this.lidHz=20000;
       this.ear=new K.Ear();this.limiter=new K.Limiter();
-      this.queue=[];this.frame=null;this.asleep=true;this.stats={level:-99,ear:0,limit:1};
+      this.queue=[];this.frame=null;this.asleep=true;
+      // Levels in dB re 20 Pa per bus, the gain of the ear, the least gain of the limiter.
+      this.stats={level:-99,ear:0,limit:1};this.meter=Object.fromEntries([...buses,'room'].map(k=>[k,0]));this.tick=0;
     }
     message(m){
       if(m.clips){
@@ -46,7 +48,7 @@ export function core(K){
       }
       if(m.boat){this.hull.shape(m.boat);this.room.set(m.boat.room)}
       if(m.frame)this.queue.push(m.frame);
-      if(m.ui)this.menu.play(m.ui,m.gain);
+      if(m.cue){this.cueGain=m.gain;this.cues.play(m.cue,m.value)}
       if(m.silence)this.power.set(0);
     }
     take(f){
@@ -86,9 +88,9 @@ export function core(K){
       const {ui}=this.bus;
       if(!f||(p0<1e-4&&p1<1e-4)){
         this.sleep();
-        // The switches of the menu work while the trial stands still.
-        this.menu.render(L,R);
-        if(f){this.vol.ui.set(f.volume.ui*f.volume.master);const g=this.vol.ui.step();for(let i=0;i<N;i++){L[i]*=g*.5;R[i]*=g*.5}}
+        // The interface works while the trial stands still.
+        if(this.cues.busy){this.idle=0;this.cues.render(L,R);K.scale(L,this.cueGain,this.cueGain);K.scale(R,this.cueGain,this.cueGain)}
+        else if(++this.idle>40)return;
         this.limiter.process(L,R);
         return;
       }
@@ -102,7 +104,7 @@ export function core(K){
         for(let j=0;j<N;j++){o[j]+=x[j];run[j]+=mount*x[j];t[j]+=s*x[j]}
       }
       const near=bus.near;
-      hull.render(f.hull,e[S.blow].x,out.chineP,out.chineS,bus.water[0],bus.water[1],bus.engines[0],bus.engines[1]);
+      hull.render(f.hull,e[S.blow].x,out.chineP,out.chineS,bus.blow[0],bus.blow[1],bus.engines[0],bus.engines[1]);
       water.render(f.water,out,bus.water[0],bus.water[1],near[0],near[1]);
       if(f.echoSend>0)K.mix(this.echo.in,e[S.blow].x,f.echoSend*.7,f.echoSend*.7);
       this.wind.render(f.wind,bus.wind[0],bus.wind[1]);
@@ -116,13 +118,15 @@ export function core(K){
       }
       this.room.render(bus.room[0],bus.room[1]);
       this.echo.render(f.c,bus.room[0],bus.room[1]);
+      if((++this.tick&7)===0)for(const k in this.meter)this.meter[k]+=(this.energy(...bus[k])/(2*N)-this.meter[k])*.06;
       // Level of the scene as it is, then the user's own balance.
       const [dl,dr]=this.det??=pair();dl.fill(0);dr.fill(0);
-      const d=hull.duck,d0=this.duck??1;this.duck=d;
+      const d0=this.duck??1,d1=this.duck=hull.duck;
       for(const k of buses){
-        const b=bus[k],v=this.vol[k],g0=v.step(),g1=v.next;
-        const soft=k==='water'?1:1,s0=soft*(k==='water'?1:d0),s1=soft*(k==='water'?1:d);
-        for(const [i,to,det] of [[0,L,dl],[1,R,dr]]){K.mix(det,b[i],1,1);K.mix(to,b[i],g0*s0,g1*s1)}
+        // Water and blows never make room for themselves. The ear hardly
+        // reacts to a blow, it would close when the sea gets rough.
+        const b=bus[k],v=this.vol[k],own=k==='water'||k==='blow',g0=v.step()*(own?1:d0),g1=v.next*(own?1:d1),w=k==='blow'?.22:1;
+        for(const [i,to,det] of [[0,L,dl],[1,R,dr]]){K.mix(det,b[i],w,w);K.mix(to,b[i],g0,g1)}
       }
       const g0=this.vol.engines.now,g1=this.vol.engines.next;
       K.mix(L,bus.room[0],g0,g1);K.mix(R,bus.room[1],g0,g1);
@@ -143,12 +147,12 @@ export function core(K){
       K.mix(L,ui[0],1,1);K.mix(R,ui[1],1,1);
       K.scale(L,a0,a1);K.scale(R,a0,a1);
       ui[0].fill(0);ui[1].fill(0);
-      this.menu.render(ui[0],ui[1]);
-      const u=this.vol.ui,u0=u.step()*this.loud.now*.5,u1=u.next*this.loud.next*.5;
-      K.mix(L,ui[0],u0,u1);K.mix(R,ui[1],u0,u1);
+      this.idle=0;
+      if(this.cues.busy){this.cues.render(ui[0],ui[1]);K.mix(L,ui[0],this.cueGain,this.cueGain);K.mix(R,ui[1],this.cueGain,this.cueGain)}
       this.limiter.process(L,R);
       this.stats.level=this.ear.level;this.stats.ear=this.ear.db;this.stats.limit=this.limiter.least;
     }
+    levels(){return Object.fromEntries(Object.entries(this.meter).map(([k,v])=>[k,+(10*Math.log10(v+1e-12)+120).toFixed(1)]))}
     energy(L,R){let s=0;for(let i=0;i<N;i++)s+=L[i]*L[i]+R[i]*R[i];return s}
   };
 }
