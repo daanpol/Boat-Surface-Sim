@@ -2,14 +2,15 @@ import {settingsDock} from './settings-dock.js';
 import {EagleSky} from './eagle-sky.js';
 import {makeDesign} from './fleet.js';
 import {adventures,TimeTrial} from './courses.js';
-import {CourseScene} from './course-scene.js';
+import {makeCourseScene} from './world/index.js';
 import {adventureMenu,raceDisplay,markGate} from './adventure-ui.js';
 import {fleetDialog} from './fleet-ui.js';
 import * as T from 'three';
 import {createElement,ShipWheel,Search,ChevronDown,Pause,Play,StepForward,RotateCcw,Keyboard,Settings,Volume2,Upload,Wind,Sun,Waves,Video,ScanLine,Maximize,Minimize,X,Ship,Fan,Sunset,ChartNoAxesCombined,Check,Save,FolderOpen,Info,Download,RefreshCw,Moon,Gamepad2,TreePalm,Camera} from 'lucide';
 import {makeVessel} from './vessel.js';
 import {configureYard} from './shipyard.js';
-import {loadFleetMesh} from './fleet-models.js';
+import {loadFleetMesh,prepareBoat} from './fleet-models.js';
+import {prepareCourse} from './world/index.js';
 import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
 import {HullLighting} from './illumination.js';
@@ -56,6 +57,23 @@ const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 let timer;
 function notify(msg){$('notice').textContent=msg;$('notice').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('notice').hidden=true,3300)}
 const modal=$('modal'),pop=$('pop');
+// Show progress while a boat or a coast is unpacked. One request at a time.
+async function whileLoading(label,work){
+  if(loading)return false;
+  loading=true;
+  const el=$('startup');
+  el.textContent=label;el.hidden=false;
+  try{
+    // Let the label reach the screen before the main thread gets busy.
+    await new Promise(r=>setTimeout(r,30));
+    await work();
+    return true;
+  }catch(error){
+    console.error(error);
+    notify('Loading failed. '+error.message);
+    return false;
+  }finally{loading=false;el.hidden=true}
+}
 function showDialog(title,html){
   modal.classList.remove('selection');
   pop.hidden=true;pilot.idle();$('modalTitle').textContent=title;$('content').innerHTML=html;
@@ -105,7 +123,7 @@ for(const type of ['pointerdown','keydown','touchend']){
 const pilot=new Pilot($('scene'),action,modal),rec=new Recorder(),survey=new Survey(scene,group);
 const drives=new Drives(group);
 let env={...defaults},boat,body,aero,items,paused=false,rate=1,elapsed=0,acc=0,queued=0,active='',tickUI,night=false;
-let trial,courseScene,blowover=false;
+let trial,courseScene,blowover=false,loading=false;
 const dt=1/60;
 const frameLimit=new FrameLimiter(savedFrameLimit());
 let contours=false,flybyReturn=null,wakeMap=false;
@@ -220,7 +238,9 @@ function leaveCourse(){
   blowover=false;
   $('race').hidden=$('gateMarker').hidden=true;
 }
-function startAdventure(course,id,pace=true){
+async function startAdventure(course,id,pace=true){
+  if(!await whileLoading(course?'Loading '+course.location+'…':'Preparing the trial…',
+    ()=>Promise.all([prepareBoat(id),course&&prepareCourse(course,renderer)])))return;
   const {boat:next,items:hardware}=makeDesign(id);
   const settings={...defaults,...resolutionValues(env),...Object.fromEntries(
     Object.keys({...graphicsDefaults,...audioDefaults,...pilotDefaults,waveFPS:defaults.waveFPS}).map(k=>[k,env[k]])),
@@ -229,7 +249,7 @@ function startAdventure(course,id,pace=true){
   install(next,hardware,settings);
   if(course){
     trial=new TimeTrial(course,next.beam,pace);
-    courseScene=new CourseScene(course,trial.pace?next:null);scene.add(courseScene.root);
+    courseScene=makeCourseScene(course,trial.pace?next:null,{renderer,sea,camera});scene.add(courseScene.root);
     if(course.laps){view(1);pilot.distance=1.36}
     else {view(0);pilot.yaw=.98;pilot.pitch=.05;pilot.distance=1.22}
     notify(course.laps?'Apply throttle to start · Pass through the green gates':'Free cruise · C to change camera');
@@ -567,7 +587,7 @@ const openImport=setupImport({install,showDialog,closeDialog,notify,escape});
 async function openSaved(file){
   showDialog('Open project','<p>Loading vessel and trial settings…</p>');
   try{
-    const project=await importProject(file);
+    const project=await importProject(file,prepareBoat);
     if(!modal.open)return;
     closeDialog();paused=true;install(project.boat,project.items,project.env);notify('Project loaded and paused');
   }catch(e){closeDialog();notify('Cannot load project. '+e.message)}
@@ -605,9 +625,11 @@ $('project').onclick=()=>menu($('project'),[
       <p>This replaces the current vessel and discards unsaved changes.</p>
       <div class="grid2"><button class="primary" id="sprayOver">Start overhead</button>
         <button class="primary" id="sprayLow">Start low</button></div>`);
-    const start=angle=>{
+    const start=async angle=>{
       const id=$('sprayBoat').value;
-      closeDialog();paused=false;
+      closeDialog();
+      if(!await whileLoading('Preparing the trial…',()=>prepareBoat(id)))return;
+      paused=false;
       prepareSprint(id);
       launchTrial(false,false,false,angle);
       updatePlay();
@@ -676,6 +698,7 @@ const markup=installAnnotations({
 $('annotate').onclick=markup.open;
 
 function frame(now){
+  if(loading){frameLimit.reset();lastFrame=lastTick=null;requestAnimationFrame(frame);return}
   if(markup.active){requestAnimationFrame(frame);return}
   if(modal.open&&modal.classList.contains('selection')){
     frameLimit.reset();lastFrame=lastTick=null;
@@ -801,13 +824,6 @@ function prepareSprint(id){
     waveEnabled:true,waveEnabled2:false,waveEnabled3:false,waveSpeed:1,waveScale:1,xray:false,
     sprayGain:1,driveSprayGain:1});
 }
-if(sprayDemo){
-  prepareSprint(sprayDemo);
-}else if(hydroDemo){
-  const next=makeDesign('unlimited');
-  const raceSea=pilotDemo?{wave:.12,wind:4.5,period:3.85,direction:148}:{wave:.08,wind:2.5,period:4.7};
-  install(next.boat,next.items,{...defaults,seabed:'deep',islands:false,...raceSea});
-}else demo();
 function launchTrial(jets=false,banks=false,windSea=false,sprint=''){
   if(sprint){
     const high=sprint==='overhead';
@@ -853,17 +869,40 @@ function launchTrial(jets=false,banks=false,windSea=false,sprint=''){
   }
   syncHull();
 }
-// The standard file opens in the island channel. The wind sea build
-// starts on open water, with the same boat and rendering settings.
-// Preserve the original Atlantic reference trial for existing comparisons.
-if(location.hash==='#classic')Object.assign(env,legacyGraphics,originalFoam,{swell:0,crestShape:0});
-const showWindSea=location.hash==='#windsea'||(!location.hash&&document.body.dataset.scene==='windsea');
-launchTrial(false,!hydroDemo&&!sprayDemo&&!showWindSea&&!['#atlantic','#classic'].includes(location.hash),showWindSea,
-  sprayDemo==='cat'?'overhead':sprayDemo?'low':'');
-if(pilotDemo)view(3);
-const direct=adventures.find(c=>location.hash==='#'+c.id);
-if(direct)startAdventure(direct,direct.fleet[0]);
-else if(location.hash==='#blowover')startAdventure(null,'unlimited');
-else if(!location.hash&&!document.body.dataset.scene)selectAdventure(true);
-document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();frameLimit.reset();lastFrame=lastTick=null});
-requestAnimationFrame(frame);
+async function boot(){
+  const initial=sprayDemo||(hydroDemo?'unlimited':'aster');
+  await prepareBoat(initial).catch(error=>console.error(error));
+  if(sprayDemo){
+    prepareSprint(sprayDemo);
+  }else if(hydroDemo){
+    const next=makeDesign('unlimited');
+    const raceSea=pilotDemo?{wave:.12,wind:4.5,period:3.85,direction:148}:{wave:.08,wind:2.5,period:4.7};
+    install(next.boat,next.items,{...defaults,seabed:'deep',islands:false,...raceSea});
+  }else demo();
+  // The standard file opens in the island channel. The wind sea build
+  // starts on open water, with the same boat and rendering settings.
+  // Preserve the original Atlantic reference trial for existing comparisons.
+  if(location.hash==='#classic')Object.assign(env,legacyGraphics,originalFoam,{swell:0,crestShape:0});
+  const showWindSea=location.hash==='#windsea'||(!location.hash&&document.body.dataset.scene==='windsea');
+  launchTrial(false,!hydroDemo&&!sprayDemo&&!showWindSea&&!['#atlantic','#classic'].includes(location.hash),showWindSea,
+    sprayDemo==='cat'?'overhead':sprayDemo?'low':'');
+  if(pilotDemo)view(3);
+  const direct=adventures.find(c=>location.hash==='#'+c.id);
+  if(direct)await startAdventure(direct,direct.fleet[0]);
+  else if(location.hash==='#blowover')await startAdventure(null,'unlimited');
+  else if(!location.hash&&!document.body.dataset.scene)selectAdventure(true);
+  document.addEventListener('visibilitychange',()=>{cine.reset();if(document.hidden)pilot.idle();frameLimit.reset();lastFrame=lastTick=null});
+  requestAnimationFrame(frame);
+}
+// Automated captures and profiling drive the page through this handle. It
+// exists only when the harness sets the flag before the program starts.
+if(window.KEEL_DEV)window.KEEL={
+  T,scene,renderer,camera,cine,sea,sound,pilot,drives,clouds,spray,driveSpray,wake,view,action,
+  get body(){return body},get boat(){return boat},get env(){return env},get trial(){return trial},
+  get course(){return courseScene},get time(){return elapsed},
+  set(values){Object.assign(env,values);initialHour=env.hour;environment()},
+  start:(id,boatId,pace)=>startAdventure(adventures.find(c=>c.id===id)??null,boatId??adventures.find(c=>c.id===id)?.fleet[0]??'unlimited',pace),
+  async boatOnly(id){await prepareBoat(id);const next=id==='aster'?null:makeDesign(id);if(next)install(next.boat,next.items,{...env});else demo();paused=false},
+  pause(on){paused=on;updatePlay()}
+};
+boot();

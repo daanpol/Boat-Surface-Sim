@@ -2,6 +2,7 @@ import * as T from 'three';
 import {setFinish} from './marine-finish.js';
 import {Drives,ratedHorsepower} from './drives.js';
 import {makeDesign,designs} from './fleet.js';
+import {prepareBoat} from './hifi/index.js';
 
 const $=id=>document.getElementById(id);
 const fmt=x=>Math.round(x).toLocaleString('en-GB');
@@ -91,9 +92,13 @@ export function fleetDialog({renderer,env={},modal,showDialog,closeDialog,releas
     </div>
   </div>`);
   const viewer=preview(renderer,$('boatPreview'),env);
-  let current;
-  function select(id){
+  let current,wanted;
+  async function select(id){
     if(current?.boat.fleetId===id)return;
+    wanted=id;
+    await prepareBoat(id);
+    // A later click or a closed dialog wins over a slower unpack.
+    if(wanted!==id)return;
     const next=makeDesign(id);
     if(current)releaseModel(current.boat.group);
     current=next;
@@ -109,6 +114,7 @@ export function fleetDialog({renderer,env={},modal,showDialog,closeDialog,releas
   for(const el of $('fleetList').children)el.onclick=()=>select(el.dataset.boat);
   const cleanup=()=>{
     modal.removeEventListener('close',cleanup);
+    wanted=null;
     viewer.dispose();
     if(current)releaseModel(current.boat.group);
     current=null;

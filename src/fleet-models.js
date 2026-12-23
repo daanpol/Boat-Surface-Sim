@@ -15,6 +15,9 @@ import unlimited from '../models/unlimited.gz';
 import f1 from '../models/f1.gz';
 
 import b24 from '../models/b24.gz';
+import {hifiBoat} from './hifi/index.js';
+import {installHifi} from './hifi/boat.js';
+export {prepareBoat} from './hifi/index.js';
 
 const fleet={b24,aster,warpath,aquarama,sport,pwc,offshore,cat,unlimited,f1};
 
@@ -33,6 +36,8 @@ function contactData(id,count){
 // Decode only the selected hull. The Blender exporter keeps articulated
 // parts in pivot-local coordinates and shares PBR finishes between batches.
 export function loadFleetMesh(id,group){
+  const model=hifiBoat(id);
+  if(model)return installHifi(id,group,model);
   const {info,parts,vertices}=fleetGeometry(fleet[id]);
   const occlusion=contactData(id,vertices);
   const nodes={},gauges=[],materials={};

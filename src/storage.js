@@ -53,7 +53,8 @@ export async function exportProject(boat,items,env){
   files['keel.json']=strToU8(JSON.stringify(meta,null,2));
   download(zipSync(files,{level:3}),name.replace(/[^\w-]/g,'_')+'.keel');
 }
-export async function importProject(file){
+// The caller may unpack the stock model of a saved design before it is rebuilt.
+export async function importProject(file,prepare=async()=>{}){
   const bytes=new Uint8Array(await file.arrayBuffer());
   let total=0;
   const files=unzipSync(bytes,{filter:item=>{
@@ -143,7 +144,10 @@ export async function importProject(file){
     const raw=await readModel(source);
     boat=prepareModel(raw.group,options);
     boat.source={files:source,options};
-  }else boat=spec.fleetId===undefined?makeVessel():makeDesign(spec.fleetId).boat;
+  }else{
+    await prepare(spec.fleetId??'aster');
+    boat=spec.fleetId===undefined?makeVessel():makeDesign(spec.fleetId).boat;
+  }
   if(helmOverride!==undefined){
     if(helmOverride.some(v=>Math.abs(v)>eyeLimit(boat)))throw Error('Pilot eye position is out of range.');
     boat.helmOverride=helmOverride;
