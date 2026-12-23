@@ -29,7 +29,7 @@ export function splashTip(entry,deadrise,out={}){
 const parcels={sheet:46000,burst:98000,fin:23000};
 const sideArea=2.6;      // m² of drops per m² of water swept by the wet edge
 const burstArea=1500;    // m²/s in a hard landing of a 3.5 m wide hull
-const finArea=620;       // m²/s for a fully loaded skid fin
+const finArea=420;       // m²/s for a fully loaded skid fin
 const edgeLimit=14;      // emitters per side and kind
 
 // Sources of water thrown by the hull. Reads the contact lines of the pressure
@@ -154,7 +154,7 @@ export class BowSpray{
     // Slow boats fold a clear, heavy sheet over. Fast ones shred it.
     const torn=smoothstep(speed/root,4,20);
     s.chaos=.011*speed+.2;s.ragged=.52+.30*torn;s.streaks=.45+.35*torn;
-    s.size=scale*lerp(.036,.050,torn);s.bead=lerp(.013,.010,torn);
+    s.size=scale*lerp(.036,.050,torn);s.bead=lerp(.016,.013,torn);
     s.drag=.30/root;s.aero=lerp(.055,.105,torn);
     this._add(s,n,area);
   }
@@ -178,9 +178,9 @@ export class BowSpray{
     this._add(s,n,area);
   }
 
-  _add(s,n,area){
+  _add(s,n,area,beads=.62){
     s.area=area/n;
-    this.list.add(s,n,this.drops.take(.62*n),this.mists.take(.011*n));
+    this.list.add(s,n,this.drops.take(beads*n),this.mists.take(.011*n));
   }
 
   // A loaded skid fin raises a narrow fan at the port waterline. The
@@ -200,9 +200,9 @@ export class BowSpray{
     s.sideX=fz*speed;s.sideZ=-fx*speed;s.runX=fx*stats.surge;s.runZ=fz*stats.surge;
     s.sideY=s.runY=s.riseX=s.riseZ=0;s.riseY=speed;
     s.side0=.18;s.side1=.74;s.run0=.10;s.run1=.52;s.rise0=.16;s.rise1=1.02;s.slow=.7;
-    s.chaos=.5;s.ragged=.5;s.streaks=.55;s.size=.060;s.bead=.012;
+    s.chaos=.35;s.ragged=.42;s.streaks=.34;s.size=.034;s.bead=.012;
     s.drag=.24;s.aero=.045;s.life=5;s.lane=211;s.reach=.36;s.beat=s.family=s.bond=s.core=0;
-    this._add(s,n,finArea*strength*dt);
+    this._add(s,n,finArea*strength*dt,1.1);
   }
 
   step(dt,body,sea,boat){

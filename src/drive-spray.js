@@ -149,8 +149,8 @@ export class DriveSpray{
     const rate=(surface?parcels.surface:parcels.blades)*s.rate*s.chop;
     const n=s.blades.take(dt*rate*budget*this.list.density);
     const e=this._place(s,index,p.x+s.exitX,w.h+.04*scale,p.z+s.exitZ,.30*scale,throwSpeed);
-    e.side0=-.075;e.side1=.075;e.run0=.68;e.run1=1.02;e.rise0=.16;e.rise1=1.10;
-    e.slow=.93;e.core=.30;e.chaos=.018*s.speed+.35;e.ragged=.40;e.streaks=.50;
+    e.side0=-.085;e.side1=.085;e.run0=.68;e.run1=1.02;e.rise0=.16;e.rise1=1.10;
+    e.slow=.80;e.core=.30;e.chaos=.012*s.speed+.3;e.ragged=.66;e.streaks=.60;
     e.beat=s.period;e.phase=s.pass;
     e.size=.066*scale*size;e.bead=.012;e.drag=.20/root;e.aero=surface?.024:.034;
     this._add(s,e,n,(surface?areas.surface:areas.blades)*power*size*scale**2*s.chop*dt,.60,.013);

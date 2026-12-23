@@ -21,12 +21,14 @@ export class SprayField{
     this.renderer=renderer;this.sea=sea;this.cine=cine;
     this.seaMap=new SeaMap();
     this.parcels=new Parcels({...this.seaMap.uniforms,...sea.interior.uniforms});
-    this.light=new PlumeLight(this.parcels.state);
+    const has=name=>renderer.extensions.has(name);
+    this.light=new PlumeLight(this.parcels.state,has('EXT_float_blend')&&has('OES_texture_float_linear'));
     this.picture=new SprayPicture(this.parcels.state,this.light,sea.interior.uniforms);
     this.bow=new BowSpray(this.parcels.list);
     this.drive=new DriveSpray(this.parcels.list);
     this.eye=new T.PerspectiveCamera();
     this.eye.matrixAutoUpdate=this.eye.matrixWorldAutoUpdate=false;
+    this.hull=new T.Vector3(3,1.5,10);this.pose=new T.Quaternion();
     this.box={ahead:8,astern:20,side:8,top:3};
     this.path=Array.from({length:120},()=>new T.Vector2());this.walked=0;
     this.place=new T.Vector4(0,0,0,1);this.course=new T.Vector4(0,-1,0,10);this.wind=new T.Vector2();
@@ -64,6 +66,8 @@ export class SprayField{
     const stern=this.point.set(0,0,.48*boat.length).sub(body.cg).applyQuaternion(body.q).add(body.pos);
     this.place.set(stern.x,0,stern.z,.5*boat.beam);
     this.course.set(this.heading.x,this.heading.y,speed,boat.length);
+    this.hull.set(boat.beam,boat.height??.4*boat.beam,boat.length);
+    this.pose.copy(body.q);
     const angle=(env.windDirection??env.direction??0)*Math.PI/180,wind=env.wind??0;
     this.wind.set(Math.sin(angle)*wind,-Math.cos(angle)*wind);
     this._measure(dt,this.parcels.list,speed,boat);
@@ -153,6 +157,11 @@ export class SprayField{
     this.clear??=new T.Color();renderer.getClearColor(this.clear);
     renderer.autoClear=false;
     light.aim(sea.uniforms.keyDir.value,this.point.set(this.place.x,0,this.place.z),this.heading,this.box);
+    // The boat itself keeps the sun from the spray in its lee.
+    const own=light.uniforms,{x:b,y:h,z:l}=this.hull;
+    own.worldToHull.value.copy(sea.interior.uniforms.worldToDry.value);
+    own.hullLow.value.set(-.48*b,.10*h,-.48*l);own.hullHigh.value.set(.48*b,.66*h,.48*l);
+    own.sunInHull.value.copy(sea.uniforms.keyDir.value).applyQuaternion(this.pose.conjugate());this.pose.conjugate();
     light.castShadow(renderer,camera);
     renderer.setRenderTarget(target);renderer.setClearColor(this.clear,alpha);renderer.autoClear=automatic;
     sea.reflectionCam?.layers.enable(2);
@@ -200,7 +209,7 @@ export class SprayField{
     renderer.getClearColor(this.clear);
     renderer.autoClear=false;
     light.look(renderer,eye,size,r.near,r.far,level.eye);
-    picture.uniforms.shadowPower.value=.42*this.sunShare();
+    picture.uniforms.shadowPower.value=.72*this.sunShare();
     picture.render(renderer,eye,{depth,size,scale:level.soft,priorView:priorVP,shutter,delta,
       air:this.airVector(air),twinkle:Math.floor(this.clock*30)});
     renderer.autoClear=automatic;renderer.setClearColor(this.clear,alpha);renderer.setRenderTarget(target);

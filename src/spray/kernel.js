@@ -151,7 +151,7 @@ void born(int kind,int n,out vec4 A,out vec4 B,out vec4 C,out vec4 D){
   float drag=row_drag,aero;
   if(kind==DROP){
     // Few large drops, many small ones. Small ones stop sooner.
-    float size=row_bead*(.55+.8*d.x+1.6*d.x*d.x*d.x*d.x*d.x*d.x);
+    float size=row_bead*(.34+.7*d.x*d.x+2.6*pow(d.x,14.));
     aero=min(.45,.00052/size);
     C.xyz=vec3(size,.7854*size*size,row_life);
     drag*=.5;

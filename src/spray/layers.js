@@ -71,6 +71,8 @@ void main(){
   float speed=length(course);
   // Older water tumbles. It keeps no direction of its own.
   float spread=kind==CREST?1.8:min(1.1,(.006+.024*age)*speed/r)*(1.-.8*smoothstep(.25,.9,age));
+  // On the way down large drops outrun small ones and draw out curtains.
+  if(kind==CLUSTER)spread+=smoothstep(-1.,-7.,b.y)*(familyOf(c)==1?2.2:.8);
   vec2 along=flow*(spread*r/max(1.,speed));
   vec2 blur=.28*exposure(a.xyz,b.xyz,now,z);
   // Add the ellipse of the parcel and the streak of the exposure as spreads
@@ -102,13 +104,13 @@ void main(){
   speck=vec2(spot.x*shorter,spot.y*mix(longer,shorter,.75))*finest+vec2(fract(seed*97.),fract(seed*379.));
 
   // Far off, one pixel averages over many drops.
-  rough=mix(.95,.5,smoothstep(.008,.05,unit));
+  rough=mix(.95,.5,smoothstep(.008,.05,unit))*mix(.25,1.,smoothstep(.02,.14,age));
 
   vec3 q=p+vec3(offset,0.);
   place=cameraPosition+q*mat3(viewMatrix);
   range=z;
   vec3 ray=normalize(place-cameraPosition);
-  glow=sprayGlow(ray,sunDepth(place),1.6*tau);
+  glow=sprayGlow(ray,sunDepth(place),1.6*tau,hullLight(place),sunFacing(place));
   // Unbroken water lets the light through and shows the sea behind it.
   if(kind==CLUSTER)glow*=mix(.66,1.,smoothstep(.0,.10,age));
   vec3 sun=mat3(viewMatrix)*sunDir;
@@ -119,7 +121,7 @@ void main(){
   #else
     // Clearness of the air scales coverage, visibility scales only the light.
     // Ligaments show up close. From afar they would only look like cotton.
-    body=vec4(tau,.5*r,kind==MIST?3.2:kind==CREST?1.:mix(-.4,1.7,smoothstep(.004,.016,unit)),viewClear(.5+.5*now.xy/now.w,z)*(kind==MIST?-1.:1.));
+    body=vec4(tau,.5*r,kind==MIST?3.2:kind==CREST?1.:mix(-.5,.7,smoothstep(.004,.016,unit)*smoothstep(.0,.12,age)),viewClear(.5+.5*now.xy/now.w,z)*(kind==MIST?-1.:1.));
     glow*=clear;
   #endif
   gl_Position=projectionMatrix*vec4(q,1.);
@@ -239,7 +241,7 @@ void main(){
   float unit=2.*z/(frame.y*projectionMatrix[1][1]),px=c.x/unit;
   float gain=min(1.,familyGain[familyOf(c)]);
   vec2 blur=.42*exposure(a.xyz,b.xyz,now,z)/unit;
-  float trail=min(length(blur),.11*frame.y);
+  float trail=min(length(blur),.11*frame.y)*(.45+1.1*fract(seed*61.));
   vec2 axis=trail>.05?normalize(blur):vec2(0.,1.);
   // Never thinner than the pixel grid resolves. Opacity takes up the rest.
   float width=sqrt(px*px+1.2),span=width+trail;
@@ -255,7 +257,7 @@ void main(){
   range=z;
   vec3 ray=normalize(a.xyz-cameraPosition);
   vec2 shade=sunDepth(a.xyz);
-  float mu=dot(ray,sunDir),open=exp(-.55*shade.x);
+  float mu=dot(ray,sunDir),open=exp(-.55*shade.x)*hullLight(a.xyz);
   // A drop shows the bright sky upside down, a hint of the sun through its
   // body and now and then a mirror image of the disc.
   uint bits=mixBits(uint(gl_VertexID>>2)*2654435u+uint(twinkle));
@@ -263,7 +265,7 @@ void main(){
   float forward=max(0.,mu);forward*=forward;forward*=forward;
   float resolved=smoothstep(2.2,5.,px);
   light=skyWhite*(.55+.55*h)*mix(.55,1.,exp(-.3*shade.x))
-    +sunWhite*open*(.16+.30*h+forward*(.5+2.2*forward)+(1.-resolved)*smoothstep(.93,1.,glint)*(3.+7.*forward));
+    +sunWhite*open*(.10+.75*h*h*h+forward*(.5+2.2*forward)+(1.-resolved)*smoothstep(.93,1.,glint)*(3.+7.*forward));
   float clear=airClear(a.xyz,length(p));
   look=vec4(alpha*clear,span/width,1.5/width,resolved);
   vec3 half3=normalize(sunDir-ray);
