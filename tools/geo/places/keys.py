@@ -3,6 +3,7 @@
 Inputs: geo/keys/raw (lidar, CUDEM, charts, photos) and geo/keys/processed (albedo, land cover, bed kinds, bridges, houses and
 tree tops worked out by the map researcher, see design/geo-keys.md).
 """
+import json
 import numpy as np
 from rasterio.enums import Resampling
 from lib import chart as C, plants as P, raster as R, shelter as S, tiles as T
@@ -147,24 +148,81 @@ def green():
     return R.Grid(-5696.0, -1520.0, 2.0, d['crowns']), R.Grid(-5696.0, -1520.0, 2.0, d['z'])
 
 
-def plants():
-    """First version without surveyed tree tops: woods by the photo, species by the height of the ground."""
-    rng = np.random.default_rng(11)
+WOODS = [('red_mangrove', 3.1), ('black_mangrove', 3.6), ('gumbo_limbo', 4.2), ('sea_grape', 2.6), ('coconut_palm', 6.0), ('sabal_palm', 4.5)]
+
+
+def woods():
+    """Woods by the photo, species by the height of the ground, until surveyed tree tops arrive."""
     crowns, floor = green()
-    x, z = P.scatter(crowns.rect, 3.4, lambda x, z: crowns.sample(x, z) * .9, rng)
-    y = floor.sample(x, z)
-    kind = np.where(y < .25, 'red_mangrove', np.where(y < .7, 'black_mangrove', 'gumbo_limbo'))
-    pick = rng.random(len(x))
-    town = y > .7
-    kind = np.where(town & (pick < .3), 'coconut_palm', np.where(town & (pick < .55), 'sea_grape', np.where(town & (pick < .65), 'sabal_palm', kind)))
-    low = {'red_mangrove': 3.5, 'black_mangrove': 5, 'gumbo_limbo': 5, 'coconut_palm': 7, 'sea_grape': 2.5, 'sabal_palm': 5}
-    high = {'red_mangrove': 6.5, 'black_mangrove': 8, 'gumbo_limbo': 9, 'coconut_palm': 12, 'sea_grape': 4.5, 'sabal_palm': 8}
-    h = np.array([rng.uniform(low[k], high[k]) for k in kind])
-    return P.columns(x, z, h, kind, rng)
+    cover, y = R.shrink(crowns.data, 4), R.shrink(floor.data, 4)
+    rng = np.random.default_rng(5)
+    pick = rng.random(cover.shape)
+    kind = np.where(y < .3, 1, np.where(y < .75, 2, 3))
+    town = y > .75
+    kind = np.where(town & (pick < .3), 5, np.where(town & (pick < .5), 4, np.where(town & (pick < .6), 6, kind)))
+    tall = np.choose(kind - 1, [5, 6.5, 7, 3.6, 9.5, 6.5]) * (.85 + .3 * rng.random(cover.shape))
+    grid = R.Grid(crowns.x, crowns.z, 8.0, np.where(cover > .12, kind, 0))
+    return {'grid': grid, 'height': tall, 'cover': cover, 'kinds': [{'name': n, 'spacing': s} for n, s in WOODS]}
+
+
+def plants():
+    return P.columns([-1470.], [1280.], 9, 'coconut_palm', np.random.default_rng(1))
+
+
+def surveyed(name, spare=None):
+    """A result of the map researcher, final or still in the making."""
+    for folder in (AT['done'], AT['raw'].parent / 'tmp'):
+        if (folder / name).exists():
+            return json.loads((folder / name).read_text(encoding='utf-8'))
+    return spare
 
 
 def lists():
-    return {}
+    out = {}
+    if bridges := surveyed('bridges.json'):
+        out['bridges'] = bridges
+    for name in ('buildings', 'docks', 'walls', 'roads', 'poles', 'marks'):
+        if found := surveyed(name + '.json'):
+            out[name] = found
+    return out
+
+
+# Outlines of the piers: across the road and along it, metres. Taken from the lidar and the 0.3 m photo.
+PIERS = {'new': (9.0, 2.4), 'old': (8.0, 3.0)}
+
+
+def solids(reach=420):
+    """Piers, fenders and decks near the racing line, for the race and for the cameras."""
+    data, near = surveyed('bridges.json'), lambda x, z: np.hypot(AT['line'][:, 0] - x, AT['line'][:, 1] - z).min() < reach
+    if not data:
+        return []
+    out = []
+    for name, (wide, deep) in PIERS.items():
+        for p in data[name]['piers']:
+            if p.get('kind') != 'abutment' and near(p['x'], p['z']):
+                out.append({'x': p['x'], 'z': p['z'], 'w': wide, 'l': deep, 'heading': p['heading']})
+        line = data[name]['line'][::3]
+        for (x0, y0, z0), (x1, y1, z1) in zip(line, line[1:]):
+            x, z, span = (x0 + x1) / 2, (z0 + z1) / 2, float(np.hypot(x1 - x0, z1 - z0))
+            in_gap = name == 'old' and span > 90
+            if near(x, z) and not in_gap:
+                out.append({'x': x, 'z': z, 'w': 11.6 if name == 'new' else 7.6, 'l': span, 'heading': float(np.arctan2(x1 - x0, z0 - z1) % (2 * np.pi)),
+                            'y0': (y0 + y1) / 2 - 2.6, 'y1': max(y0, y1) + 1.1, 'deck': True})
+    for f in data['fenders']:
+        for (x0, z0), (x1, z1) in zip(f['line'][::2], f['line'][2::2]):
+            if near(x0, z0):
+                out.append({'x': (x0 + x1) / 2, 'z': (z0 + z1) / 2, 'w': .9, 'l': float(np.hypot(x1 - x0, z1 - z0)),
+                            'heading': float(np.arctan2(x1 - x0, z0 - z1) % (2 * np.pi))})
+    for p in data.get('poles', []):
+        if near(p['x'], p['z']):
+            out.append({'x': p['x'], 'z': p['z'], 'r': 1.9})
+    return [{k: round(v, 2) if isinstance(v, float) else v for k, v in o.items()} for o in out]
+
+
+def outlines():
+    data = surveyed('bridges.json')
+    thin = lambda line: [[round(p[0]), round(p[-1])] for p in line[::12] + line[-1:]]
+    return [{'kind': 'bridge', 'points': thin(data[k]['line'])} for k in ('new', 'old')] if data else []
 
 
 def chart():
@@ -178,5 +236,5 @@ def chart():
             'names': [[-1470, 1280, 'Pigeon Key', 'island'], [2000, 1000, 'Knight Key', 'island'], [-2873, 1839, 'Moser Channel', 'channel'],
                       [3700, 2300, 'Boot Key', 'island'], [500, 1700, 'Knights Key Channel', 'channel'], [4300, 200, 'Marathon', 'town'],
                       [-700, 1240, 'Seven Mile Bridge', 'bridge']],
-            'marks': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
+            'marks': [], 'solids': solids(), 'lines': outlines(), 'cameras': [], 'credit': 'NOAA NGS, NOAA NCEI CUDEM. © OpenStreetMap contributors',
             'heights': R.Grid(BED[0], BED[1], 16.0, R.shrink(bed_heights(), 4))}
