@@ -28,7 +28,7 @@ export const spectralResolutions=[[0,'Auto'],...wakeResolutions];
 export const triangleOptions=[[0,'Auto'],...waterTriangleCounts.map(n=>[n,n.toLocaleString('en-GB')])];
 export const wakeSpacings=[[0,'Auto'],...[2,4,5,8,10,20,40].map(cm=>[cm/100,cm+' cm'])];
 const lightingDefaults={...filmDefaults,finishes:Object.freeze({}),contactAO:1,toneMap:'aces',exposure:0,cloudDetail:1,cloudCover:1,
-  haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0,cirrus:1};
+  haze:1,fog:.12,fogHeight:55,rays:1,rain:0,lightning:0,cirrus:1,autoExposure:true,bloom:1};
 export const lightFoam={foamOpacity:.80,wakeFoam:.75,hullFoam:.70,foamLife:5};
 export const originalFoam={foamOpacity:1,wakeFoam:1,hullFoam:1,foamLife:9};
 const surfaceDefaults={...waveDefaults,crossRipples:1,shoreFoam:1,causticGain:1,spread:1,blur:.75,sprayVolume:'high',ao:1,gi:1,reach:1,normalIntensity:1,microWaves:1,waterColor:'atlantic',whitecaps:1,detail:1,...opticsDefaults};
@@ -96,7 +96,7 @@ export async function importProject(file,prepare=async()=>{}){
     throw Error('Invalid tone mapping or exposure.');
   if(!cloudDetails.some(([id])=>id===env.cloudDetail)||!Number.isFinite(env.cloudCover)||env.cloudCover<0||env.cloudCover>1.5)
     throw Error('Invalid cloud detail or coverage.');
-  for(const [key,min,max] of [['haze',0,3],['fog',0,1],['fogHeight',5,250],['rays',0,2],['cirrus',0,2]]){
+  for(const [key,min,max] of [['haze',0,3],['fog',0,1],['fogHeight',5,250],['rays',0,2],['cirrus',0,2],['bloom',0,2]]){
     if(!Number.isFinite(env[key])||env[key]<min||env[key]>max)throw Error('Invalid atmosphere setting.');
   }
   if(!Number.isFinite(env.rain)||env.rain<0||env.rain>100||

@@ -600,7 +600,9 @@ export function lights(env,change){
         ${slider('exposure','Exposure',-3,3,.1,env.exposure)}
         <button class="soft" id="resetExposure" aria-label="Reset exposure" title="Reset exposure to 0 EV">Reset</button>
       </div>
-      <p>+1 EV doubles the light before tone mapping.</p>
+      ${check('autoExposure','Automatic exposure',env.autoExposure)}
+      ${slider('bloom','Lens glare and flare',0,2,.05,env.bloom)}
+      <p>+1 EV doubles the light before tone mapping. Automatic exposure follows the scene within about two stops and lifts a dark cockpit a little. It holds still in pause.</p>
       <hr><h3>Film simulation</h3>
       ${option('film','Film stock',filmStocks,env.film)}
       <div id="filmKnobs">
@@ -685,6 +687,8 @@ export function lights(env,change){
   $('toneMap').onchange=e=>env.toneMap=e.target.value;
   const exposure=bind('exposure',env,()=>{},v=>(v>0?'+':'')+v.toFixed(1)+' EV');
   $('resetExposure').onclick=()=>{env.exposure=defaults.exposure;exposure()};
+  $('autoExposure').onchange=e=>env.autoExposure=e.target.checked;
+  bind('bloom',env,()=>{},v=>Math.round(v*100)+'%');
   $('formation').onchange=e=>{env.cloud=e.target.value;refresh();change()};
   $('cloudDetail').onchange=e=>{env.cloudDetail=Number(e.target.value);change()};
   const percent=v=>Math.round(v*100)+'%';

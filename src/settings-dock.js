@@ -52,6 +52,8 @@ const targets=[
   ['waves','Stern spray','#set-driveSprayGain','jet thrust rooster tail particles'],
   ['waves','Crest spray','#set-crestSprayGain','storm wind particles mist spindrift'],
   ['light','Sun exposure','#set-exposure','tone mapping time lighting aces filmic'],
+  ['light','Automatic exposure','#autoExposure','eye adaptation iris camera meter brightness'],
+  ['light','Lens glare','#set-bloom','bloom flare glow sun lens'],
   ['light','Hull lighting','#set-gi','ambient occlusion global illumination bounce'],
   ['vessel','Pilot eye position','#resetEye','helm cockpit seat height']
 ];

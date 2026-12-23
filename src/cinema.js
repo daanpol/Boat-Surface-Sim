@@ -225,7 +225,7 @@ export class Cinema {
     this.solidState={ambient:state.inspect?0:(env.ao??1),rays,turn:this.temporal?this.frame%64:0,planes:this.rayShadows.uniforms.planes.value};
   }
   // The sun in the picture, for the flare.
-  _sunSpot(camera,sea){
+  _sunSpot(camera,sea,strength){
     const s=this.finish.sunSpot.value,sun=sea.uniforms.sun.value;
     spot.copy(sun).transformDirection(camera.matrixWorldInverse);
     s.z=0;
@@ -234,7 +234,7 @@ export class Cinema {
     s.x=.5+.5*((p[0]*spot.x+p[8]*spot.z)/-spot.z);s.y=.5+.5*((p[5]*spot.y+p[9]*spot.z)/-spot.z);
     s.z=Math.abs(s.x-.5)<.56&&Math.abs(s.y-.5)<.56?1:0;
     const beam=sea.uniforms.solarBeam.value;
-    this.finish.sunTint.value.copy(beam).multiplyScalar(1/Math.max(.05,beam.y));
+    this.finish.sunTint.value.copy(beam).multiplyScalar(strength/Math.max(.05,beam.y));
   }
   render(renderer,sea,camera,group,state){
     this.frame++;
@@ -305,7 +305,7 @@ export class Cinema {
       f.glare.value=this.lens.glare;
       f.exposureMap.value=this.lens.exposure;
       f.glareShare.value=.035*(env.bloom??1);
-      this._sunSpot(camera,sea);
+      this._sunSpot(camera,sea,env.bloom??1);
     }
     f.aspect.value=this.size.x/this.size.y;
     f.sharpen.value=this.temporal&&!this.scaled?.55:0;
