@@ -8,7 +8,7 @@ import {MathUtils} from 'three';
 const {clamp,degToRad}=MathUtils;
 const rad=(...a)=>a.map(degToRad);
 export const fastestWheel=9;      // Nobody spins a wheel faster, radians per second.
-const reach={R:rad(-58,104),L:rad(76,238)}; // Five o'clock to half past eleven, and its mirror.
+const reach={R:rad(-58,94),L:rad(86,238)}; // Five o'clock to just past twelve, and its mirror.
 const restBoth={R:degToRad(10),L:degToRad(170)},restOne={R:degToRad(28),L:degToRad(152)};
 const margin=degToRad(14);
 const regrip=.18,travel=.32,tidy=.34;

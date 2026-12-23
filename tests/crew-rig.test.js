@@ -59,7 +59,7 @@ test('The palm really lies on the rim it holds',()=>{
         // The first bones of three fingers touch the tube, none is inside it.
         for(const f of ['middle','ring']){
           const p=rig.frame[f+'1_'+side].at.clone().lerp(rig.frame[f+'2_'+side].at,.5);
-          const g=gap(p,.0098,tube);
+          const g=gap(p,rig.hand[side].fingers[f].radius[0],tube);
           assert.ok(g>-2.5&&g<11,`${id} ${side} ${f} ${g.toFixed(1)} mm`);
         }
       }

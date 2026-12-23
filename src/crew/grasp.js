@@ -89,7 +89,8 @@ export class Hand{
       });
       return sum;
     };
-    return search(cost,[1.0,1.5,.5],fingerLimits);
+    // Start curled, and nearly straight for a tube that lies far ahead.
+    return best(cost,[[1.0,1.5,.5],[.1,1.2,.6]],fingerLimits);
   }
 
   // The thumb has a saddle joint and two hinges. Search the pose that lays its
@@ -122,9 +123,7 @@ export class Hand{
       return sum+parallel*60*lean*lean+4*angles.reduce((t,a)=>t+a*a,0);
     };
     // The saddle joint makes several valleys. Start in each of them.
-    const starts=[[.2,0,.3,.3],[-.2,-.5,.1,.2],[.2,-.6,.1,.1],[.5,.4,.2,.2]];
-    const found=starts.map(start=>search(cost,start,thumbLimits)).sort((a,b)=>cost(a)-cost(b));
-    return this.thumbBones(found[0]);
+    return this.thumbBones(best(cost,[[.2,0,.3,.3],[-.2,-.5,.1,.2],[.2,-.6,.1,.1],[.5,.4,.2,.2]],thumbLimits));
   }
 }
 
@@ -137,6 +136,7 @@ export function gap(point,radius,{at,along,radius:tube}){
 // Light contact is the goal. Going through costs far more than hovering.
 const touch=g=>g<0?6*g*g:g*g;
 
+const best=(cost,starts,limits)=>starts.map(start=>search(cost,start,limits)).reduce((a,b)=>cost(b)<cost(a)?b:a);
 // Pattern search in a small box: try both ways along every axis, then halve.
 function search(cost,start,limits){
   let best=start.slice(),value=cost(best);

@@ -23,7 +23,7 @@ test('Hand over hand from lock to lock: one hand holds, both stay in reach, both
   const watch=m=>{
     held(m);
     for(const side of ['L','R']){
-      const a=m.angle(side)/degree,[low,high]=side==='R'?[-58,104]:[76,238];
+      const a=m.angle(side)/degree,[low,high]=side==='R'?[-58,94]:[86,238];
       assert.ok(a>=low-.01&&a<=high+.01,side+' hand at '+a.toFixed(0)+' degrees');
       if(m.hands[side].t<1&&m.hands[side].t<=dt/.17)grips[side]++;
     }

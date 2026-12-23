@@ -125,16 +125,17 @@ export class Rig{
   // `state` comes from BodyMotion.at(), `man` is a Helmsman or null for people
   // who only hold on. In the helm view `head` is the pose of the camera.
   pose(state,man,{head=null,neck=null,strength=1,wheel=man?.wheel??0,throttle=0,lookTurn=null}={}){
-    let twist=0,stoop=0;
+    // The shoulders of a rider go along with his handlebar.
+    let twist=this.station.wheel?.type==='bar'&&man?.45*wheel:0,stoop=0;
     // A hold that is out of reach brings the shoulder along, then the chest.
-    for(let round=0;round<3;round++){
+    for(let round=0;round<4;round++){
       this.sit(state,head,neck,strength,lookTurn,twist,stoop);
       for(const side of sides)this.stand(side,state,throttle);
       for(const side of sides)this.reach(side,state,man,wheel,throttle);
       const {L,R}=this.report.reach;
       if(Math.max(L,R)<.001)break;
-      twist=clamp(twist+(R-L)/.15,-.32,.32);
-      stoop=clamp(stoop+Math.min(L,R)/.35,0,.2);
+      twist=clamp(twist+(R-L)/.15,-.42,.42);
+      stoop=clamp(stoop+(.4*Math.max(L,R)+.6*Math.min(L,R))/.35,0,.25);
     }
     return this.frames;
   }
