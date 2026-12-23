@@ -21,6 +21,7 @@ import {tropicalPreset,windSeaPreset} from './water-settings.js';
 import {islands} from './atoll.js';
 import {graphicsDefaults,legacyGraphics} from './graphics.js';
 import {Drives,makeDrive,bollardThrust} from './drives.js';
+import {powertrain} from './powertrain.js';
 import {Wake} from './wake.js';
 import {FrameLimiter,savedFrameLimit} from './frame-limiter.js';
 import {prepareWakeStep} from './wake-worker.js';
@@ -222,6 +223,7 @@ function reset(){
   acc=elapsed=queued=undrawn=0;sea.time=0;sea.waveClock.reset();env.hour=initialHour;
   trial?.reset();
   sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.crests.reset();sea.trails?.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
+  powertrain(drives).reset();
   if(blowover){
     body.pos.y=body.cg.y-.096;
     body.v.z=-62;
@@ -229,6 +231,7 @@ function reset(){
     pilot.setFlap(15);body.foils.angle=15;
     drives.update(0,body,sea,pilot.input);
     body.prime(sea);aero.apply(null,body,env,sea);
+    powertrain(drives).settle(pilot.input,body);
     body.neck.reset(body);
   }
   firstSample();syncHull();
@@ -678,6 +681,7 @@ function simulate(){
     paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
   }
   body.neck.step(dt,body,env);
+  powertrain(drives).step(dt,pilot.input,body);
   if(trial){
     trial.step(dt,body,pilot.input.throttle);
     if(trial.result){paused=true;pilot.idle();acc=queued=0;updatePlay()}
