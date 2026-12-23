@@ -1,3 +1,5 @@
+import {trims} from './trims.js';
+
 // The engines of the fleet, one table for the powertrain (src/powertrain.js)
 // and for the voices. SI units, speeds in rpm, angles in crank degrees after
 // the top dead centre at which the cylinder fires. Bore, stroke, firing order,
@@ -22,9 +24,9 @@ const chevrolet='01101001',qc4v='01011010';
 
 // Ringing parts, [Hz, decay in s, gain]: an iron V8, an alloy powerhead under
 // its cowl, a diesel in an engine room (bands of recording 21).
-const block8=[[310,.016,.5],[620,.011,.6],[960,.008,.7],[1540,.006,.7],[2350,.005,.65],[3500,.0035,.55],[5100,.0026,.45],[7400,.0018,.35]];
-const cowl=[[240,.014,.7],[460,.01,.8],[820,.007,.8],[1420,.0055,.75],[2300,.0042,.6],[3600,.003,.45],[5600,.0022,.35],[8200,.0015,.25]];
-const iron=[[170,.02,.6],[380,.013,.7],[590,.011,.7],[1080,.008,.8],[1950,.0062,.9],[3050,.0045,.7],[4900,.003,.6],[7600,.002,.4]];
+const block8=[[310,.016,.25],[620,.011,.5],[960,.008,.8],[1540,.006,1.2],[2350,.005,1.6],[3500,.0035,1.9],[5100,.0026,2.1],[7400,.0018,2]];
+const cowl=[[240,.014,.25],[460,.01,.5],[820,.007,.8],[1420,.0055,1.2],[2300,.0042,1.4],[3600,.003,1.4],[5600,.0022,1.4],[8200,.0015,1.1]];
+const iron=[[170,.02,.4],[380,.013,.7],[590,.011,.9],[1080,.008,1.4],[1950,.0062,2.2],[3050,.0045,2.3],[4900,.003,2.2],[7600,.002,2]];
 
 export const engines={
   // Apache 41 Warpath. Keith Eickert big block, Roots blower, two carburettors.
@@ -111,9 +113,9 @@ export const engines={
       valves:{evo:118,evc:382,ivo:345,ivc:594,out:.0006,in:.00084}},
     burn:{fill:1.04,cold:.93,hot:4.7},
     exhaust:{runner:[.1,.14,.18,.2,.26,.26,.32,.3,.14,.1],area:.0012,tail:[[.6,.0042],[.3,.012],[.34,.0048]],far:.85,speed:[400,540],damp:[2000,7000],edge:4800,
-      mouth:'hub',under:.9,free:.75,deep:420,leak:.8,bubbles:1,relief:.08,water:.3},
+      mouth:'hub',under:.82,free:.75,deep:460,leak:.8,bubbles:.5,relief:.08,water:.3},
     intake:{runner:[.38,.0016],plenum:.008,duct:[.3,.0066],hiss:.016,box:4600},
-    voice:{uneven:.05,spread:.026,miss:.012,lope:.16,sway:.03,rasp:.05,jet:3,crackle:.012,pop:.3,
+    voice:{uneven:.03,spread:.024,miss:.012,lope:.16,sway:.03,rasp:.05,jet:3,crackle:.012,pop:.3,
       knock:.45,valve:.3,rattle:.06,modes:cowl,whines:[{order:14,gain:.035,by:'load',rough:1.2,rich:[1,.35]},{order:29,gain:.018,by:'load',rough:1}]}
   },
   // MTI 340X, choice. Mercury Racing 500R: 4.6 L 64 degree V8, 32 valves,
@@ -131,7 +133,7 @@ export const engines={
     // Short manifolds, down through the leg, out through the hub. Four unevenly
     // spaced beats per bank make it burble where the V10 sings.
     exhaust:{runner:[.12,.26,.18,.3,.2,.34,.14,.24],area:.0013,tail:[[.62,.0046],[.3,.0125],[.36,.0052]],far:.72,skew:.09,speed:[410,560],damp:[2200,7600],edge:4800,
-      mouth:'hub',under:.88,free:.85,deep:440,leak:.95,bubbles:.9,relief:.12,water:.3},
+      mouth:'hub',under:.8,free:.85,deep:480,leak:.95,bubbles:.5,relief:.12,water:.3},
     intake:{runner:[.16,.0019],plenum:.006,duct:[.34,.0072],hiss:.014,box:5600,pass:.4},
     voice:{uneven:.06,spread:.028,miss:.02,lope:.22,sway:.035,rasp:.05,jet:3.5,crackle:.02,pop:.35,
       knock:.5,valve:.3,rattle:.06,modes:cowl,whineTo:'intake',
@@ -194,7 +196,7 @@ export const engines={
     inertia:.85,egt:[380,640],gas:{idle:.6,spool:.95,coast:1.2,rpm:18720},
     // Orders of the compressor lines from the spool-up of a CH-47F on the
     // ground (recording 06). The gearbox turns with the power turbine.
-    voice:{roar:4.4,tear:1.5,inlet:.5,rumble:1.2,pipe:[1.25],
+    voice:{roar:4.4,tear:1.5,inlet:.5,rumble:1.2,pipe:1.25,
       gas:[{order:1,gain:.05,rise:2},{order:16,gain:.22,rise:4,rough:1.4,beat:[1,.25]},{order:25.8,gain:.2,rise:5,rough:1.6,beat:[1,.3]},{order:32.2,gain:.26,rise:5,rough:1.5,beat:[1,.25]},
         {order:35.7,gain:.15,rise:5,rough:1.7},{order:41.8,gain:.12,rise:5,rough:1.6}],
       power:[{order:1,gain:.1,rise:2,by:'load'},{order:2,gain:.05,rise:2,by:'load'},{order:9.3,gain:.05,rise:1.6,by:'load',rough:1.3,rich:[1,.4]},{order:31,gain:.12,rise:1.6,by:'load',rough:1.2,beat:[1,.35],rich:[1,.2]}]}
@@ -208,50 +210,63 @@ export const engines={
 //           power, taken from full throttle runs of the simulator
 //   climb   how much harder the propeller holds the engine below that speed
 //   lift    how far a throttleman backs off while the boat is in the air
+//   level   sound pressure at full power in dB, one metre from each opening.
+//           Open race exhausts follow from the gas model within 2 dB, the
+//           others from published pass-by and helm levels of the class
 //   exhaust, intake, block   openings in hull metres from the drive unit, for
 //           the port engine (the starboard one is mirrored). wet: the exhaust
 //           leaves under water while the boat runs.
 export const boats={
   aster:{drive:'stern',engine:'d6',gear:1.59,blades:[3,4],diameter:.4,speed:17,climb:1.4,lift:0,
+    level:{exhaust:98,intake:107,mech:108,prop:97},
     exhaust:[[0,-.3,.45]],wet:true,intake:[[0,.35,-1.9]],block:[[0,.1,-1.6]],
     screw:{surface:.05,thump:.3,splash:.12,boil:.25,air:.02,whines:[{order:19,gain:.03,rough:1.1}]}},
   warpath:{drive:'stern',engine:'big572',gear:1.33,blades:[4],diameter:.4,speed:35,climb:1.35,lift:.45,
+    level:{exhaust:131,intake:117,mech:107,prop:109},
     exhaust:[[-.05,.73,.25],[.32,.73,.25]],wet:false,intake:[[.1,.95,-2.3]],block:[[.1,.35,-1.75]],
-    screw:{surface:.5,thump:1.2,splash:.7,boil:.4,air:.05,whines:[{order:17,gain:.06,rough:1.2,rich:[1,.3]}]}},
+    screw:{surface:.5,thump:.45,splash:1.1,boil:.4,air:.05,whines:[{order:17,gain:.06,rough:1.2,rich:[1,.3]}]}},
   b24:{drive:'stern',engine:'sbc57',gear:1.59,blades:[3,4],diameter:.38,speed:24.6,climb:1.3,lift:.35,
+    level:{exhaust:126,intake:115,mech:105,prop:107},
     exhaust:[[-.26,.3,.3],[.26,.3,.3]],wet:false,intake:[[0,.5,-1.4]],block:[[0,.2,-1.3]],
-    screw:{surface:.35,thump:.9,splash:.5,boil:.35,air:.04,whines:[{order:19,gain:.05,rough:1.2,rich:[1,.3]}]}},
+    screw:{surface:.35,thump:.35,splash:.8,boil:.35,air:.04,whines:[{order:19,gain:.05,rough:1.2,rich:[1,.3]}]}},
   aquarama:{drive:'shaft',engine:'riva454',gear:1,blades:[3],diameter:.33,speed:25,climb:1.2,lift:0,
+    level:{exhaust:110,intake:106,mech:98,prop:96},
     exhaust:[[-.06,.3,.84]],wet:false,intake:[[.09,.75,-2.1]],block:[[.09,.35,-2.1]],
     screw:{surface:0,thump:.2,splash:.1,boil:.22,air:.02}},
   offshore:{drive:'stern',engine:'qc4v',gear:1.4,blades:[5],diameter:.39,speed:34.5,climb:1.4,lift:.45,
+    level:{exhaust:126,intake:118,mech:107,prop:113},
     exhaust:[[-.13,.6,.05],[.14,.6,.05]],wet:false,intake:[[0,.8,-1.9]],block:[[0,.3,-1.4]],
-    screw:{surface:.75,thump:1.3,splash:.8,boil:.4,air:.05,whines:[{order:17,gain:.06,rough:1.2,rich:[1,.3]}]}},
+    screw:{surface:.75,thump:.45,splash:1.2,boil:.4,air:.05,whines:[{order:17,gain:.06,rough:1.2,rich:[1,.3]}]}},
   sport:{drive:'mercury',engine:'merc2100',gear:2.07,blades:[3],diameter:.34,speed:14.7,climb:1.2,lift:0,
+    level:{exhaust:98,intake:103,mech:97,prop:98},
     exhaust:[[0,-.5,.35]],wet:true,intake:[[0,.72,.1]],block:[[0,.55,.25]],
     screw:{surface:.05,thump:.25,splash:.15,boil:.25,air:.03,whines:[{order:27,gain:.03,rough:1.2}]}},
   cat:{drive:'mercury',engine:'v10r',gear:1.6,blades:[5],diameter:.38,speed:24.1,climb:1.3,lift:.4,
+    level:{exhaust:109,intake:111,mech:103,prop:111},
     exhaust:[[0,-.5,.4]],wet:true,intake:[[0,.8,.1]],block:[[0,.6,.25]],
-    screw:{surface:.8,thump:1.1,splash:.7,boil:.35,air:.05,whines:[{order:24,gain:.05,rough:1.2,rich:[1,.3]}]}},
+    screw:{surface:.8,thump:.4,splash:1.1,boil:.35,air:.05,whines:[{order:24,gain:.05,rough:1.2,rich:[1,.3]}]}},
   f1:{drive:'mercury',engine:'merc25',gear:1.87,blades:[4],diameter:.28,speed:30,climb:.9,lift:.2,
+    level:{exhaust:130,intake:120,mech:108,prop:113},
     exhaust:[[0,-.05,.4]],wet:false,intake:[[0,.5,-.35]],block:[[0,.5,.2]],
-    screw:{surface:.85,thump:1.1,splash:.9,boil:.35,air:.05,modes:[[260,.007,.6],[520,.005,.8],[980,.003,.8],[1700,.002,.5]],whines:[{order:27,gain:.05,rough:1.2,rich:[1,.3]}]}},
+    screw:{surface:.85,thump:.4,splash:1.3,boil:.35,air:.05,modes:[[260,.007,.6],[520,.005,.8],[980,.003,.8],[1700,.002,.5]],whines:[{order:27,gain:.05,rough:1.2,rich:[1,.3]}]}},
   pwc:{drive:'jet',engine:'rotax1630',gear:1,blades:[4],diameter:.161,speed:42,climb:.12,lift:0,
+    level:{exhaust:104,intake:105,mech:98,prop:105},
     exhaust:[[.22,.16,-.05]],wet:false,intake:[[0,.62,-2]],block:[[0,.25,-1.5]],
     screw:{pump:true,surface:0,thump:.3,splash:.25,boil:.9,air:.12,modes:[[320,.008,.6],[610,.005,.8],[1150,.003,.6]],whines:[{order:4,gain:.09,rich:[1,.5,.3],rough:1.4},{order:36,gain:.05,rough:1.5}]}},
   unlimited:{drive:'arneson',engine:'t55',gear:1.72,blades:[3],diameter:.406,speed:57,climb:.9,lift:.45,
+    level:{exhaust:131,intake:124,mech:113,prop:119},
     exhaust:[[0,.95,-1.9]],wet:false,intake:[[0,1.64,-5.7]],block:[[0,.75,-3.6]],
-    screw:{surface:1,thump:1.8,splash:1.2,boil:.5,air:.08,modes:[[210,.008,.7],[430,.006,.9],[800,.004,.7],[1500,.002,.5]],whines:[{order:1,gain:.1,rough:.6}]}}
+    screw:{surface:1,thump:.55,splash:1.8,boil:.5,air:.08,modes:[[210,.008,.7],[430,.006,.9],[800,.004,.7],[1500,.002,.5]],whines:[{order:1,gain:.1,rough:.6}]}}
 };
 // Drives on other hulls. The engine stands ahead of the unit.
-const inboard={screw:{surface:.2,thump:.5,splash:.3,boil:.3},exhaust:[[0,.45,.1]],wet:false,intake:[[0,.7,-1.6]],block:[[0,.3,-1.4]]};
+const inboard={level:{exhaust:122,intake:113,mech:104,prop:104},screw:{surface:.2,thump:.5,splash:.3,boil:.3},exhaust:[[0,.45,.1]],wet:false,intake:[[0,.7,-1.6]],block:[[0,.3,-1.4]]};
 const general={
   stern:{...inboard,engine:'sbc57',gear:1.59,blades:[3,4],diameter:.38,climb:.85,lift:0},
   shaft:{...inboard,engine:'riva454',gear:1.5,blades:[4],diameter:.45,climb:.75,lift:0,exhaust:[[0,.4,.8]]},
   arneson:{...inboard,engine:'qc4v',gear:1.4,blades:[5],diameter:.4,climb:.9,lift:.3},
   mercury:{...boats.sport,gear:1.85,diameter:.36},
   jet:{...inboard,engine:'sbc57',gear:1,blades:[5],diameter:.24,climb:.12,lift:0},
-  electric:{screw:{surface:0,thump:.02,splash:.02,boil:.1,whines:[{order:10,gain:.05,rich:[1,.4]}]},engine:'thruster',gear:2,blades:[4],diameter:.2,climb:0,lift:0,
+  electric:{level:{exhaust:0,intake:0,mech:0,prop:88},screw:{surface:0,thump:.02,splash:.02,boil:.1,whines:[{order:10,gain:.05,rich:[1,.4]}]},engine:'thruster',gear:2,blades:[4],diameter:.2,climb:0,lift:0,
     exhaust:[[0,0,0]],wet:true,intake:[[0,0,0]],block:[[0,0,0]]}
 };
 
@@ -278,6 +293,11 @@ export function installation(type,boat,horsepower,choice){
   return {...fit,speed,spec:engines[fit.engine]};
 }
 
+// Factors that bring the model to `level`, measured by calibrate.mjs. They
+// belong to the pair of engine and drive.
+export const trimKey=fit=>fit.engine+' '+(fit.screw.pump?'pump':fit.screw.surface);
+const trimOf=fit=>trims[trimKey(fit)]??{exhaust:1,intake:.1,mech:.1,prop:.1};
+
 // What the audio thread needs to know about one engine of a boat.
-export const voiceDef=(fit,index=0)=>({spec:fit.spec,trim:fit.trim,seed:17+31*index,
+export const voiceDef=(fit,index=0)=>({spec:fit.spec,trim:trimOf(fit),seed:17+31*index,
   screw:fit.screw&&{...fit.screw,blades:fit.blades,gear:fit.gear,turns:fit.spec.rated/fit.gear}});
