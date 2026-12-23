@@ -366,6 +366,12 @@ class Hull:
         end = np.flatnonzero(Q[:, 0] <= 1e-4)
         return Q[:end[0] + 1] if len(end) else Q
 
+    def inner(self, width, sole, deck, y):
+        """Inner side of the well at height y: where a seat or a step meets the wall that gunwale() built."""
+        a, b = thin(self.inset(width + .015, deck - .02)), thin(self.liner(width + .015, sole))
+        k = np.clip((y - sole) / (a[:, 1:2] - sole), 0, 1)
+        return lifted(b + (a - b) * k, y)
+
     def half(self, z):
         """Half breadth at the sheer."""
         return np.interp(-np.asarray(z, float), -self.fine[:, 2], self.fine[:, 0])
@@ -584,7 +590,7 @@ for name_, *look in (
         ('plain_foul_blue', '#1c3552', .8), ('plain_foul_black', '#17191b', .8), ('plain_foul_red', '#6a2820', .8),
         ('plain_boot', '#14181c', .3), ('plain_cowl', '#e8eaea', .2), ('plain_cowl_black', '#15171a', .22),
         ('plain_vinyl', '#e3ded2', .5), ('plain_vinyl_tan', '#b59a78', .5), ('plain_vinyl_grey', '#7e8184', .5),
-        ('plain_teak', '#a07b52', .7), ('plain_void', '#0c0f11', .9), ('plain_varnish', '#7c3a14', .12), ('plain_orange', '#e2571e', .5), ('plain_stripe_tint', '#e9e9e6', .3), ('plain_panel_tint', '#eceded', .25),
+        ('plain_teak', '#a07b52', .7), ('plain_void', '#0c0f11', .9), ('plain_varnish', '#7c3a14', .12), ('plain_orange', '#e2571e', .5), ('plain_collar', '#3b4046', .7), ('light_blue', '#2f62d8', .3), ('light_red', '#d8362f', .3), ('plain_hull_dark', '#22303f', .18), ('plain_stripe_tint', '#e9e9e6', .3), ('plain_panel_tint', '#eceded', .25),
         ('fabric_navy', '#1d2c47', .85), ('fabric_tint', '#e9e9e6', .85), ('fabric_sand', '#b9a684', .85), ('plain_mast', '#d3d6d8', .35), ('metal_tube', '#c6cacc', .38, 1), ('plain_carpet', '#77746f', .9), ('plain_vinyl_dark', '#3a3d41', .5), ('metal_steel', '#c9cdd0', .22, 1), ('metal_alu', '#b4b8bb', .42, 1), ('metal_gold', '#a98544', .35, 1),
         ('glass_dark', '#10191f', .05), ('glass_smoke', '#1b2327', .05)):
     mat(name_, *look)
@@ -904,7 +910,7 @@ def rub_rail(h, z0=None, r=.026, mat='plain_black', drop=.012):
 def side_line(d, h, z0, z1, drop, r=.006, colour='#30363b', n=10):
     """Fine line along the topsides, `drop` below the sheer: a knuckle, a pinstripe."""
     if lv() == 0:
-        d.wire([h.side(z, float(h.top(z)) - drop, r * .5)[0] for z in np.linspace(z0, z1, n)], r, colour, sides=True)
+        d.wire([h.side(z, float(h.top(z)) - drop, r)[0] for z in np.linspace(z0, z1, n)], r, colour, sides=True)
 
 
 def fender_spots(d, h, stations, y=.42):
@@ -931,11 +937,15 @@ def gunwale(h, width, sole, z0, z1, deck=.065, cap='plain_gel', top='plain_deck'
 def foredeck(h, width, z1, sole, deck=.065, mat='plain_deck', step='plain_gel', camber=0.):
     """The deck ahead of the well that ends at station z1, with the wall down to its sole."""
     f = between(h.inset(width, deck), z1, -h.L / 2)
-    w, y = f[0, 0], f[0, 1]
     g = plate(full(f), lambda x, z: h.top(z) + deck + camber * (1 - (x / np.maximum(h.half(z), .05)) ** 2), mat, step=.7 if camber else None)
-    foot = between(h.liner(width + .015, sole), h.L / 2 - .5, z1)[-1, 0]
-    P = [(-foot, sole, z1), (foot, sole, z1), (w, y, z1), (-w, y, z1)]
-    return g.add(chunk(step, P, [(0, 0, 1)] * 4, [p[:2] for p in P], [[0, 1, 2], [0, 2, 3]]))
+    return g.add(bulkhead(h, width, sole, deck, z1, f[0, 1], step))
+
+
+def bulkhead(h, width, sole, deck, z, y, mat, aft=True):
+    """Wall across the well of gunwale() at station z, from the sole up to height y, as wide as the well is there."""
+    lo, hi = ((between(h.inner(width, sole, deck, v), h.L / 2 - .4, z)[-1, 0], v) for v in (sole, y))
+    P = [(-lo[0], sole, z), (lo[0], sole, z), (hi[0], y, z), (-hi[0], y, z)]
+    return chunk(mat, P, [(0, 0, 1 if aft else -1)] * 4, [p[:2] for p in P], [[0, 1, 2], [0, 2, 3]])
 
 
 def wall(a, b, y0, y1, mat, face):
@@ -1029,3 +1039,88 @@ def hood(z0, z1, z2, w, y0, y1, h, mat='fabric_tint', window='glass_smoke'):
         g = Geo([Chunk(c.mat, c.P, -c.N, c.uv, c.F[:, ::-1]) for c in g.chunks])
     g = repaint(g, lambda M: (M[:, 2] < (z1 + z0) / 2 + 9) & (np.abs(M[:, 0]) > w * .72) & (M[:, 2] < z1), mat)
     return double(g)
+
+
+def sign(key, w, h, M=None):
+    """Printed name or word, w x h metres, facing +z before M."""
+    P = [(-w / 2, -h / 2, 0), (w / 2, -h / 2, 0), (w / 2, h / 2, 0), (-w / 2, h / 2, 0)]
+    g = chunk('decal_' + key, P, [(0, 0, 1)] * 4, [(0, 0), (1, 0), (1, 1), (0, 1)], [[0, 1, 2], [0, 2, 3]])
+    return g if M is None else g.moved(M)
+
+
+def side_signs(key, w, h, x, y, z):
+    """The same word on both sides of a boat, readable on both."""
+    return sign(key, w, h, move(x, y, z) @ rot('y', 90)).add(sign(key, w, h, move(-x, y, z) @ rot('y', -90)))
+
+
+def boot(g, foul='plain_foul_blue', y=.05, stripe=None, up=.10, rise=.0010):
+    """Antifouling up to y, and a stripe of height `up` in another colour above it."""
+    a, b = level(y, rise, 0), level(y + up, rise, 0)
+    g = cut(g, a, foul)
+    return repaint(cut(g, b), lambda M: (b(M) < 0) & (a(M) > 0), stripe) if stripe and lv() < 2 else g
+
+
+def sofa(path, vinyl, w=.6, y=.45, back=.84, flip=False):
+    """Upholstered bench along a line on the floor. The back rest stands on the left as one walks along the line."""
+    p = [(-w / 2, 0), (w / 2, 0), (w / 2, y - .05), (w / 2 - .04, y), (-w / 2 + .2, y), (-w / 2 + .15, back - .04), (-w / 2 + .1, back), (-w / 2, back - .02)]
+    return sweep([(-x, v) for x, v in p[::-1]] if flip else p, path, vinyl)
+
+
+def radar_arch(points, depth, thick, mat, lean=0.):
+    """Flat band, `depth` along the boat, over (x, y, z) points from the starboard foot to the middle of the top."""
+    half = bent(points, .35, pick(4, 2, 1))
+    path = np.concatenate([half, half[::-1][1:] * [-1, 1, 1]])
+    return sweep(rect(thick, depth, thick * .4 if lv() == 0 else 0, 1), path, mat, ups=(0, lean, 1))
+
+
+def cover(h, ridge, drop=.14, out=.012, mat='fabric_tint'):
+    """Canvas over an open boat, tied below the rub rail. ridge: (z, height) knots of its middle line."""
+    f = fair(*sorted(ridge))
+    E = h.sheer(h.stations())
+    cols = [E + [out, -drop, 0], E + [out, .02, 0]]
+    for a in pick((.06, .3, .6, .85, 1), (.1, .55, 1), (.1, 1)):
+        k = (1 - (1 - a) ** 1.7) * np.clip(E[:, 0] / .5, 0, 1) ** .8
+        cols.append(np.stack([E[:, 0] * (1 - a), E[:, 1] + .02 + (f(E[:, 2]) - E[:, 1] - .02) * k, E[:, 2]], 1))
+    g = both(patch(np.stack(cols, 1), mat))
+    if np.mean(g.chunks[0].N[:, 1]) < 0:
+        g = both(patch(np.stack(cols, 1), mat, flip=True))
+    end = np.array([c[0] for c in cols])                    # the piece that hangs over the transom
+    P = np.concatenate([end, end[::-1][1:] * [-1, 1, 1]]) + [0, 0, .012]
+    low = P.copy()
+    low[:, 1] = E[0, 1] - drop
+    Q = np.stack([low, P], 1)
+    return g.add(chunk(mat, Q, np.tile([0, 0, 1], (len(P) * 2, 1)), Q[..., :2], grid_faces(len(P), 2)))
+
+
+def collar(h, r, mat, out=.35, drop=.35, cone=.5):
+    """Inflated or foam collar along the sheer. out, drop: where its middle lies, in radii outboard and below.
+    cone: length of the tapered ends at the stern."""
+    P = h.sheer(h.stations(17, 9, 6))
+    t = unit(np.gradient(plan(P), axis=0))
+    P = P + np.stack([-t[:, 1] * r * out, 0 * t[:, 0] - r * drop, t[:, 0] * r * out], 1)
+    P[:, 0] = np.maximum(P[:, 0], 0)
+    P[-1, 0] = 0
+    line_ = np.concatenate([P, P[::-1][1:] * [-1, 1, 1]])
+    s = lengths(line_)
+    k = np.minimum(np.minimum(s, s[-1] - s) / cone, 1) if cone else np.ones(len(s))
+    return tube(line_, r * (.35 + .65 * np.sqrt(k)), mat, pick(9, 6, 4))
+
+
+def wheel(d, pos, r=.18, tilt=30., colour='#17191c', rim=.013):
+    """Steering wheel as a line. tilt: degrees its top leans away from the helmsman."""
+    if lv() == 0:
+        t = np.linspace(0, 2 * math.pi, 12)
+        c, s = math.cos(math.radians(tilt)), math.sin(math.radians(tilt))
+        d.wire(np.stack([r * np.cos(t), r * np.sin(t) * c, -r * np.sin(t) * s], 1) + pos, rim, colour)
+
+
+# ---- colours of the instances and names ----------------------------------------------------------------------
+
+WHITES = ['#f3f4f2', '#eeeae0', '#e9edef', '#f1ede4']
+TINTS = [*WHITES, *WHITES, '#1b2f4a', '#a9cfe0', '#a7d3c6', '#8f989f', '#2b3138', '#7fb2cf', '#7d1f22', '#e6cf86']
+CANVAS = ['#1d2c47', '#6f675d', '#8b857b', '#5b1f27', '#22463c', '#c9bda2', '#a9adb1', '#26292d', '#2f5f86']
+
+
+def name(text, colour='#1c2b47'):
+    """Boat's name as cut-out letters, for the decals of a part."""
+    return {'text': text, 'colour': colour, 'back': None, 'w': 512, 'h': 80, 'font': 'italic 700 {h}px Georgia, serif'}
