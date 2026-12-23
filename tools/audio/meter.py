@@ -10,7 +10,7 @@ name@from-to picks a time range in seconds. Needs numpy, scipy, soundfile, PIL.
 import sys
 from pathlib import Path
 import numpy as np
-from scipy import signal
+from scipy import fft, signal
 import soundfile as sf
 
 EPS = 1e-12
@@ -158,19 +158,19 @@ def spectrogram(x, rate, columns, rows, lo=20, hi=20000, floor=-75):
     edges = np.geomspace(lo, hi, rows)
     out = np.full((rows, columns), -200.)
     centres = (np.arange(columns)+.5)*len(x)/columns
+    x = x.astype(np.float32)
     for n, a, b in ((8192, 0, 300), (2048, 300, 2500), (512, 2500, 1e9)):
-        w = np.hanning(n); w /= w.sum()/2
-        pad = np.concatenate([np.zeros(n), x, np.zeros(n)])
+        w = np.hanning(n).astype(np.float32)
+        w /= w.sum()/2
+        pad = np.concatenate([np.zeros(n, np.float32), x, np.zeros(n, np.float32)])
         sel = np.where((edges >= a) & (edges < b))[0]
-        if not len(sel):
-            continue
-        # Average a few frames per column so that short events are not missed.
-        many = max(1, int(len(x)/columns/(n/2)))
-        acc = np.zeros((n//2+1, columns))
-        for k in range(min(many, 24)):
+        # Keep the loudest of a few frames per column so that short events are not missed.
+        many = int(np.clip(len(x)/columns/(n/2), 1, 5))
+        acc = np.zeros((n//2+1, columns), np.float32)
+        for k in range(many):
             pos = (centres+(k-(many-1)/2)*len(x)/columns/many).astype(int)+n//2
             frames = pad[pos[:, None]+np.arange(n)[None]]*w
-            acc = np.maximum(acc, np.abs(np.fft.rfft(frames, axis=1)).T**2)
+            acc = np.maximum(acc, np.abs(fft.rfft(frames, axis=1)).T**2)
         f = np.arange(n//2+1)*rate/n
         ratio = edges[1]/edges[0]
         for r in sel:
