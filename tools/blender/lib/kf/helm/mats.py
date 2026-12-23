@@ -10,7 +10,7 @@ import os
 import bpy
 import numpy as np
 
-from .draw import linear
+from .draw import linear, srgb
 
 # name: (sRGB colour, roughness, metalness[, alpha])
 FINISH = {
@@ -18,14 +18,14 @@ FINISH = {
     'leather_vinyl_charcoal': ('#34373f', .5, 0), 'leather_vinyl_black': ('#1d1e22', .55, 0), 'leather_vinyl_white': ('#dfe0e3', .48, 0),
     'leather_hide_black': ('#191a1c', .48, 0), 'leather_hide_grey': ('#5f615f', .5, 0), 'leather_alcantara_black': ('#1a1a1c', .9, 0),
     'leather_alcantara_red': ('#7d3329', .9, 0),
-    'fabric_thread': ('#c9ccd0', .75, 0), 'fabric_braid_black': ('#1b1b1d', .8, 0), 'fabric_webbing_red': ('#a8141c', .8, 0),
+    'fabric_thread': ('#c9ccd0', .75, 0), 'fabric_braid_black': ('#1b1b1d', .8, 0), 'fabric_webbing_red': ('#a8141c', .8, 0), 'fabric_webbing_black': ('#17171a', .85, 0),
     'chrome': ('#c8c9cb', .05, 1), 'alloy_polished': ('#d3d4d6', .13, 1), 'alloy_brushed': ('#c3c5c8', .3, 1), 'alloy_machined': ('#cfd0d2', .22, 1),
-    'alloy_cast_silver': ('#b4b6b9', .36, 1), 'alloy_anodised_red': ('#b1121b', .22, 1), 'alloy_anodised_black': ('#1c1d20', .34, 1),
+    'alloy_satin': ('#c4c6c9', .32, 1), 'alloy_cast_silver': ('#b4b6b9', .36, 1), 'alloy_cast_gunmetal': ('#4c4f54', .38, 1), 'alloy_anodised_red': ('#b1121b', .22, 1), 'alloy_anodised_black': ('#1c1d20', .34, 1),
     'alloy_anodised_blue': ('#14309a', .25, 1), 'alloy_nickel': ('#b9b2a8', .28, 1), 'alloy_brass': ('#c9a24e', .2, 1),
     'plastic_black': ('#17181a', .52, 0), 'plastic_satin_black': ('#141517', .36, 0), 'plastic_gloss_black': ('#08090a', .07, 0),
-    'plastic_grey': ('#6d7074', .5, 0), 'plastic_grey_wall': ('#c3c9cb', .5, 0), 'plastic_white': ('#e6e5e0', .35, 0), 'plastic_ivory': ('#e8dfc6', .3, 0), 'plastic_yellow': ('#f2b705', .35, 0),
+    'plastic_black_throat': ('#050506', .7, 0), 'plastic_grey': ('#6d7074', .5, 0), 'plastic_grey_wall': ('#c3c9cb', .5, 0), 'plastic_gloss_edge': ('#0b0f16', .1, 0), 'plastic_white': ('#e6e5e0', .35, 0), 'plastic_ivory': ('#e8dfc6', .3, 0), 'plastic_yellow': ('#f2b705', .35, 0),
     'plastic_red': ('#c0151d', .3, 0), 'plastic_orange': ('#ff4a12', .4, 0), 'plastic_lime': ('#b9d81e', .4, 0), 'plastic_blue': ('#1f5fd0', .35, 0),
-    'plastic_dial': ('#ffffff', .42, 0), 'plastic_label': ('#ffffff', .38, 0), 'plastic_label_clear': ('#ffffff', .3, 0),
+    'plastic_dial': ('#ffffff', .42, 0), 'plastic_label': ('#ffffff', .38, 0), 'plastic_label_clear': ('#ffffff', .3, 0), 'plastic_label_gloss': ('#ffffff', .1, 0),
     'rubber': ('#17171a', .8, 0), 'rubber_grey': ('#6f7276', .75, 0), 'rubber_ribbed': ('#141416', .7, 0),
     'rubber_eva_black': ('#1d2024', .92, 0), 'rubber_eva_grey': ('#8b9096', .9, 0),
     'gelcoat_grey': ('#565b61', .16, 0), 'gelcoat_white': ('#efede6', .15, 0), 'gelcoat_silver': ('#b6bac1', .22, .6),
@@ -36,7 +36,39 @@ FINISH = {
     'light_red': ('#d01414', .2, 0), 'light_green': ('#12b23c', .2, 0), 'light_amber': ('#ff9a14', .2, 0), 'light_blue': ('#1c6cff', .2, 0),
     'light_white': ('#f4f1e6', .2, 0),
 }
+VARIANTS = ('matte', 'plain', 'kevlar', 'hide', 'vinyl', 'alcantara', 'perforated', 'twill', 'weave', 'webbing', 'braid', 'carpet', 'neoprene', 'eva', 'ribbed', 'gloss', 'satin',
+            'brushed', 'cast', 'polished', 'anodised', 'machined', 'pebble', 'diamond', 'star', 'thread')     # words the engine draws (design/materials.md)
+TINTED = ('leather', 'fabric', 'rubber', 'plastic', 'alloy', 'nonskid')
 PRINT = ('plastic_dial', 'plastic_label', 'plastic_label_clear')       # these carry the print of the helm
+
+
+def shared(names):
+    """Which finishes can be one draw call: {name: (common name, tint)}. Finishes with the same surface, the same variant
+    words and nearly the same gloss become one material with the brightest colour, the rest is a tint per point."""
+    groups = {}
+    for n in sorted(names):
+        words = n.split('_')
+        f = FINISH.get(n) or next((FINISH[k] for k in sorted(FINISH, key=len, reverse=True) if n.startswith(k)), None)
+        if f is None or words[0] not in TINTED or n in PRINT or len(f) > 3:          # None: a material of kf.soft
+            continue
+        kind = [w for w in words if w in VARIANTS]
+        for key, members in groups.items():
+            if key[:2] == (words[0], tuple(kind)) and f[2] == key[2] and abs(f[1] - members[0][1][1]) <= .17:
+                members.append((n, f))
+                break
+        else:
+            groups[words[0], tuple(kind), f[2], n] = [(n, f)]
+    out = {}
+    for (surface, kind, metal, first), members in groups.items():
+        if len(members) < 2:
+            continue
+        c = np.array([linear(f[0]) for _, f in members])
+        top = c.max(0)
+        name = '_'.join([surface, *kind, 'mix', first.split('_')[-1]])
+        use(name, tuple(np.asarray(srgb(top)).tolist()), float(np.mean([f[1] for _, f in members])), metal)
+        for (n, _), v in zip(members, c):
+            out[n] = (name, tuple(np.clip(v / np.maximum(top, 1e-6), 0, 1)))
+    return out
 
 
 def use(name, color, roughness, metalness=0., alpha=None):

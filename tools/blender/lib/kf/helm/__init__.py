@@ -12,4 +12,6 @@ from .draw import Canvas, label  # noqa: F401
 from .node import Node, build, from_object, occlude, scene  # noqa: F401
 from .shot import camera, shot, sky  # noqa: F401
 from .gauges import compass, gauge, hole, lens  # noqa: F401
-from .share import share  # noqa: F401
+from .switches import *      # noqa: F401,F403
+from .fittings import *      # noqa: F401,F403
+from . import controls, displays, wheels  # noqa: F401
