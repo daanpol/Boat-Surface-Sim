@@ -48,11 +48,31 @@ runup=vec2(clamp(.03+.35*hs+1.3*wetLine.x,.005,.6),0.);
 runup.y=max(runup.x+.06,clamp(.12+.8*hs+.7*max(wetLine.y,wetLine.x),.1,.8));
 `;
 
+// Layers of assets/world/ground/detail.webp with their width in metres and the
+// roughness of the material. Written by tools/geo/ground_textures.py.
+export const layers={grass:[1.9,.95],litter:[1.7,.95],asphalt:[2.6,.82],sand:[2.3,.93],mud:[2.4,.6],limestone:[4.2,.88],coral:[3.1,.9],gravel:[2.2,.94]};
+const names=Object.keys(layers);
+// The seven materials of a place: base, four cover channels, steep, shore.
+export function materialTable({base='grass',cover=[],steep='limestone',shore='sand'}={}){
+  return [base,...[0,1,2,3].map(i=>cover[i]),steep,shore].map(name=>{
+    const i=names.indexOf(name);
+    // A channel can carry a meaning without a material of its own.
+    return i<0?[-1,1,.95]:[i,1/layers[name][0],layers[name][1]];
+  });
+}
+
 const fragmentHead=/* glsl */`
 precision highp sampler2DArray;
-uniform sampler2DArray groundColour,groundCover,groundRelief;
+uniform sampler2DArray groundColour,groundCover,groundRelief,groundDetail;
+uniform vec3 groundMaterials[7];
+// Slope and relative brightness of a close-up material at a point.
+vec3 closeUp(int k,vec2 p){
+  vec3 m=groundMaterials[k];
+  if(m.x<0.)return vec3(0.,0.,1.);
+  vec3 a=texture(groundDetail,vec3(p*m.y,m.x)).rgb,b=texture(groundDetail,vec3(mat2(.8,.6,-.6,.8)*p*m.y*.173+.37,m.x)).rgb;
+  return vec3(2.*a.rg-1.+.5*(2.*b.rg-1.),2.4*a.b*(.45+.55*2.4*b.b));
+}
 uniform sampler2D foamMap;
-uniform float pageSize;
 varying vec4 pageAt;
 varying vec2 reliefAt;
 varying vec3 groundAt;
@@ -70,10 +90,34 @@ vec3 meshN=normalize(vec3(-slope.x,1.,-slope.y)),groundN=meshN,glow=vec3(0.);
 float skyOpen=1.-.55*cover.r,sunSelf=1.,groundRough=.95;
 ${canopy}
 // Structure finer than the photo, fading into its mean.
-float near=1.-smoothstep(.03,.30,texel);
+float near=1.-smoothstep(.04,.34,texel);
 if(near>0.){
-  vec4 a=texture(foamMap,groundAt.xz*.21),b=texture(foamMap,groundAt.zx*1.37+.31);
-  albedo*=1.+near*(.5*(a.r-.5)+.45*(b.b-.5));
+  float steep=smoothstep(.42,.75,length(slope)),shore=1.-smoothstep(.35,.9,abs(groundAt.y-.1)+.4*cover.b);
+  float w[7];
+  w[0]=max(0.,1.-dot(cover,vec4(1.)));w[1]=cover.r;w[2]=cover.g;w[3]=cover.b;w[4]=cover.a;w[5]=0.;w[6]=0.;
+  for(int k=0;k<5;k++)w[k]*=(1.-steep)*(1.-shore*(1.-cover.g));
+  w[5]=steep;w[6]=(1.-steep)*shore*(1.-cover.g);
+  vec3 sum=vec3(0.);float total=0.,rough=0.;
+  for(int k=0;k<7;k++){
+    if(w[k]<.05)continue;
+    vec3 d;
+    if(k==5){
+      // On a face the picture hangs from above, on the nearer of two walls.
+      vec2 side=abs(meshN.x)>abs(meshN.z)?groundAt.zy:groundAt.xy;
+      d=closeUp(5,vec2(side.x,-side.y));
+      d.xy*=.6;
+    }else d=closeUp(k,groundAt.xz);
+    // The higher grain wins at a border, so sand lies between the grass.
+    float v=w[k]*(.35+d.z);
+    sum+=v*d;rough+=v*groundMaterials[k].z;total+=v;
+  }
+  if(total>0.){
+    sum/=total;
+    albedo*=mix(1.,clamp(sum.z,.25,2.1),.8*near);
+    groundN=normalize(groundN+near*.75*vec3(sum.x,0.,-sum.y));
+    groundRough=mix(groundRough,rough/total,near);
+    skyOpen*=mix(1.,.72+.28*min(1.,sum.z),near);
+  }
 }
 // Wet sand under the swash, a glassy film at its edge, lace where it ends.
 if(groundAt.y<1.1){

@@ -57,7 +57,8 @@ def main():
 
     if 'trees' in parts:
         surface = tiles.Surface(json.loads((facts / 'tiles.json').read_text()), np.load(facts / 'tile-heights.npy'))
-        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), surface, getattr(place, 'PLANT_Y_STEP', 1)))
+        say('trees: ' + plants.write(out / 'trees.bin', place.plants(), surface, getattr(place, 'PLANT_Y_STEP', 1),
+                                   place.woods() if hasattr(place, 'woods') else None))
 
     if 'lists' in parts:
         lists = place.lists()

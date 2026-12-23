@@ -63,7 +63,7 @@ try{
     });
     const t0=Date.now();
     await page.goto(pathToFileURL(html).href+'#'+shot.scene,{timeout:240000});
-    await page.waitForFunction(()=>window.trialFrame,{timeout:240000,polling:100});
+    await page.waitForFunction(()=>window.trialFrame,undefined,{timeout:240000,polling:100});
     const loadMs=Date.now()-t0;
     const run=frames=>page.evaluate(async frames=>{
       const gl=document.querySelector('#scene').getContext('webgl2'),one=new Uint8Array(4),cpu=[];

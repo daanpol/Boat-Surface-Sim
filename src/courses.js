@@ -33,7 +33,7 @@ function gates(points,width){
 function charted(table){
   const chart=openChart(table),n=table.gates.length;
   return {
-    chart,start:table.start,laps:table.laps,length:table.length,trees:[],
+    chart,start:table.start,laps:table.laps,length:table.length,trees:[],solids:table.solids??[],cameras:table.cameras,
     gates:table.gates.map(([x,z,heading,half,clear=half],i)=>{
       const [nx,nz]=table.gates[(i+1)%n];
       return {x,z,dx:Math.sin(heading),dz:-Math.cos(heading),half,clear,leg:Math.hypot(nx-x,nz-z)};
