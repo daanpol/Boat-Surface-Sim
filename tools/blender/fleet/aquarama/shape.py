@@ -128,7 +128,7 @@ _r = _table('''
     1.700  1.021 1.119
     2.700  .873  1.028
     3.600  .748  .945''')
-_rail_x = _sweep(np.vstack([(STEM, BOW), _r[[1, 0]].T, (.690, 4.05), (.655, 4.35)]), .009, 14)
+_rail_x = _sweep(np.vstack([(STEM, BOW), _r[[1, 0]].T, (.682, 4.05), (.634, 4.35)]), .008, 14)
 _rail_y = batten(_r[0], _r[2], .004, spans=8)
 RAIL_END = 3.60
 
@@ -168,11 +168,11 @@ def chine(z):
 # Shape of a frame between chine and rail: 0 straight, 1 all of the flare (or of the tumblehome) in its upper part. Hollow
 # under the flare of the bow, straight below the screen, round again where the stern leans in.
 _f = _table('''
-    -4.4  .54
-    -3.35 .52
-    -2.6  .38
-    -2.0  .20
-    -1.2  .03
+    -4.4  .80
+    -3.35 .76
+    -2.6  .57
+    -2.0  .32
+    -1.2  .06
     -0.4  .00
     0.5   .15
     1.2   .45
@@ -225,14 +225,13 @@ def side_at(t, z):
 
 
 def side_t(y, z):
-    """t of a height at a station."""
+    """t of a height at a station. Height grows almost evenly with t, so a few secant steps are exact."""
     y, z = np.broadcast_arrays(np.asarray(y, float), np.asarray(z, float))
-    lo, hi = np.full(y.shape, -.3), np.full(y.shape, 1.3)
-    for _ in range(40):
-        mid = (lo + hi) / 2
-        low = side_at(mid, z)[..., 1] < y
-        lo, hi = np.where(low, mid, lo), np.where(low, hi, mid)
-    return (lo + hi) / 2
+    c, r = _chine(np.maximum(z, CHINE_START))[..., 1], _rail_y(z)
+    t = np.clip((y - c) / (r - c), -.3, 1.3)
+    for _ in range(7):
+        t = np.clip(t + (y - side_at(t, z)[..., 1]) / (r - c), -.3, 1.3)
+    return t
 
 
 def side_x(y, z):

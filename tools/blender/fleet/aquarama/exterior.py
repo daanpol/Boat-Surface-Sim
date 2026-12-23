@@ -15,23 +15,29 @@ import measure  # noqa: E402,F401  photos with EXIF data live in refs/
 
 
 def materials():
-    kf.material(hull.WOOD, '#8a3312', .3, 0, clearcoat=1.0)
-    kf.material(hull.DECK, '#8c451c', .3, 0, clearcoat=1.0)
-    kf.material(hull.PAINT, '#efede6', .2)
-    kf.material(hull.CREAM, '#d9d4c6', .7)
+    kf.material(hull.WOOD, hull.COLOURS[hull.WOOD], .3)
+    kf.material(hull.DECK, hull.COLOURS[hull.DECK], .3)
+    kf.material(hull.PAINT, hull.COLOURS[hull.PAINT], .2)
+    kf.material(hull.CREAM, hull.COLOURS[hull.CREAM], .7)
 
 
 def main():
     a = hz.parser('Riva Aquarama exterior')
     a.add_argument('--shots', default='')
     a.add_argument('--engine', default='CYCLES')
+    a.add_argument('--export', action='store_true')
     args = a.parse()
     hz.scene.reset()
     materials()
     with hz.timer('meshes'):
         meshes = hull.skin_parts()
-    objs = [m.object(n) for n, m in meshes.items()]
+    top = kf.pack.root('aquarama', id='aquarama', length=8.78, beam=2.62)
+    whole = kf.core.Mesh.join(list(meshes.values()))
+    kf.bake.occlusion([], [whole])
+    objs = [whole.object('hull', parent=top)]
     hz.log({n: m.triangles for n, m in meshes.items()}, 'total', sum(m.triangles for m in meshes.values()))
+    if args.export:
+        kf.pack.export([top, *objs], 'assets/fleet/aquarama.glb', max_kb=1600, max_tris=60000)
     out = hz.paths.tmp('aquarama')
     for v in filter(None, args.shots.split(',')):
         if v.startswith('zebra'):

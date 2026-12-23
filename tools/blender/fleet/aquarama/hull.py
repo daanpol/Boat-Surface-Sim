@@ -1,8 +1,11 @@
 """Skin of the Riva: topsides, bottom, transom, deck with quarter decks, gangway, ledge and step. Meshes only, the lines live
 in shape.py. Every function returns a kf Mesh of the starboard half, or of both halves where the part crosses the centreline.
 
-uv0 is metric with V along the grain. uv1 starts as chart coordinates of paint.py: (height, z) on the topsides,
-(distance from the keel, z) on the bottom, (x, z) on deck. paint.place() turns them into the texture.
+There is no livery texture. Every edge of colour (stripes, boards, golden lines) is an edge of the mesh, so it stays sharp
+from the helm and from the helicopter. Colours sit in the vertex colour as a share of the material's colour, occlusion in
+its alpha. The fine grain and the golden seams of the planks come from the engine (`mahogany`, `mahogany_deck`).
+
+uv0 is metric with V along the grain: (metres below the rail, z) on the topsides, (x, z) on deck, turned on the quarter decks.
 """
 import numpy as np
 
@@ -11,8 +14,24 @@ from kf.core import Mesh, unit
 
 import shape as S
 
-WOOD, DECK, PAINT, CREAM = 'mahogany_topside_livery', 'mahogany_deck_livery', 'paint_livery', 'leather_vinyl_cream'
+WOOD, DECK, PAINT, CREAM = 'mahogany', 'mahogany_deck', 'paint', 'leather_vinyl_cream'
+COLOURS = {WOOD: '#8f3713', DECK: '#94491d', PAINT: '#efede6', CREAM: '#d9d4c6'}
+WHITE, TURQUOISE, RED, GOLD = '#efede6', '#5cc0cb', '#6e1f22', '#d9a441'
+SIDE, KING, EDGE, SHEET = '#8a3312', '#7a2c12', '#7a2c12', '#80300f'
 OUT = 3.4                               # beyond the last line of the deck shell, where trimming curves are closed
+PLANK = .038                            # seam to seam
+
+
+def linear(colour):
+    c = np.array([int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)])
+    return np.where(c < .04045, c / 12.92, ((c + .055) / 1.055) ** 2.4)
+
+
+def tint(mesh, colour):
+    """Give a mesh a colour of its own, as a share of its material's colour (at most 1)."""
+    share = np.minimum(linear(colour) / linear(COLOURS[mesh.materials[0]]), 1)
+    mesh.color = np.tile([*share, 1.], (len(mesh.P), 1))
+    return mesh
 
 
 # ---- textures in metres -----------------------------------------------------------------------------
@@ -55,50 +74,86 @@ def stations(step, bow=.42):
     return np.interp(np.linspace(0, s[-1], n), s, w)
 
 
+def heights():
+    """Stations and heights of the painted lines: top of the white line, top and bottom of the turquoise, over the full length."""
+    z = np.r_[np.linspace(-4.05, -3.2, 12), np.linspace(-3.1, 4.36, 60)]
+    return z, S.stripes(z).T
+
+
 def topside(step=.12):
+    """Wood down to the white line, painted below it."""
     line = seam_w()
-    ts = np.r_[0, np.linspace(.03, 1, 12)]
     cut = np.vstack([line[line[:, 0] < 1 - 1e-9], (line[-1, 0], 1.2), (1.2, 1.2), (1.2, line[line[:, 0] < 1 - 1e-9][0, 1])])
-    sh = skin.sheet(S.side, ts, stations(step), holes=[cut], centre=False)
-    m = sh.part('', WOOD)
-    m.uv0 = np.stack([below_rail(sh_t(sh, m), m.P[:, 2]), m.P[:, 2]], 1)
-    m.uv1 = m.P[:, [1, 2]].copy()
-    return m
+    z, lines = heights()
+    regions = {}
+    for name, y in (('white', lines[2]), ('turquoise', lines[1]), ('line', lines[0])):
+        t = S.side_t(y, z)
+        a, b = S._ends(t)
+        c = np.stack([t, S._unstretch((z - a) / (b - a))], 1)[t > -.12]
+        regions[name] = np.vstack([c, (c[-1, 0], 1.2), (-.4, 1.2), (-.4, c[0, 1])])
+    ts = np.r_[0, np.linspace(.03, 1, 12)]
+    sh = skin.sheet(S.side, ts, stations(step), holes=[cut], splits=regions, centre=False)
+    out = []
+    for name, colour in (('', SIDE), ('line', WHITE), ('turquoise', TURQUOISE), ('white', WHITE)):
+        m = sh.part(name, PAINT if name else WOOD)
+        m.uv0 = np.stack([below_rail(m.uv0[:, 0], m.P[:, 2]), m.P[:, 2]], 1)
+        out.append(tint(m, colour))
+    return Mesh.join(out)
 
 
-def sh_t(sheet, mesh):
-    """Surface parameter u of the vertices of a part (sheet.part keeps it in uv0 when no girth is given)."""
-    return mesh.uv0[:, 0].copy()
+def on_bottom(y, z):
+    """Share s of the bottom at a height, beyond 1 where the line lies above the chine."""
+    lo, hi = np.zeros(len(z)), np.full(len(z), 1.6)
+    for _ in range(40):
+        s = (lo + hi) / 2
+        low = S.bottom_at(s, z)[:, 1] < y
+        lo, hi = np.where(low, s, lo), np.where(low, hi, s)
+    return (lo + hi) / 2
 
 
 def bottom(step=.14):
+    """White from the bow to a slanted edge near z -1, dark red behind it. The stripes and the wood cross the chine forward."""
+    def v_of(z, s):
+        end = S.transom(s * .90, s * .118)
+        return S._unstretch((z - S.CHINE_START) / (end - S.CHINE_START))
+    z = np.r_[np.linspace(S.CHINE_START + .002, -3.5, 22), np.linspace(-3.45, -1.2, 40)]
+    regions = {}
+    s = np.linspace(-.1, 1.2, 12)
+    edge = -1.315 + (1.315 - .835) * np.clip(s, 0, 2)
+    regions['red'] = np.vstack([np.stack([s, v_of(edge, s)], 1), (1.2, 1.2), (-.1, 1.2)])
+    for name, y in (('wood', S.stripes(z)[:, 0]), ('line', S.stripes(z)[:, 1]), ('turquoise', S.stripes(z)[:, 2])):
+        q = on_bottom(y, z)
+        q = np.where(S.keel(z) > y, -.1, q)
+        c = np.stack([q, v_of(z, q)], 1)[q < 1.25]
+        regions[name] = np.vstack([c, (1.4, c[-1, 1]), (1.4, -.2), (-.1, -.2)])
     ss = np.array([0, .012, .16, .32, .48, .64, .80, .92, .985, 1.])
-    sh = skin.sheet(S.bottom, ss, np.r_[.004, stations(step, .6)[1:]], flip=True)
-    m = sh.part('', PAINT)
-    s = m.uv0[:, 0].copy()
-    m.uv0 = np.stack([s * S.chine(m.P[:, 2])[:, 0], m.P[:, 2]], 1)
-    m.uv1 = m.uv0.copy()
-    return m
+    sh = skin.sheet(S.bottom, ss, np.r_[.004, stations(step, .6)[1:]], splits=regions, flip=True)
+    out = []
+    for name, colour in (('', WHITE), ('red', RED), ('turquoise', TURQUOISE), ('line', WHITE), ('wood', SIDE)):
+        m = sh.part(name, WOOD if name == 'wood' else PAINT)
+        m.uv0 = np.stack([m.uv0[:, 0] * S.chine(m.P[:, 2])[:, 0], m.P[:, 2]], 1)
+        out.append(tint(m, colour))
+    return Mesh.join(out)
 
 
 def transom():
-    """The leaning transom from the V of the bottom to the underside of the step."""
-    a, b = np.linspace(0, 1, 15), np.linspace(0, 1, 9)
-    A, B = np.meshgrid(a, b)
-    foot = S.bottom(a, 1.)
-    t = np.linspace(0, .5, 30)
-    edge = S.side(t, 1.)
-    top = .478
-    y = foot[:, 1] + (top - foot[:, 1]) * B
-    x = A * np.interp(y, edge[:, 1], edge[:, 0])
-    P = np.stack([x, y, S.transom(x, y)], -1)
-    h = 1e-3
-    n = np.stack([-(S.transom(x + h, y) - S.transom(x - h, y)) / 2 / h, -(S.transom(x, y + h) - S.transom(x, y - h)) / 2 / h, np.ones_like(x)], -1)
-    n[A == 0, 0] = 0
-    m = skin.strip(P, unit(n), False, PAINT)
-    m.uv0 = m.P[:, [0, 1]].copy()
-    m.uv1 = m.P[:, [0, 1]] + [0, 10.]                 # chart of its own, see paint.py
-    return m
+    """The leaning transom from the V of the bottom to the underside of the step, painted like the sides."""
+    foot = S.bottom(np.linspace(0, 1, 15), 1.)
+    edge = S.side(np.linspace(0, .5, 30), 1.)
+    lines = S.stripes(4.18)
+    a = np.linspace(0, 1, 15)
+    h, out = 1e-3, []
+    for lo, hi, n, colour in ((None, lines[2], 5, WHITE), (lines[2], lines[1], 2, TURQUOISE), (lines[1], lines[0], 2, WHITE), (lines[0], .480, 3, SIDE)):
+        A, B = np.meshgrid(a, np.linspace(0, 1, n))
+        y = (foot[:, 1] if lo is None else lo) * (1 - B) + hi * B
+        x = A * np.interp(y, edge[:, 1], edge[:, 0])
+        P = np.stack([x, y, S.transom(x, y)], -1)
+        N = np.stack([-(S.transom(x + h, y) - S.transom(x - h, y)) / 2 / h, -(S.transom(x, y + h) - S.transom(x, y - h)) / 2 / h, np.ones_like(x)], -1)
+        N[A == 0, 0] = 0
+        m = skin.strip(P, unit(N), False, WOOD if colour == SIDE else PAINT)
+        m.uv0 = m.P[:, [1, 0]].copy()
+        out.append(tint(m, colour))
+    return Mesh.join(out)
 
 
 # ---- deck ---------------------------------------------------------------------------------------------
@@ -141,17 +196,61 @@ def deck_holes():
     return out
 
 
+KING_HALF = .0875                       # the king plank is 175 mm wide
+
+# Inner edge of the dark margin board round the foredeck: mean of both sides in IMG_2982. x, z
+_margin = np.array([(.0875, -4.018), (.165, -3.994), (.257, -3.944), (.340, -3.878), (.437, -3.774), (.543, -3.646), (.664, -3.477), (.780, -3.286), (.887, -3.065),
+                    (.982, -2.795), (1.055, -2.435), (1.085, -2.040), (1.066, -1.680), (1.050, -1.45)])
+# Planked field of a quarter deck: along the gangway, golden line across, slanting edge, front beyond the well. IMG_2973
+QUARTER = np.array([(.268, 2.60), (.268, 3.578), (.552, 3.578), (.700, 2.45)])
+KNUCKLE = 3.612
+
+
+def margin(step=.06):
+    p = _margin
+    f = fair.batten(fair.arc_length(p), p, .010, spans=14, pinned=(0,))
+    return f(np.linspace(0, f.b, int(f.b / step)))
+
+
+def band(line, width):
+    """Closed outline of a narrow strip along a plan line, in (u, z)."""
+    p = np.asarray(line, float)
+    d = unit(np.gradient(p, axis=0))
+    n = np.stack([-d[:, 1], d[:, 0]], 1) * width / 2
+    return deck_uz(np.vstack([p + n, (p - n)[::-1]]))
+
+
+def deck_regions():
+    edge = margin()
+    king = fair.densify([(KING_HALF, -4.018), (KING_HALF, -1.6)], .25)
+    q = QUARTER
+    g = .0045
+    out = {'gold1': band(np.vstack([king[::-1][:-1], edge]), g), 'gold2': band(fair.densify(q[:3], .12), g), 'gold3': band(fair.densify(q[2:], .12), g)}
+    out['fore'] = deck_uz(np.vstack([edge, (.8, -1.3), (KING_HALF, -1.3), king[::-1][1:-1]]))
+    out['quarter'] = deck_uz(fair.densify(q, .12, closed=True))
+    out['king'] = np.array([(-.1, -5), (-.1, -1.0), (S.shell_u(KING_HALF, -1.0), -1.0), *deck_uz(king[::-1]), (S.shell_u(KING_HALF, -4.018), -4.018), (S.shell_u(KING_HALF, -4.2), -4.2), (.5, -5)])
+    u = np.linspace(-.2, 1.02, 9)
+    x = np.clip(u, 0, 1) * .70
+    out['sheet'] = np.vstack([np.stack([u, KNUCKLE + .085 * x * x], 1), (1.02, 4.8), (-.2, 4.8)])
+    return out
+
+
 def deck(step=.12):
     """Foredeck, side decks and quarter decks with their rounded shoulder, down to the rail or the seam with the topside."""
     zs = np.r_[S.BOW + .03, np.linspace(-4.30, -3.7, 9), np.arange(-3.6, 3.35, step), np.linspace(3.38, 4.40, 17)]
     us = np.r_[np.linspace(0, 1, 11), 1.18, 1.36, 1.54, 1.76, 2., 3.]
     e = tail_edge()
     tail = np.vstack([e, (-.2, e[-1, 1]), (-.2, 5), (OUT, 5), (OUT, e[0, 1])])
-    sh = skin.sheet(S.shell, us, zs, holes=[tail] + deck_holes(), centre=False)
-    m = sh.part('', DECK)
-    m.uv0 = m.P[:, [0, 2]].copy()
-    m.uv1 = m.uv0.copy()
-    return m
+    sh = skin.sheet(S.shell, us, zs, holes=[tail] + deck_holes(), splits=deck_regions(), centre=False)
+    look = {'': (WOOD, EDGE), 'fore': (DECK, '#8c451c'), 'quarter': (DECK, '#8c451c'), 'king': (WOOD, KING), 'sheet': (WOOD, SHEET),
+            **{f'gold{i}': (PAINT, GOLD) for i in (1, 2, 3)}}
+    out = []
+    for name in sh.names():
+        m = tint(sh.part(name, look[name][0]), look[name][1])
+        x, y, z = m.P.T
+        m.uv0 = np.stack([z * 1.2, x], 1) if name == 'sheet' else np.stack([x - (KING_HALF if name == 'fore' else QUARTER[0, 0] if name == 'quarter' else 0), z], 1)
+        out.append(m)
+    return Mesh.join(out)
 
 
 def gangway():
@@ -160,15 +259,14 @@ def gangway():
     z = np.unique(np.r_[np.linspace(2.655, 3.55, 10), np.linspace(3.56, 3.72, 9), np.linspace(3.75, 4.0, 5), np.linspace(4.02, 4.12, 7), 4.2, 4.3, 4.405])
     x = np.linspace(-g + .004, g - .004, 7)
     f = lambda a, q: np.stack([a, S.gangway(q) - .010 * (np.abs(a) / g) ** 6, q], -1)
-    floor = skin.sheet(f, x, z, flip=True, centre=False).part('', CREAM)
+    floor = tint(skin.sheet(f, x, z, flip=True, centre=False).part('', CREAM), COLOURS[CREAM])
     top = np.stack([np.full(len(z), g), S.deck(g, z), z], 1)
     keep = top[:, 1] > S.gangway(z) - .02
     low = np.stack([np.full(len(z), g), np.minimum(S.gangway(z) - .02, top[:, 1] - .004), z], 1)
     n = np.tile([-1., 0, 0], (len(z), 1))
     cheek = skin.strip([top[keep], low[keep]], [n[keep], n[keep]], False, WOOD)
     cheek.uv0 = cheek.P[:, [1, 2]].copy()
-    cheek.uv1 = np.stack([np.full(len(cheek.P), 1.2), cheek.P[:, 2] * 0 + .5], 1)
-    return Mesh.join([floor, skin.both(cheek)])
+    return Mesh.join([floor, skin.both(tint(cheek, SIDE))])
 
 
 # ---- ledge ----------------------------------------------------------------------------------------------
@@ -201,8 +299,7 @@ def ledge(n=90):
     rows = [inner_top, top_e, top_e, low_e, low_e, inner_low]
     m = skin.strip(rows, [up, up, out, out, down, down], False, WOOD)
     m.uv0 = np.stack([np.repeat([0, .06, .06, .085, .085, .16], len(s)), np.tile(fair.arc_length(r), 6)], 1)
-    m.uv1 = np.stack([np.full(len(m.P), 1.2), np.full(len(m.P), .5)], 1)
-    return m
+    return tint(m, SIDE)
 
 
 def skin_parts(step=.12):
