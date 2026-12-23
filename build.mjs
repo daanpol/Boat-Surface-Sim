@@ -120,11 +120,13 @@ if(cache){
   const license=await source('src/engine-credits.txt')+'\n\n'+await source('vendor/cdmx-eagle/CREDITS.txt')+'\n'+await source('vendor/cdmx-eagle/LICENSE')+'\n\nCloud Lab by Lovis Odin — https://github.com/lovisdotio/cloud-lab\n'+(await Promise.all(licenses.map(async path=>path+'\n'+await fs.readFile('node_modules/'+path,'utf8')))).join('\n\n');
   if(!ww)await fs.writeFile('NOTICES.txt',license);
   let css=await source('src/ui.css');
-  for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
+  for(const [key,path] of [['INTER','@fontsource-variable/inter/files/inter-latin-standard-normal.woff2'],['MONO','@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2']])
     css=css.replace(key,(await fs.readFile('node_modules/'+path)).toString('base64'));
   let shell=await source('src/shell.html');
-  if(ww)shell=shell.replace('Keel 41 · Boat simulator','KEEL · WaveWorks 2.2 test').replace('id="buildNo">41','id="buildNo" title="WaveWorks 2.2 test">WW 2.2');
+  if(ww)shell=shell.replace('<title>KEEL 42','<title>KEEL · WaveWorks 2.2 test');
   const assets=ww?'':await embedAssets();
+  // The start screen compares what has been parsed with this number.
+  shell=shell.replace('/*ASSET_COUNT*/',String(assets.split('id="asset:').length-1));
   const html=shell.replace('/*STYLES*/',()=>css).replace('<!--ASSETS-->',()=>assets).replace('/*SIMULATOR*/',()=>js).replace('/*NOTICES*/',()=>(license+extra).replaceAll('&','&amp;').replaceAll('<','&lt;'));
   const pilot=process.argv.includes('--pilot'),hydro=process.argv.includes('--hydroplane');
   const wind=process.argv.includes('--windsea'),banks=process.argv.includes('--sandbanks');

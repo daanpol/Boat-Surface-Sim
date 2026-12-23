@@ -1,7 +1,9 @@
+import {search} from './ui/search.js';
+
 // The same section names drive the dock, keyboard search and cross-panel links.
 // Anchors use existing controls so rebuilt editors never retain stale elements.
 const pages={
-  options:['Settings',[
+  options:['Picture',[
     ['Display','#frameControls','fps frame rate limit hz monitor'],
     ['Graphics','#graphicsHeader','render anti aliasing taa fxaa smaa shadows water mipmaps reflections ray tracing roughness fsr upscaling volumetric spray quality precision'],
     ['Grids','#resolutionReset','water wake resolution spectral fft grid spacing internal maps triangles atlas'],
@@ -58,40 +60,28 @@ const targets=[
 for(const [id,[,groups]] of Object.entries(pages)){
   for(const [name,target,terms] of groups)targets.push([id,name,target,terms]);
 }
-const norm=s=>s.toLowerCase().replace(/[-&/]/g,' ').replace(/\s+/g,' ').trim();
-export function matches(query){
-  const words=norm(query).split(' ');
-  return targets.filter(([id,name,,terms])=>{
-    const tokens=norm(pages[id][0]+' '+name+' '+terms);
-    return words.every(word=>tokens.includes(word));
-  }).sort((a,b)=>Number(norm(b[1]).includes(norm(query)))-Number(norm(a[1]).includes(norm(query))));
-}
+// For "find anything": panel, its name, what is there, where, other words.
+export const settingsIndex=()=>targets.map(([id,name,target,terms])=>[id,pages[id][0],name,target,terms]);
 
-export function settingsDock(open,modal){
-  const el=id=>document.getElementById(id);
-  const input=el('settingsSearch'),editor=el('editor'),links=el('settingsLinks'),results=el('settingsResults');
+export const matches=query=>search(targets.map(target=>({name:target[1],where:pages[target[0]][0],terms:target[3],target})),query).map(e=>e.target);
+
+export function settingsDock(open){
+  const el=id=>document.getElementById(id),editor=el('editor'),links=el('settingsLinks');
   let active;
-  function clear(){
-    input.value='';results.hidden=true;results.replaceChildren();
-    input.setAttribute('aria-expanded','false');
-  }
   function jump(id,selector,focus=false){
-    clear();
     if(active!==id)open(id);
     const target=editor.querySelector(selector);
     if(!target){editor.scrollTop=0;return}
-    if(target.tagName==='DETAILS')target.open=true;
+    const fold=target.closest('details');
+    if(fold)fold.open=true;
     const row=target.closest('.slider,.field,.split')??target;
-    const top=row.getBoundingClientRect().top-editor.getBoundingClientRect().top+editor.scrollTop;
-    editor.scrollTop=top-(row.matches('.seg,.field')?53:18);
-    if(focus){
-      input.blur();
-      (target.matches('select,input,button')?target:row.querySelector('button,input,select,summary'))?.focus({preventScroll:true});
-      row.animate([{backgroundColor:'#53dece35'},{backgroundColor:'transparent'}],{duration:900});
-    }
+    editor.scrollTop+=row.getBoundingClientRect().top-editor.getBoundingClientRect().top-20;
+    if(!focus)return;
+    (target.matches('select,input,button')?target:row.querySelector('button,input,select,summary'))?.focus({preventScroll:true});
+    row.animate([{boxShadow:'inset .6rem 0 0 #FF5E1A'},{boxShadow:'inset .6rem 0 0 #FF5E1A00'}],{duration:1400});
   }
   function update(key){
-    clear();active=key;links.replaceChildren();
+    active=key;links.replaceChildren();
     if(!key)return;
     const [,groups]=pages[key];
     links.hidden=groups.length===1;
@@ -114,34 +104,5 @@ export function settingsDock(open,modal){
     editor.onscroll=track;
     track();
   }
-  input.oninput=()=>{
-    results.replaceChildren();results.hidden=!input.value.trim();
-    input.setAttribute('aria-expanded',String(!results.hidden));
-    if(results.hidden)return;
-    for(const [id,name,target] of matches(input.value)){
-      const b=document.createElement('button'),small=document.createElement('small');
-      b.textContent=name;small.textContent=pages[id][0];b.append(small);
-      b.onclick=()=>jump(id,target,true);results.append(b);
-    }
-    if(!results.children.length)results.textContent='No matching settings';
-    results.scrollTop=0;
-  };
-  el('settingsBar').addEventListener('keydown',e=>{
-    if(e.key==='Escape'){e.stopPropagation();clear();input.blur()}
-    if(e.key==='Enter'&&e.target===input){e.preventDefault();results.firstElementChild?.click()}
-    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-      e.preventDefault();
-      (e.target===input?results.firstElementChild:e.key==='ArrowDown'?e.target.nextElementSibling:e.target.previousElementSibling??input)?.focus();
-    }
-  });
-  document.addEventListener('pointerdown',e=>{if(!results.hidden&&!e.target.closest('#settingsBar'))clear()});
-  document.addEventListener('keydown',e=>{
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!modal.open&&!document.querySelector('#annotations:not([hidden])')){
-      e.preventDefault();
-      document.body.classList.remove('hidehud');
-      if(!active)open('options');
-      input.focus();input.select();
-    }
-  });
   return {update,jump};
 }

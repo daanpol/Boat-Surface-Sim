@@ -71,7 +71,7 @@ export function setupImport({install,showDialog,closeDialog,notify,escape}) {
     if(parts.length>1) for(const v of parts) choices.push([v.id, v.name+' · '+v.triangles.toLocaleString('en-GB')]);
     showDialog('Set up vessel',`
       <div class="split" style="min-width:0"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escape(raw.name)}</b>
-      <button id="pickOther" class="soft" style="height:29px">Change file</button></div>
+      <button id="pickOther" class="soft" >Change file</button></div>
       <form id="vesselImport" style="display:grid;min-width:0;gap:10px;grid-template-columns:minmax(0,1fr)">
         <div class="grid3">
         ${field('modelUnit','Model units',units,raw.scale)}
@@ -88,12 +88,12 @@ export function setupImport({install,showDialog,closeDialog,notify,escape}) {
         </div>
         <p hidden id="hullIssue" class="warn" role="status" style="overflow-wrap:anywhere"></p>
         <hr>
-        <div class="split"><h3>Mass and centre of gravity</h3><button type="button" class="soft" id="estimateMass" style="height:29px">Use estimates</button></div>
+        <div class="split"><h3>Mass and centre of gravity</h3><button type="button" class="soft" id="estimateMass" >Use estimates</button></div>
         <div class="grid2">${input('modelMass','Mass (kg)','min="0.000001"')}${input('modelY','Y · Above keel (m)')}</div>
         <div class="grid2">${input('modelX','X · +Starboard (m)')}${input('modelZ','Z · +Aft of midships (m)')}</div>
         <p>Estimates assume 20% of the hull volume submerged at 1,025 kg/m³, with CG centred amidships at 40% of hull height.</p>
         <p hidden id="hullMassWarning" class="warn" role="status"></p>
-        <div class="split" style="position:sticky;bottom:0;background:#0e1b29;padding:5px 0"><button type="button" id="cancelHull">Cancel</button><button type="submit" class="primary" id="acceptHull">Load vessel</button></div>
+        <div class="split" style="position:sticky;bottom:0;background:var(--plate);padding:.8rem 0"><button type="button" id="cancelHull">Cancel</button><button type="submit" class="primary" id="acceptHull">Load vessel</button></div>
       </form>`);
     byId('pickOther').onclick=browse;
     byId('cancelHull').onclick=closeDialog;
@@ -173,7 +173,6 @@ export function setupImport({install,showDialog,closeDialog,notify,escape}) {
       else if(byId('modal').open && byId('vesselImport')) openImport(errorText(err));
     }
   }
-  byId('import').onclick=()=>openImport();
   files.onchange=()=>load(files.files);
   const isDrag=e=>Array.from(e.dataTransfer?.types??[]).includes('Files');
   document.addEventListener('dragover',e=>{

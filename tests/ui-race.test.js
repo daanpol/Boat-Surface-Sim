@@ -91,3 +91,16 @@ test('a rolling start begins in water deep enough',()=>{
   for(let d=0;d<=p.back;d+=10)assert.ok(keys.course.chart.depth(keys.course.gates[0].x-keys.course.gates[0].dx*d,keys.course.gates[0].z-keys.course.gates[0].dz*d)>1.5);
   assert.equal(approach(keys.course,400,()=>1).back,0);
 });
+import {guardedFlap,AutoTrim} from '../src/ui/assist.js';
+test('the nose guard leaves the flap alone until the nose rises',()=>{
+  assert.equal(guardedFlap(5,1,0),5);
+  assert.ok(guardedFlap(5,6,20)< -10);
+  assert.ok(guardedFlap(15,12,60)>=-15);
+});
+test('automatic trim goes out with speed and stops when the player trims',()=>{
+  const a=new AutoTrim(),input={trim:0};
+  for(let i=0;i<600;i++)a.step(input,60,68,1/60);
+  assert.ok(input.trim< -6.5);
+  input.trim=2;a.step(input,60,68,1/60);
+  assert.equal(input.trim,2);a.step(input,60,68,1/60);assert.equal(input.trim,2);
+});
