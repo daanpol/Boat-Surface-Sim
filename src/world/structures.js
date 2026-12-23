@@ -52,7 +52,7 @@ export class Structures{
   constructor(kit,lists={},{sea=null,ground=()=>0,course=[]}={}){
     this.kit=kit;this.sea=sea;this.ground=ground;this.course=course;
     this.root=new T.Group();this.root.name='Structures';
-    this.blocks=[];this.missing=new Set();this.traffic=[];
+    this.blocks=[];this.missing=new Set();this.traffic=[];this.vessels=[];
     const store=this.store=new Store(),signs=this.signs=new Signs();
     for(const k of kit.kits)addPackage(store,k,signs);
     // The bridge from Knights Key to Pigeon Key was repaired in 2022: new asphalt, pale edges.
@@ -141,8 +141,19 @@ export class Structures{
       for(const r of rows)if(r.float)this.addFloat(r.float,r.x,r.z,r.heading);
     }
     for(const [kind,x,z,heading=0,scale=1,tint=null,seed=null] of lists.floats??[])this.addFloat(kind,x,z,heading,{scale,tint,seed:seed??undefined});
+    for(const [kind,tint=null,seed=null] of lists.vessels??[])this.addVessel(kind,tint,seed??undefined);
     for(const [kind,x,y,z,heading=0,scale=1,tint=null,seed=null] of lists.props??[])
       this.put(kind,{x,y:y??this.ground(x,z),z,q:quaternion(heading),scale,tint:tint?new T.Color(tint).toArray():undefined,seed:seed??undefined});
+  }
+  // A boat that somebody else steers. It rides the waves like the others.
+  addVessel(kind,tint=null,seed){
+    const first=this.rows.length,made=this.addFloat(kind,0,0,0,{tint,seed}),last=this.rows.length;
+    const vessel={kind,length:made?.part.extras.length??0,visible:!!made,move:(x,z,heading)=>{
+      const q=quaternion(heading);
+      for(let i=first;i<last;i++)this.batch.move(i,x,0,z,q);
+    }};
+    this.vessels.push(vessel);
+    return vessel;
   }
   // Metres to the racing line, 0 without one.
   toCourse(x,z){

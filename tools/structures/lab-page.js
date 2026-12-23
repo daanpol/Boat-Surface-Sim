@@ -16,8 +16,8 @@ vec3 skyAt(vec3 d,vec3 sun){
   float h=max(d.y,0.),m=max(dot(d,sun),0.);
   vec3 c=mix(vec3(.62,.74,.86),vec3(.10,.24,.56),pow(h,.45))*1.05;
   c+=vec3(1.,.8,.55)*(.25*pow(m,8.)+.6*pow(m,64.));
-  float w=sin(d.x*9./(h+.25)+1.)*sin(d.z*7./(h+.25))*.5+.5+.35*sin(d.x*23./(h+.3))*sin(d.z*19./(h+.3)+2.);
-  c=mix(c,vec3(1.35),.55*smoothstep(.75,1.1,w)*smoothstep(.02,.2,h));
+  vec2 q=d.xz/(h+.12);float w=0.,a=.5;for(int i=0;i<6;i++){w+=a*(sin(q.x*1.7+sin(q.y*1.3+float(i)))*sin(q.y*1.9+cos(q.x*1.1-float(i)*2.)));q=mat2(1.6,1.2,-1.2,1.6)*q+3.1;a*=.55;}
+  c=mix(c,vec3(1.25),.6*smoothstep(.12,.55,w)*smoothstep(.03,.25,h));
   return d.y<0.?mix(vec3(.05,.10,.12),vec3(.45,.58,.66),exp(d.y*9.)):c;
 }`;
 function sky(sun){
@@ -55,6 +55,7 @@ window.lab={async shoot(o){
   const ground=new T.Mesh(new T.PlaneGeometry(24000,24000).rotateX(-Math.PI/2),land?new T.MeshStandardMaterial({color:0x9c9379,roughness:.95}):water(dir));
   ground.receiveShadow=land;scene.add(ground);
   const camera=new T.PerspectiveCamera(fov,w/h,.2,far);
+  matchDepth(renderer,camera);
   camera.position.set(...eye);camera.lookAt(...look);camera.updateMatrixWorld();
   // Average jittered frames in half float, then a plain film curve.
   const target=new T.WebGLRenderTarget(w,h,{type:T.HalfFloatType}),sum=new T.WebGLRenderTarget(w,h,{type:T.FloatType,depthBuffer:false});

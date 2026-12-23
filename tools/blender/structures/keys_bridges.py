@@ -78,7 +78,7 @@ def new_span():
     rings = []
     for k in range(n + 1):
         s = NEW * k / n
-        rings += [(s + .012, .55), (s + .03, 1)] if k == 0 else [(s - .03, 1), (s - .012, .55)] if k == n else \
+        rings += [(s, .4), (s + .015, .4), (s + .03, 1)] if k == 0 else [(s - .03, 1), (s - .015, .4), (s, .4)] if k == n else \
             [(s - .03, 1), (s - .008, .62), (s + .008, .62), (s + .03, 1)]
     p.add(girder(rings))
     # Reflective posts and drain pipes that every span has.
