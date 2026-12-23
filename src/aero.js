@@ -1,5 +1,6 @@
 import {GroundEffect} from './ground-effect.js';
 import {FlightSurfaces} from './flight.js';
+import {hasProxy} from './ray-shadows.js';
 import {Box3, Matrix4, Vector3} from 'three';
 
 // Approximate air resistance from two body-fixed silhouettes. Rasterise once
@@ -12,12 +13,14 @@ const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
 
 function partsOf(boat){
   const parts=[],bounds=new Box3(),box=new Box3();
+  // New boats bring a closed low mesh for this. The crew is no hull.
+  const proxies=hasProxy(boat.group);
   function visit(o,parent){
     // A rotating canard has its own moving airfoil force.
-    if(o.userData?.canard||(!o.visible && o!==boat.group))return;
+    if(o.userData?.canard||o.name==='crew'||(!o.visible && o!==boat.group))return;
     if(o.matrixAutoUpdate)o.updateMatrix();
     const m=new Matrix4().multiplyMatrices(parent,o.matrix);
-    if(o.isMesh&&o.geometry?.attributes.position){
+    if(o.isMesh&&o.geometry?.attributes.position&&(!proxies||o.userData.trace===true)){
       const g=o.geometry;
       if(!g.boundingBox)g.computeBoundingBox();
       const n=o.isInstancedMesh?o.count:1;

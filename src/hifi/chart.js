@@ -56,15 +56,23 @@ export function traceRings(field,nx,nz,level,refine){
   return rings;
 }
 
+const ranges=[60,90,130,200,300,450,650,900,1300,1900,2800];
+// A range that shows the next two or three marks of the course.
+export function chartRange({gates}){
+  if(gates.length<2)return 900;
+  const lap=gates.reduce((sum,g,i)=>{const to=gates[(i+1)%gates.length];return sum+hypot(to.x-g.x,to.z-g.z)},0),want=2.1*lap/gates.length;
+  return ranges.reduce((best,r)=>abs(r-want)<abs(best-want)?r:best);
+}
 // The sampled area: every mark, island and shore with room around it.
 function areaOf(course){
+  const gates=course?.gates??[];
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   const take=(x,z,rx=0,rz=rx)=>{x0=min(x0,x-rx);x1=max(x1,x+rx);z0=min(z0,z-rz);z1=max(z1,z+rz)};
-  for(const g of course?.gates??[])take(g.x,g.z,g.half??0);
-  if(!course?.gates?.length&&course?.shore)take(...course.shore);
+  for(const g of gates)take(g.x,g.z,g.half??0);
+  if(!gates.length&&course?.shore)take(...course.shore);
   if(!(x1>x0))take(0,0,1500);
-  // Room for the widest window of a boat on the outermost leg.
-  const reach=max(120,.52*max(x1-x0,z1-z0));
+  // Room for the corner of the widest window on the outermost leg.
+  const reach=max(120,1.55*chartRange({gates}));
   x0-=reach;z0-=reach;x1+=reach;z1+=reach;
   return {x0,z0,x1,z1};
 }
@@ -90,9 +98,12 @@ function survey({x0,z0},cell,nx,nz,depthAt,isLand){
 }
 // Everything a chart shows, sampled once. depthAt(x,z) is the height of the
 // bed in metres (negative under water, -Infinity without a bottom), onLand(x,z)
-// a boolean.
-export function chartData({course=null,depthAt=null,onLand=null,cells=512}={}){
-  const bounds=areaOf(course),{x0,z0}=bounds;
+// a boolean. A surveyed course may bring its own depths, names, bridges and line.
+export function chartData({course=null,depthAt=null,onLand=null,cells=0}={}){
+  const bounds=areaOf(course),{x0,z0}=bounds,own=course?.chart;
+  if(!depthAt&&own?.depth)depthAt=(x,z)=>-own.depth(x,z);
+  // About 512 nodes along the longer side, more where that would blur a survey.
+  cells||=clamp(ceil(max(bounds.x1-x0,bounds.z1-z0)/14),512,768);
   const cell=max(bounds.x1-x0,bounds.z1-z0)/(cells-1);
   const nx=ceil((bounds.x1-x0)/cell)+1,nz=ceil((bounds.z1-z0)/cell)+1;
   const isLand=onLand?(x,z)=>!!onLand(x,z):depthAt?(x,z)=>depthAt(x,z)>0:()=>false;
@@ -119,7 +130,12 @@ export function chartData({course=null,depthAt=null,onLand=null,cells=512}={}){
     outside:landAtEdge(land,nx,nz)?'land':'water',fence:fenceOf(gates)};
   data.soundings=depthAt?soundingsOf(data,depthAt,isLand):[];
   data.dangers=depthAt?dangersOf(data):[];
-  data.names=course?.names??(course?.location?[{text:course.location,...roomiest(data,off)}]:[]);
+  data.lines=(course?.lines??own?.lines??[]).map(({kind,points})=>({kind,points:Float32Array.from(points.flat())}));
+  // The way around the course: the surveyed line, or straight from mark to mark.
+  data.route=Float32Array.from((own?.line??gates.map(g=>[g.x,g.z])).flat());
+  const names=course?.names??own?.names;
+  data.names=names?names.map(n=>Array.isArray(n)?{x:n[0],z:n[1],text:n[2],kind:n[3]}:n):
+    course?.location?[{text:course.location,kind:'water',...roomiest(data,off)}]:[];
   return data;
 }
 
@@ -237,14 +253,6 @@ export function project(view,x,z,out){
   return out;
 }
 
-const ranges=[60,90,130,200,300,450,650,900,1300,1900,2800];
-// A range that shows the next two or three marks of the course.
-export function chartRange({gates}){
-  if(!gates.length)return 900;
-  const span=key=>{const v=gates.map(g=>g[key]);return max(...v)-min(...v)},want=.42*max(span('x'),span('z'));
-  return ranges.reduce((best,r)=>abs(r-want)<abs(best-want)?r:best);
-}
-
 // Signals know range and bearing of the next mark. Find its number.
 export function nextGate(data,s){
   if(!(s.gateRange>0))return -1;
@@ -288,10 +296,10 @@ export class Chart{
   }
   // Land, depth bands and contours at the resolution of the window that asks.
   map(style,scale){
-    const {bounds:b}=this.data,fit=min(scale,3000/max(b.x1-b.x0,b.z1-b.z0)),key=style.key+fit.toFixed(4);
+    const {bounds:b}=this.data,fit=min(scale,2800/max(b.x1-b.x0,b.z1-b.z0)),key=style.key+fit.toFixed(4);
     let map=this.maps.get(key);
     if(map)return map;
-    const {contours,coast,flats}=this.data,[canvas,g]=canvasOf((b.x1-b.x0)*fit,(b.z1-b.z0)*fit,{alpha:false});
+    const {contours,coast,flats,lines}=this.data,[canvas,g]=canvasOf((b.x1-b.x0)*fit,(b.z1-b.z0)*fit,{alpha:false});
     g.fillStyle=style.water.at(-1);g.fillRect(0,0,canvas.width,canvas.height);
     g.setTransform(fit,0,0,fit,-b.x0*fit,-b.z0*fit);
     g.lineJoin='round';
@@ -303,6 +311,16 @@ export class Chart{
     const land=pathOf(coast);
     g.fillStyle=style.land;g.fill(land,'evenodd');
     g.strokeStyle=style.coast;g.lineWidth=1.8/fit;g.stroke(land);
+    for(const {kind,points} of lines){
+      const way=new Path2D();
+      for(let i=0;i<points.length;i+=2)i?way.lineTo(points[i],points[i+1]):way.moveTo(points[i],points[i+1]);
+      // A bridge is a dark band with a light road, a cable a broken line.
+      const bridge=kind==='bridge';
+      g.setLineDash(bridge?[]:[7/fit,5/fit]);
+      g.strokeStyle=bridge?style.coast:style.contour;g.lineWidth=(bridge?6:1.6)/fit;g.stroke(way);
+      if(bridge){g.strokeStyle=style.land;g.lineWidth=2.6/fit;g.stroke(way)}
+    }
+    g.setLineDash([]);
     this.maps.set(key,map={canvas,scale:fit});
     return map;
   }
@@ -314,7 +332,7 @@ export class Chart{
     if(typeof style==='string')style=chartStyles.day[style];
     g.save();g.beginPath();g.rect(bx,by,bw,bh);g.clip();
     g.fillStyle=data.outside==='land'?style.land:style.water.at(-1);g.fillRect(bx,by,bw,bh);
-    if(data.coast.length||data.flats.length||data.soundings.length){
+    if(data.coast.length||data.lines.length||data.soundings.length){
       const map=this.map(style,scale*dpr),k=scale/map.scale;
       g.save();g.translate(view.cx,view.cy);g.rotate(view.angle);g.scale(k,k);
       g.drawImage(map.canvas,(data.bounds.x0-x)*map.scale,(data.bounds.z0-z)*map.scale);
@@ -368,7 +386,7 @@ export class Chart{
     }
   }
   course(g,view,style,em,next,plain){
-    const {gates,laps,fence}=this.data;
+    const {gates,laps,fence,route}=this.data;
     if(fence){
       g.beginPath();
       for(let i=0;i<fence.length;i+=2){project(view,fence[i],fence[i+1],p);i?g.lineTo(...p):g.moveTo(...p)}
@@ -376,7 +394,7 @@ export class Chart{
     }
     if(!gates.length)return;
     g.lineJoin='round';g.beginPath();
-    gates.forEach((m,i)=>{project(view,m.x,m.z,p);i?g.lineTo(...p):g.moveTo(...p)});
+    for(let i=0;i<route.length;i+=2){project(view,route[i],route[i+1],p);i?g.lineTo(...p):g.moveTo(...p)}
     if(laps)g.closePath();
     g.strokeStyle=style.route;g.lineWidth=em*.2;g.globalAlpha=.8;g.stroke();g.globalAlpha=1;
     if(next>=0){
@@ -398,9 +416,9 @@ export class Chart{
     if(active){g.beginPath();g.arc(p[0],p[1],em*.62,0,7);g.strokeStyle=style.leg;g.lineWidth=em*.2;g.stroke()}
     this.tag(g,name,p[0],p[1]-em*1.15,em*1.02,style.name,style.halo,700);
   }
-  tag(g,str,x,y,size,color,halo,weight=600){
+  tag(g,str,x,y,size,color,halo,weight=600,slope=''){
     if(!str)return;
-    g.font=weight+' '+size+'px Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';
+    g.font=slope+weight+' '+size+'px Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';
     g.strokeStyle=halo;g.lineWidth=size*.26;g.lineJoin='round';g.strokeText(str,x,y);
     g.fillStyle=color;g.fillText(str,x,y);
   }
@@ -415,7 +433,11 @@ export class Chart{
     for(const n of this.data.names){
       project(view,n.x,n.z,p);
       const half=n.text.length*em*.32;
-      if(p[0]>bx+half&&p[1]>by+em&&p[0]<bx+bw-half&&p[1]<by+bh-em)this.tag(g,n.text,round(p[0]),round(p[1]),em*1.12,style.name,style.halo);
+      if(p[0]>bx+half&&p[1]>by+em&&p[0]<bx+bw-half&&p[1]<by+bh-em){
+        // Water has slanted names in the colour of the depths, land upright ones.
+        const wet=n.kind==='water'||n.kind==='channel';
+        this.tag(g,n.text,round(p[0]),round(p[1]),em*1.12,wet?style.text:style.name,style.halo,wet?600:700,wet?'italic ':'');
+      }
     }
   }
   own(g,view,[bx,by],style,em,{heading,cog,knots,range,rings,ringUnit}){

@@ -6,7 +6,7 @@ import {Lcd} from './lcd.js';
 import {canvasOf,keyOf} from './screen.js';
 import {countdown,lapText} from './format.js';
 import {trimUnits} from './garmin.js';
-const {floor,max,min,round,tan}=Math;
+const {floor,max,round,tan}=Math;
 
 // ---- Livorsi LED position indicator ----------------------------------------
 // The printed face behind the window, 62 by 90 mm.
