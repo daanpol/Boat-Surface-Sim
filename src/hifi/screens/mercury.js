@@ -5,7 +5,7 @@ import {reading} from '../signals.js';
 import {text,digits,strokeFace,fontFace} from './type.js';
 import {icon} from './icons.js';
 import {keyOf} from './screen.js';
-import {fixed,clockText,distance,fraction} from './format.js';
+import {fixed,clockText,hourOf,minuteOf,fraction} from './format.js';
 import {trimUnits} from './garmin.js';
 const {PI,ceil,cos,floor,max,min,round,sin}=Math;
 
@@ -18,7 +18,6 @@ const themes={
 };
 // Keeps a figure for as long as the real unit does, while its bar moves on.
 const latch=hz=>{let tick,kept;return (now,value)=>{const t=floor(now*hz+.02);if(t!==tick){tick=t;kept=value}return kept}};
-const clock=s=>s.hour+s.time/3600;
 
 // Scale of one tachometer. turn: +1 climbs clockwise, -1 is its mirror image.
 export function tachometer(rated){
@@ -104,9 +103,9 @@ export const vesselView={
     if(count>1)for(const [x,s] of [[464,'P'],[560,'S']])text(g,s,x,472,{size:18,family:'plain',weight:700,color:t.value,align:'center'});
   },
   parts(L,{count,unit,profile}){
-    const scale=tachometer(profile.max),american=unit.volume==='gal',litres=american?.264172:1,speed=reading('speed','',unit.speed);
+    const scale=tachometer(profile.max),american=unit.volume==='gal',litres=unit.litre,speed=reading('speed','',unit.speed);
     const parts={
-      clock:{hz:1,value:s=>floor(clock(s)*60),draw(g,w,h,t,s){text(g,clockText(clock(s),!american).join(' ').trim(),w/2,18,{size:18,family:'plain',weight:600,color:t.label,align:'center',wide:.92})}},
+      clock:{hz:1,value:minuteOf,draw(g,w,h,t,s){text(g,clockText(hourOf(s),!american).join(' ').trim(),w/2,18,{size:18,family:'plain',weight:600,color:t.label,align:'center',wide:.92})}},
       volts:{hz:1,value:s=>keyOf(s.port.volts*10,s.starboard.volts*10),draw(g,w,h,t,s){
         digits(g,fixed(s.port.volts,1),count>1?82:186,35,{face:narrow,size:25,color:t.value,align:'right'});
         if(count>1)digits(g,fixed(s.starboard.volts,1),186,35,{face:narrow,size:25,color:t.value,align:'right'});
@@ -114,7 +113,7 @@ export const vesselView={
       speed:{hz:5,value:s=>round(speed(s)),draw(g,w,h,t,s){digits(g,fixed(speed(s)),w/2,96,{face:wide,size:74,color:t.value,align:'center'})}},
       flow:{hz:1,value:s=>round(s.flow*litres*10),draw(g,w,h,t,s){
         digits(g,fixed(s.flow*litres,1),w/2+14,29,{face:narrow,size:22,color:t.value,align:'right'});
-        text(g,american?'GPH':'L/H',w/2+22,29,{size:18,family:'plain',weight:600,color:t.label,wide:.92});
+        text(g,unit.flow,w/2+22,29,{size:18,family:'plain',weight:600,color:t.label,wide:.92});
       }},
       water:{hz:1,value:s=>keyOf(s.port.coolT*4,s.starboard.coolT*4),draw(g,w,h,t,s){
         const C=reading('water','P',unit.temperature),D=reading('water','S',unit.temperature);
@@ -134,7 +133,7 @@ export const vesselView={
         g.fillStyle=t.orange;g.fillRect(24,88,w/2-54,3);g.fillRect(w/2+30,88,w/2-54,3);
       }},
       fuel:{hz:1,value:s=>round(s.litres*litres*2),draw(g,w,h,t,s){
-        text(g,american?'GAL':'L',248,46,{size:22,family:'plain',weight:600,color:t.label,align:'right',wide:.92});
+        text(g,unit.volume.toUpperCase(),248,46,{size:22,family:'plain',weight:600,color:t.label,align:'right',wide:.92});
         digits(g,fixed(s.litres*litres),american?192:226,46,{face:narrow,size:36,color:t.value,align:'right'});
         const cells=10,lit=ceil(s.fuel*cells-.05);
         for(let i=0;i<cells;i++){g.fillStyle=i<lit?s.fuel<.12?t.low:t.fill:t.faint;g.fillRect(62+i*18.8,62,15,11)}
@@ -189,7 +188,7 @@ export const vesselView4={
     text(g,'FUEL FLOW',206,320,{size:16,family:'plain',weight:600,color:t.label,wide:.92});
   },
   parts(L,{count,unit,profile}){
-    const scale=tachometer(profile.max),american=unit.volume==='gal',litres=american?.264172:1,speed=reading('speed','',unit.speed),kept=latch(5);
+    const scale=tachometer(profile.max),american=unit.volume==='gal',litres=unit.litre,speed=reading('speed','',unit.speed),kept=latch(5);
     let shown=[0,0];
     return {
       speed:{hz:5,value:s=>round(speed(s)),draw(g,w,h,t,s){digits(g,fixed(speed(s)),w-4,47,{face:wide,size:40,color:t.value,align:'right'})}},
@@ -226,7 +225,7 @@ export const vesselView4={
       }},
       fuel:{hz:1,value:s=>keyOf(s.flow*litres*10,s.fuel*100),draw(g,w,h,t,s){
         digits(g,fixed(s.flow*litres,1),w-52,30,{face:narrow,size:27,color:t.value,align:'right'});
-        text(g,american?'GPH':'L/H',w-4,30,{size:16,family:'plain',weight:600,color:t.label,align:'right',wide:.9});
+        text(g,unit.flow,w-4,30,{size:16,family:'plain',weight:600,color:t.label,align:'right',wide:.9});
         icon(g,'fuel',20,48,18,t.dim,{width:2.2});
         const lit=ceil(s.fuel*12-.05);
         for(let i=0;i<12;i++){g.fillStyle=i<lit?s.fuel<.12?t.low:t.fill:t.faint;g.fillRect(38+i*19.6,43,16,11)}

@@ -1,16 +1,15 @@
 // Raymarine on the Aster: two glass displays with the LightHouse II software
 // (chart and fish finder) and the pilot head beside the wheel.
 import {reading} from '../signals.js';
-import {Chart,chartRange,nextGate} from '../chart.js';
+import {chartIn,chartKey,chartRange,nextGate} from '../chart.js';
 import {chartStyles} from './chart-styles.js';
 import {text,digits,digitsWidth,fontFace} from './type.js';
 import {icon} from './icons.js';
-import {canvasOf,keyOf} from './screen.js';
-import {fixed,bearing,distance,scaleBar,wrap360} from './format.js';
+import {canvasOf,quant,missing} from './screen.js';
+import {fixed,bearing,hourOf,scaleBar,wrap360} from './format.js';
 const {abs,exp,floor,max,min,round,sin,PI}=Math;
 
 const bold=fontFace('swiss',700,.92);
-const nothing=-1e9;
 const themes={
   day:{back:'#101316',top:'#4c4e51',foot:'#242527',strip:'#3a3c3f',key:'#26415f',keyFoot:'#12233a',rule:'#8b8e92',label:'#c4c8cc',value:'#ffffff',chart:chartStyles.day.raymarine,
     panel:'rgba(214,219,230,.82)',panelLabel:'#4b5057',panelValue:'#0d0f12',outline:'#05070a',scale:'#ffffff',gain:1,ink:'#101317',halo:'rgba(255,255,255,.7)'},
@@ -42,16 +41,16 @@ function split(g,str,x,y,size,color,align='center',unit='',unitSize=12){
 }
 const field=(hz,read,show)=>({hz,value:read,draw(g,w,h,t,s){const [str,unit]=show(read(s));split(g,str,w/2-(unit?8:0),34,20,t.value,'center',unit)}});
 function fields({unit}){
-  const speed=reading('speed','',unit.speed),known=(s,v)=>Number.isFinite(v)?v:nothing;
+  const speed=reading('speed','',unit.speed);
   return {
-    time:{hz:1,value:s=>floor(s.hour*3600+s.time),draw(g,w,h,t,s){
-      const n=floor(s.hour*3600+s.time)%86400,two=v=>String(v).padStart(2,'0');
+    time:{hz:1,value:s=>floor(hourOf(s)*3600),draw(g,w,h,t,s){
+      const n=floor(hourOf(s)*3600)%86400,two=v=>String(v).padStart(2,'0');
       digits(g,two(floor(n/3600))+':'+two(floor(n/60)%60)+':'+two(n%60),w/2,34,{face:bold,size:19,color:t.value,align:'center'});
     }},
     sog:field(5,s=>round(speed(s)*10),v=>[fixed(v/10,1),unit.speed]),
     heading:field(5,s=>wrap360(s.heading),v=>[bearing(v)+'°','M']),
-    depth:field(2,s=>known(s,round(s.depth*10)),v=>[v===nothing?'--.-':fixed(v/10,1),'m']),
-    next:field(2,s=>known(s,s.gateRange>0?round(s.gateRange):NaN),v=>v===nothing?['---','nm']:v<1852?[fixed(v/1852,3),'nm']:[fixed(v/1852,2),'nm'])
+    depth:field(2,s=>quant(s.depth,10),v=>[v===missing?'--.-':fixed(v/10,1),'m']),
+    next:field(2,s=>quant(s.gateRange>0?s.gateRange:NaN),v=>v===missing?['---','nm']:v<1852?[fixed(v/1852,3),'nm']:[fixed(v/1852,2),'nm'])
   };
 }
 const names=['time','sog','heading','depth','next'],captions=['Time','SOG','Heading','Depth','DTW'];
@@ -59,18 +58,14 @@ const fieldBoxes=()=>Object.fromEntries(names.map((name,i)=>{const [x,y,w,h]=fie
 const lifted=parts=>Object.fromEntries(Object.entries(parts).map(([name,p])=>[name,{...p,draw(g,...rest){g.translate(0,-13);p.draw(g,...rest)}}]));
 
 // ---- chart ----------------------------------------------------------------
-let spare;
 export const raymarineChart={
   px:[1024,640],hz:10,themes,
   layout:()=>({...fieldBoxes(),chart:[0,bar+strip,1024,640-bar-strip]}),
   backdrop(g,L,t){dataBar(g,t,captions,[[8,'CRUISING','left'],[330,'HEAD-UP','center'],[560,'RELATIVE MOTION','center'],[790,'CHART 1','center'],[1016,'NAV','right']])},
   parts(L,boat){
     const {unit}=boat,[,,w,h]=L.chart;
-    return {...lifted(fields(boat)),chart:{hz:10,opaque:true,value(s,view){
-      const c=view.chart;c?.follow(s);
-      return keyOf(s.x*1.2,s.z*1.2,s.heading*4,s.cog*4,s.knots*2,c?nextGate(c.data,s):0,c?.track.length??0);
-    },draw(g,W,H,t,s,view){
-      const chart=view.chart??(spare??=new Chart()),range=chartRange(chart.data),next=nextGate(chart.data,s);
+    return {...lifted(fields(boat)),chart:{hz:10,opaque:true,value:chartKey,draw(g,W,H,t,s,view){
+      const chart=chartIn(view),range=chartRange(chart.data),next=nextGate(chart.data,s);
       const own={x:s.x,z:s.z,heading:s.heading,cog:s.cog,knots:s.knots,style:t.chart,next,unit:unit.depth,ringUnit:unit.distance};
       const seen=chart.draw(g,{...own,range,box:[0,0,w,h],anchor:[.5,.68],em:15});
       // Range bar of the window, black on white at the upper left.
@@ -105,7 +100,7 @@ function northMark(g,x,y,heading,t){
 }
 
 // ---- fish finder ----------------------------------------------------------
-const depths=[5,10,15,20,30,40,60,80,120,200];
+const depths=[4,8,12,16,20,28,40,60,80,120,200];
 // Full scale that puts the bottom at about two thirds, with some slack so that
 // it does not hunt between two scales.
 export function sonarRange(depth,range=0){
@@ -132,7 +127,9 @@ export class Echo{
   ping(rows,{depth,range,speed=0,shake=0}){
     const n=rows.length,t=++this.t,metre=n/range;
     const wander=.5+.5*sin(t*.061+2*sin(t*.017)),bubbles=(.9+1.6*min(1,speed/40)*wander+3*shake)*(.75+.5*this.random());
-    const bottom=depth*metre,hard=.55+.45*sin(t*.023+sin(t*.007)*3),thick=max(5,metre*(.35+.3*hard));
+    // Hard ground gives a thick red line and a long tail. Weed stands on it.
+    const hard=.55+.45*sin(t*.023+sin(t*.007)*3),thick=max(5,metre*(.35+.3*hard));
+    const bottom=depth*metre+2.2*(this.random()-.5)+1.5*sin(t*.41)*sin(t*.13),weed=hard<.35&&this.random()<.5?metre*.5*this.random():0;
     if(this.random()<.012&&depth>3)this.fish.push({at:t+14,y:(.3+.6*this.random())*min(depth,range),r:9+6*this.random()});
     this.fish=this.fish.filter(f=>t<f.at+16);
     const layer=(.42+.03*sin(t*.03))*n;
@@ -145,7 +142,7 @@ export class Echo{
       if(y>=bottom){
         const d=y-bottom;
         v=max(v,d<thick?1:.95*exp(-(d-thick)/(metre*(1.2+1.7*hard)))*(.5+.7*r));
-      }else if(bottom-y<4)v=max(v,.35+.3*r);
+      }else if(bottom-y<4+weed)v=max(v,.35+.3*r);
       const again=y-2*bottom;
       if(again>0)v=max(v,(again<thick*1.5?.62:.5*exp(-(again-thick*1.5)/(metre*1.6)))*(.5+.6*r));
       rows[y]=min(1,v);
@@ -168,11 +165,24 @@ export const raymarineSonar={
     const setup=()=>{
       [trace,tg]=canvasOf(w,h,{alpha:false});column=tg.createImageData(wide,h);pixels=new Uint32Array(column.data.buffer);
     };
-    return {...lifted(fields(boat)),sonar:{hz:10,opaque:true,value:()=>NaN,draw(g,W,H,t,s){
+    // A new scale applies to the whole picture, as on the real unit.
+    const rescale=k=>{
+      const [old,og]=canvasOf(w,h,{alpha:false});
+      og.drawImage(trace,0,0);tg.fillStyle='#'+(table[8]&0xffffff).toString(16).padStart(6,'0').replace(/(..)(..)(..)/,'$3$2$1');tg.fillRect(0,0,w,h);
+      tg.imageSmoothingEnabled=false;tg.drawImage(old,0,0,w,h,0,0,w,h*k);old.width=0;
+    };
+    let shown,due=NaN;
+    return {...lifted(fields(boat)),sonar:{hz:10,opaque:true,value(s,view){
+      const tick=floor((view.now??0)*2+.02);
+      if(tick!==due){due=tick;shown=s.depth}
+      return NaN;
+    },draw(g,W,H,t,s){
       if(!trace)setup();
       if(gain!==t.gain){gain=t.gain;table=echoColours(gain)}
       const first=!range,push=()=>{
-        range=sonarRange(s.depth,range);
+        const next=sonarRange(s.depth,range);
+        if(range&&next!==range)rescale(range/next);
+        range=next;
         echo.ping(rows,{depth:s.depth,range,speed:s.knots,shake:s.impact});
         for(let y=0;y<h;y++)for(let x=0;x<wide;x++)pixels[y*wide+x]=table[rows[y]*255|0];
         tg.putImageData(column,head,0);head=(head+wide)%w;
@@ -186,11 +196,11 @@ export const raymarineSonar={
       for(let i=0;i<=8;i++){
         const y=min(h-2,max(1.5,h*i/8)),long=i%2===0;
         g.fillStyle=t.outline;g.fillRect(w-(long?17:12),y-2,20,4.5);g.fillStyle=t.scale;g.fillRect(w-(long?16:11),y-1,16,2.4);
-        if(long)outlined(g,fixed(range*i/8,range<10&&i%8?1:0),w-22,i?min(h-8,y+6):18,17,t,'right');
+        if(long)outlined(g,fixed(range*i/8),w-22,i?min(h-8,y+6):18,17,t,'right');
       }
       g.fillStyle=t.scale;g.fillRect(w*.56-14,h*.44-1,28,2);g.fillRect(w*.56-1,h*.44-14,2,28);
       // Two data boxes over the picture.
-      for(const [i,[name,v,u]] of [['Depth',fixed(s.depth,1),'m'],['Water',fixed(26.4,1),'°C']].entries()){
+      for(const [i,[name,v,u]] of [['Depth',fixed(shown,1),'m'],['Water',fixed(26.4,1),'°C']].entries()){
         const y=h-126+i*62;
         g.fillStyle=t.panel;g.fillRect(6,y,116,58);
         text(g,name,11,y+15,{size:13,family:'swiss',weight:700,color:t.panelLabel});
@@ -238,7 +248,10 @@ export const p70={
     // Rate of turn beside the soft key.
     turn:{hz:2,value:s=>round(s.turn),draw(g,w,h,t,s){
       const v=round(s.turn);
-      text(g,(v?abs(v)+(v<0?' ◄':' ►'):'0')+'  °/s',w-2,31,{size:24,family:'swiss',weight:700,color:t.soft,align:'right',wide:.92});
+      text(g,abs(v)+'°/s',w-2,31,{size:25,family:'swiss',weight:700,color:t.soft,align:'right',wide:.92});
+      if(!v)return;
+      const x=w-92,d=v<0?-1:1;
+      g.beginPath();g.moveTo(x+11*d,22);g.lineTo(x-7*d,12);g.lineTo(x-7*d,32);g.closePath();g.fillStyle=v<0?t.port:t.starboard;g.fill();
     }}
   })
 };

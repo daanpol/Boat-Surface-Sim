@@ -8,26 +8,27 @@ import {Levels} from './lod.js';
 import {MaterialKit} from './material-kit.js';
 import {powertrain} from '../powertrain.js';
 
-// The equipment each boat leaves the yard with. A unit of another type or
-// power falls back to the procedural hardware, because no model exists for it.
+// The equipment each boat can leave the yard with, the first one is fitted.
+// A unit of another type or power falls back to the procedural hardware,
+// because no model exists for it. An item may also name its model.
 export const stockDrives={
-  aster:{model:'volvo-dph',type:'stern',hp:260},
-  warpath:{model:'speedmaster-6',type:'stern',hp:1000},
-  b24:{model:'volvo-dpx',type:'stern',hp:350},
-  aquarama:{model:'riva-shafts',type:'shaft',hp:220},
-  sport:{model:'merc-115',type:'mercury',hp:115},
-  pwc:{model:'seadoo-jet',type:'jet',hp:325},
-  offshore:{model:'merc-m6',type:'stern',hp:860},
-  cat:{model:'merc-400r',type:'mercury',hp:400},
-  unlimited:{model:'h1-drive',type:'arneson',hp:2700},
-  f1:{model:'merc-f1',type:'mercury',hp:360}
+  aster:[{model:'volvo-dph',type:'stern',hp:260}],
+  warpath:[{model:'speedmaster-6',type:'stern',hp:1000}],
+  b24:[{model:'volvo-dpx',type:'stern',hp:350}],
+  aquarama:[{model:'riva-shafts',type:'shaft',hp:220}],
+  sport:[{model:'merc-115',type:'mercury',hp:115}],
+  pwc:[{model:'seadoo-jet',type:'jet',hp:325}],
+  offshore:[{model:'merc-m6',type:'stern',hp:860}],
+  cat:[{model:'merc-400r',type:'mercury',hp:400},{model:'merc-500r',type:'mercury',hp:500}],
+  unlimited:[{model:'h1-drive',type:'arneson',hp:2700}],
+  f1:[{model:'merc-f1',type:'mercury',hp:360}]
 };
 const trees=new Map();
 export const registerDrive=(model,tree)=>trees.set(model,tree);
 export function stockModel(item,boat){
-  const id=boat?.isAster?'aster':boat?.fleetId,stock=stockDrives[id];
-  if(!stock||item.type!==stock.type||item.hp!==stock.hp)return null;
-  return trees.get(stock.model)??null;
+  const id=boat?.isAster?'aster':boat?.fleetId;
+  const stock=stockDrives[id]?.find(s=>item.type===s.type&&(item.model?item.model===s.model:item.hp===s.hp));
+  return stock?trees.get(stock.model)??null:null;
 }
 
 const X=new Vector3(1,0,0),up=new Vector3(0,1,0),TAU=2*Math.PI;
@@ -84,7 +85,9 @@ export class DriveSkin{
     this.levels=new Levels(this.model,new Box3().setFromObject(this.model));
     this.levels.attach(this.model);
   }
-  // Angles in degrees as in the telemetry. rpm is the propeller speed.
+  // Angles in degrees as in the telemetry. rpm is the propeller speed. motion
+  // comes from src/outboard-motion.js when the engine moves on its mounts:
+  // {steer, trim, lift, power:{position,quaternion}} replaces the inputs.
   pose(dt,{trim,steer,bucket=0},rpm){
     if(this.trim)this.trim.quaternion.setFromAxisAngle(X,-trim*Math.PI/180);
     const yaw=steer*Math.PI/180;

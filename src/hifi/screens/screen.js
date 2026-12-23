@@ -82,6 +82,11 @@ export class Screen{
   }
 }
 
+// A reading in steps of 1/p. A missing one has a value of its own, because NaN
+// never equals itself and would be painted again and again.
+export const missing=-1e9;
+export const quant=(v,p=1)=>Number.isFinite(v)?round(v*p):missing;
+
 // Mixes numbers into one key for a part that depends on several values.
 export function keyOf(...values){
   let h=17;

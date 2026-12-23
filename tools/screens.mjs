@@ -1,13 +1,14 @@
 // Every helm display with a running boat: pictures, a contact sheet, timings.
 //
-//   node tools/screens.mjs [--only garmin_engine,vesselview] [--out shots/fleet-screens] [--single]
+//   node tools/screens.mjs [--only garmin_engine,vesselview] [--out shots/fleet-screens] [--single] [--seconds 75]
 //
 // The boats follow the reference lap of the Keys course in three states: a
 // cruise in the morning, full throttle at noon and a slow run at night. Each
 // page gives <page>.png with the three states (--single: one file per state).
 // contact.png holds all pages, helm.png the day pages at 40 percent, about the
 // size they have in the helm view. timing.json: milliseconds of draw() alone,
-// and of draw, texture upload and graphics card together.
+// and of draw, texture upload and graphics card together. --seconds 0.75 stops
+// every boat in the middle of the self test after the key turns.
 import {build} from 'esbuild';
 import {chromium} from 'playwright-core';
 import fs from 'node:fs/promises';
@@ -21,7 +22,7 @@ function inPage({createScreen,pages,Chart,chartData,HelmSignals,adventures,onLan
   // A sea bed for the pictures: shelves around the islands, banks and a reef.
   const bed=(x,z)=>{
     if(land(x,z))return 1.4;
-    let shore=max(0,Math.abs(x+389)-9);
+    let shore=hypot(max(0,Math.abs(x+389)-9),max(0,Math.abs(z+160)-1333));
     for(const [cx,cz,rx,rz] of course.islands)shore=min(shore,(hypot((x-cx)/rx,(z-cz)/rz)-1)*min(rx,rz));
     const bank=7.5+3.4*sin(x/330+1.2)+2.6*cos(z/260-x/900)+1.1*sin(x/97+z/131)+.5*cos(x/41-z/57)+max(0,(x-900)/140);
     return -max(.18,min(.15+.052*shore,bank));
@@ -39,7 +40,8 @@ function inPage({createScreen,pages,Chart,chartData,HelmSignals,adventures,onLan
   const line=new PaceLine(course).curve,length=line.getLength(),dt=1/60;
   // A boat that starts from rest and settles in the wanted state.
   function boat(id,count,top,state){
-    const s=new HelmSignals(id,count),trial=new TimeTrial(course,3,true),idle=s.profile.idle/s.profile.max;
+    // The reference lap runs at the speed of this boat, so the gap stays small.
+    const s=new HelmSignals(id,count),trial=new TimeTrial({...course,pace:top*state.speed/1.94384449*.985},3,true),idle=s.profile.idle/s.profile.max;
     const body={q:new Quaternion(),v:{x:0,y:0,z:0},omega:{y:0},pos:{x:0,z:0},stats:{bowImpactN:0},mass:3500,neck:{loads:{pilot_right_g:0,pilot_forward_g:0}}};
     let t=0,way=0,last=0;
     const tilt=new Euler(0,0,0,'YXZ');
@@ -86,13 +88,13 @@ function inPage({createScreen,pages,Chart,chartData,HelmSignals,adventures,onLan
       await Promise.all(['500 20px Inter','700 20px Inter','400 20px Plex'].map(f=>document.fonts.load(f)));
       return Object.keys(boats).filter(p=>Object.hasOwn(pages,p)&&(!only||only.includes(p))).map(page=>({page,px:pages[page].px,hz:pages[page].hz,boat:boats[page][0]}));
     },
-    async page(name){
+    async page(name,seconds){
       const result={},shot=shots[name]={},[id,count,top]=boats[name];
       let screen,b,chart;
       for(const [key,state] of Object.entries(states)){
         screen=createScreen(name,{id});chart=new Chart(data);b=boat(id,count,top,state);
         const every=60/screen.hz;
-        for(let i=0;i<60*75;i++){
+        for(let i=0;i<60*seconds;i++){
           b.step();
           if(i%3===0)chart.follow(b.s);
           if(i%every<1){
@@ -106,7 +108,7 @@ function inPage({createScreen,pages,Chart,chartData,HelmSignals,adventures,onLan
       }
       // Timing: twenty more seconds, first draw() alone, then with the upload.
       const every=60/screen.hz;
-      let n=60*75,ms=0;
+      let n=Math.round(60*seconds),ms=0;
       Object.assign(result,{calls:0,painted:0});
       for(let i=0;i<1200;i++,n++){
         b.step();if(i%every>=1)continue;
@@ -182,7 +184,7 @@ try{
   const only=args.only?String(args.only).split(','):null;
   rows=await page.evaluate(only=>window.shoot.prepare(only),only);
   for(const row of rows){
-    const {picture,...figures}=await page.evaluate(name=>window.shoot.page(name),row.page);
+    const {picture,...figures}=await page.evaluate(([name,seconds])=>window.shoot.page(name,seconds),[row.page,+(args.seconds??75)]);
     Object.assign(row,figures);
     if(args.single)for(const state of ['cruise','full','night'])await save(row.page+'-'+state+'.png',await page.evaluate(([p,s])=>window.shoot.single(p,s),[row.page,state]));
     else await save(row.page+'.png',picture);

@@ -65,7 +65,9 @@ export function glyphStrokes(ch,{w=.6,t=.14,r=.2,hook=.27,lean=false}={}){
 }
 const dots={'.':[1],':':[.31,.79]};
 
-export const strokeFace=({w=.6,t=.14,r=.2,gap=.12,slant=0,hook=.27,lean=false}={})=>({kind:'stroke',w,t,r,gap,slant,hook,lean,paths:new Map()});
+// wide stretches the finished digit: stems grow heavier than bars, as in the
+// extended cuts of the seventies that race loggers still use.
+export const strokeFace=({w=.6,t=.14,r=.2,gap=.12,slant=0,hook=.27,lean=false,wide=1}={})=>({kind:'stroke',w,t,r,gap,slant,hook,lean,wide,paths:new Map()});
 export const fontFace=(family,weight,wide=1,slant=0)=>({kind:'font',family,weight,wide,slant});
 
 const cells=new Map();
@@ -84,9 +86,8 @@ function metrics(g,face){
 // Advance of one character for digits of height 1.
 function advance(g,face,ch){
   if(face.kind==='stroke'){
-    if(ch==='.'||ch===':')return face.t*1.12+face.gap;
-    if(ch===' ')return face.w+face.gap;
-    return (ch==='-'?.8:1)*face.w+face.gap;
+    if(ch==='.'||ch===':')return face.t*1.12*face.wide+face.gap;
+    return (ch==='-'?.8:1)*face.w*face.wide+face.gap;
   }
   const m=metrics(g,face);
   if(ch>='0'&&ch<='9'||ch===' ')return m.digit*face.wide/m.cap;
@@ -134,6 +135,7 @@ export function digits(g,str,x,y,{face,size,color,align='left'}){
   for(const ch of str){
     g.save();g.translate(round(at),y-size);g.scale(size,size);
     if(face.slant)g.transform(1,0,-tan(face.slant),1,tan(face.slant),0);
+    if(face.wide!==1)g.scale(face.wide,1);
     if(dots[ch])for(const low of dots[ch])g.fillRect(0,low-face.t*1.12,face.t*1.12,face.t*1.12);
     else{if(ch==='-')g.scale(.8,1);g.stroke(strokePath(face,ch))}
     g.restore();

@@ -37,10 +37,11 @@ const optional=(name,load)=>hasAsset(name)?load(name):null;
 // older model.
 export async function prepareBoat(id){
   if(ready.has(id))return;
-  const model=stockDrives[id]?.model;
-  const [exterior,helm,station,drive]=await Promise.all([optional('fleet/'+id+'.glb',loadTree),
-    optional('fleet/'+id+'-helm.glb',loadTree),optional('fleet/'+id+'-station.json',assetJSON),
-    model&&optional('drives/'+model+'.glb',loadTree)]);
-  if(drive)registerDrive(model,drive);
+  const engines=(stockDrives[id]??[]).map(async({model})=>{
+    const tree=await optional('drives/'+model+'.glb',loadTree);
+    if(tree)registerDrive(model,tree);
+  });
+  const [exterior,helm,station]=await Promise.all([optional('fleet/'+id+'.glb',loadTree),
+    optional('fleet/'+id+'-helm.glb',loadTree),optional('fleet/'+id+'-station.json',assetJSON),...engines]);
   if(exterior||helm)ready.set(id,{exterior,helm,station});
 }

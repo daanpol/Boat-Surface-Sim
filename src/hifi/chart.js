@@ -2,7 +2,7 @@
 // and land once and turns them into coast lines, contours and soundings. Chart
 // paints them once per look and range into an off-screen canvas; a frame is
 // one drawImage plus vectors and upright text.
-import {canvasOf} from './screens/screen.js';
+import {canvasOf,keyOf} from './screens/screen.js';
 import {distance} from './screens/format.js';
 import {chartStyles} from './screens/chart-styles.js';
 const {PI,abs,ceil,cos,floor,hypot,log2,max,min,round,sin}=Math;
@@ -236,6 +236,14 @@ export function nextGate(data,s){
   return best;
 }
 
+// What a chart window shares with every other one: the chart of the trial, or
+// open water, and a key that moves with every pixel the boat makes good.
+let openWater;
+export const chartIn=view=>view.chart??(openWater??=new Chart());
+export function chartKey(s,view,detail=1.5){
+  const c=view.chart;c?.follow(s);
+  return keyOf(s.x*detail,s.z*detail,s.heading*4,s.cog*4,s.knots*2,c?nextGate(c.data,s):0,c?.track.length??0);
+}
 const pathOf=rings=>{
   const p=new Path2D();
   for(const r of rings){p.moveTo(r[0],r[1]);for(let i=2;i<r.length;i+=2)p.lineTo(r[i],r[i+1]);p.closePath()}
@@ -401,6 +409,13 @@ export class Chart{
     }
     shapes??=[hull(),deck()];
     g.save();g.translate(cx,cy);g.rotate(turn);g.scale(em*1.25,em*1.25);
+    if(style.disc){
+      // A white button with an arrow instead of the outline of a boat.
+      g.fillStyle='rgba(10,30,50,.3)';g.beginPath();g.ellipse(0,.12,1.55,1.3,0,0,7);g.fill();
+      g.fillStyle=style.disc;g.beginPath();g.ellipse(0,0,1.5,1.24,0,0,7);g.fill();
+      g.fillStyle=style.ship;g.beginPath();g.moveTo(0,-.72);g.lineTo(.68,.56);g.lineTo(0,.3);g.lineTo(-.68,.56);g.closePath();g.fill();
+      g.restore();return;
+    }
     g.fillStyle=style.ship;g.strokeStyle=style.halo;g.lineWidth=.16;g.stroke(shapes[0]);g.fill(shapes[0]);
     g.fillStyle=style.deck;g.fill(shapes[1]);
     g.restore();

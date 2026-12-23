@@ -23,6 +23,9 @@ export const fraction=(x,lo,hi)=>known(x)?max(0,min(1,(x-lo)/(hi-lo))):0;
 export const wrap360=x=>(round(x)%360+360)%360;
 export const bearing=x=>known(x)?String(wrap360(x)).padStart(3,'0'):null;
 
+// The hour of the trial stands still, the clock on board does not.
+export const hourOf=s=>s.hour+s.time/3600;
+export const minuteOf=s=>floor(hourOf(s)*60);
 // Local time from decimal hours: [text, AM or PM]. A clock never rounds up.
 export function clockText(hour,day24=false){
   if(!known(hour))return null;
@@ -61,9 +64,12 @@ export function distance(metres,unit){
 }
 
 // What the skipper of each boat reads. Sources: design/boats/<id>.md.
-const american={speed:'mph',depth:'ft',distance:'mi',temperature:'F',pressure:'psi',volume:'gal'};
-const nautic={speed:'kn',depth:'m',distance:'nm',temperature:'C',pressure:'bar',volume:'L'};
-const metric={...nautic,speed:'km/h',distance:'km'};
+// US gallons in a litre.
+export const gallon=.264172;
+// miles: of one nautical mile in the unit of the boat. litre: of one litre.
+const american={speed:'mph',depth:'ft',distance:'mi',temperature:'F',pressure:'psi',volume:'gal',flow:'GPH',miles:1.150779,litre:gallon};
+const nautic={speed:'kn',depth:'m',distance:'nm',temperature:'C',pressure:'bar',volume:'L',flow:'L/H',miles:1,litre:1};
+const metric={...nautic,speed:'km/h',distance:'km',miles:1.852};
 const fleet={cat:american,offshore:american,sport:american,warpath:american,unlimited:american,pwc:metric,f1:metric};
 export const unitsOf=id=>Object.hasOwn(fleet,id)?fleet[id]:nautic;
 

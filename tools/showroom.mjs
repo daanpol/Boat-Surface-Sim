@@ -1,6 +1,7 @@
 // Look at one boat under fixed light, without starting the simulator.
 //
-//   node tools/showroom.mjs --serve                      keep a bundler and a browser ready
+//   node tools/showroom.mjs --serve [--port 4178]        keep a bundler and a browser ready, for work on src/hifi
+//   node tools/showroom.mjs --serve --frozen             the same for everybody else: bundled once, one caller after another
 //   node tools/showroom.mjs --out DIR --boat cat --light sun --cam bow --name cat-bow
 //   node tools/showroom.mjs --out DIR --plan shots.json  [{name,boat,light,cam,pos,look,fov,control,...}]
 //
@@ -67,10 +68,12 @@ async function studio(){
     }catch(e){res.statusCode=500;res.end(String(e))}
   });
   server.requestTimeout=0;
-  await new Promise(r=>server.listen(port,'127.0.0.1',r));
+  if(args.frozen)script=(await bundle.rebuild()).outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
+  await new Promise((ok,no)=>server.once('error',no).listen(port,'127.0.0.1',ok));
   const shoot=job=>queue=queue.catch(()=>{}).then(async()=>{
     const {shots,out,dirs}=job,rows=[],t0=Date.now();
-    script=(await bundle.rebuild()).outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
+    // A broken edit must not stop the others: keep the last bundle that worked.
+    if(!script||!args.frozen)script=(await bundle.rebuild().catch(e=>{if(!script)throw e;return {outputFiles:[{text:script}]}})).outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
     const built=Date.now()-t0;
     assets=await assetsFor([...new Set(shots.map(s=>s.boat??'cat'))],dirs);
     const release=await gpuSlot();
@@ -105,11 +108,16 @@ if(args.serve){
   console.log('Showroom on port '+port);
 }else{
   const job={shots:plan,out:path.resolve(args.out??'shots'),dirs};
-  let reply=await fetch('http://127.0.0.1:'+port,{method:'POST',body:JSON.stringify(job)}).then(r=>r.json()).catch(()=>null);
-  if(!reply){
-    const room=await studio();
-    try{reply=await room.shoot(job)}finally{await room.close()}
+  // Another caller may be starting or closing a room of its own on this port.
+  let reply;
+  for(let i=0;i<60&&!reply;i++){
+    reply=await fetch('http://127.0.0.1:'+port,{method:'POST',body:JSON.stringify(job),signal:AbortSignal.timeout(900000)}).then(r=>r.json()).catch(()=>null);
+    if(reply)break;
+    const room=await studio().catch(e=>{if(e.code==='EADDRINUSE')return null;throw e});
+    if(room)try{reply=await room.shoot(job)}finally{await room.close()}
+    else await new Promise(r=>setTimeout(r,1000));
   }
+  if(!reply)throw Error('No showroom answers on port '+port);
   if(reply.error){console.error(reply.error);process.exitCode=1}
   else{
     for(const row of reply.rows)console.log(JSON.stringify(row));

@@ -1,12 +1,12 @@
 // Garmin plotters: the gauge page of the 22 inch glass helm on the MTI and the
 // navigation page of the smaller units. Layout read off photo cat2-046.
 import {reading} from '../signals.js';
-import {Chart,chartRange,nextGate} from '../chart.js';
+import {chartIn,chartKey,chartRange,nextGate} from '../chart.js';
 import {chartStyles} from './chart-styles.js';
 import {text,textWidth,digits,digitsWidth,strokeFace} from './type.js';
 import {icon} from './icons.js';
-import {keyOf} from './screen.js';
-import {compact,fixed,bearing,clockText,position,distance,fraction,scaleBar} from './format.js';
+import {keyOf,quant,missing} from './screen.js';
+import {compact,fixed,bearing,clockText,hourOf,minuteOf,position,distance,fraction,scaleBar} from './format.js';
 const {PI,max,min,round,floor}=Math;
 
 const face=strokeFace({w:.67,t:.15,r:.27,gap:.12,hook:0,lean:true});
@@ -16,9 +16,6 @@ const themes={
   night:{back:'#070a0e',bar:'#05070a',line:'#1f2a32',bright:'#33444f',label:'#66757f',value:'#9fb0ba',unit:'#81929c',dim:'#3f4d56',button:'rgba(8,11,15,.86)',edge:'#33424c',
     ladder:'#8d9da7',low:'#b3362a',pointer:'#b36a1a',home:'#121820',chart:chartStyles.night.garmin,mark:'#9aa8b1'}
 };
-const nothing=-1e9;
-const quant=(v,p=1)=>Number.isFinite(v)?round(v*p):nothing;
-const clockHour=s=>s.hour+s.time/3600,minute=s=>floor(clockHour(s)*60);
 
 // Units as Garmin sets them: a ring over the letter, or two words stacked.
 function unitMark(g,unit,x,y,size,color){
@@ -73,22 +70,14 @@ function chartFoot(g,view,cx,base,em,unit,t,heading){
 // The moving chart with its overlays. It is painted again when the boat has
 // moved half a pixel or turned a quarter of a degree.
 function chartPart({em,anchor=[.5,.66],zoom,foot,rings=0,hz=10,reach=1,unit}){
-  return {hz,opaque:true,value(s,view){
-    const c=view.chart;
-    c?.follow(s);
-    const k=c?1/(chartRange(c.data)*reach):.001;
-    return keyOf(s.x*k*900,s.z*k*900,s.heading*4,s.cog*4,s.knots*2,c?nextGate(c.data,s):0,c?.track.length??0);
-  },draw(g,w,h,t,s,view){
-    const chart=view.chart??openWater(),range=chartRange(chart.data)*reach;
+  return {hz,opaque:true,value:chartKey,draw(g,w,h,t,s,view){
+    const chart=chartIn(view),range=chartRange(chart.data)*reach;
     const seen=chart.draw(g,{x:s.x,z:s.z,heading:s.heading,cog:s.cog,knots:s.knots,range,box:[0,0,w,h],anchor,style:t.chart,
       next:nextGate(chart.data,s),em,unit:unit.depth,ringUnit:unit.distance,rings});
     zoomButtons(g,...zoom,t);
     chartFoot(g,seen,foot[0],foot[1],em*1.15,unit.distance,t,s.heading);
   }};
 }
-let spare;
-// A plotter without a chart still shows the boat on open water.
-const openWater=()=>spare??=new Chart();
 
 const X=[0,281,562,844,1126,1407,1688,1920],Y=[0,266,531,764,995,1080];
 // Soft keys: [x, icon, label].
@@ -96,11 +85,11 @@ const keys=[[290,'pin','Mark'],[487,'send','Where To'],[1425,'sos','SOS'],[1622,
 
 // Column, row, caption and content of every tile of the gauge page.
 function tiles({count,unit}){
-  const american=unit.volume==='gal',F=unit.temperature,P=unit.pressure,press=P==='psi'?'00.0':'0.00',litres=american?.264172:1;
+  const american=unit.volume==='gal',F=unit.temperature,P=unit.pressure,press=P==='psi'?'00.0':'0.00',litres=unit.litre,{miles}=unit;
   const port=(name,u)=>reading(name,'P',u),starboard=(name,u)=>reading(name,'S',u);
   const big={size:72,unitSize:46},temperature={...big,unit:F},pressure={...big,unit:P},volts={...big,unit:'V'};
   const rpm=read=>number(s=>round(read(s)/10)*10,'0000',{size:62,unitSize:40,unit:'rpm',hz:5});
-  const speed=reading('speed','',unit.speed),miles=perMile(unit);
+  const speed=reading('speed','',unit.speed);
   const common=[
     [0,0,'Clnt Temp',number(port('water',F),'000',temperature)],
     [0,1,'Coolant Pres',number(port('water_press',P),press,pressure)],
@@ -136,8 +125,6 @@ function tiles({count,unit}){
     [4,3,'Heel',number(reading('heel','','deg'),'00.0',{...big,unit:'\u00b0'})]
   ]);
 }
-// Nautical miles in the distance unit of the boat.
-const perMile=unit=>unit.distance==='mi'?1.150779:unit.distance==='km'?1.852:1;
 const tileName=([i,j])=>'tile'+i+j;
 
 export const garminEngine={
@@ -164,15 +151,15 @@ export const garminEngine={
     toolBar(g,t);
   },
   parts(L,boat){
-    const {unit}=boat,american=unit.volume==='gal',litres=american?.264172:1,speed=reading('speed','',unit.speed);
+    const {unit}=boat,american=unit.volume==='gal',litres=unit.litre,speed=reading('speed','',unit.speed);
     return {...Object.fromEntries(tiles(boat).map(t=>[tileName(t),t[3]])),
       chart:chartPart({em:15,anchor:[.5,.7],zoom:[466,165,82,94,16],foot:[282,512],reach:.8,unit}),
       speed:number(speed,'00.0',{size:62,unit:unit.speed,unitSize:36,hz:5,rise:30,compact:2}),
       heading:{hz:5,value:s=>quant(s.cog),draw(g,w,h,t,s){readout(g,bearing(s.cog),'000',w/2,h-30,{size:62,unit:'M',unitSize:34,room:w-26,color:t.value,unitColor:t.unit})}},
       remaining:number(s=>s.litres*litres,'000.0',{size:52,unit:american?'gal':'L',unitSize:34,rise:34}),
       fuel:{hz:1,value:s=>round(s.fuel*200),draw(g,w,h,t,s){ladder(g,w/2-40,8,h-22,fraction(s.fuel*1.012,0,1),t);ladder(g,w/2+40,8,h-22,fraction(s.fuel*.985,0,1),t)}},
-      time:{hz:1,value:minute,draw(g,w,h,t,s){
-        const [str,half]=clockText(clockHour(s),!american),wide=digitsWidth(g,str,face,44)+(half?46:0);
+      time:{hz:1,value:minuteOf,draw(g,w,h,t,s){
+        const [str,half]=clockText(hourOf(s),!american),wide=digitsWidth(g,str,face,44)+(half?46:0);
         digits(g,str,w/2-wide/2,h-34,{face,size:44,color:t.value});
         if(half)text(g,half,w/2+wide/2,h-34,{size:26,weight:600,color:t.unit,align:'right'});
       }},
@@ -183,8 +170,8 @@ export const garminEngine={
   }
 };
 // The time at the left end of the tool bar. k: scale of the bar.
-const clockPart=k=>({hz:1,value:minute,draw(g,w,h,t,s){
-  const [str,half]=clockText(clockHour(s));
+const clockPart=k=>({hz:1,value:minuteOf,draw(g,w,h,t,s){
+  const [str,half]=clockText(hourOf(s));
   g.scale(k,k);
   digits(g,str,10,44,{face,size:26,color:t.value});
   text(g,half.toLowerCase(),14+digitsWidth(g,str,face,26),44,{size:18,weight:500,color:t.unit});
@@ -289,17 +276,17 @@ export const garminNav={
       ['Next Gate',(s,c)=>nextGate(c.data,s),v=>v<0?'---':v?String(v):'FIN'],
       ['Lap',s=>s.lap*100+s.laps,v=>floor(v/100)+' / '+v%100],
       ['Race Time',s=>floor(s.raceTime),v=>floor(v/60)+':'+String(v%60).padStart(2,'0')],
-      ['Off Course',(s,c)=>quant(offCourse(c.data,nextGate(c.data,s),s)),v=>{if(v===nothing)return '---';const [d,u]=distance(Math.abs(v),unit.distance);return (v<0?'L ':'R ')+d+' '+u}]
+      ['Off Course',(s,c)=>quant(offCourse(c.data,nextGate(c.data,s),s)),v=>{if(v===missing)return '---';const [d,u]=distance(Math.abs(v),unit.distance);return (v<0?'L ':'R ')+d+' '+u}]
     ],trip=[
-      ['Trip',s=>quant(s.trip*perMile(unit),10),v=>fixed(v/10,1)+' '+unit.distance],
+      ['Trip',s=>quant(s.trip*unit.miles,10),v=>fixed(v/10,1)+' '+unit.distance],
       ['Max. Speed',s=>round(speed({knots:s.maxKnots})),v=>v+' '+unit.speed],
       ['Avg. Speed',s=>round(speed({knots:s.average})),v=>v+' '+unit.speed],
-      ['Fuel Range',s=>s.knots<2?nothing:round(min(999,s.endurance*s.knots*perMile(unit))),v=>v===nothing?'---':v+' '+unit.distance]
+      ['Fuel Range',s=>s.knots<2?missing:round(min(999,s.endurance*s.knots*unit.miles)),v=>v===missing?'---':v+' '+unit.distance]
     ];
     const top=Object.fromEntries([0,1,2,3].map(i=>{
       let shown;
       return ['field'+i,{hz:2,value(s,view){
-        const item=(s.racing?race:trip)[i],v=item[1](s,view.chart??openWater());
+        const item=(s.racing?race:trip)[i],v=item[1](s,chartIn(view));
         shown=[item[0],item[2](v)];
         return s.racing?v:v+1e7;
       },draw(g,w,h,t){
@@ -315,8 +302,8 @@ export const garminNav={
         const d=s.gateRange>0?distance(s.gateRange,unit.distance):[null,unit.distance];
         readout(g,d[0],'0000',w/2,h-16,{size:47,unit:d[1],unitSize:29,room:w-26,color:t.value,unitColor:t.unit});
       }},
-      time:{hz:1,value:minute,draw(g,w,h,t,s){
-        const [str,half]=clockText(clockHour(s),!american),wide=digitsWidth(g,str,face,42)+(half?42:0);
+      time:{hz:1,value:minuteOf,draw(g,w,h,t,s){
+        const [str,half]=clockText(hourOf(s),!american),wide=digitsWidth(g,str,face,42)+(half?42:0);
         digits(g,str,w/2-wide/2,h-16,{face,size:42,color:t.value});
         if(half)text(g,half,w/2+wide/2,h-16,{size:24,weight:600,color:t.unit,align:'right'});
       }},

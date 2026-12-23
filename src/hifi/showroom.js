@@ -1,14 +1,14 @@
 // One boat under fixed light, without the sea. A tool for captures and look
 // development, started by tools/showroom.mjs. It is not part of the game.
 import * as T from 'three';
-import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
+import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {configureYard} from '../shipyard.js';
 import {loadFleetMesh,prepareBoat} from '../fleet-models.js';
 import {makeDesign} from '../fleet.js';
 import {makeVessel} from '../vessel.js';
 import {Drives,makeDrive} from '../drives.js';
 import {powertrain} from '../powertrain.js';
-import {setFinish} from './materials.js';
+import {finishMaterial,setFinish} from './materials.js';
 import {prepareMaterials} from './detail-maps.js';
 
 const canvas=document.createElement('canvas');
@@ -37,7 +37,7 @@ const full=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAtt
 let environment;
 async function light(name){
   const sky=skies[name];
-  const hdr=await new RGBELoader().loadAsync('/hdri/'+sky.file+'/'+sky.file+'_'+sky.size+'.hdr');
+  const hdr=await new HDRLoader().loadAsync('/hdri/'+sky.file+'/'+sky.file+'_'+sky.size+'.hdr');
   const target=new T.WebGLRenderTarget(4096,2048,{type:T.HalfFloatType,minFilter:T.LinearFilter,magFilter:T.LinearFilter,depthBuffer:false});
   const mat=new T.ShaderMaterial({uniforms:{hdr:{value:hdr},gain:{value:sky.gain},room:{value:!!sky.room}},
     vertexShader:'varying vec2 p;void main(){p=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}',
@@ -74,7 +74,35 @@ scene.add(water);
 const calm={sample(x,z,o){o.h=o.vx=o.vy=o.vz=0;return o},time:0};
 const env={hour:14,finishes:{},ao:1,contactAO:1},input={throttle:0,steer:0,lateral:0,bucket:0,trim:0,flap:0};
 let group,drives,boat,body,time=0;
+// Every finish on a ball and a tile, UV coordinates in metres.
+const swatches=[['paint',0x0b2a6b,.05],['paint_metallic',0x9aa3ad,.05],['paint_flake',0xb01020,.05],['paint_pearl',0xe8e6df,.05],['paint_satin',0x2a2c30,.4],['gelcoat',0xe9e7df,.12],
+  ['carbon',0x141518,.05],['carbon_forged',0x1a1b1e,.05],['carbon_kevlar',0x7a7345,.4],['mahogany',0x6b2f16,.05],['teak_deck',0xbca785,.75],['teak',0x9a7650,.7],
+  ['leather_vinyl',0xe6e3da,.5],['leather_hide',0x101012,.45],['leather_alcantara',0x1c1d20,.9],['leather_perforated',0x8a1c1c,.5],['fabric_weave',0x77766f,.9],['fabric_webbing',0x15161a,.8],
+  ['fabric_carpet',0x4a4c52,.95],['rubber_eva',0x24272c,.85],['rubber_ribbed',0x121315,.6],['plastic',0x17181a,.6],['plastic_gloss',0x08080a,.06],['plastic_satin',0x1b1c1f,.42],
+  ['chrome',0xc4c6c8,.05,1],['alloy_polished',0xd0d2d4,.12,1],['alloy_brushed',0xb4b6b8,.32,1],['alloy_cast',0x8d9094,.5,1],['alloy_anodised',0x1a3fae,.3,1],['alloy_machined',0xc0c2c4,.25,1],
+  ['nonskid_pebble',0xdedcd4,.6],['nonskid_diamond',0xdfddd5,.6],['nonskid_star',0x56555d,.7],['suit',0x1b3f8a,.8],['skin',0xb98363,.5],['paint',0xf2f2ee,.05]];
+function sampleBoard(){
+  const root=new T.Group(),weather={value:new T.Vector4()};
+  swatches.forEach(([name,color,roughness,metalness=0],i)=>{
+    const mat=finishMaterial(name,{color:new T.Color(color),roughness,metalness,weather});
+    const x=(i%9-4)*.15,y=.62+(1-Math.floor(i/9)+.5)*.17,R=.055;
+    const ball=new T.SphereGeometry(R,96,64),tile=new T.PlaneGeometry(.12,.05);
+    for(const [g,u,v] of [[ball,Math.PI*2*R,Math.PI*R],[tile,.12,.05]]){const a=g.attributes.uv;for(let k=0;k<a.count;k++)a.setXY(k,a.getX(k)*u,a.getY(k)*v)}
+    const a=new T.Mesh(ball,mat),b=new T.Mesh(tile,mat);
+    a.position.set(x,y,0);b.position.set(x,y-.078,.045);b.rotation.x=-.9;
+    for(const m of [a,b]){m.castShadow=m.receiveShadow=true;root.add(m)}
+  });
+  root.weather=weather;
+  return root;
+}
 async function load(id){
+  if(id==='swatches'){
+    if(group){scene.remove(group);drives.dispose()}
+    group=sampleBoard();scene.add(group);boat={beam:1,length:1.4,designDraft:.05,group};
+    drives=new Drives(new T.Group());body={pos:new T.Vector3(),v:new T.Vector3(),omega:new T.Vector3(),q:new T.Quaternion(),cg:new T.Vector3(),mass:1,rho:1025,length:1,stats:{surge:0}};
+    drives.rebuild([],boat);time=0;
+    return;
+  }
   await prepareBoat(id);
   if(group){scene.remove(group);drives.dispose()}
   const design=id==='aster'?{boat:makeVessel()}:makeDesign(id);
@@ -102,6 +130,7 @@ function run(seconds,{speed=0,heel=0,pitch=0,heading=0,...controls}={}){
 }
 const cams={
   bow:{pos:[4.4,2.3,-6.4],look:[0,.7,-.6],fov:38},side:{pos:[9.5,1.7,-1],look:[0,.8,0],fov:40},stern:{pos:[4.6,2.6,7.6],look:[0,.7,1.4],fov:40},
+  board:{pos:[0,.86,1.62],look:[0,.68,0],fov:30},
   top:{pos:[2.5,8.5,1.5],look:[0,.6,0],fov:44},paint:{pos:[2.3,1.6,-2.4],look:[.7,.95,-1.6],fov:30}
 };
 function aim({cam='bow',pos,look,fov,yaw=0,pitch=-.26}){

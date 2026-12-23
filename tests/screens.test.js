@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fixed,compact,bearing,clockText,lapText,deltaText,countdown,position,distance,fraction,unitsOf,scaleBar} from '../src/hifi/screens/format.js';
+import {pages,pageName,createScreen} from '../src/hifi/screens/index.js';
+import {boatOf,Screen} from '../src/hifi/screens/screen.js';
+import {glyphStrokes,segments} from '../src/hifi/screens/type.js';
+import {dotColumns} from '../src/hifi/screens/lcd.js';
+import {tachometer} from '../src/hifi/screens/mercury.js';
+import {trimUnits,offCourse} from '../src/hifi/screens/garmin.js';
+import {sonarRange,echoColours,Echo} from '../src/hifi/screens/raymarine.js';
+import {lapClock,egtCode} from '../src/hifi/screens/aim.js';
+import {segmentShapes} from '../src/hifi/screens/small.js';
+import {HelmSignals} from '../src/hifi/signals.js';
 
 const none=[NaN,Infinity,-Infinity,undefined,null];
 
@@ -98,4 +108,161 @@ test('The scale bar is a round distance that fits the space',()=>{
     assert.ok(Math.abs(bar.metres*scale-bar.px)<1e-6);
     assert.match(bar.label,/^[\d.]+ ?(ft|mi|nm|m|km)$/);
   }
+});
+
+// ---- pages -------------------------------------------------------------------
+const fleet=[['aster',2],['warpath',2],['b24',1],['aquarama',2],['sport',1],['pwc',1],['offshore',2],['cat',2],['unlimited',1],['f1',1]];
+
+test('Every page of the fleet exists, aliases and unknown names still give a display',()=>{
+  const wanted='garmin_nav garmin_engine vesselview vesselview4 raymarine_chart raymarine_sonar evc p70 seadoo aim_f1 aim_h1 simrad gpsmap_mono livorsi_trim stopwatch fusion'.split(' ');
+  assert.deepEqual(Object.keys(pages).sort(),wanted.sort());
+  assert.equal(pageName('raymarine'),'raymarine_chart');
+  assert.equal(pageName('toaster'),'garmin_engine');
+  assert.equal(pageName('constructor'),'garmin_engine');
+  for(const [name,page] of Object.entries(pages)){
+    assert.ok(page.hz>=1&&page.hz<=20,name);
+    assert.ok(page.themes.day&&page.themes.night,name);
+    assert.deepEqual(Object.keys(page.themes.day).sort(),Object.keys(page.themes.night).sort(),name+' has the same colours by day and night');
+  }
+});
+
+for(const [name,page] of Object.entries(pages))test(name+': boxes lie on the page, do not overlap, and each has one part',()=>{
+  const [W,H]=page.px;
+  for(const [id,count] of fleet)for(const side of [0,1]){
+    const boat=boatOf(id,count,side),boxes=page.layout(boat),list=Object.entries(boxes);
+    assert.ok(list.length>0);
+    assert.deepEqual(Object.keys(page.parts(boxes,boat)).sort(),Object.keys(boxes).sort(),id);
+    for(const [part,[x,y,w,h]] of list){
+      assert.ok(w>0&&h>0&&x>=0&&y>=0&&x+w<=W&&y+h<=H,`${id} ${part}: ${[x,y,w,h]} on ${W} x ${H}`);
+    }
+    list.forEach(([a,[ax,ay,aw,ah]],i)=>{for(const [b,[bx,by,bw,bh]] of list.slice(i+1))
+      assert.ok(ax+aw<=bx||bx+bw<=ax||ay+ah<=by||by+bh<=ay,`${id}: ${a} overlaps ${b}`)});
+  }
+});
+
+test('Every part can read a boat at rest, without a chart and without a sounder',()=>{
+  for(const [id,count] of fleet)for(const [name,page] of Object.entries(pages)){
+    const s=new HelmSignals(id,count),boat=boatOf(id,count),parts=page.parts(page.layout(boat),boat);
+    for(const [key,part] of Object.entries(parts)){
+      const v=part.value(s,{now:0,night:0});
+      assert.ok(['number','string','boolean'].includes(typeof v),`${name} ${key}`);
+      assert.ok(part.hz>=1&&part.hz<=20,`${name} ${key} at ${part.hz} Hz`);
+    }
+  }
+});
+
+// A page without artwork is enough to test the clockwork of the screens.
+const canvases=[];
+globalThis.document??={createElement:()=>{
+  const g=new Proxy({},{get:(o,k)=>o[k]??(()=>g),set:(o,k,v)=>(o[k]=v,true)}),c={width:0,height:0,getContext:()=>g};
+  canvases.push(c);return c;
+}};
+test('A screen reports a change only when a value moved, and keeps the rate of each part',()=>{
+  const seen=[],page={px:[100,50],hz:10,themes:{day:{back:'#000'},night:{back:'#000'}},layout:()=>({fast:[0,0,50,50],slow:[50,0,50,50]}),
+    parts:()=>({fast:{hz:10,value:s=>Math.round(s.a),draw:()=>seen.push('fast')},slow:{hz:1,value:s=>Math.round(s.b),draw:()=>seen.push('slow')}})};
+  const screen=new Screen('test',page,{id:'cat'}),s={engines:[1,2],a:1,b:1},run=(now,night=0)=>screen.draw(s,{now,night});
+  assert.equal(run(10),true);assert.deepEqual(seen.splice(0),['fast','slow']);
+  assert.equal(run(10.1),false,'nothing moved');
+  s.a=2;s.b=2;
+  assert.equal(run(10.2),true);assert.deepEqual(seen.splice(0),['fast'],'the slow part waits for its second');
+  assert.equal(run(10.25),false,'called twice within one tick');
+  assert.equal(run(11),true);assert.deepEqual(seen.splice(0),['slow']);
+  // Night changes the look of everything, dusk does not make it flicker.
+  assert.equal(run(11.1,.5),false);
+  assert.equal(run(11.2,.6),true);assert.deepEqual(seen.splice(0),['fast','slow']);
+  assert.equal(run(11.3,.5),false);
+  assert.equal(run(11.4,.4),true);
+  screen.dispose();assert.equal(screen.canvas.width,0);
+});
+test('A picture size of the model stretches the page, the default is its own',()=>{
+  assert.equal(createScreen('p70').canvas.width,480);
+  const small=createScreen('garmin_engine',{px:[960,540],id:'cat'});
+  assert.deepEqual([small.canvas.width,small.canvas.height,small.hz],[960,540,10]);
+});
+
+// ---- scales --------------------------------------------------------------------
+test('Both tachometers climb from the inner side and mirror each other',()=>{
+  const t=tachometer(6400),deg=(rpm,turn)=>t.angle(rpm,turn)*180/Math.PI;
+  assert.equal(t.end,7);
+  assert.ok(t.red>6400);
+  assert.ok(deg(3000,1)>deg(0,1)&&deg(3000,-1)<deg(0,-1));
+  for(const rpm of [0,1500,6400])assert.ok(Math.abs(deg(rpm,1)+deg(rpm,-1)-180)<1e-9);
+  assert.equal(t.angle(-50,1),t.angle(0,1));
+  assert.ok(t.angle(99999,1)-t.angle(7000,1)<.1);
+});
+test('Trim runs from 0 to 10 over the travel of the legs',()=>{
+  assert.equal(trimUnits(-15),0);assert.equal(trimUnits(25),10);assert.equal(trimUnits(5),5);assert.equal(trimUnits(NaN),0);
+});
+test('Off course is positive to starboard of the leg',()=>{
+  const data={gates:[{x:0,z:0},{x:0,z:-1000}]};
+  assert.equal(offCourse(data,1,{x:25,z:-500}),25);
+  assert.equal(offCourse(data,1,{x:-25,z:-500}),-25);
+  assert.ok(Number.isNaN(offCourse(data,-1,{x:0,z:0})));
+});
+test('The running lap follows the race time through all laps and a restart',()=>{
+  const lap=lapClock(),at=(raceTime,n,lastLap=null)=>lap({racing:true,raceTime,lap:n,lastLap});
+  assert.equal(at(0,1),0);assert.equal(at(30,1),30);
+  assert.equal(at(61,2,60),1);assert.equal(at(100,2,60),40);
+  assert.equal(at(116,3,55),1);
+  assert.equal(at(0,1),0,'a new race');
+  assert.ok(Number.isNaN(lap({racing:false})));
+  // First look during lap two.
+  assert.equal(lapClock()({racing:true,raceTime:75,lap:2,lastLap:60}),15);
+});
+test('Exhaust colours follow the decal of the race boat',()=>{
+  assert.equal(egtCode(610),'#ffffff');assert.equal(egtCode(670),'#ff3322');assert.equal(egtCode(900),egtCode(670));assert.equal(egtCode(20),egtCode(610));
+  assert.equal(new Set([610,620,630,640,650,660,670].map(egtCode)).size,7);
+});
+
+// ---- fish finder -----------------------------------------------------------------
+test('The sounder keeps its scale until the bottom leaves the picture',()=>{
+  assert.equal(sonarRange(8),12);
+  assert.equal(sonarRange(8,20),20,'no hunting between two scales');
+  assert.equal(sonarRange(4,20),8);
+  assert.equal(sonarRange(19,20),28);
+  assert.equal(sonarRange(Infinity,20),20);
+  assert.ok(sonarRange(Infinity)>0);
+  assert.equal(sonarRange(500),200);
+});
+test('A ping shows the surface, quiet water and a strong bottom at its depth',()=>{
+  const rows=new Float32Array(500),echo=new Echo(7),mean=(a,b)=>rows.slice(a,b).reduce((x,y)=>x+y,0)/(b-a);
+  for(let i=0;i<40;i++){
+    echo.ping(rows,{depth:12,range:20,speed:20});
+    assert.ok(rows.every(v=>v>=0&&v<=1));
+    assert.ok(rows[1]>.9);
+    // 12 m of 20 m on 500 rows is row 300.
+    assert.ok(mean(303,309)>.95,'bottom line');
+    assert.ok(mean(200,240)<.35&&mean(200,240)<mean(312,340),'quiet water above the bottom');
+  }
+  echo.ping(rows,{depth:Infinity,range:60,speed:20});
+  assert.ok(mean(300,500)<.2,'no bottom in deep water');
+});
+test('Echo colours run from navy to maroon and get darker at night',()=>{
+  const c=echoColours(),part=(v,s)=>v>>>s&255;
+  assert.equal(c.length,256);
+  assert.ok(part(c[0],16)>90&&part(c[0],0)===0,'silence is blue');
+  assert.ok(part(c[255],0)>90&&part(c[255],16)===0,'a hard echo is red');
+  assert.ok(part(echoColours(.5)[200],0)<part(c[200],0));
+});
+
+// ---- lettering --------------------------------------------------------------------
+test('Built digits stay inside their cell in every cut',()=>{
+  for(const face of [{w:.67,t:.15,r:.27,hook:0,lean:true},{w:.8,t:.185,r:.21,hook:.3},{w:.64,t:.2,r:.15,hook:0}])for(const ch of '0123456789-+_'){
+    const lines=glyphStrokes(ch,face);
+    assert.ok(lines.length>0,ch);
+    for(const line of lines)for(const [x,y,r] of line)assert.ok(x>=0&&x<=face.w&&y>=0&&y<=1&&r>=0&&r<=.5,`${ch} at ${x}, ${y}`);
+  }
+  assert.deepEqual(glyphStrokes('?'),[]);
+});
+test('Seven segment digits differ from each other and fit the box',()=>{
+  assert.equal(new Set(Object.values(segments).map(s=>[...s].sort().join(''))).size,12);
+  const shapes=segmentShapes(49,100,13.5);
+  for(const pts of Object.values(shapes))for(const [x,y] of pts)assert.ok(x>=0&&x<=49&&y>=0&&y<=100);
+});
+test('Dot letters are proportional, unknown signs leave a gap',()=>{
+  assert.ok(dotColumns('I').length<dotColumns('M').length);
+  assert.equal(dotColumns('AA').length,2*dotColumns('A').length+1);
+  assert.equal(dotColumns('§').filter(c=>c).length,0);
+  assert.ok(dotColumns('A B').length>dotColumns('AB').length);
+  assert.ok(dotColumns('°C').some(c=>c));
 });

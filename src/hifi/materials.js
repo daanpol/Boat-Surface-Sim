@@ -6,7 +6,7 @@
 // peel and hairline scratches; the finish itself with fine relief from shared
 // tiling maps; colour, occlusion and metalness from the model. Relief that a
 // pixel cannot resolve turns into roughness instead of glitter.
-import {MeshPhysicalMaterial,FrontSide,DoubleSide,Color,Vector4} from 'three';
+import {MeshPhysicalMaterial,FrontSide,DoubleSide,Color,Vector2,Vector4} from 'three';
 import {finishOf} from './surfaces.js';
 import {detail,layerIndex} from './detail-maps.js';
 
@@ -23,6 +23,8 @@ uniform vec4 keelCoat;
 uniform vec4 keelExtra;
 // wet film, drops, back light level, spare
 uniform vec4 keelWet;
+// width of a plank and of its caulked seam
+uniform vec2 keelBoard;
 varying vec3 keelPoint;
 #ifndef KEEL_BOX
 varying vec2 keelUv;
@@ -55,8 +57,8 @@ void keelFrame(vec3 n){
   keelT*=inversesqrt(max(dot(keelT,keelT),1e-20));
   keelB*=inversesqrt(max(dot(keelB,keelB),1e-20));
 }
-vec4 keelFetch(vec2 scale,float layer){
-  return textureGrad(detailMaps,vec3(keelAcross*scale,layer),keelGradX*scale,keelGradY*scale);
+vec4 keelFetch(vec2 at,vec2 scale,float layer){
+  return textureGrad(detailMaps,vec3(at*scale,layer),keelGradX*scale,keelGradY*scale);
 }
 vec3 keelBend(vec3 n,vec2 slope){return normalize(n-slope.x*keelT-slope.y*keelB);}
 `;
@@ -70,8 +72,22 @@ const colour=/* glsl */`
   #endif
   keelFrame(normalize(vNormal));
   keelTexel=vec4(.5,.5,0.,.5);
-  if(detailReady*yardDetail>0.&&keelDetail.x>=0.)keelTexel=mix(vec4(.5,.5,0.,.5),keelFetch(keelDetail.yz,keelDetail.x),detailReady);
-  diffuseColor.rgb*=1.+yardDetail*keelBlend.y*(2.*keelTexel.a-1.);
+  vec2 at=keelAcross;
+  float shade=1.;
+  if(keelBoard.x>0.){
+    // Every plank is another piece of the same two boards.
+    float i=floor(at.x/keelBoard.x),h=fract(sin(i*12.9898)*43758.5453);
+    at.y+=h*7.3;at.x+=keelBoard.x*floor(2.*fract(h*7.7));
+    shade+=.16*(fract(h*31.7)-.5);
+  }
+  if(detailReady*yardDetail>0.&&keelDetail.x>=0.)keelTexel=keelFetch(at,keelDetail.yz,keelDetail.x);
+  diffuseColor.rgb*=shade*(1.+yardDetail*keelBlend.y*(2.*keelTexel.a-1.));
+  if(keelBoard.y>0.){
+    float edge=abs(fract(keelAcross.x/keelBoard.x+.5)-.5)*keelBoard.x,w=.7*max(abs(keelGradX.x),abs(keelGradY.x))+.0002;
+    float seam=(1.-smoothstep(.5*keelBoard.y-w,.5*keelBoard.y+w,edge))*min(1.,keelBoard.y/(2.*w));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012),seam);
+    keelTexel=mix(keelTexel,vec4(.5,.5,0.,.5),seam);
+  }
   diffuseColor.rgb*=1.-keelBlend.w*keelWet.x;
 }
 `;
@@ -106,11 +122,11 @@ vec3 keelSmooth=normal;
   // Peel, scratches and drops bend the outer surface only.
   vec2 outer=slope*keelBlend.z;
   if(detailReady*(keelCoat.x+keelCoat.y)>0.){
-    vec4 c=2.*keelFetch(vec2(5.),KEEL_COAT_LAYER)-1.;
+    vec4 c=2.*keelFetch(keelAcross,vec2(8.3333),KEEL_COAT_LAYER)-1.;
     outer+=detailReady*yardDetail*(keelCoat.x*c.rg+.11*keelCoat.y*c.ba);
   }
   if(detailReady*keelWet.y>.01){
-    vec4 d=keelFetch(vec2(6.25),KEEL_DROP_LAYER);
+    vec4 d=keelFetch(keelAcross,vec2(7.143),KEEL_DROP_LAYER);
     float on=smoothstep(1.-keelWet.y,1.05-keelWet.y,d.b);
     outer+=1.1*on*(2.*d.rg-1.);
     keelOpen*=1.-.18*on*d.a;
@@ -210,7 +226,7 @@ export const finishState=material=>controls.get(material);
 
 const directions={v:0,u:1,mask:2,angle:3};
 function fibres(look){
-  if(look.layer==='twill'||look.layer==='plain')return directions.mask;
+  if(look.layer==='twill')return directions.mask;
   if(look.layer==='forged')return directions.angle;
   return look.across?directions.u:directions.v;
 }
@@ -231,8 +247,9 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
     ior:look.ior,specularIntensity:Math.min(1,look.specular),
     anisotropy:look.brush,sheen:look.sheen,sheenRoughness:look.sheenRough});
   if(look.specular>1)mat.specularColor.setScalar(look.specular);
+  // The gleam of wood comes from inside the fibres and carries their colour.
+  if(look.own)mat.specularColor.copy(mat.color).multiplyScalar(6*look.specular);
   if(look.sheen)mat.sheenColor.copy(mat.color).lerp(new Color(1,1,1),look.sheenTint);
-  if(look.layer==='flake')mat.color.multiplyScalar(1); // the model gives the hue of the flakes
   mat.userData.surface=id;
   const state={roughness:mat.roughness,metalness:mat.metalness,clearcoat:mat.clearcoat,clearcoatRoughness:mat.clearcoatRoughness,sheen:mat.sheen,
     detail:U(1),contact:U(1)};
@@ -243,6 +260,7 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
     keelDetail:U(new Vector4(layer,1/look.tile[0],1/look.tile[1],look.relief)),
     keelBlend:U(new Vector4(look.rough,look.tone,look.follow,look.wetDark)),
     keelCoat:U(new Vector4(look.peel,look.scratch,look.brush,fibres(look))),
+    keelBoard:U(new Vector2(look.board,look.caulk)),
     keelExtra:U(new Vector4(look.holes??0,look.ribs??0,look.pearl??0,look.lit??0))
   };
   mat.userData.uniforms=uniforms;

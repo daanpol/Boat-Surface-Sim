@@ -6,7 +6,7 @@ import {keyOf} from './screen.js';
 import {fixed} from './format.js';
 const {floor,max,min,round}=Math;
 
-const swiss=fontFace('swiss',700,.86);
+const swiss=fontFace('swiss',700,.86),small=fontFace('swiss',700,.8);
 const W=160,H=68;
 export const evc={
   px:[320,136],hz:5,
@@ -27,8 +27,8 @@ export const evc={
       for(let i=0;i<W;i+=2){lcd.rect(i,0,1,1);lcd.rect(i+1,H-1,1,1)}
       for(let j=0;j<H;j+=2){lcd.rect(0,j,1,1);lcd.rect(W-1,j+1,1,1)}
       lcd.text('Engine Speed',5,5);
-      digits(q,fixed(round(e.rpm/10)*10),70,46,{face:swiss,size:26,color:'#000',align:'right'});
-      lcd.text('rpm',85,39,{align:'right'});
+      digits(q,fixed(round(e.rpm/10)*10),71,45,{face:swiss,size:24,color:'#000',align:'right'});
+      lcd.text('rpm',86,38,{align:'right'});
       // Bar under the figure, full at rated speed.
       lcd.rect(5,54,80,1);lcd.rect(5,61,80,1);lcd.rect(5,54,1,8);lcd.rect(84,54,1,8);
       lcd.rect(7,56,round(76*min(1,e.rev)),4);
@@ -37,7 +37,7 @@ export const evc={
       const [cool,oil,boost,volts]=kept;
       [['Cool',fixed(cool),92,2],['Oil',fixed(oil/10,1),127,2],['Boost',fixed(boost/10,1),92,36],['Volt',fixed(volts/10,1),127,36]].forEach(([name,v,x,y])=>{
         lcd.text(name,x+1,y+2);
-        digits(q,v,x+30,y+26,{face:swiss,size:13,color:'#000',align:'right'});
+        digits(q,v,x+29,y+27,{face:small,size:13,color:'#000',align:'right'});
       });
       lcd.show(g,0,0,w,h,t.look);
     }}};
