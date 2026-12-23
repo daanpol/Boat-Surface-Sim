@@ -1,4 +1,5 @@
 import {dryInteriorGLSL} from './dry-interior.js';
+import {depthGLSL} from './scene-depth.js';
 import {flight} from './spray-motion.js';
 import {seaState} from './wave-settings.js';
 import * as T from 'three';
@@ -9,11 +10,12 @@ import {sprayVertexGLSL} from './spray-air.js';
 // geometry is translucent and never changes the ocean/hull depth.
 export const sprayDepthGLSL=/* glsl */`
 ${dryInteriorGLSL}
+${depthGLSL}
 varying vec3 sprayWorld;
 uniform sampler2D sprayDepth;
 varying float dropTransmission;
 void testDropDepth(){
-  if(dropTransmission>=0. && gl_FragCoord.z>texelFetch(sprayDepth,ivec2(gl_FragCoord.xy),0).r)discard;
+  if(dropTransmission>=0. && nearness(gl_FragCoord.z)<nearness(texelFetch(sprayDepth,ivec2(gl_FragCoord.xy),0).r))discard;
   if(insideBoat(sprayWorld))discard;
 }
 float dropWeight(){
