@@ -8,6 +8,7 @@ in side view (y, z) and brought to surface coordinates with `on_surface`. Then:
     sh.part('hatch')                the lid inside the gap of that name
     gap_walls(S, gap)               rolled edges, walls and the dark floor of the gap
     panel(S, curve, lift=.006)      a raised pad (EVA, badge plate) or, with a negative lift, a recess
+    pad(S, us, zs, border, channels)   a covering cut by crossing channels (SeaDek)
     rim(S, curve, profile)          a profile swept along a curve on the surface (coaming, rolled edge)
     offset(S, curve, distance)      parallel curve in metres along the surface
     sweep(path, profile)            a profile along any 3D path with a fixed up vector (rub rail, tube)
@@ -75,9 +76,12 @@ class Sheet:
     faces: list
     label: list     # name of the part each face belongs to, '' is the main skin
 
-    def part(self, name='', material='paint', girth=None):
-        """One part as a Mesh with its own vertices. uv0 and uv1 start as (girth, z) in metres."""
+    def part(self, name='', material='paint', girth=None, where=None):
+        """One part as a Mesh with its own vertices. uv0 and uv1 start as (girth, z) in metres.
+        where(uz) -> mask picks faces by their centre, for example the ones of one texture chart."""
         faces = [f for f, n in zip(self.faces, self.label) if n == name]
+        if where is not None and faces:
+            faces = [f for f, ok in zip(faces, where(np.array([self.uz[list(f)].mean(0) for f in faces]))) if ok]
         if not faces:
             hz.fail(f'sheet has no part {name!r}, only {sorted(set(self.label))}')
         used, index = np.unique(np.concatenate([np.array(f) for f in faces]), return_inverse=True)
@@ -272,8 +276,9 @@ def arc(centre, radius, a0, a1, n=3):
     return np.stack([centre[0] + radius * np.cos(a), centre[1] + radius * np.sin(a)], 1)
 
 
-def strip(rows, normals, closed, material='paint', flip=False, slots=None, materials=None):
-    """Quads between consecutive rows (points along the curve). rows: (profile points, curve points, 3)."""
+def strip(rows, normals, closed, material='paint', flip=False, slots=None, materials=None, skip=None):
+    """Quads between consecutive rows (points along the curve). rows: (profile points, curve points, 3).
+    skip: mask of curve segments that get no faces."""
     R, N = np.asarray(rows, float), np.asarray(normals, float)
     m, n = R.shape[:2]
     faces, used = [], []
@@ -281,6 +286,8 @@ def strip(rows, normals, closed, material='paint', flip=False, slots=None, mater
         if np.abs(R[a] - R[a + 1]).max() < 1e-9:
             continue  # the doubled point of a hard edge
         for k in range(n if closed else n - 1):
+            if skip is not None and skip[k]:
+                continue
             l = (k + 1) % n
             f = (a * n + k, a * n + l, (a + 1) * n + l, (a + 1) * n + k)
             faces.append(f)
@@ -350,6 +357,25 @@ def gap_walls(S, gap, material='paint', floor='rubber_seal', flip=False, bends=2
 def lifted(S, height, flip=False):
     """The surface parallel to S at a distance."""
     return lambda u, z: S(u, z) + fair.normal(S, u, z, flip=flip) * height
+
+
+def pad(S, us, zs, border, channels=(), lift=.006, round=.0015, material='rubber_eva', flip=False, bends=1, depth=None, centre=True):
+    """A soft deck covering of thickness `lift` inside `border`, cut by channels that may cross each other.
+    All curves are closed, in (u, z). The channels show the surface underneath."""
+    T = lifted(S, lift, flip)
+    border = offset(S, border, -round, flip)
+    cuts = [offset(S, c, round, flip) for c in channels]
+    top = sheet(T, us, zs, holes=cuts, keep=border, flip=flip, centre=centre)
+    parts, edge = [top.part('', material)], roll(round, depth or lift + .001, bends)
+    for i, c in enumerate([border, *cuts]):
+        middle = (c + np.roll(c, -1, 0)) / 2
+        hidden = np.zeros(len(c), bool) if i == 0 else ~inside(middle, border)
+        for j, other in enumerate(cuts):
+            if j != i - 1:
+                hidden |= inside(middle, other)
+        if not hidden.all():
+            parts.append(rim(T, c, edge, 1 if i else -1, flip=flip, material=material, skip=hidden))
+    return Mesh.join(parts)
 
 
 def panel(S, curve, lift=.006, round=.002, us=None, zs=None, material='rubber_eva', edge=None, flip=False, bends=2,
