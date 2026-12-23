@@ -173,6 +173,13 @@ function encodeAttribute(semantic,values,width,material,options){
   return float(values,width,1e-5);
 }
 
+// Triangles in the order the vertex cache likes, with the old vertex numbers.
+function cacheOrder(indices){
+  const sorted=Uint32Array.from(indices),[remap,unique]=MeshoptEncoder.reorderMesh(sorted,true,false),old=new Uint32Array(unique);
+  remap.forEach((to,from)=>{if(to!==0xffffffff)old[to]=from});
+  return sorted.map(i=>old[i]);
+}
+
 // Rewrites the binary part of a plain GLB with compressed, shared buffer views.
 class Packer{
   constructor(json,bin,options){
@@ -217,8 +224,10 @@ class Packer{
   // Primitives that use the same vertices (levels of detail) are ordered together.
   vertexSet(prims){
     const [first]=prims,material=this.json.materials?.[first.material]?.name??'';
-    const lists=prims.map(p=>this.read(p.indices).values),all=Uint32Array.from(lists.flatMap(l=>[...l]));
-    const [remap,unique]=MeshoptEncoder.reorderMesh(all,true,false);
+    // Triangles are sorted within their own level. Sorting all levels as one
+    // list would mix them. The vertices are numbered once, for all levels.
+    const lists=prims.map(p=>cacheOrder(this.read(p.indices).values)),all=Uint32Array.from(lists.flatMap(l=>[...l]));
+    const [remap,unique]=MeshoptEncoder.reorderMesh(all,false,false);
     const reorder=(values,width)=>{
       const out=new values.constructor(unique*width);
       remap.forEach((to,i)=>{if(to!==0xffffffff)for(let k=0;k<width;k++)out[to*width+k]=values[i*width+k]});
