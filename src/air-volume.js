@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {sunVisibility} from './sun-mask.js';
 import {depthGLSL} from './scene-depth.js';
-import {skyGLSL,airGLSL} from './atmosphere.js';
+import {skyGLSL,airGLSL,airAheadGLSL} from './atmosphere.js';
 import {sunFieldGLSL,sunFieldUniforms} from './sun-field.js';
 
 // Local sea fog is a second medium beneath the free atmosphere. The
@@ -41,6 +41,7 @@ uniform int samples;
 ${sunVisibility}
 ${skyGLSL}
 ${airGLSL}
+${airAheadGLSL}
 ${sunFieldGLSL}
 float fogField(vec3 point){
   vec3 q=point.xzy;
@@ -66,7 +67,7 @@ void main(){
   float mu=clamp(dot(view,sun),-1.,1.);
   float lowSun=smoothstep(.0,.053,sun.y);
   float shaft=cloudShadow?shaftPower:0.;
-  vec3 skyAhead=open?vec3(0.):skyColor(vec3(view.x,max(view.y,.0015),view.z))/(1.-exp(-cleanTotal(view.y)));
+  vec3 skyAhead=open?vec3(0.):airAhead(view);
   float T=1.;
   vec3 clean=vec3(1.);
   float litPath=0.,fullPath=0.;

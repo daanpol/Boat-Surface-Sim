@@ -116,7 +116,7 @@ vec3 weatherLight(vec3 sky,vec3 ray,float lod){
     vec2 scud=textureLod(foamMap,p*2.82+.081*banks,lod+.45).rb;
     float billows=dot(vec4(banks,scud),vec4(.42,.27,.20,.11));
     float grey=smoothstep(.25,.78,billows);
-    vec3 base=mix(vec3(.006,.010,.025),vec3(.19,.254,.34),day);
+    vec3 base=mix(vec3(.006,.010,.025),vec3(.20,.248,.31),day);
     base=mix(base,vec3(.165,.124,.13),.37*dusk);
     vec3 layer=base*(.26+1.22*grey+.42*exp(-max(0.,ray.y)*11.));
     // Keep the 3D shelf visible through gaps in the lower rain curtain.

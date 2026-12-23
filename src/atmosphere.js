@@ -198,15 +198,27 @@ vec3 fogSource(float mu,float lit){return airFog*(.45+.55*lit)+airSun*(lit*.32*h
 `;
 
 // The closed form for reflections and translucent layers, without shafts and
-// drifting banks. Needs skyGLSL and the uniform `sun`.
-export const airlightGLSL=/* glsl */`
+// drifting banks. Needs skyGLSL, airGLSL and the uniforms `sun` and
+// `overcast`.
+// Colour that the clean air tends to in a direction. Under a closed layer the
+// air is lit by the grey of the clouds, not by the blue above them.
+export const airAheadGLSL=/* glsl */`
+#ifndef KEEL_AIR_AHEAD
+#define KEEL_AIR_AHEAD
+vec3 airAhead(vec3 dir){
+  vec3 sky=skyColor(vec3(dir.x,max(dir.y,.0015),dir.z));
+  return mix(sky,airSky*.30,min(1.,1.1*overcast))/(1.-exp(-cleanTotal(dir.y)));
+}
+#endif
+`;
+export const airlightGLSL=airAheadGLSL+/* glsl */`
 vec3 airlight(vec3 colour,vec3 from,vec3 to){
   vec3 path=to-from;
   float metres=length(path);
   vec3 dir=path/max(metres,1.e-4);
   float mu=clamp(dot(dir,sun),-1.,1.);
   vec3 clean=exp(-cleanDepth(from.y,to.y,metres));
-  vec3 sky=skyColor(vec3(dir.x,max(dir.y,.0015),dir.z))/(1.-exp(-cleanTotal(dir.y)));
+  vec3 sky=airAhead(dir);
   float fog=airMedium.x*airLayer(from.y,to.y,airMedium.y),haze=airMedium.z*airLayer(from.y,to.y,370.);
   float t=exp(-(fog+haze)*metres);
   vec3 source=(fog*fogSource(mu,1.)+haze*hazeSource(mu,1.))/max(1.e-9,fog+haze);

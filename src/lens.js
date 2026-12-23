@@ -71,7 +71,7 @@ void main(){
   vec4 m=textureLod(metered,vec2(.5),20.),old=texelFetch(last,ivec2(0),0);
   float outer=m.y>.02?m.x/m.y:-2.,inner=m.w>.02?m.z/m.w:outer;
   // Follow the light only part of the way: dusk stays darker than noon.
-  float want=clamp(.52*(-1.75-outer),-1.1,2.4)*span;
+  float want=clamp(.52*(-2.5-outer),-1.1,2.4)*span;
   float lift=inside?clamp(.62*(outer-inner)-.55,0.,1.25)*span:0.;
   if(!on){want=0.;lift=0.;}
   // An iris closes faster than it opens.

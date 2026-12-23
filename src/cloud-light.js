@@ -161,8 +161,8 @@ vec3 marineSky(vec3 sky,vec3 ray,vec2 shift,float lod,out float transmission){
   float toward=max(0.,mu);
   float silver=pow(toward,36.);
   // Sunlight reaches ice crystals and high crowns after the sea is dark.
-  vec3 warm=mix(vec3(1.,.215,.065),vec3(1.,.682,.32),smoothstep(-.022,.114,altitude));
-  vec3 sunTint=mix(warm,vec3(1.,.94,.845),noon);
+  vec3 warm=mix(vec3(1.,.215,.065),vec3(1.,.61,.25),smoothstep(-.022,.114,altitude));
+  vec3 sunTint=mix(warm,vec3(1.,.94,.845),smoothstep(.07,.48,altitude));
   float light=smoothstep(-.05,.084,altitude);
   vec3 source=mix(vec3(.015,.031,.072)*night,
                   sunTint*(.85+.36*noon),light);

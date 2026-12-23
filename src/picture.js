@@ -60,13 +60,14 @@ void main(){
     float maxTrail=min(42.,.038*pixels.y);
     if(span>.48){
       delta*=min(1.,maxTrail/span);
-      int taps=int(clamp(ceil(min(span,maxTrail)*.56),2.,9.));
+      // One tap per pixel and a half, or a sun glint breaks up into beads.
+      int taps=int(clamp(ceil(min(span,maxTrail)*.36),2.,16.));
       vec3 base=colour,sum=base;
       float weight=1.;
       // Integrate a symmetric shutter in linear light. Reject samples
       // belonging to another surface or separated by a depth discontinuity.
       float scale=max(1e-7,near);
-      for(int i=1;i<=9;i++){
+      for(int i=1;i<=16;i++){
         if(i>taps)break;
         float q=float(i)/float(taps);
         float falloff=1.-.42*q*q;
