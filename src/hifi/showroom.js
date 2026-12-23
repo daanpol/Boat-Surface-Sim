@@ -135,6 +135,7 @@ window.show=async o=>{
   camera.updateProjectionMatrix();camera.updateMatrixWorld();
   scene.updateMatrixWorld(true);
   group.helmRig?.view?.(camera);
+  if(o.eval)new Function(o.eval)();
   // The first pictures compile programs and upload the screens.
   for(let i=0;i<3;i++){run(.05,control);renderer.info.autoReset=false;renderer.info.reset();renderer.render(scene,camera)}
   const {calls,triangles}=renderer.info.render;

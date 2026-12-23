@@ -165,39 +165,39 @@ const small={
   night:{back:'#060807',bar:'#0b0e0c',tab:'#5d655e',ink:'#060807',line:'#262d28',faint:'#171c19',value:'#9aa49a',label:'#68726a',dim:'#434c45',arc:'#475048',
     fill:'#8d968c',tip:'#96301f',zone:'#40160f',zoneTick:'#6c453d',orange:'#96641f',ok:'#1b5c37',low:'#96301f'}
 };
-const r=128,centre=[336,190];
+const r=138,centre=[338,212];
 export const vesselView4={
-  px:[480,320],hz:10,themes:small,
-  layout:()=>({speed:[44,8,104,52],trim:[44,96,142,146],dial:[204,58,236,188],gear:[442,92,36,152],status:[44,262,140,50],fuel:[196,256,278,58]}),
+  px:[480,360],hz:10,themes:small,
+  layout:()=>({speed:[40,10,112,54],trim:[42,104,146,172],dial:[196,70,244,204],gear:[442,104,36,164],status:[42,298,146,52],fuel:[196,292,280,62]}),
   backdrop(g,L,t,{count,unit,profile}){
     // Page strip at the left: home is open.
-    g.fillStyle=t.bar;g.fillRect(0,0,36,320);
+    g.fillStyle=t.bar;g.fillRect(0,0,36,360);
     ['home','fuel','battery','gauge','lines','check'].forEach((name,i)=>{
-      const y=i*320/6;
-      if(!i){g.fillStyle=t.tab;g.fillRect(0,0,36,53)}
-      if(name==='check'){g.fillStyle=t.ok;g.beginPath();g.arc(18,y+27,11,0,7);g.fill();icon(g,name,18,y+27.5,15,'#fff',{width:3.4})}
-      else icon(g,name,18,y+27,22,i?t.dim:t.ink,{width:2});
+      const y=i*60;
+      if(!i){g.fillStyle=t.tab;g.fillRect(0,0,36,60)}
+      if(name==='check'){g.fillStyle=t.ok;g.beginPath();g.arc(18,y+30,11.5,0,7);g.fill();icon(g,name,18,y+30.5,16,'#fff',{width:3.4})}
+      else icon(g,name,18,y+30,23,i?t.dim:t.ink,{width:2});
       if(i){g.fillStyle=t.faint;g.fillRect(0,round(y),36,1.6)}
     });
-    text(g,unit.speed.toUpperCase(),154,53,{size:17,family:'plain',weight:600,color:t.label,wide:.9});
-    g.fillStyle=t.line;g.fillRect(44,68,146,2);g.fillRect(44,250,430,2);g.fillRect(190,258,2,54);
-    text(g,'TRIM & TAB',117,89,{size:16,family:'plain',weight:600,color:t.label,align:'center',wide:.92});
+    text(g,unit.speed.toUpperCase(),157,57,{size:17,family:'plain',weight:600,color:t.label,wide:.9});
+    g.fillStyle=t.line;g.fillRect(44,74,146,2);g.fillRect(44,284,430,2);g.fillRect(190,294,2,58);
+    text(g,'TRIM & TAB',117,97,{size:16,family:'plain',weight:600,color:t.label,align:'center',wide:.92});
     const scale=tachometer(profile.max),[x,y]=centre;
     dialFace(g,x,y,r,scale,1,t);
-    text(g,'RPM',x+34,y+48,{size:14,family:'plain',weight:600,color:t.label,align:'center',wide:.92});
-    if(count>1)for(const [i,s] of ['P','S'].entries())text(g,s,x-52,y-15+i*33,{size:15,family:'plain',weight:600,color:t.label,align:'center'});
-    text(g,'FUEL FLOW',206,281,{size:16,family:'plain',weight:600,color:t.label,wide:.92});
+    text(g,'RPM',x+38,y+52,{size:15,family:'plain',weight:600,color:t.label,align:'center',wide:.92});
+    if(count>1)for(const [i,s] of ['P','S'].entries())text(g,s,x-54,y-15+i*35,{size:16,family:'plain',weight:600,color:t.label,align:'center'});
+    text(g,'FUEL FLOW',206,320,{size:16,family:'plain',weight:600,color:t.label,wide:.92});
   },
   parts(L,{count,unit,profile}){
     const scale=tachometer(profile.max),american=unit.volume==='gal',litres=american?.264172:1,speed=reading('speed','',unit.speed),kept=latch(5);
     let shown=[0,0];
     return {
-      speed:{hz:5,value:s=>round(speed(s)),draw(g,w,h,t,s){digits(g,fixed(speed(s)),w-4,46,{face:wide,size:38,color:t.value,align:'right'})}},
+      speed:{hz:5,value:s=>round(speed(s)),draw(g,w,h,t,s){digits(g,fixed(speed(s)),w-4,47,{face:wide,size:40,color:t.value,align:'right'})}},
       trim:{hz:5,value:s=>keyOf(trimUnits(s.port.trim)*20,trimUnits(s.starboard.trim)*20),draw(g,w,h,t,s){
         const ladders=[[2,16,2.5,'TAB'],[34,30,trimUnits(s.port.trim),'P'],[78,30,trimUnits(s.starboard.trim),'S'],[122,16,2.5,'TAB']];
         for(const [x,wide,level,name] of count>1?ladders:[ladders[0],[52,38,trimUnits(s.port.trim),''],ladders[3]]){
           text(g,name,x+wide/2,11,{size:13,family:'plain',weight:600,color:t.label,align:'center',wide:.9});
-          trimLadder(g,x,20,wide,116,level,t,12);
+          trimLadder(g,x,21,wide,142,level,t,12);
         }
       }},
       dial:{hz:10,value(s,view){
@@ -211,25 +211,25 @@ export const vesselView4={
           if(to-from<.02)continue;
           g.lineWidth=thick;g.strokeStyle=t.fill;arc(g,cx,cy,R,from,to,1);g.strokeStyle=t.tip;arc(g,cx,cy,R,max(from,to-.06),to,1);
         }
-        for(let i=0;i<min(2,count);i++)digits(g,String(shown[i]),cx+84,cy-10+i*33+(count>1?0:16),{face:wide,size:count>1?25:33,color:t.value,align:'right'});
+        for(let i=0;i<min(2,count);i++)digits(g,String(shown[i]),cx+92,cy-10+i*35+(count>1?0:16),{face:wide,size:count>1?27:35,color:t.value,align:'right'});
       }},
       gear:{hz:5,value:s=>'RNF'.indexOf(s.gear),draw(g,w,h,t,s){
         for(let e=0;e<(count>1?2:1);e++)for(const [i,name] of ['F','N','R'].entries()){
-          const y=16+i*21+e*76,on=s.gear===name;
+          const y=18+i*23+e*82,on=s.gear===name;
           if(on){g.fillStyle=t.fill;g.fillRect(5,y-15,24,20)}
           text(g,name,17,y,{size:16,family:'plain',weight:700,color:on?t.ink:t.dim,align:'center'});
         }
       }},
       status:{hz:1,value:s=>+s.engines.some(e=>e.hot||e.lowOil),draw(g,w,h,t,s){
         const bad=s.engines.some(e=>e.hot||e.lowOil);
-        text(g,bad?'CHECK ENGINE':'SYSTEM OK',4,32,{size:20,family:'plain',weight:700,color:bad?t.low:t.value,wide:.92});
+        text(g,bad?'CHECK ENGINE':'SYSTEM OK',4,34,{size:bad?18:21,family:'plain',weight:700,color:bad?t.low:t.value,wide:.92});
       }},
       fuel:{hz:1,value:s=>keyOf(s.flow*litres*10,s.fuel*100),draw(g,w,h,t,s){
-        digits(g,fixed(s.flow*litres,1),w-52,32,{face:narrow,size:27,color:t.value,align:'right'});
-        text(g,american?'GPH':'L/H',w-4,32,{size:16,family:'plain',weight:600,color:t.label,align:'right',wide:.9});
-        icon(g,'fuel',20,44,17,t.dim,{width:2.2});
+        digits(g,fixed(s.flow*litres,1),w-52,30,{face:narrow,size:27,color:t.value,align:'right'});
+        text(g,american?'GPH':'L/H',w-4,30,{size:16,family:'plain',weight:600,color:t.label,align:'right',wide:.9});
+        icon(g,'fuel',20,48,18,t.dim,{width:2.2});
         const lit=ceil(s.fuel*12-.05);
-        for(let i=0;i<12;i++){g.fillStyle=i<lit?s.fuel<.12?t.low:t.fill:t.faint;g.fillRect(38+i*19.6,40,16,10)}
+        for(let i=0;i<12;i++){g.fillStyle=i<lit?s.fuel<.12?t.low:t.fill:t.faint;g.fillRect(38+i*19.6,43,16,11)}
       }}
     };
   }

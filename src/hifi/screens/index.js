@@ -3,8 +3,11 @@
 import {Screen} from './screen.js';
 import {garminEngine,garminNav} from './garmin.js';
 import {vesselView,vesselView4} from './mercury.js';
+import {raymarineChart,raymarineSonar,p70} from './raymarine.js';
+import {evc} from './volvo.js';
 
-export const pages={garmin_engine:garminEngine,garmin_nav:garminNav,vesselview:vesselView,vesselview4:vesselView4};
+export const pages={garmin_engine:garminEngine,garmin_nav:garminNav,vesselview:vesselView,vesselview4:vesselView4,
+  raymarine_chart:raymarineChart,raymarine_sonar:raymarineSonar,p70,evc};
 const alias={raymarine:'raymarine_chart'};
 export const pageName=page=>Object.hasOwn(pages,page)?page:Object.hasOwn(alias,page)&&Object.hasOwn(pages,alias[page])?alias[page]:'garmin_engine';
 

@@ -5,6 +5,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {assetBytes,assetJSON,hasAsset,releaseAsset} from '../assets.js';
 import {describe} from './parts.js';
+import {registerDrive,stockDrives} from './drives.js';
 
 let loader;
 const scenes=new Map();
@@ -36,7 +37,10 @@ const optional=(name,load)=>hasAsset(name)?load(name):null;
 // older model.
 export async function prepareBoat(id){
   if(ready.has(id))return;
-  const [exterior,helm,station]=await Promise.all([optional('fleet/'+id+'.glb',loadTree),
-    optional('fleet/'+id+'-helm.glb',loadTree),optional('fleet/'+id+'-station.json',assetJSON)]);
+  const model=stockDrives[id]?.model;
+  const [exterior,helm,station,drive]=await Promise.all([optional('fleet/'+id+'.glb',loadTree),
+    optional('fleet/'+id+'-helm.glb',loadTree),optional('fleet/'+id+'-station.json',assetJSON),
+    model&&optional('drives/'+model+'.glb',loadTree)]);
+  if(drive)registerDrive(model,drive);
   if(exterior||helm)ready.set(id,{exterior,helm,station});
 }

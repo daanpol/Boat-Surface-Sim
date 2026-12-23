@@ -214,7 +214,7 @@ function place(g,str,cx,y,size,t){
     x+=slim(ch)*cell;
   }
 }
-const slim=ch=>ch==='.'?.36:ch==="'"?.34:ch==='°'?.5:ch==='W'?1.3:ch==='N'||ch==='E'||ch==='S'?1.1:ch===' '?.8:.97;
+const slim=ch=>ch==='.'?.36:ch==="'"?.34:ch==='°'?.5:ch==='W'?1.42:ch==='N'||ch==='E'||ch==='S'?1.1:ch===' '?.8:.97;
 
 // Tank level between two rows of ticks.
 function ladder(g,cx,y,h,level,t){

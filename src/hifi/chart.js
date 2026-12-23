@@ -70,8 +70,8 @@ function areaOf(course){
   for(const g of course?.gates??[])take(g.x,g.z,g.half??0);
   if(!course?.gates?.length&&course?.shore)take(...course.shore);
   if(!(x1>x0))take(0,0,1500);
-  // Islands beside the course belong on the chart, a far away shore does not.
-  const reach=max(140,.32*max(x1-x0,z1-z0));
+  // Room for the widest window of a boat on the outermost leg.
+  const reach=max(120,.52*max(x1-x0,z1-z0));
   x0-=reach;z0-=reach;x1+=reach;z1+=reach;
   return {x0,z0,x1,z1};
 }
@@ -142,7 +142,10 @@ function soundingsOf({bounds:{x0,z0,x1,z1}},depthAt,isLand){
       if(rank&&!(i&1)&&!(j&1))continue;
       const seed=rank*7919,x=x0+(i+.62*(hash(i+seed,j)-.5))*gap,z=z0+(j+.62*(hash(i,j+seed)-.5))*gap;
       const depth=-depthAt(x,z);
-      if(depth>flat&&depth<abyss&&!isLand(x,z))list.push({x,z,depth,rank});
+      if(!(depth>flat&&depth<abyss)||isLand(x,z))continue;
+      // Some carry the kind of bottom, as on every chart: sand, grass, coral, shell.
+      const kind=hash(i*3+seed,j*5+1);
+      list.push({x,z,depth,rank,bottom:kind<.16?depth<3?'Grs':depth<8?'S':'S Co':kind<.2?'Sh':''});
     }
   }
   return list;
@@ -218,10 +221,9 @@ export function project(view,x,z,out){
 
 const ranges=[60,90,130,200,300,450,650,900,1300,1900,2800];
 // A range that shows the next two or three marks of the course.
-export function chartRange(data){
-  const {gates,bounds:b}=data;
+export function chartRange({gates}){
   if(!gates.length)return 900;
-  const want=.27*max(b.x1-b.x0,b.z1-b.z0);
+  const span=key=>{const v=gates.map(g=>g[key]);return max(...v)-min(...v)},want=.42*max(span('x'),span('z'));
   return ranges.reduce((best,r)=>abs(r-want)<abs(best-want)?r:best);
 }
 
@@ -281,7 +283,7 @@ export class Chart{
   // box: window in page pixels. em: height of the small chart text. range: see
   // chartView. next: number of the active mark. unit: ft or m for soundings.
   draw(g,{x,z,heading=0,cog=heading,knots=0,range=chartRange(this.data),rotate=true,box,anchor,style=chartStyles.day.garmin,
-    track=this.track,next=-1,em=15,unit='ft',rings=0,ringUnit='mi',soundings=true,dpr=1}){
+    track=this.track,next=-1,em=15,unit='ft',rings=0,ringUnit='mi',soundings=true,plain=false,dpr=1}){
     const {data}=this,view=chartView({x,z,heading,range,rotate,box,anchor}),[bx,by,bw,bh]=box,{scale}=view;
     if(typeof style==='string')style=chartStyles.day[style];
     g.save();g.beginPath();g.rect(bx,by,bw,bh);g.clip();
@@ -293,7 +295,9 @@ export class Chart{
       g.restore();
     }else this.grid(g,view,box,style);
     if(soundings)this.soundings(g,view,box,style,em,unit);
-    this.course(g,view,style,em,next);
+    this.course(g,view,style,em,plain?-1:next,plain);
+    // An overview shows the lines only: its middle is not the boat.
+    if(plain){this.wake(g,view,style,em*1.6,track);g.restore();return view}
     this.wake(g,view,style,em,track,x,z);
     this.names(g,view,box,style,em);
     this.own(g,view,box,style,em,{heading:rotate?0:heading,cog:rotate?cog-heading:cog,knots,range,rings,ringUnit});
@@ -311,7 +315,7 @@ export class Chart{
   soundings(g,view,[bx,by,bw,bh],style,em,unit){
     const {bounds:b,soundings}=this.data,rank=floor(log2(max(b.x1-b.x0,b.z1-b.z0)/8*view.scale/(em*4.6)));
     g.font='600 '+em+'px Arial,sans-serif';g.fillStyle=style.text;g.textAlign='center';g.textBaseline='middle';
-    const small='600 '+round(em*.72)+'px Arial,sans-serif',tail=[];
+    const small='600 '+round(em*.72)+'px Arial,sans-serif',tail=[],kinds=[];
     for(const s of soundings){
       if(s.rank>rank)break;
       project(view,s.x,s.z,p);
@@ -320,10 +324,12 @@ export class Chart{
       const n=unit==='ft'?round(s.depth/.3048):s.depth,main=floor(n+1e-6);
       g.fillText(main,round(p[0]),round(p[1]));
       if(unit!=='ft'&&n<20)tail.push(floor((n-main)*10),round(p[0]+em*(main>9?.62:.38)),round(p[1]+em*.32));
+      if(s.bottom)kinds.push(s.bottom,round(p[0]+em*.2),round(p[1]+em*1.05));
     }
     if(tail.length){g.font=small;g.textAlign='left';for(let i=0;i<tail.length;i+=3)g.fillText(tail[i],tail[i+1],tail[i+2])}
+    if(kinds.length){g.font='italic 400 '+round(em*.8)+'px Arial,sans-serif';g.textAlign='center';for(let i=0;i<kinds.length;i+=3)g.fillText(kinds[i],kinds[i+1],kinds[i+2])}
   }
-  course(g,view,style,em,next){
+  course(g,view,style,em,next,plain){
     const {gates,laps,fence}=this.data;
     if(fence){
       g.beginPath();
@@ -340,6 +346,7 @@ export class Chart{
       project(view,gates[next].x,gates[next].z,p);
       g.beginPath();g.moveTo(view.cx,view.cy);g.lineTo(...p);g.strokeStyle=style.leg;g.lineWidth=em*.34;g.stroke();
     }
+    if(plain)return;
     for(const m of gates){
       project(view,m.x-m.dz*m.half,m.z+m.dx*m.half,p);project(view,m.x+m.dz*m.half,m.z-m.dx*m.half,q);
       g.beginPath();g.moveTo(...p);g.lineTo(...q);g.strokeStyle=style.gate;g.lineWidth=em*.1;g.stroke();
@@ -361,7 +368,7 @@ export class Chart{
     if(track.length<2)return;
     g.beginPath();
     for(let i=0;i<track.length;i++){project(view,track.x(i),track.z(i),p);i?g.lineTo(...p):g.moveTo(...p)}
-    project(view,x,z,p);g.lineTo(...p);
+    if(x!==undefined){project(view,x,z,p);g.lineTo(...p)}
     g.strokeStyle=style.track;g.lineWidth=em*.17;g.lineJoin='round';g.stroke();
   }
   names(g,view,[bx,by,bw,bh],style,em){
@@ -374,10 +381,9 @@ export class Chart{
   own(g,view,[bx,by],style,em,{heading,cog,knots,range,rings,ringUnit}){
     const {cx,cy,scale}=view,turn=heading*rad;
     if(rings){
-      g.strokeStyle=style.ring;g.lineWidth=1.5;
       for(let i=1;i<=rings;i++){
         const r=i/rings*range*scale*.96;
-        g.beginPath();g.arc(cx,cy,r,0,7);g.stroke();
+        g.strokeStyle=style.ring;g.lineWidth=1.5;g.beginPath();g.arc(cx,cy,r,0,7);g.stroke();
         const d=distance(i/rings*range*.96,ringUnit);
         this.tag(g,d[0]+d[1],cx+r*.707,cy-r*.707,em*.86,style.text,style.halo);
       }
