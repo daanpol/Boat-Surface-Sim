@@ -8,7 +8,7 @@ export function core(K){
 
   // The shell of a helmet: dull, with a hum near 280 Hz and a little leak.
   class Helmet{
-    constructor(){this.on=new K.Glide(0,.05);this.low=[0,1].map(()=>new K.Svf(1250,.6));this.hum=[0,1].map(()=>new K.Svf(280,1.1));this.b=K.fresh()}
+    constructor(){this.on=new K.Glide(0,.05);this.low=[0,1].map(()=>new K.Svf(1900,.6));this.hum=[0,1].map(()=>new K.Svf(280,1.1));this.b=K.fresh()}
     render(to,L,R){
       this.on.set(to);
       const h0=this.on.step(),h1=this.on.next,dh=(h1-h0)/N;
@@ -17,7 +17,7 @@ export function core(K){
         const b=this.b;b.set(x);
         this.low[i].low(b);
         let h=h0;
-        for(let j=0;j<N;j++){const wet=.17*x[j]+.62*b[j];x[j]+=(wet-x[j])*h;h+=dh}
+        for(let j=0;j<N;j++){const wet=.2*x[j]+.58*b[j];x[j]+=(wet-x[j])*h;h+=dh}
         b.set(x);this.hum[i].band(b);
         h=h0;for(let j=0;j<N;j++){x[j]+=.75*h*b[j];h+=dh}
       }

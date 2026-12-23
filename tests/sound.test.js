@@ -158,7 +158,7 @@ test('Places are quiet, sparse and repeatable, each course has its own',()=>{
     const p=new Places(),course=adventures.find(c=>c.id===id),log=[],beds=new Set();
     for(let i=0;i<180*10;i++){
       const s=p.step({course,env:course.env,eye:{x:0,y:2,z:0},right:{x:1,y:0,z:0},dt:.1});
-      log.push(...s.events.map(e=>e.clip));Object.keys(s.beds).forEach(k=>beds.add(k));
+      log.push(...s.events.filter(e=>e.type==='call').map(e=>e.clip));Object.keys(s.beds).forEach(k=>beds.add(k));
       for(const k in s.beds)assert.ok(s.beds[k]<.01);
     }
     return {log,beds};

@@ -170,7 +170,7 @@ export class Scene{
         else if(l.inside){
           // The deck edge stands between a low outlet and the crew.
           if(p.y<deck&&!extra.sealed){loss*=.55;cut=joined(cut,3200)}
-          if(l.shell==='canopy'){loss*=.13;cut=joined(cut,820)}
+          if(l.shell==='canopy'){loss*=.15;cut=joined(cut,1500)}
           else if(l.shell==='screen')cut=joined(cut,12000);
           room=l.room;
         }
@@ -193,7 +193,7 @@ export class Scene{
     // What the deck and the shell leave of the sound of the water.
     let loss=1,cut=20000,room=0;
     if(l.under){loss=.5;cut=5000}
-    else if(l.shell==='canopy'){loss=.12;cut=900;room=.8}
+    else if(l.shell==='canopy'){loss=.13;cut=1700;room=.8}
     else if(l.shell==='screen'){loss=.45;cut=4200;room=.25}
     else if(l.shell==='bare'){loss=.7;cut=8000;room=.08}
     // A short hull wets and throws less.
@@ -231,6 +231,8 @@ export class Scene{
       skin:inside*l.solid*spl(rushLevel(U)-(l.shell==='canopy'?21:l.helm.planks?24:29))*flow*(1+.9*gush)*moving,skinPitch:clamp(.82+.011*U,.8,1.35)*(l.helm.planks?1.25:1),
       sea:l.shell==='canopy'?0:swamped*spl(44+20*Math.log10(1+3*Hs)+.9*wind),seaHz:clamp(380+260*Hs,350,1100),swellRate:clamp(4/(state.period||4),.4,2),
       under:l.under?spl(88)+.4*rush:0,
+      // A camera that keeps company hangs over the wake, foam on both sides.
+      bed:l.place==='follow'&&!l.under?spl(rushLevel(U)-15)*moving/Math.max(1,.12*this.eye.y+.5):0,
       flutter:.55+.5*unit(U/25),pitch:clamp(.84+.0075*U,.84,1.2),bright:clamp(2600+260*U,2600,15000),
       sprayHz:clamp(2900+48*U,2900,5200),boilHz:clamp(170+190*unit(watts/5e5)+3*U,150,480)
     };
@@ -238,7 +240,7 @@ export class Scene{
       inside:inside*l.solid+(l.place==='deck'?.22:0),feel:inside*l.solid,
       chop:swamped*spl(57+37*Math.log10(Math.max(1,U)/5)+110*chop)*flow*smoothstep(U,2.5,9),chopIn:.8,
       chopRate:clamp(coming/(.55+5*chop),4,42),chopHz:clamp(780+26*U,800,2100),
-      up:body.neck?.loads?.pilot_up_g??1,shake:unit(this.rough+.12*smoothstep(U,8,40)*(1+4*chop)+(l.helm.planks?.05*smoothstep(U,1.5,6)*(1+5*chop):0)),rattle:inside*(l.shell==='canopy'?1.5:1),spill:!l.inside
+      up:body.neck?.loads?.pilot_up_g??1,shake:unit(this.rough+.12*smoothstep(U,8,40)*(1+4*chop)+(l.helm.planks?.05*smoothstep(U,1.5,6)*(1+5*chop):0)),rattle:inside*(l.shell==='canopy'?2.4:1),spill:!l.inside
     };
     frame.wetness=flow;
   }
@@ -290,7 +292,7 @@ export class Scene{
     const ahead=h.forward?to.dot(h.forward)/d:0,below=-to.y/d;
     const left=h.forward&&h.up?axis.crossVectors(h.up,h.forward).dot(to)/d:0;
     frame.heli.outside=1;frame.heli.slap*=.45+.75*unit(.3+.6*ahead+.3*below+.3*left);
-    const loss=(l.under?.004:1)*(l.shell==='canopy'?.13:l.inside?.75:1),cut=l.shell==='canopy'?820:20000,room=l.room*.6;
+    const loss=(l.under?.004:1)*(l.shell==='canopy'?.13:l.inside?.75:1),cut=l.shell==='canopy'?1500:20000,room=l.room*.6;
     this.put(slots.rotor,at,{gain:spl(125)*(.6+.55*load),onHull:false,moves:h.vel,height:at.y,loss,cut,room});
     this.put(slots.turbine,at,{gain:spl(125)*(1-.35*ahead),onHull:false,moves:h.vel,height:at.y,loss,cut,room});
   }

@@ -4,21 +4,23 @@ export function hull(K){
   const {sin,exp,min,max,abs,tanh}=Math;
   const rate=K.rate,N=K.block;
 
-  // Low blow. A falling tone with a soft top, short, more felt than heard.
+  // Low blow. A falling tone and a push of rough air, both under a soft top.
+  // No two are alike.
   class Thump{
-    constructor(){this.on=false}
-    start({delay=0,gain,hz,length}){
-      this.on=true;this.wait=delay*rate|0;this.g=gain;this.p=0;this.e=1;this.up=0;
+    constructor(){this.on=false;this.s=1;this.lp=this.lq=0}
+    start({delay=0,gain,hz,length,tone}){
+      this.on=true;this.wait=delay*rate|0;this.g=gain;this.p=0;this.e=1;this.up=0;this.tone=tone;this.kn=1-exp(-K.TAU*hz*2.2/rate);this.amp=2.1/Math.sqrt(hz*2.2/9000);
       this.f=hz*1.9;this.to=hz;this.fall=1-exp(-1/(rate*.021));this.k=exp(-6.91/(rate*length));
     }
     add(out){
       if(this.wait>=N){this.wait-=N;return}
-      let {p,e,f,up}=this;const {k,to,fall,g}=this;
+      let {p,e,f,up,s,lp,lq}=this;const {k,to,fall,g,tone,kn}=this,air=(1-tone)*this.amp;
       for(let i=this.wait;i<N;i++){
         f+=(to-f)*fall;p+=K.TAU*f/rate;e*=k;up+=(1-up)*.012;
-        out[i]+=g*tanh(1.7*e*up*sin(p));
+        s=(Math.imul(s,1664525)+1013904223)|0;lp+=kn*(s*4.656612873077393e-10-lp);lq+=kn*(lp-lq);
+        out[i]+=g*tanh(1.8*e*up*(tone*sin(p)+air*lq));
       }
-      this.wait=0;this.p=p%K.TAU;this.e=e;this.f=f;this.up=up;
+      this.wait=0;this.s=s;this.lp=lp;this.lq=lq;this.p=p%K.TAU;this.e=e;this.f=f;this.up=up;
       if(e<.0008)this.on=false;
     }
   }
@@ -64,7 +66,7 @@ export function hull(K){
       }
       if(e.boom>1e-4){
         const t=this.thumps.find(t=>!t.on)??this.thumps[0];
-        t.start({delay,gain:e.boom,hz:e.hz*dice.span(.93,1.08),length:e.length});
+        t.start({delay,gain:e.boom,hz:e.hz*dice.span(.82,1.2),length:e.length*dice.span(.8,1.25),tone:dice.span(.25,.75)});
       }
       if(e.splash>1e-4){
         shots.play(this.pick('plunge',4),dice.next()<.5?sprayP:sprayS,{gain:e.splash,speed:dice.span(.78,1.02),cut:5000+12000*e.bright,delay:wait});

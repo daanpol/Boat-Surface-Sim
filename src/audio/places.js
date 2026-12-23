@@ -41,7 +41,7 @@ const level=db=>10**((db-120)/20);
 
 export class Places{
   constructor(){this.reset()}
-  reset(){this.luck=new Luck(41);this.calls=[];this.due=null;this.bell=null;this.id=undefined;this.clock=0}
+  reset(){this.luck=new Luck(41);this.calls=[];this.due=null;this.id=undefined;this.clock=0;this.caps=[0,0];this.talk=undefined}
   // Distance to the shore of a course that is only an ellipse, and the way.
   shore(course,x,z){
     if(!course?.shore||course.islands)return null;
@@ -52,7 +52,7 @@ export class Places{
   // Everything the scene needs from the surroundings at this moment.
   step({course,place,env,eye,right,dt}){
     const id=course?.id??'',life=lives[id]??openSea,{luck}=this;
-    if(id!==this.id){this.id=id;this.calls=[];this.due=life.calls.map(c=>luck.span(.4,.8)*c.every[0]);this.toll=luck.span(9,20);this.strikes=0}
+    if(id!==this.id){this.id=id;this.calls=[];this.due=life.calls.map(c=>luck.span(.4,.8)*c.every[0]);this.toll=luck.span(9,20);this.strikes=0;this.crests=[]}
     this.clock+=dt;
     const events=[],hour=env.hour??12,day=smoothstep(hour,5.2,6.5)*(1-smoothstep(hour,18.6,19.8));
     const quiet=1-unit(((env.rain??0)/100)*1.6)*.9-unit(((env.wind??0)-14)/12)*.6;
@@ -70,6 +70,19 @@ export class Places{
     for(const c of this.calls){c.x+=c.vx*dt;c.z+=c.vz*dt;c.left-=dt}
     this.calls=this.calls.filter(c=>c.left>0);
     const calls=[...this.calls],beds={};
+    // Crests that break near the ear. More wind, more of them.
+    const wind=env.wind??0,often=clamp(.0016*Math.max(0,wind-4.5)**2,0,1.1);
+    for(const i of [0,1]){
+      const slot='cap'+i,c=this.crests?.[i];
+      if(c){calls.push({slot,x:c.x,y:c.y,z:c.z,gain:1});c.left-=dt;if(c.left<0)this.crests[i]=null}
+      else if(often>0&&(this.caps[i]-=dt)<0){
+        this.caps[i]=-Math.log(1-luck.next()*.999)/often;
+        const a=luck.span(0,2*Math.PI),r=luck.span(8,45),big=luck.next();
+        (this.crests??=[])[i]={x:eye.x+r*Math.cos(a),y:.3,z:eye.z+r*Math.sin(a),left:5};
+        calls.push({slot,...this.crests[i],gain:1});
+        events.push({type:'cap',i,rise:.25+.6*big,fall:.5+1.1*big,gain:level(80+9*big+.5*wind),hz:4200-1700*big});
+      }
+    }
     for(const [k,db] of Object.entries(life.beds)){
       if(k==='crowd')continue;
       const when=k==='cicada'?day:k==='frogs'||k==='peepers'?1-.6*day*smoothstep(hour,8.5,10.5):1;

@@ -60,7 +60,7 @@ test('A closed canopy dulls the water and lets the hull through, the shore hears
   const frame=(mode,id)=>{const scene=new Scene(),s=setup(mode,id);s.camera.position.set(0,1.3,.5);scene.frame(s,0);s.sea.time+=.1;return scene.frame(s,0)};
   const closed=frame(3,'b24'),open=frame(3,'pwc'),shore=frame(6,'pwc');
   assert.ok(closed.emitters[bow]<.3*open.emitters[bow]);
-  assert.ok(closed.emitters[bow+6]<1000&&open.emitters[bow+6]>3000);
+  assert.ok(closed.emitters[bow+6]<2000&&open.emitters[bow+6]>3000);
   assert.ok(closed.hull.inside>open.hull.inside&&open.hull.inside>0);
   assert.equal(shore.hull.inside,0);
   assert.ok(closed.helmet===1&&shore.helmet===0);

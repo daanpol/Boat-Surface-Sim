@@ -28,16 +28,18 @@ export function water(K){
       this.plume=g('rush',18,.7);
       this.laps=[g('lap',19,2.7),g('lap',20,3.1)];
       this.skin=[g('skin',21,1.3),g('skin',22,1.5)];
+      this.bed=[g('bow-a',25,1.5),g('bow-b',26,1.8)];
       this.under=[g('sub',23,1.9),g('sub',24,2.3)];
-      this.grains=[...this.fast,...this.slow,...this.churn,this.plume,...this.laps,...this.skin,...this.under];
+      this.grains=[...this.fast,...this.slow,...this.churn,this.plume,...this.laps,...this.skin,...this.under,...this.bed];
       this.glides={};
-      for(const k of ['rush','bow','hiss','churn','plume','wake','vent','lap','skin','sea','under'])this.glides[k]=new K.Glide(0,.035);
-      this.flows={p:new Flow(41),s:new Flow(42),bow:new Flow(43,1.8,8,24),stern:new Flow(44,.9,4.2,14),plume:new Flow(45,1.1,5,17),skin:new Flow(46,1.6,9,28),wake:new Flow(47,.5,2,7)};
+      for(const k of ['rush','bow','hiss','churn','plume','wake','vent','lap','skin','sea','under','bed'])this.glides[k]=new K.Glide(0,.035);
+      this.flows={p:new Flow(41),s:new Flow(42),bow:new Flow(43,1.8,8,24),stern:new Flow(44,.9,4.2,14),plume:new Flow(45,1.1,5,17),skin:new Flow(46,1.6,9,28),wake:new Flow(47,.5,2,7),bedL:new Flow(51,.6,3,12),bedR:new Flow(52,.7,3.4,13)};
       this.bright=[new K.Svf(6000,.6),new K.Svf(6000,.6)];
       this.spray=[new K.Svf(3400,.55),new K.Svf(3700,.55)];
       this.deep=new K.Svf(260,.7);this.air=new K.Svf(1500,.6);this.gulp=new K.Wander(new K.Dice(48),23);this.gulped=0;
       this.far=[new K.Svf(520,.6),new K.Svf(560,.6)];this.farHiss=[new K.Svf(2600,.5),new K.Svf(2900,.5)];
       this.swell=[new K.Wander(new K.Dice(49),.17),new K.Wander(new K.Dice(50),.21)];
+      this.foam=[new K.Svf(4300,.5),new K.Svf(4700,.5)];
       this.caps=[0,1].map(()=>({t:9,rise:.3,fall:1,g:0,hz:3000,f:new K.Svf(3000,.55)}));
       this.b=K.fresh();this.n=K.fresh();
     }
@@ -92,9 +94,12 @@ export function water(K){
         K.mix(stern,n,.16*v0*u0,.16*v1*this.gulped);
       }
       const w0=G.wake.step(),w1=G.wake.next,wa=F.wake.step(.8),wz=F.wake.last;
-      if(w1>1e-6||w0>1e-6){
-        dice.noise(n);K.mix(wake,n,.5*w0*wa,.5*w1*wz);
-        this.slow[1].wait>0||0;
+      if(w1>1e-6||w0>1e-6){dice.noise(n);K.mix(wake,n,.5*w0*wa,.5*w1*wz)}
+      const b0=G.bed.step(),b1=G.bed.next;
+      if(b1>1e-6||b0>1e-6)for(const [i,x,flow] of [[0,L,F.bedL],[1,R,F.bedR]]){
+        const a=flow.step(.9),z=flow.last;
+        this.bed[i].add(x,b0*a,b1*z,1.12);
+        dice.noise(n);this.foam[i].band(n);K.mix(x,n,.9*b0*a,.9*b1*z);
       }
       const l0=G.lap.step(),l1=G.lap.next;
       if(l1>1e-6||l0>1e-6){this.laps[0].add(chineP,l0,l1,f.lapPitch);this.laps[1].add(chineS,l0,l1,f.lapPitch*.93)}
