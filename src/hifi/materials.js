@@ -6,7 +6,7 @@
 // peel and hairline scratches; the finish itself with fine relief from shared
 // tiling maps; colour, occlusion and metalness from the model. Relief that a
 // pixel cannot resolve turns into roughness instead of glitter.
-import {MeshPhysicalMaterial,FrontSide,DoubleSide,Color,Vector2,Vector4} from 'three';
+import {MeshPhysicalMaterial,FrontSide,DoubleSide,Color,Vector4} from 'three';
 import {finishOf} from './surfaces.js';
 import {detail,layerIndex} from './detail-maps.js';
 
@@ -23,10 +23,13 @@ uniform vec4 keelCoat;
 uniform vec4 keelExtra;
 // wet film, drops, back light level, spare
 uniform vec4 keelWet;
-// width of a plank and of its caulked seam
-uniform vec2 keelBoard;
+// width of a plank, width of the seam, spread of the plank colours, shine of the seam
+uniform vec4 keelBoard;
+uniform vec3 keelSeam;
 // roughness below a clear coat, or 0 without one
 uniform float keelBase;
+// share of the second layer of grain, gleam from inside the fibres of wood
+uniform float keelLong,keelOwn;
 float keelCoatRough;
 varying vec3 keelPoint;
 #ifndef KEEL_BOX
@@ -76,22 +79,30 @@ const colour=/* glsl */`
   keelFrame(normalize(vNormal));
   keelTexel=vec4(.5,.5,0.,.5);
   vec2 at=keelAcross;
-  float shade=1.;
+  float shade=1.,seam=0.;
   if(keelBoard.x>0.){
-    // Every plank is another piece of the same two boards.
-    float i=floor(at.x/keelBoard.x),h=fract(sin(i*12.9898)*43758.5453);
-    at.y+=h*7.3;at.x+=keelBoard.x*floor(2.*fract(h*7.7));
-    shade+=.16*(fract(h*31.7)-.5);
+    // Every plank is another piece of the same few boards. Far away, where a
+    // pixel covers several, they fade to their mean and do not flicker.
+    float x=at.x/keelBoard.x,i=floor(x),h=fract(sin(i*12.9898)*43758.5453);
+    float width=max(abs(keelGradX.x),abs(keelGradY.x))/keelBoard.x+1e-4;
+    at.y+=h*7.3;at.x+=keelBoard.x*floor(16.*fract(h*7.7));
+    shade+=keelBoard.z*(2.*fract(h*31.7)-1.)*(1.-smoothstep(.4,1.6,width));
+    // Exact share of the seam in the width of the pixel.
+    float share=keelBoard.y/keelBoard.x,from=x+.5*share-.5*width,to=from+width;
+    seam=clamp((floor(to)*share+min(fract(to),share)-floor(from)*share-min(fract(from),share))/width,0.,1.);
   }
   if(detailReady*yardDetail>0.&&keelDetail.x>=0.)keelTexel=keelFetch(at,keelDetail.yz,keelDetail.x);
-  diffuseColor.rgb*=shade*(1.+yardDetail*keelBlend.y*(2.*keelTexel.a-1.));
-  if(keelBoard.y>0.){
-    float edge=abs(fract(keelAcross.x/keelBoard.x+.5)-.5)*keelBoard.x,w=.7*max(abs(keelGradX.x),abs(keelGradY.x))+.0002;
-    float seam=(1.-smoothstep(.5*keelBoard.y-w,.5*keelBoard.y+w,edge))*min(1.,keelBoard.y/(2.*w));
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012),seam);
-    keelTexel=mix(keelTexel,vec4(.5,.5,0.,.5),seam);
+  float tone=2.*keelTexel.a-1.;
+  if(keelLong>0.){
+    // Long quiet grain: the same wood once more, larger and shifted, hides the repeat.
+    tone=mix(tone,2.*keelFetch(at+vec2(.071,.33),keelDetail.yz*vec2(.62,.27),keelDetail.x).a-1.,keelLong*detailReady);
   }
-  diffuseColor.rgb*=1.-keelBlend.w*keelWet.x;
+  diffuseColor.rgb*=shade*(1.+yardDetail*keelBlend.y*tone);
+  if(seam>0.){
+    diffuseColor.rgb=mix(diffuseColor.rgb,keelSeam*(1.+.35*keelBoard.w*keelBlend.y*tone),seam);
+    keelTexel=mix(keelTexel,vec4(.5,.5,0.,.5),seam*(1.-.6*keelBoard.w));
+  }
+  diffuseColor.rgb*=1.-keelBlend.w*keelWet.x*(1.-seam);
 }
 `;
 
@@ -101,7 +112,7 @@ vec3 keelSmooth=normal;
   #if defined(USE_ROUGHNESSMAP)&&defined(USE_CLEARCOAT)
     // The map holds the gloss that one sees. That is the coat while it is
     // glossy, and film or matt lettering has no gloss at all.
-    keelCoatRough=roughnessFactor<.3?.25*roughnessFactor+.03:.9*roughnessFactor;
+    keelCoatRough=mix(.25*roughnessFactor+.03,.9*roughnessFactor,smoothstep(.3,.55,roughnessFactor));
     roughnessFactor=max(keelBase,.8*roughnessFactor);
   #endif
   // Plain colours and lettering in a livery have no flakes.
@@ -170,6 +181,8 @@ const shading=/* glsl */`
   float bend=min(.18,.318*(dot(nx,nx)+dot(ny,ny)));
   float a2=pow2(pow2(max(roughnessFactor,.0525)));
   material.roughness=min(1.,sqrt(sqrt(a2+bend+keelVariance)));
+  // The gleam of wood comes from inside the fibres and carries their colour.
+  if(keelOwn>0.)material.specularColor=keelOwn*diffuseColor.rgb;
   #ifdef USE_CLEARCOAT
     material.clearcoat=clearcoat;
     #ifdef USE_ROUGHNESSMAP
@@ -262,8 +275,6 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
     ior:look.ior,specularIntensity:Math.min(1,look.specular),
     anisotropy:look.brush,sheen:look.sheen,sheenRoughness:look.sheenRough});
   if(look.specular>1)mat.specularColor.setScalar(look.specular);
-  // The gleam of wood comes from inside the fibres and carries their colour.
-  if(look.own)mat.specularColor.copy(mat.color).multiplyScalar(6*look.specular);
   if(look.sheen)mat.sheenColor.copy(mat.color).lerp(new Color(1,1,1),look.sheenTint);
   mat.userData.surface=id;
   const state={roughness:mat.roughness,metalness:mat.metalness,clearcoat:mat.clearcoat,clearcoatRoughness:mat.clearcoatRoughness,sheen:mat.sheen,
@@ -276,7 +287,7 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
     keelBlend:U(new Vector4(look.rough,look.tone,look.follow,look.wetDark)),
     keelCoat:U(new Vector4(look.peel,look.scratch,look.brush,fibres(look))),
     keelBase:U(coated?look.base??0:0),
-    keelBoard:U(new Vector2(look.board,look.caulk)),
+    keelBoard:U(new Vector4(look.board,look.caulk,look.boardTint,look.seamWood)),keelSeam:U(new Color(look.seam)),keelLong:U(look.long),keelOwn:U(look.own??0),
     keelExtra:U(new Vector4(look.holes??0,look.ribs??0,look.layer==='flake'?1:0,look.lit??0))
   };
   mat.userData.uniforms=uniforms;
@@ -302,8 +313,25 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
       .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n'+studio)
       .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+occlusion);
   };
-  mat.customProgramCacheKey=()=>'keel-finish-2'+(box?'-box':'');
+  mat.customProgramCacheKey=()=>'keel-finish-3'+(box?'-box':'');
   return mat;
+}
+
+// Lets one end of a hose follow another part. UV1.x says how far each vertex
+// belongs to the other end, bend is the way that end has moved.
+export function bendable(material,bend){
+  const hook=material.onBeforeCompile,key=material.customProgramCacheKey();
+  material.onBeforeCompile=function(shader,renderer){
+    hook.call(this,shader,renderer);
+    shader.uniforms.keelBendTo={value:bend};
+    shader.vertexShader=`uniform mat4 keelBendTo;
+#ifndef USE_UV1
+attribute vec2 uv1;
+#endif
+`+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed=mix(transformed,(keelBendTo*vec4(transformed,1.)).xyz,uv1.x);');
+  };
+  material.customProgramCacheKey=()=>key+'-hose';
+  return material;
 }
 
 const clamp=(x,lo,hi)=>Math.min(hi,Math.max(lo,x));

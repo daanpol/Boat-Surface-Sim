@@ -45,8 +45,8 @@ function depthUnder(body,sea){
 export class HelmRig{
   // nodes: Map(name -> nodes) of both cockpits. near and far: their roots.
   // lamps: [{signal,material,day,night}]. screens: [{page,px,id,side,material}].
-  constructor(id,group,{nodes,near,far,station,lamps=[],screens=[],weather,flow,eye}){
-    Object.assign(this,{id,group,nodes,station,weather,flow,lamps,screens,close:near,distant:far});
+  constructor(id,group,{nodes,near,far,station,lamps=[],screens=[],weather,shelter,flow,eye}){
+    Object.assign(this,{id,group,nodes,station,weather,shelter,flow,lamps,screens,close:near,distant:far});
     this.wetness=new Wetness();
     this.eye=eye.slice();
     const list=name=>nodes.get(name)??[],travelOf=name=>station?.levers?.find(l=>l.name===name)?.travel;
@@ -123,6 +123,7 @@ export class HelmRig{
     const w=this.wetness,speed=s.knots*.5144,air=airOver(body.v.x,body.v.z,env.wind??0,env.windDirection??env.direction??0);
     w.step(dt,{rain:(env.rain??0)/100,air,sun:1-s.night,spray:sprayOnBoard({impact:s.impact,speed,wave:env.wave??0,headwind:air-speed})});
     this.weather.value.x=w.film;this.weather.value.y=w.beads;
+    this.shelter.value.set(.7*w.film,.3*w.beads,s.night,0);
     this.flow.value.set(w.run,w.streak,this.near?1:0,w.slide<0?-1:1);
   }
   // Everything the powertrain knows about one engine, in the terms of signals.js.

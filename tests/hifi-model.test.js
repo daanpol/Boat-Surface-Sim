@@ -1,15 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BoxGeometry,BufferAttribute,Group,Mesh,MeshPhysicalMaterial,OrthographicCamera,PerspectiveCamera,PlaneGeometry} from 'three';
+import {BoxGeometry,BufferAttribute,Group,Matrix4,Mesh,MeshPhysicalMaterial,OrthographicCamera,PerspectiveCamera,PlaneGeometry,Quaternion,Vector3} from 'three';
 import {levelFor,nearHelm,pixelsPerMetre} from '../src/hifi/lod.js';
 import {countTriangles,describe,instantiate,mergeLevels} from '../src/hifi/parts.js';
 import {orientPane} from '../src/hifi/glass.js';
 import {finishOf,surfaces} from '../src/hifi/surfaces.js';
 import {layerIndex} from '../src/hifi/detail-maps.js';
 import {MaterialKit} from '../src/hifi/material-kit.js';
-import {stockDrives,stockModel} from '../src/hifi/drives.js';
+import {DriveSkin,dressDrives,registerDrive,stockDrives,stockModel} from '../src/hifi/drives.js';
 import {designs,makeDesign} from '../src/fleet.js';
 
+const close=(a,b,e=1e-9)=>assert.ok(Math.abs(a-b)<=e,a+' is not '+b);
 test('Finishes follow from the material name, labels and Blender suffixes do not matter',()=>{
   assert.equal(finishOf('paint_metallic_deck.003').look.layer,'flake');
   assert.deepEqual(finishOf('leather_vinyl_blue').variant,['vinyl']);
@@ -101,4 +102,63 @@ test('Every stock drive of the fleet has a model name, and an edited one falls b
     for(const item of items)assert.ok(item.type===stock.type&&item.hp===stock.hp,id);
     assert.equal(stockModel({...items[0],hp:items[0].hp+1},boat),null);
   }
+});
+
+const empty=(name,at=[0,0,0],...children)=>{const g=new Group();g.name=g.userData.name=name;g.position.set(...at);if(children.length)g.add(...children);return g};
+function outboard(){
+  const hose=part('hose',steel);
+  hose.geometry.setAttribute('uv1',new BufferAttribute(new Float32Array(48),2));
+  hose.userData.flex={to:'power'};
+  const unit=empty('drive_x',[0,0,0],empty('mount',[0,0,0],part('bracket',steel),hose,
+    empty('trim',[0,.4,0],empty('steer',[0,-.2,.1],empty('power',[0,0,.1],part('engine',paint),empty('tie_eye',[0,.2,.7]),empty('prop',[0,-.8,.4],part('wheel',steel)))))));
+  unit.userData.place=[.9,.5,5];
+  return describe(empty('scene',[0,0,0],unit,empty('rig_x',[0,0,0],empty('tie_bar',[0,.8,6],part('bar',steel)))));
+}
+const pair=[{type:'mercury',hp:400,x:-.9,y:.5,z:5},{type:'mercury',hp:400,x:.9,y:.5,z:5}],cat={fleetId:'cat',group:new Group()};
+const bare=()=>({root:new Group()}),still=new Matrix4().elements;
+
+test('Two engines share one tie bar that stays pinned to both while they steer',()=>{
+  registerDrive('merc-400r',outboard());
+  const group=new Group(),units=pair.map(item=>{const u=bare();u.root.position.set(item.x,item.y,item.z);group.add(u.root);return u});
+  const rig=dressDrives(units,pair,cat,group);
+  assert.equal(group.getObjectsByProperty('name','tie_bar').length,1);
+  for(const steer of [0,18]){
+    for(const u of units)u.skin.pose(1/60,{trim:3,steer},0);
+    rig.pose();group.updateMatrixWorld(true);
+    const [a,b]=units.map(u=>new Vector3().setFromMatrixPosition(u.skin.eye.matrixWorld)),bar=rig.bar;
+    assert.ok(bar.getWorldPosition(new Vector3()).distanceTo(a.clone().add(b).multiplyScalar(.5))<1e-6);
+    const along=new Vector3(1,0,0).applyQuaternion(bar.getWorldQuaternion(new Quaternion()));
+    assert.ok(Math.abs(along.dot(b.sub(a).normalize()))>1-1e-9);
+  }
+  const alone=dressDrives([bare()],[pair[1]],cat,new Group());
+  assert.equal(alone.bar,null,'one engine has nothing to tie');
+});
+test('Measured engine motion replaces the inputs and returns to rest',()=>{
+  const skin=new DriveSkin({unit:outboard().children[0]},pair[1],cat),rest=skin.power.position.clone();
+  const moved=()=>Math.max(...skin.hoses[0].bend.elements.map((x,i)=>Math.abs(x-still[i])));
+  skin.pose(1/60,{trim:0,steer:0},0);
+  assert.ok(moved()<1e-6,'a hose at rest keeps its shape');
+  const power={position:new Vector3(.004,0,0),quaternion:new Quaternion().setFromAxisAngle(new Vector3(0,0,1),.03)};
+  skin.pose(1/60,{trim:0,steer:5},0,{steer:-9,power});
+  assert.ok(Math.abs(skin.steer.rotation.y+9*Math.PI/180)<1e-6);
+  close(skin.power.position.distanceTo(rest),.004);
+  assert.ok(moved()>.01,'the hose follows the engine');
+  skin.pose(1/60,{trim:0,steer:0},0,{power:{position:new Vector3(),quaternion:new Quaternion()}});
+  close(skin.power.position.distanceTo(rest),0);
+});
+test('Every engine frees its share of the buffers',()=>{
+  registerDrive('merc-400r',outboard());
+  const units=pair.map(bare),rig=dressDrives(units,pair,cat,new Group());
+  let geometry,freed=0;
+  units[0].skin.root.traverse(o=>{if(o.isMesh)geometry??=o.geometry});
+  geometry.addEventListener('dispose',()=>freed++);
+  units[0].skin.dispose();assert.equal(freed,0);
+  units[1].skin.dispose();assert.equal(freed,1);
+  rig.dispose();
+});
+test('The varnished deck has golden wood in its seams and the teak deck black rubber',()=>{
+  const riva=finishOf('mahogany_deck').look,teak=finishOf('teak_deck').look;
+  assert.deepEqual([riva.board,riva.caulk,riva.seam,riva.seamWood],[.038,.004,0xd9a441,1]);
+  assert.equal(teak.seamWood,0);
+  assert.equal(finishOf('mahogany').look.board,0,'topsides have no seams');
 });

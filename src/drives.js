@@ -2,7 +2,7 @@
 // hull metres. The force accumulator and moment about CG are in world axes.
 import * as T from 'three';
 import {buildHardware,finishes,poseHydraulics} from './drive-detail.js';
-import {dressDrive,propellerSpeed} from './hifi/drives.js';
+import {dressDrives,propellerSpeed} from './hifi/drives.js';
 
 const { clamp, degToRad: rad, smoothstep } = T.MathUtils;
 const v = (...a) => new T.Vector3(...a);
@@ -192,6 +192,8 @@ export class Drives {
   _clear() {
     const unique=new Set();
     for(const unit of this.units)unit.skin?.dispose();
+    this.rig?.dispose();
+    this.rig=null;
     this.group.traverse(g=>{if(g.geometry)unique.add(g.geometry)});
     unique.forEach(g=>g.dispose());
     this.group.clear();
@@ -213,7 +215,7 @@ export class Drives {
     this.boat=boat;
     const cache=new Map();
     this.units=items.map(d=>buildUnit(this.group,d,scaleOf(boat),this.materials,cache));
-    this.units.forEach((unit,i)=>{unit.skin=dressDrive(unit,items[i],boat)});
+    this.rig=dressDrives(this.units,items,boat,this.group);
     this.telemetry = items.map(() => ({thrust:0,streamThrust:0,shaftWatts:0,ratedHp:0,bollardN:0,appendageDrag:0,immersion:0,bucket:0,trim:0,steer:0,legSide:0,legWet:0,wetMoment:0,yawMoment:0}));
     this.select(this.selected);
   }
@@ -427,7 +429,9 @@ export class Drives {
       g.joint.rotation.set(rad(plate ? t.trim : -t.trim),g.rudder?0:yaw,0,'YXZ');
       if(g.rudder)g.rudder.rotation.y=yaw;
       for(const link of g.cylinders)poseHydraulics(link,g.joint,this.cross);
-      g.skin?.pose(dt,t,propellerSpeed(this,i));
+      // src/outboard-motion.js fills motion for engines that move on their mounts.
+      g.skin?.pose(dt,t,propellerSpeed(this,i),this.motion?.[i]);
+      if(i===this.units.length-1)this.rig?.pose();
       g.arrow.visible = g.marker.visible && d.enabled;
       if (g.gate) g.gate.rotation.x = (t.bucket-1)*Math.PI*0.5;
       if(bottom&&d.enabled)this._tips(g,d);

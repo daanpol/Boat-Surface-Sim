@@ -11,8 +11,9 @@ const lampColours={red:0xff2a18,green:0x1dff62,white:0xfff1d6,amber:0xffa21a,blu
 const keepTag={blending:CustomBlending,blendSrc:SrcAlphaFactor,blendDst:OneMinusSrcAlphaFactor,blendSrcAlpha:ZeroFactor,blendDstAlpha:OneFactor};
 
 export class MaterialKit{
-  constructor(id,weather=weatherState(),flow=flowState()){
-    this.id=id;this.weather=weather;this.flow=flow;this.made=new Map();this.lamps=[];this.screens=[];
+  // shelter is the weather behind the screen, where only a part of it lands.
+  constructor(id,weather=weatherState(),flow=flowState(),shelter=weather){
+    this.id=id;this.weather=weather;this.flow=flow;this.shelter=shelter;this.made=new Map();this.lamps=[];this.screens=[];
     this.make=this.make.bind(this);
   }
   // Material for one merged part of a model under one node.
@@ -34,7 +35,7 @@ export class MaterialKit{
     const maps={};
     for(const key of ['map','normalMap','aoMap','roughnessMap','metalnessMap'])if(s[key])maps[key]=s[key];
     if(s.normalMap)maps.normalScale=s.normalScale.clone();
-    const mat=finishMaterial(name,{color:s.color.clone(),roughness:s.roughness,metalness:s.metalness,...maps,side,contact,box,weather:this.weather});
+    const mat=finishMaterial(name,{color:s.color.clone(),roughness:s.roughness,metalness:s.metalness,...maps,side,contact,box,weather:this.shelter});
     // Print that lies on another surface: ink only, no depth of its own.
     if(look.ink||s.transparent)Object.assign(mat,{transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,...keepTag});
     return mat;

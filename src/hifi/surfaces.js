@@ -13,10 +13,14 @@
 //           and colour, follow how much of the relief reaches the coat
 // brush     anisotropy 0..1 along V, or along U when across is set
 // sheen     fibre glow at grazing angles, sheenRough its width
-// board     width of a plank, caulk width of the black seam between two
+// board     width of a plank, boardTint spread of their colours, caulk width of
+//           the seam between two, seam its colour, seamWood 1 when it is wood
+//           under the same varnish and not black rubber
+// long      share of a second, larger layer of grain that hides the repeat
+// own       reflectance of the fibres in the colour of the wood
 // scratch   depth of the hairline scratches that only show in a highlight
 const surface=(values,variants={})=>({values:{coat:0,coatRough:.055,base:null,peel:0,layer:null,tile:[.1,.1],relief:0,rough:0,tone:0,
-  follow:1,brush:0,across:false,sheen:0,sheenRough:.5,sheenTint:.3,scratch:0,ior:1.5,specular:1,flake:0,wetDark:0,board:0,caulk:0,...values},variants});
+  follow:1,brush:0,across:false,sheen:0,sheenRough:.5,sheenTint:.3,scratch:0,ior:1.5,specular:1,flake:0,wetDark:0,board:0,boardTint:.08,caulk:0,seam:0x1c1c1d,seamWood:0,long:0,...values},variants});
 
 export const surfaces={
   paint:surface({coat:1,coatRough:.045,base:.42,peel:.0065,specular:.5,follow:0,scratch:.35},{
@@ -36,7 +40,9 @@ export const surfaces={
   teak:surface({layer:'teak',tile:[.11,.44],board:.055,relief:.5,tone:1,rough:.6,brush:.25,wetDark:.45},{
     deck:{caulk:.0052}
   }),
-  mahogany:surface({coat:1,coatRough:.04,base:.36,layer:'mahogany',tile:[.18,.72],relief:.4,tone:1,rough:.4,follow:0,brush:.55,peel:.0055,scratch:.3,specular:1.4,own:1}),
+  mahogany:surface({coat:1,coatRough:.04,base:.36,layer:'mahogany',tile:[.18,.72],relief:.4,tone:1,rough:.4,follow:0,brush:.55,peel:.0055,scratch:.3,specular:1,own:.34,long:.5},{
+    deck:{board:.038,boardTint:.12,caulk:.004,seam:0xd9a441,seamWood:1}
+  }),
   leather:surface({layer:'vinyl',tile:[.1,.1],relief:.42,rough:.5,tone:.28,sheen:.28,sheenRough:.6,wetDark:.08},{
     vinyl:{},hide:{layer:'hide',tile:[.096,.096],relief:.5,sheen:.18,rough:.7,wetDark:.3},alcantara:{layer:'suede',tile:[.08,.08],relief:.5,tone:.6,sheen:.75,sheenRough:.42,sheenTint:.55,wetDark:.5},
     perforated:{holes:1},twill:{layer:'twill',tile:[.048,.048],relief:.35,tone:.2}

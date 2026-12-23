@@ -96,6 +96,19 @@ function survey({x0,z0},cell,nx,nz,depthAt,isLand){
   }
   return {depth,land};
 }
+// Bisects the boolean coast between two nodes: a clean line, no staircase.
+const coastFinder=(land,nx,dry)=>(ia,ja,ib,jb)=>{
+  const first=!!land[ja*nx+ia];
+  let lo=0,hi=1;
+  for(let n=0;n<6;n++){const t=(lo+hi)/2;if(!!dry(ia+t*(ib-ia),ja+t*(jb-ja))===first)lo=t;else hi=t}
+  return (lo+hi)/2;
+};
+// Surveyed places as [x,z,text,kind], or the name of the venue where it fits.
+function namesOf(course,room){
+  const names=course?.names??course?.chart?.names;
+  if(names)return names.map(n=>Array.isArray(n)?{x:n[0],z:n[1],text:n[2],kind:n[3]}:n);
+  return course?.location?[{text:course.location,kind:'water',...room()}]:[];
+}
 // Everything a chart shows, sampled once. depthAt(x,z) is the height of the
 // bed in metres (negative under water, -Infinity without a bottom), onLand(x,z)
 // a boolean. A surveyed course may bring its own depths, names, bridges and line.
@@ -112,20 +125,10 @@ export function chartData({course=null,depthAt=null,onLand=null,cells=0}={}){
   // Without a survey the chart only hints at a shelf along the coast.
   if(!depthAt&&off)for(let k=0;k<depth.length;k++)if(!land[k])depth[k]=min(abyss,.045*cell*off[k]);
   const world=ring=>{for(let i=0;i<ring.length;i+=2){ring[i]=x0+ring[i]*cell;ring[i+1]=z0+ring[i+1]*cell}return ring};
-  // Bisect the boolean coast between two nodes: a clean line, no staircase.
-  const shore=(ia,ja,ib,jb)=>{
-    let lo=0,hi=1;
-    const first=land[ja*nx+ia];
-    for(let n=0;n<6;n++){
-      const t=(lo+hi)/2;
-      if((isLand(x0+(ia+t*(ib-ia))*cell,z0+(ja+t*(jb-ja))*cell)?1:0)===first)lo=t;else hi=t;
-    }
-    return (lo+hi)/2;
-  };
   const shoal=depth.map(d=>-d),shallower=d=>traceRings(shoal,nx,nz,-d).map(world);
   const gates=(course?.gates??[]).map((g,n)=>({...g,n}));
   const data={bounds,size:[nx,nz],cell,depth,land,gates,laps:course?.laps??0,
-    coast:hasLand?traceRings(land,nx,nz,.5,shore).map(world):[],
+    coast:hasLand?traceRings(land,nx,nz,.5,coastFinder(land,nx,(i,j)=>isLand(x0+i*cell,z0+j*cell))).map(world):[],
     contours:contourDepths.map(d=>({depth:d,rings:shallower(d)})),flats:depthAt?shallower(flat):[],
     outside:landAtEdge(land,nx,nz)?'land':'water',fence:fenceOf(gates)};
   data.soundings=depthAt?soundingsOf(data,depthAt,isLand):[];
@@ -133,9 +136,7 @@ export function chartData({course=null,depthAt=null,onLand=null,cells=0}={}){
   data.lines=(course?.lines??own?.lines??[]).map(({kind,points})=>({kind,points:Float32Array.from(points.flat())}));
   // The way around the course: the surveyed line, or straight from mark to mark.
   data.route=Float32Array.from((own?.line??gates.map(g=>[g.x,g.z])).flat());
-  const names=course?.names??own?.names;
-  data.names=names?names.map(n=>Array.isArray(n)?{x:n[0],z:n[1],text:n[2],kind:n[3]}:n):
-    course?.location?[{text:course.location,kind:'water',...roomiest(data,off)}]:[];
+  data.names=namesOf(course,()=>roomiest(data,off));
   return data;
 }
 
@@ -150,13 +151,14 @@ function landAtEdge(land,nx,nz){
 // only the generations that have room at its scale.
 function soundingsOf({bounds:{x0,z0,x1,z1}},depthAt,isLand){
   const list=[],coarse=max(x1-x0,z1-z0)/8;
+  const crowded=(x,z,d)=>list.some(s=>(s.x-x)**2+(s.z-z)**2<d*d);
   for(let rank=0;rank<4;rank++){
     const gap=coarse/2**rank;
     for(let j=1;j*gap<z1-z0;j++)for(let i=1;i*gap<x1-x0;i++){
       if(rank&&!(i&1)&&!(j&1))continue;
-      const seed=rank*7919,x=x0+(i+.42*(hash(i+seed,j)-.5))*gap,z=z0+(j+.42*(hash(i,j+seed)-.5))*gap;
+      const seed=rank*7919,x=x0+(i+.6*(hash(i+seed,j)-.5))*gap,z=z0+(j+.6*(hash(i,j+seed)-.5))*gap;
       const depth=-depthAt(x,z);
-      if(!(depth>flat&&depth<abyss)||isLand(x,z))continue;
+      if(!(depth>flat&&depth<abyss)||isLand(x,z)||crowded(x,z,.55*gap))continue;
       // Some carry the kind of bottom, as on every chart: sand, grass, coral, shell.
       const kind=hash(i*3+seed,j*5+1);
       list.push({x,z,depth,rank,bottom:kind<.16?depth<3?'Grs':depth<8?'S':'S Co':kind<.2?'Sh':''});
@@ -318,7 +320,7 @@ export class Chart{
       const bridge=kind==='bridge';
       g.setLineDash(bridge?[]:[7/fit,5/fit]);
       g.strokeStyle=bridge?style.coast:style.contour;g.lineWidth=(bridge?6:1.6)/fit;g.stroke(way);
-      if(bridge){g.strokeStyle=style.land;g.lineWidth=2.6/fit;g.stroke(way)}
+      if(bridge){g.strokeStyle=style.road??style.land;g.lineWidth=2.6/fit;g.stroke(way)}
     }
     g.setLineDash([]);
     this.maps.set(key,map={canvas,scale:fit});
