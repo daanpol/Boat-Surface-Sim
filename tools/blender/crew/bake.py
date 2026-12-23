@@ -29,6 +29,7 @@ class Piece:
     colour: str = '#808080'
     rough: float = .75
     data: dict = field(default_factory=dict)  # vertex data: flutter, thin, weave (numbers or arrays 0..1)
+    extra: tuple = ()                        # point attributes the paint function wants to read
 
 
 def _uv(me, name=None):
@@ -172,7 +173,7 @@ def finish(name, pieces, size=2048, folder=None, draft=False, occlusion=True):
     covered = np.zeros((size, size), bool)
     with hz.timer(f'paint {name}'):
         for p in pieces:
-            t = paint.texels(p.obj, size, position=garment.rest_of(p.obj))
+            t = paint.texels(p.obj, size, position=garment.rest_of(p.obj), extra=p.extra)
             c = paint.Canvas(t, p.colour, p.rough)
             if p.paint:
                 p.paint(c)

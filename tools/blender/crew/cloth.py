@@ -6,6 +6,8 @@ The garment is simulated with Blender's cloth solver in the pose animation of th
 cuffs, waist, ankles) follow the skin, everything else falls, bunches and pulls on its own. The result replaces the
 shape of `obj`, in the pose of the armature. The vertices stay the same, so weights, UVs and `rest` stay valid.
 """
+import hashlib
+
 import bpy
 import numpy as np
 
@@ -64,18 +66,36 @@ def drape(fig, obj, pin, sets, fabric='nomex', frames=34, rest=22, fine=16, **kw
     """Coarse folds while the figure moves into its pose, then fine ones on a mesh with four times the faces."""
     scene = bpy.context.scene
     scene.gravity = (0, 0, -9.81)
+    goal = figure.game_key(fig)
     key_pose(fig, 1, frames)
     scene.frame_set(1)
     body = collider(fig, sets, .004)
-    simulate(fig, obj, pin, FABRICS[fabric], frames + rest, follow=True, **kw)
+    # Minutes of work: keep the result of each stage under a key of everything that went into it.
+    coarse = remember(obj, [goal, figure.coordinates(obj.data), pin, repr(FABRICS[fabric]), frames, rest, kw],
+                      lambda: simulate(fig, obj, pin, FABRICS[fabric], frames + rest, follow=True, **kw))
     if fine:
-        refine(fig, obj, pin, FABRICS[fabric], frames + rest, fine, **kw)
+        refine(fig, obj, pin, FABRICS[fabric], frames + rest, fine, coarse, **kw)
     hz.scene.delete(body)
+    scene.frame_set(frames)
     bpy.context.view_layer.update()
     return obj
 
 
-def refine(fig, obj, pin, fabric, start, frames, slack=1.022, **kw):
+def remember(obj, inputs, work):
+    """Take the shape from an earlier run with the same inputs, or simulate and store it."""
+    key = hashlib.sha1(b''.join(np.asarray(i, float).round(5).tobytes() if isinstance(i, np.ndarray) else repr(i).encode()
+                                for i in inputs)).hexdigest()[:18]
+    file = hz.paths.tmp('crew', 'drape', key + '.npy')
+    if file.exists():
+        garment.put(obj, np.load(file))
+        hz.log(f'drape {obj.name} taken from {file.name}')
+    else:
+        work()
+        np.save(file, figure.coordinates(obj.data))
+    return key
+
+
+def refine(fig, obj, pin, fabric, start, frames, coarse, slack=1.006, **kw):
     """Split every face, tell the solver that the cloth is a little longer than it lies now, and let it buckle."""
     flat = garment.rest_of(obj)
     attribute = obj.data.attributes.new('pinned', 'FLOAT', 'POINT')
@@ -91,8 +111,13 @@ def refine(fig, obj, pin, fabric, start, frames, slack=1.022, **kw):
     key = obj.shape_key_add(name='pattern')
     key.data.foreach_set('co', (flat * slack).ravel())
     key.value = 0
-    softer = {**fabric, 'bending': fabric['bending'] * .22, 'mass': fabric['mass'] / 4}
-    simulate(fig, obj, pin, softer, start + frames, first=start, pattern='pattern', **kw)
+    softer = {**fabric, 'bending': fabric['bending'] * .6, 'mass': fabric['mass'] / 4}
+    remember(obj, [coarse, repr(softer), slack, frames, kw],
+             lambda: simulate(fig, obj, pin, softer, start + frames, first=start, pattern='pattern', **kw))
+    if obj.data.shape_keys:
+        shape = figure.coordinates(obj.data)
+        obj.shape_key_clear()
+        garment.put(obj, shape)
 
 
 def simulate(fig, obj, pin, f, last, first=1, follow=False, pattern=None, quality=7, thickness=.004, self_hit=True):

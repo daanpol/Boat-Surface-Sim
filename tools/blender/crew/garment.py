@@ -38,6 +38,29 @@ def surface(fig, level):
     return cache[level]
 
 
+def largest(obj):
+    """Keep the one connected piece with the most faces."""
+    bm = hz.mesh.bm_of(obj)
+    seen, groups = set(), []
+    for f in bm.faces:
+        if f in seen:
+            continue
+        stack, group = [f], []
+        seen.add(f)
+        while stack:
+            g = stack.pop()
+            group.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h not in seen:
+                        seen.add(h)
+                        stack.append(h)
+        groups.append(group)
+    groups.sort(key=len)
+    bmesh.ops.delete(bm, geom=[f for g in groups[:-1] for f in g], context='FACES')
+    return hz.mesh.write(bm, obj)
+
+
 def remember_rest(obj):
     me = obj.data
     a = me.attributes.get('rest') or me.attributes.new('rest', 'FLOAT_VECTOR', 'POINT')
@@ -67,12 +90,16 @@ def cut(fig, level, sets, name, keep=None):
     wanted = np.isin(ids, sets)
     if keep is not None:
         wanted &= keep(centre.reshape(-1, 3))
-    bm = hz.mesh.bm_of(o)
+    return keep_faces(o, wanted)
+
+
+def keep_faces(obj, wanted):
+    bm = hz.mesh.bm_of(obj)
     bm.faces.ensure_lookup_table()
     bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.nonzero(~wanted)[0]], context='FACES')
-    hz.mesh.write(bm, o)
-    o.data.shade_smooth()
-    return o
+    hz.mesh.write(bm, obj)
+    obj.data.shade_smooth()
+    return obj
 
 
 def neighbours(obj):

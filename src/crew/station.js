@@ -127,7 +127,8 @@ export function fallbackStation(id){
 export function shrinkStation(station,person,k){
   const at=v=>v.clone().sub(person.hip).multiplyScalar(k).add(person.hip);
   const mine={...person,feet:person.feet.map(at),eye:person.eye&&at(person.eye),
-    hold:person.hold?.map(h=>h?.at?{...h,at:at(h.at),radius:h.radius*k}:h)??null};
+    // Beware: the word "lever" has an `at` method of its own.
+    hold:person.hold?.map(h=>h instanceof Object?{...h,at:at(h.at),radius:h.radius*k}:h)??null};
   const levers=station.levers.map(l=>({...l,pivot:at(l.pivot),knob:at(l.knob),radius:l.radius*k}));
   return [{...station,wheel:null,levers,crew:[mine],sole:person.hip.y+(station.sole-person.hip.y)*k},mine];
 }

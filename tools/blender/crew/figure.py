@@ -217,6 +217,11 @@ def game_pose(*args):
     return json.loads(done.stdout)
 
 
+def game_key(fig):
+    """The pose of the armature as numbers, to recognise it again."""
+    return np.array([list(b.matrix)[k][:] for b in fig.armature.pose.bones for k in range(3)])
+
+
 def point(p):
     """Simulator axes to Blender axes."""
     return Vector((p[0], -p[2], p[1]))
