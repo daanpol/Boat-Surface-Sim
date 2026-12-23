@@ -8,26 +8,19 @@
 // rev limiter or a closed throttle change the pressure in the cylinder, and
 // the sound follows from that.
 export function pistonKit(kit){
-  const {RATE,DT,TAU,Noise,Line,Modes,Svf,Tones,lowCoef,lag,clamp,mix,step01}=kit;
+  const {RATE,DT,TAU,BLOCK,Noise,Modes,Svf,Tones,lineSize,lowCoef,lag,clamp,mix}=kit;
   const GAMMA=1.33,AIR=1.4,PA20=101325/20; // one atmosphere in output units
-  const BLOCK=16;
   const turns=rpm=>rpm/60*TAU;
 
-  // Pipe pieces behind a collector, up to the mouth. A step in area reflects,
-  // so a silencer, a cone or the leg of an outboard are just pieces of
-  // different width.
-  class Tail{
-    constructor(pieces,stretch){
-      this.n=pieces.length;
-      this.length=pieces.map(p=>p[0]*stretch);
-      this.area=pieces.map(p=>p[1]);
-      this.out=this.length.map(l=>new Line(l,300));
-      this.back=this.length.map(l=>new Line(l,300));
-      this.delay=new Float64Array(this.n);
-      this.step=Float64Array.from(pieces.slice(1),(p,i)=>(pieces[i][1]-p[1])/(pieces[i][1]+p[1]));
-      this.mouth=this.area[this.n-1];
-      this.radius=Math.sqrt(this.mouth/Math.PI);
-      this.lost=this.echo=this.before=0;
+  // All pipes of an engine that run in the same direction share one buffer and
+  // one write position. A wave arrives after the length of its pipe.
+  class Lines{
+    constructor(lengths,slowest){
+      this.count=lengths.length;
+      this.size=lineSize(Math.max(...lengths),slowest);
+      this.b=new Float32Array(this.count*this.size);
+      this.last=new Float64Array(this.count);          // what arrived a sample ago
+      this.delay=new Float64Array(this.count);
     }
   }
 
@@ -48,7 +41,8 @@ export function pistonKit(kit){
       this.kHiss=lowCoef(v.hiss??2600);this.hissGain=Math.sqrt(3*(2-this.kHiss)/this.kHiss);
       this.hiss=0;
       this.whines=new Tones(v.whines??[],noise);
-      this.step=new Float64Array(BLOCK);this.blow=new Float64Array(BLOCK);this.gulp=new Float64Array(BLOCK);
+      this.step=new Float64Array(BLOCK);this.white=new Float64Array(BLOCK);this.burst=new Float64Array(BLOCK);
+      this.rough=new Float64Array(BLOCK);this.wild=new Float64Array(BLOCK);
       this.slow=this.lap=this.cover=0;
       this.state={rpm:spec.idle,load:.15,throttle:0,boost:0,belt:0,cut:0,wet:1,way:0,map:.4,running:true,glide:.02};
       this.jump();
@@ -71,27 +65,36 @@ export function pistonKit(kit){
       this.push=this.pushMean=this.lead=0;
     }
     pipes(e,bank){
-      const n=this.n,banks=Array.from(bank,Number);
-      this.runOut=e.runner.map(l=>new Line(l,330));
-      this.runBack=e.runner.map(l=>new Line(l,330));
-      this.runLost=new Float64Array(n);this.runDelay=new Float64Array(n);
-      // Runners meet in one collector per bank.
+      const banks=Array.from(bank,Number),slow=e.speed[0]*.95;
+      this.runOut=new Lines(e.runner,slow);this.runBack=new Lines(e.runner,slow);
+      this.runLost=new Float64Array(this.n);
+      // Runners meet in one collector per bank. Pipe pieces follow up to the
+      // mouth. A step in area reflects, so a silencer, a cone or the leg of an
+      // outboard are just pieces of different width.
       this.bank=Int32Array.from(banks);
-      this.groups=Array.from({length:Math.max(...banks)+1},(_,b)=>Int32Array.from(banks.map((x,k)=>x===b?k:-1).filter(k=>k>=0)));
-      this.tails=this.groups.map((_,b)=>new Tail(e.tail,b?1+(e.skew??.05):1));
-      this.popping=new Float64Array(this.groups.length);
+      const groups=Math.max(...banks)+1,m=this.pieces=e.tail.length;
+      this.members=Float64Array.from({length:groups},(_,b)=>banks.filter(x=>x===b).length);
+      this.tailLength=Array.from({length:groups},(_,b)=>e.tail.map(([l])=>l*(b?1+(e.skew??.05):1))).flat();
+      this.tailOut=new Lines(this.tailLength,slow);this.tailBack=new Lines(this.tailLength,slow);
+      this.areas=Float64Array.from(e.tail,t=>t[1]);
+      this.steps=Float64Array.from({length:m-1},(_,i)=>(this.areas[i]-this.areas[i+1])/(this.areas[i]+this.areas[i+1]));
+      this.tailLost=new Float64Array(groups);this.tailEcho=new Float64Array(groups);this.tailBefore=new Float64Array(groups);
+      this.sum=new Float64Array(groups);this.join=new Float64Array(groups);
+      this.radius=Math.sqrt(this.areas[m-1]/Math.PI);
+      this.popping=new Float64Array(groups);
       this.fuel=0;
-      this.kMouth=lowCoef(1.2*343/(TAU*this.tails[0].radius));
+      this.kMouth=lowCoef(1.2*343/(TAU*this.radius));
       this.kFar=lowCoef(e.edge??5200);
       this.exLow=this.exFar=0;
       this.deep=new Svf(e.deep??300,.7);this.deep2=new Svf((e.deep??300)*1.5,.7);
       this.bubble=new Svf(420,1.1);
       this.spray=0;
+      this.at=0;
     }
     // One runner stands for all, then a plenum, a throttle and a duct.
     airbox(i){
-      this.inOut=new Line(i.runner[0],330);this.inBack=new Line(i.runner[0],330);
-      this.duct=new Line(i.duct[0],330);this.ductBack=new Line(i.duct[0],330);
+      // 0 runner to plenum, 1 plenum to valves, 2 duct to mouth, 3 mouth to throttle
+      this.air=new Lines([i.runner[0],i.runner[0],i.duct[0],i.duct[0]],330);
       this.inDelay=Math.max(2,i.runner[0]/350*RATE);this.ductDelay=Math.max(2,i.duct[0]/345*RATE);
       const radius=Math.sqrt(i.duct[1]/Math.PI);
       this.plenum=this.pullMean=this.ductEcho=this.ductBefore=this.inLow=0;
@@ -127,10 +130,16 @@ export function pistonKit(kit){
       // The stream carries waves along on their way out and holds them back
       // on their way in.
       const stream=.22*this.load*Math.min(1.1,rev);
-      this.outward=1/(1+stream);this.inward=1/(1-stream);
-      for(let k=0;k<this.n;k++)this.runDelay[k]=Math.max(2,e.runner[k]/(c*1.07)*RATE);
-      for(const t of this.tails)for(let i=0;i<t.n;i++)t.delay[i]=Math.max(2,t.length[i]/c*RATE);
-      this.kEcho=lowCoef(.75*c/(TAU*this.tails[0].radius));
+      const outward=1/(1+stream),inward=1/(1-stream);
+      for(let k=0;k<this.n;k++){
+        const d=e.runner[k]/(c*1.07)*RATE;
+        this.runOut.delay[k]=Math.max(2,d*outward);this.runBack.delay[k]=Math.max(2,d*inward);
+      }
+      for(let k=0;k<this.tailLength.length;k++){
+        const d=this.tailLength[k]/c*RATE;
+        this.tailOut.delay[k]=Math.max(2,d*outward);this.tailBack.delay[k]=Math.max(2,d*inward);
+      }
+      this.kEcho=lowCoef(.75*c/(TAU*this.radius));
       // Cool, wet, slow gas swallows the top end, a hot stream does not.
       this.kPipe=lowCoef(mix(e.damp[0],e.damp[1],this.heat));
       this.flowOut=c*1.16;
@@ -204,152 +213,200 @@ export function pistonKit(kit){
       }
     }
 
+    // Cylinders, valves and pipes, sample by sample, because everything here
+    // answers to everything else. Local copies keep the loop fast.
     gas(at,count,out){
-      const {noise,spec,n,stage,p,co,so,offset,evo,evc,ivo,ivc,swept,clear,rod}=this;
-      const {runOut,runBack,runDelay,runLost,groups,tails,kPipe,kEcho,popping,outward,inward,map}=this;
-      const {kHiss,hissGain,kMouth,kFar,deep,deep2,bubble,cover,choked}=this;
-      const v=spec.voice,e=spec.exhaust,inlet=spec.intake,valves=spec.geometry.valves;
-      const c=this.c,cycle=TAU*this.revs;
-      const Yrun=e.area*c/GAMMA,Yin=inlet.runner[1]*350/AIR,Yduct=inlet.duct[1]*345/AIR;
-      const Gout=this.flowOut*Math.sqrt(2/GAMMA),Gin=350*Math.sqrt(2/AIR),choke=.58*this.flowOut;
+      const {noise,spec,n,stage,p,co,so,offset,evo,evc,ivo,ivc,swept,clear,rod,bank,runLost,sum,join,members,popping}=this;
+      const {kPipe,kEcho,kHiss,hissGain,kMouth,kFar,map,cover,choked,revs,white,rough,step,rev}=this;
+      const {pieces,areas,tailLost,tailEcho,tailBefore}=this,jump=this.steps,groups=sum.length,mouth=areas[pieces-1];
+      const ro=this.runOut.b,rb=this.runBack.b,rl=this.runOut.last,rd=this.runOut.delay,re=this.runBack.delay,rn=this.runOut.size,rm=rn-1;
+      const to=this.tailOut.b,tb=this.tailBack.b,tl=this.tailOut.last,td=this.tailOut.delay,te=this.tailBack.delay,tn=this.tailOut.size,tm=tn-1;
+      const ab=this.air.b,an=this.air.size,am=an-1,d1=this.inDelay,d2=this.ductDelay;
+      const v=spec.voice,e=spec.exhaust,inlet=spec.intake,valves=spec.geometry.valves,vOut=valves.out,vIn=valves.in;
+      const c=this.c,cycle=TAU*revs,flowOut=this.flowOut;
+      const Yrun=e.area*c/GAMMA,zRun=1/Yrun,Yt=areas[0]*c/GAMMA,Yin=inlet.runner[1]*350/AIR,zIn=1/Yin,Yduct=inlet.duct[1]*345/AIR,zDuct=1/Yduct;
+      const Gout=flowOut*Math.sqrt(2/GAMMA),Gin=350*Math.sqrt(2/AIR),choke=.58*flowOut;
       const Ythr=Yduct*Math.pow(this.open,1.3)*(inlet.pass??1),Ygap=2*Yduct*Ythr/(Yduct+Ythr);
-      const steep=.88*(v.steep??1),kGoal=lag(.004),kFill=AIR/inlet.plenum*DT,wasOut=evc-evo,wasIn=ivc-ivo;
-      const decay=Math.exp(-this.w*DT/1.1),radiate=RATE*PA20/(4*Math.PI*c);
-      const free=(1-cover)*(1-cover),under=cover>.002,relief=e.relief??0,jet=v.jet;
-      const breath=inlet.hiss*3e3;
+      const steep=.88*(v.steep??1),kGoal=lag(.004),kFill=AIR/inlet.plenum*DT,xOut=2/(evc-evo),xIn=2/(ivc-ivo);
+      const decay=Math.exp(-this.w*DT/1.1),radiate=RATE*PA20/(4*Math.PI*c)*mouth,suck=RATE*inlet.duct[1]/(4*Math.PI*345)*PA20;
+      const free=(1-cover)*(1-cover),relief=(e.relief??0)*(1-free),{jet,rasp}=v,far=e.far??1;
+      const breath=inlet.hiss*3e3,{goal,swing,kDuctEcho,kDuctMouth,kBreath,kBox}=this,under=this.wild,open=1-this.cover>.998;
+      let {w,push,pushMean,lead,turn,hiss,drawing,exLow,exFar,plenum,pullMean,ductEcho,ductBefore,inLow,inHiss,inBox}=this;
+      let i=this.at;
+      noise.fill(white,count);
+      let C=Math.cos(turn*cycle),S=Math.sin(turn*cycle);
       for(let s=0;s<count;s++){
+        i=(i+1)&0xfffffff;
         // Crank. Every fire pushes it, every compression holds it back.
-        this.w+=kGoal*(this.goal-this.w);
-        this.push*=decay;
-        this.pushMean+=(this.push-this.pushMean)*DT*6;
-        this.lead+=(this.push-this.pushMean)*this.w*DT*2.2-this.lead*DT*14;
-        const w=this.w+this.swing*this.lead,dTurn=w/TAU*DT;
-        this.step[s]=dTurn;
-        let turn=this.turn+dTurn/this.revs;
+        w+=kGoal*(goal-w);
+        push*=decay;
+        pushMean+=(push-pushMean)*DT*6;
+        lead+=(push-pushMean)*w*DT*2.2-lead*DT*14;
+        const now=w+swing*lead,da=now*DT;
+        step[s]=da/TAU;
+        turn+=da/cycle;
         if(turn>=1)turn-=1;
-        this.turn=turn;
-        const C=Math.cos(turn*cycle),S=Math.sin(turn*cycle);
+        const c1=1-.5*da*da,s1=da*(1-da*da/6),C1=C*c1-S*s1;
+        S=S*c1+C*s1;C=C1;
 
-        this.hiss+=kHiss*(noise.white()-this.hiss);
-        const hiss=this.hiss*hissGain;
-        const inWave=this.inBack.read(this.inDelay);
-        let pull=0,drawing=0;
+        hiss+=kHiss*(white[s]-hiss);
+        const torn=1+rasp*hissGain*hiss;
+        let q=i+an-d1,k0=q|0;
+        const inWave=ab[an+(k0&am)]+(q-k0)*(ab[an+((k0+1)&am)]-ab[an+(k0&am)]);
         // Valves that share the runner see each other's stream.
-        const shared=this.drawing>1?this.drawing:1;
-        for(let k=0;k<n;k++){
-          let f=turn-offset[k];
+        const shared=drawing>1?drawing*zIn:zIn;
+        let pull=0;
+        drawing=0;
+        for(let k=0,base=0;k<n;k++,base+=rn){
+          q=i+rn-re[k];k0=q|0;
+          const b0=rb[base+(k0&rm)];
+          const lost=runLost[k]+=kPipe*(b0+(q-k0)*(rb[base+((k0+1)&rm)]-b0)-runLost[k]);
+          let a=lost*.97,f=turn-offset[k],st=stage[k];
           if(f<0)f+=1;
-          let st=stage[k];
-          if(st===2){if(f<.5&&f<evo){st=stage[k]=0;this.fire(k)}}
-          if(st===0){if(f>=evo){st=stage[k]=1;this.release(k);this.tapFast+=v.valve*.4*this.rev}}
-          runLost[k]+=kPipe*(runBack[k].read(runDelay[k]*inward)-runLost[k]);
-          let a=runLost[k]*.97;
+          if(st===2){if(f<.5&&f<evo){st=stage[k]=0;this.push=0;this.fire(k);push+=this.push}}
+          if(st===0){if(f>=evo){st=stage[k]=1;this.release(k);this.tapFast+=v.valve*.4*rev}}
           if(st===1){
             const cc=C*co[k]+S*so[k],ss=S*co[k]-C*so[k],P=p[k];
             const V=clear+.5*swept*(1-cc+.5*rod*ss*ss);
-            let flow=P*.5*swept*w*ss*(1+rod*cc);
+            let flow=P*.5*swept*now*ss*(1+rod*cc);
             if(f<evc){
-              const x=2*(f-evo)/wasOut-1,h=1-x*x,A=valves.out*h*Math.sqrt(h);
-              const G=A*Gout,gate=G*G/Yrun,D=P-1-2*a,r=Math.sqrt(gate*gate+4*G*G*(D<0?-D:D));
+              const x=xOut*(f-evo)-1,h=1-x*x,A=vOut*h*Math.sqrt(h>0?h:0);
+              const G=A*Gout,gate=G*G*zRun,D=P-1-2*a,r=Math.sqrt(gate*gate+4*G*G*(D<0?-D:D));
               let U=D<0?.5*(gate-r):.5*(r-gate);
               const port=1+2*a,most=A*choke*P/(port>.4?port:.4);
               if(U>most)U=most;
-              const z=U/Yrun;
+              const z=U*zRun;
               flow+=U*(port+z);
               // The jet past the valve is turbulent.
-              a+=z*(1+v.rasp*hiss);
+              a+=z*torn;
             }
             if(f>ivo){
-              const x=2*(f-ivo)/wasIn-1,h=1-x*x;
+              const x=xIn*(f-ivo)-1,h=1-x*x;
               if(h>0){
                 let port=map+2*inWave;
                 if(port<.1)port=.1;
-                const A=valves.in*h*Math.sqrt(h),G=A*Gin,gate=G*G*shared/Yin,D=port-P,r=Math.sqrt(gate*gate+4*G*G*(D<0?-D:D));
+                const A=vIn*h*Math.sqrt(h),G=A*Gin,gate=G*G*shared,D=port-P,r=Math.sqrt(gate*gate+4*G*G*(D<0?-D:D));
                 const U=D<0?.5*(gate-r):.5*(r-gate);
                 pull+=U;flow-=U*port;drawing++;
               }
             }
-            const q=P-GAMMA/V*flow*DT;
-            p[k]=q<.05?.05:q>12?12:q;
-            if(f>=ivc&&f>=evc){stage[k]=2;this.tapFast+=v.valve*this.rev*(.6+.8*noise.unit())}
+            const next=P-GAMMA/V*flow*DT;
+            p[k]=next<.05?.05:next>12?12:next;
+            if(f>=ivc&&f>=evc){stage[k]=2;this.tapFast+=v.valve*rev*(.6+.8*noise.unit())}
           }
-          runOut[k].write(a);
+          ro[base+(i&rm)]=a;
+          // Hot gas under pressure carries sound faster, so a strong pulse
+          // runs into its own front and steepens to a shock. This makes an
+          // open exhaust crack.
+          let fast=1+steep*rl[k];
+          fast=fast<.72?.72:fast>1.5?1.5:fast;
+          q=i+rn-rd[k]/fast;k0=q|0;
+          const o0=ro[base+(k0&rm)];
+          sum[bank[k]]+=rl[k]=o0+(q-k0)*(ro[base+((k0+1)&rm)]-o0);
         }
-        this.drawing=drawing;
 
-        // Exhaust: collectors, tail pieces, mouths.
-        let ex=0,blow=0,inside=0;
-        for(let b=0;b<groups.length;b++){
-          const g=groups[b],t=tails[b],m=g.length,last=t.n-1,Yt=t.area[0]*c/GAMMA;
-          let sum=0;
-          for(let j=0;j<m;j++)sum+=runOut[g[j]].shock(runDelay[g[j]]*outward,steep);
+        // Collectors, tail pieces, mouths.
+        let ex=0,blow=0;
+        for(let b=0,t=0;b<groups;b++){
           let pop=0;
           if(popping[b]>1e-4){pop=popping[b]*(.7+.6*noise.white());popping[b]*=.982}
-          const inT=t.back[0].read(t.delay[0]*inward);
-          const join=2*(sum*Yrun+(inT+pop)*Yt)/(m*Yrun+Yt);
-          for(let j=0;j<m;j++)runBack[g[j]].write(join-runOut[g[j]].last);
-          t.out[0].write(join-inT);
-          let a=t.out[0].shock(t.delay[0]*outward,steep);
-          for(let i=0;i<last;i++){
-            const r=t.step[i],y=t.back[i+1].read(t.delay[i+1]*inward);
-            t.out[i+1].write(a*(1+r)-r*y);
-            t.back[i].write(r*a+(1-r)*y);
-            a=t.out[i+1].shock(t.delay[i+1]*outward,steep);
+          let base=t*tn;
+          q=i+tn-te[t];k0=q|0;
+          const y0=tb[base+(k0&tm)],inT=y0+(q-k0)*(tb[base+((k0+1)&tm)]-y0);
+          const joint=join[b]=2*(sum[b]*Yrun+(inT+pop)*Yt)/(members[b]*Yrun+Yt);
+          sum[b]=0;
+          let send=joint-inT,a=0;
+          for(let m=0;m<pieces;m++,t++){
+            base=t*tn;
+            to[base+(i&tm)]=send;
+            let fast=1+steep*tl[t];
+            fast=fast<.72?.72:fast>1.5?1.5:fast;
+            q=i+tn-td[t]/fast;k0=q|0;
+            const o0=to[base+(k0&tm)];
+            a=tl[t]=o0+(q-k0)*(to[base+((k0+1)&tm)]-o0);
+            if(m<pieces-1){
+              const r=jump[m],next=base+tn;
+              q=i+tn-te[t+1];k0=q|0;
+              const z0=tb[next+(k0&tm)],y=z0+(q-k0)*(tb[next+((k0+1)&tm)]-z0);
+              send=a*(1+r)-r*y;
+              tb[base+(i&tm)]=r*a+(1-r)*y;
+            }
           }
-          t.lost+=kPipe*(a-t.lost);a=t.lost;
-          t.echo+=kEcho*(-.93*a-t.echo);
-          t.back[last].write(t.echo);
-          const u=a-t.echo,M=u/GAMMA,d=(u-t.before)*t.mouth;
-          t.before=u;
-          ex+=b?d*e.far:d;
-          blow+=M*M*(M<0?-M:M);inside+=a+t.echo;
+          a=tailLost[b]+=kPipe*(a-tailLost[b]);
+          const echo=tailEcho[b]+=kEcho*(-.93*a-tailEcho[b]);
+          tb[base+(i&tm)]=echo;
+          const u=a-echo,M=u/GAMMA,d=u-tailBefore[b];
+          tailBefore[b]=u;
+          ex+=b?d*far:d;
+          blow+=M*M*(M<0?-M:M);
         }
+        for(let k=0,base=0;k<n;k++,base+=rn)rb[base+(i&rm)]=join[bank[k]]-rl[k];
         // Above the size of the mouth a pipe no longer radiates like a point.
         // The stream tears the air beside it: jet noise, loud with its speed.
-        this.exLow+=kMouth*(ex*radiate-this.exLow);
-        let y=(this.exLow+jet*blow*hiss)*choked;
-        if(under){
-          // Through water only the low end gets out, and the gas rises in
-          // bubbles that burst with every pulse.
-          const low=deep2.tick(deep.tick(y));
-          bubble.tick(noise.white()*(this.spray+=.004*(Math.abs(this.exLow)-this.spray)));
-          y=y*free+cover*(low*e.leak+e.bubbles*bubble.band*1.6)+relief*this.exLow*(1-free);
-        }
-        this.exFar+=kFar*(y-this.exFar);
-        out.exhaust[at+s]+=this.exFar;
+        exLow+=kMouth*(ex*radiate-exLow);
+        const y=(exLow+jet*blow*hiss*hissGain)*choked;
+        if(open){exFar+=kFar*(y-exFar);out.exhaust[at+s]+=exFar}
+        else{under[s]=y;rough[s]=exLow}
 
         // Intake. Only the pulsation counts, the mean stream is silent.
-        this.pullMean+=(pull-this.pullMean)*DT*12;
-        this.inOut.write(inWave-(pull-this.pullMean)/Yin);
-        const arrive=this.inOut.read(this.inDelay),fromDuct=this.ductBack.read(this.ductDelay);
-        const through=Ygap*(fromDuct-.5*this.plenum);
-        this.plenum+=kFill*(Yin*(2*arrive-this.plenum)+through);
-        this.inBack.write((this.plenum-arrive)*.96);
-        this.duct.write(fromDuct-through/Yduct);
-        const am=this.duct.read(this.ductDelay);
-        this.ductEcho+=this.kDuctEcho*(-.94*am-this.ductEcho);
-        this.ductBack.write(this.ductEcho);
-        const ui=am-this.ductEcho,di=(ui-this.ductBefore)*RATE*inlet.duct[1]/(4*Math.PI*345)*PA20;
-        this.ductBefore=ui;
-        this.inLow+=this.kDuctMouth*(di-this.inLow);
+        pullMean+=(pull-pullMean)*DT*12;
+        ab[i&am]=inWave-(pull-pullMean)*zIn;
+        q=i+an-d1;k0=q|0;
+        const arrive=ab[k0&am]+(q-k0)*(ab[(k0+1)&am]-ab[k0&am]);
+        q=i+an-d2;k0=q|0;
+        const f0=ab[3*an+(k0&am)],fromDuct=f0+(q-k0)*(ab[3*an+((k0+1)&am)]-f0);
+        const through=Ygap*(fromDuct-.5*plenum);
+        plenum+=kFill*(Yin*(2*arrive-plenum)+through);
+        ab[an+(i&am)]=(plenum-arrive)*.96;
+        ab[2*an+(i&am)]=fromDuct-through*zDuct;
+        const g0=ab[2*an+(k0&am)],out0=g0+(q-k0)*(ab[2*an+((k0+1)&am)]-g0);
+        ductEcho+=kDuctEcho*(-.94*out0-ductEcho);
+        ab[3*an+(i&am)]=ductEcho;
+        const ui=out0-ductEcho;
+        inLow+=kDuctMouth*((ui-ductBefore)*suck-inLow);
+        ductBefore=ui;
         // Air rushes past the valves and the throttle in gulps.
-        this.inHiss+=this.kBreath*(noise.white()-this.inHiss);
-        this.inBox+=this.kBox*(this.inLow+this.inHiss*breath*pull*(pull<0?-pull:pull)-this.inBox);
-        out.intake[at+s]+=this.inBox;
-        this.gulp[s]=pull;
+        inHiss+=kBreath*(white[count-1-s]-inHiss);
+        inBox+=kBox*(inLow+inHiss*breath*pull*(pull<0?-pull:pull)-inBox);
+        out.intake[at+s]+=inBox;
       }
+      this.at=i;
+      if(!open)exFar=this.drown(at,count,out,exFar,free,relief);
+      this.w=w;this.push=push;this.pushMean=pushMean;this.lead=lead;this.turn=turn;this.hiss=hiss;this.drawing=drawing;
+      this.exLow=exLow;this.exFar=exFar;this.plenum=plenum;this.pullMean=pullMean;this.ductEcho=ductEcho;this.ductBefore=ductBefore;
+      this.inLow=inLow;this.inHiss=inHiss;this.inBox=inBox;
+    }
+    // The mouth is under water. Only the low end gets through, and the gas
+    // rises in bubbles that burst with every pulse.
+    drown(at,count,out,exFar,free,relief){
+      const {wild:y,rough,burst,noise,deep,deep2,bubble,cover,kFar}=this,e=this.spec.exhaust;
+      deep.run(y,count);deep2.run(deep.low,count);
+      for(let s=0;s<count;s++){
+        this.spray+=.004*(Math.abs(rough[s])-this.spray);
+        burst[s]=noise.white()*this.spray;
+      }
+      bubble.run(burst,count);
+      const low=deep2.low,foam=bubble.band,x=out.exhaust;
+      for(let s=0;s<count;s++){
+        exFar+=kFar*(y[s]*free+cover*(low[s]*e.leak+e.bubbles*1.6*foam[s])+relief*rough[s]-exFar);
+        x[at+s]+=exFar;
+      }
+      return exFar;
     }
 
     metal(at,count,out){
-      const {noise,modes,kFast,kSlow,step}=this,v=this.spec.voice,mech=out.mech;
+      const {noise,modes,kFast,kSlow,step,burst}=this,v=this.spec.voice;
       const rattle=v.rattle*Math.pow(Math.min(1.2,this.rev),1.6)*(.4+.6*this.load);
+      let {tapFast,tapSlow}=this;
+      noise.fill(burst,count);
       for(let s=0;s<count;s++){
-        const r=noise.white(),hit=r*(this.tapFast+this.tapSlow+rattle)+.35*this.tapSlow;
-        this.tapFast*=kFast;this.tapSlow*=kSlow;
-        mech[at+s]+=modes.tick(hit);
+        burst[s]=burst[s]*(tapFast+tapSlow+rattle)+.35*tapSlow;
+        tapFast*=kFast;tapSlow*=kSlow;
       }
-      this.whines.add(v.whineTo==='intake'?out.intake:mech,at,count,step);
+      this.tapFast=tapFast;this.tapSlow=tapSlow;
+      modes.add(burst,count,out.mech,at);
+      this.whines.add(v.whineTo==='intake'?out.intake:out.mech,at,count,step);
     }
   }
-  return {PistonEngine,BLOCK};
+  return {PistonEngine};
 }

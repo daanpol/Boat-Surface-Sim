@@ -12,6 +12,7 @@ export function voiceKit(kit,{PistonEngine,TurbineEngine,Propeller,Grains}){
       this.state={gear:0,slip:0,wet:1,load:0};
       this.asleep=false;this.fade=0;
       this.work=Object.fromEntries(STEMS.map(k=>[k,new Float32Array(WORK+4)]));
+      this.view=Object.fromEntries(STEMS.map(k=>[k,this.work[k].subarray(4)]));
       this.shaft=new Float64Array(WORK);
       this.at=WORK;                                    // read position between two rendered blocks
       this.build();
@@ -38,7 +39,7 @@ export function voiceKit(kit,{PistonEngine,TurbineEngine,Propeller,Grains}){
         b[0]=b[WORK];b[1]=b[WORK+1];b[2]=b[WORK+2];b[3]=b[WORK+3];
         b.fill(0,4);
       }
-      this.engine?.render(WORK,this.view??=Object.fromEntries(STEMS.map(k=>[k,work[k].subarray(4)])),shaft);
+      this.engine?.render(WORK,this.view,shaft);
       if(!this.engine)shaft.fill(state.rpm/60/RATE);
       this.grains?.render(WORK,this.view,shaft);
       for(let i=0;i<WORK&&this.screw;i+=32)this.screw.render(32,i,this.view.prop,shaft,state);
@@ -57,21 +58,22 @@ export function voiceKit(kit,{PistonEngine,TurbineEngine,Propeller,Grains}){
       const {work}=this,goal=this.asleep?0:1;
       if(!goal&&this.fade<=0){for(const k of STEMS)out[k].fill(0,0,n);return false}
       const step=this.pace*this.slip,ramp=1/(.04*RATE/this.slip);
-      for(let i=0;i<n;i++){
-        while(this.at>=WORK){this.at-=WORK;this.make()}
-        const k=this.at|0,f=this.at-k;
-        this.fade+=clamp(goal-this.fade,-ramp,ramp);
-        const g=this.fade*this.fade*(3-2*this.fade);
-        if(f===0&&step===1){
-          for(let q=0;q<4;q++)out[STEMS[q]][i]=g*work[STEMS[q]][k+2];
-        }else{
-          for(let q=0;q<4;q++){
-            const b=work[STEMS[q]],a=b[k+1],p=b[k+2],r=b[k+3],z=b[k+4]??r;
-            out[STEMS[q]][i]=g*(p+.5*f*(r-a+f*(2*a-5*p+4*r-z+f*(3*(p-r)+z-a))));
-          }
+      const E=work.exhaust,I=work.intake,M=work.mech,P=work.prop,e=out.exhaust,i=out.intake,m=out.mech,p=out.prop;
+      let {at,fade}=this;
+      for(let s=0;s<n;s++){
+        while(at>=WORK){at-=WORK;this.make()}
+        if(fade!==goal)fade+=clamp(goal-fade,-ramp,ramp);
+        const g=fade*fade*(3-2*fade),k=at|0,f=at-k;
+        if(f===0){e[s]=g*E[k+1];i[s]=g*I[k+1];m[s]=g*M[k+1];p[s]=g*P[k+1]}
+        else{
+          // Cubic interpolation between four samples.
+          const a=-.5*f+f*f-.5*f*f*f,b=1-2.5*f*f+1.5*f*f*f,c=.5*f+2*f*f-1.5*f*f*f,d=-.5*f*f+.5*f*f*f;
+          e[s]=g*(a*E[k]+b*E[k+1]+c*E[k+2]+d*E[k+3]);i[s]=g*(a*I[k]+b*I[k+1]+c*I[k+2]+d*I[k+3]);
+          m[s]=g*(a*M[k]+b*M[k+1]+c*M[k+2]+d*M[k+3]);p[s]=g*(a*P[k]+b*P[k+1]+c*P[k+2]+d*P[k+3]);
         }
-        this.at+=step;
+        at+=step;
       }
+      this.at=at;this.fade=fade;
       return true;
     }
   }
