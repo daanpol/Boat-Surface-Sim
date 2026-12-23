@@ -15,13 +15,15 @@ export class Store{
     this.tone=new Uint8Array(4*vertices);this.kind=new Uint8Array(4*vertices);this.index=new Uint32Array(indices);
   }
   room(v,i){
-    for(const [key,need] of [['position',3*(this.vertices+v)],['normal',2*(this.vertices+v)],['uv',2*(this.vertices+v)],
-      ['tone',4*(this.vertices+v)],['kind',4*(this.vertices+v)],['index',this.indices+i]]){
+    if(this.vertices+v<=this.tone.length/4&&this.indices+i<=this.index.length)return;
+    const grow=(key,need)=>{
       const old=this[key];
-      if(old.length>=need)continue;
-      this[key]=new old.constructor(Math.max(need,Math.ceil(1.6*old.length)));
-      this[key].set(old);
-    }
+      if(old.length>=need)return;
+      this[key]=new old.constructor(need);this[key].set(old);
+    };
+    const n=Math.max(this.tone.length/4,this.vertices+v>this.tone.length/4?Math.ceil(1.6*(this.vertices+v)):0);
+    grow('position',3*n);grow('normal',2*n);grow('uv',2*n);grow('kind',4*n);grow('tone',4*n);
+    if(this.indices+i>this.index.length)grow('index',Math.ceil(1.6*(this.indices+i)));
   }
   // levels: [{start,count}] index ranges, nearest first. holes: the part needs the cut-out pass.
   part(name,levels,{centre,radius,grain=radius,extras={},holes=false,casts=true}){
@@ -50,7 +52,7 @@ export class Store{
 
 // ---- instances ------------------------------------------------------------------
 
-export const TEXELS=5,modes={still:0,bend:1,stretch:2,float:3};
+export const TEXELS=6,modes={still:0,bend:1,stretch:2,float:3};
 const ROW=128,DRAWS=512,LIST=128;
 const drawable=(renderer)=>renderer.extensions.has('WEBGL_multi_draw');
 
@@ -117,13 +119,13 @@ export class Batch{
     this.stats={items:0,draws:0,triangles:0};
   }
   // q: quaternion x y z w. tint: linear rgb. shape: four numbers whose meaning depends on the mode.
-  add(part,{x,y,z,q=[0,0,0,1],scale=1,tint=[1,1,1],seed=0,mode=0,shape=[0,0,0,0],slots=[0,0,0,0],reach=0}){
+  add(part,{x,y,z,q=[0,0,0,1],scale=1,tint=[1,1,1],seed=0,mode=0,shape=[0,0,0,0],slots=[0,0,0,0],offset=[0,0,0,0],reach=0}){
     const i=this.count++;
     if(i>=this.capacity)throw Error('Structures: too many instances');
     this.part[i]=part.id;
     const d=this.data,o=i*TEXELS*4;
-    d.set([x,y,z,scale,...q,...tint,Math.min(.999,Math.max(0,seed))+mode,...shape,...slots],o);
-    this.r[i]=part.radius*scale+reach;this.grain[i]=part.grain*scale;
+    d.set([x,y,z,scale,...q,...tint,Math.min(.999,Math.max(0,seed))+mode,...shape,...slots,...offset],o);
+    this.r[i]=part.radius*scale+reach+Math.hypot(offset[0],offset[1],offset[2])*scale;this.grain[i]=part.grain*scale;
     this.place(i);
     return i;
   }

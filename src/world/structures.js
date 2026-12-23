@@ -12,6 +12,7 @@ import {makeMaterials} from './structures/material.js';
 import {addPackage,readPackage,Signs} from './structures/kit.js';
 import {Wires} from './structures/wires.js';
 import {buildHouses} from './structures/houses.js';
+import {buildWaterfront,chartMarks} from './structures/waterfront.js';
 import {newBridge,oldBridge,fenders,poles,quaternion,hash} from './structures/bridges.js';
 
 // Packages by place. Missing files are skipped, so a list may run ahead of the models.
@@ -42,6 +43,8 @@ export async function loadStructures(renderer,place){
 
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 const WHITE=[1,1,1];
+// Figures of people.bin by posture.
+const people={stand:['stand_man','stand_woman','shade_eyes','photo','cheer'],sit:['sit_bench','sit_clap']};
 
 export class Structures{
   constructor(kit,lists={},{sea=null,ground=()=>0,course=[]}={}){
@@ -61,7 +64,7 @@ export class Structures{
     this.materials=makeMaterials(this.uniforms);
     this.geometry=store.geometry();
     this.root.add(...batch.layers(this.geometry,this.materials.solid,this.materials.cut,this.materials.depth,this.materials.cutDepth));
-    this.wireMesh=this.wires.build(this.uniforms);
+    this.wireMesh=this.wires.build(this.uniforms,batch.instances);
     if(this.wireMesh)this.root.add(this.wireMesh);
     this.count=this.rows.length;
     this.rows=this.store=null;
@@ -82,10 +85,11 @@ export class Structures{
     const made={...row,seed,part};
     this.rows.push(made);
     // Stays, antennas and rods of the part, in place.
-    for(const [flat,radius,colour] of part.extras.wires??[])if(row.mode!==modes.float){
-      const m=new T.Matrix4().compose(new T.Vector3(row.x,row.y,row.z),new T.Quaternion(...row.q),new T.Vector3().setScalar(row.scale??1)),pts=[];
+    for(const [flat,radius,colour] of part.extras.wires??[]){
+      const afloat=row.mode===modes.float,m=new T.Matrix4(),pts=[];
+      if(!afloat)m.compose(new T.Vector3(row.x,row.y,row.z),new T.Quaternion(...row.q),new T.Vector3().setScalar(row.scale??1));
       for(let i=0;i<flat.length;i+=3)pts.push(new T.Vector3(flat[i],flat[i+1],flat[i+2]).applyMatrix4(m).toArray());
-      this.wires.add(pts,radius,new T.Color(colour).toArray());
+      this.wires.add(pts,radius,new T.Color(colour).toArray(),afloat?this.rows.length-1:-1);
     }
     return made;
   }
@@ -108,18 +112,51 @@ export class Structures{
     }
     if(lists.poles)this.take(poles(lists.poles.filter(p=>!p.kind||p.kind==='transmission')));
     // A square of houses shows its windows in depth within 260 m of the eye.
-    for(const t of buildHouses(this.store,lists.buildings??[],this.kit.place))
+    for(const t of buildHouses(this.store,lists.buildings??[],this.kit.place,{palette:lists.palette,near:(x,z,row)=>(row.d??this.toCourse(x,z))<320}))
       this.put(this.store.part('',t.levels,{centre:t.centre,radius:t.radius,grain:10.6}),{x:0,y:0,z:0,q:[0,0,0,1],seed:.5});
+    const shore=buildWaterfront(this.store,lists);
+    for(const t of shore.tiles)this.put(this.store.part('',t.levels,{centre:t.centre,radius:t.radius,grain:9}),{x:0,y:0,z:0,q:[0,0,0,1],seed:.5});
+    this.take(shore);
+    if(lists.marks){
+      const {rows,blocks}=chartMarks(this.store,this.signs,lists.marks);
+      this.take({rows:rows.filter(r=>!r.float),blocks});
+      for(const r of rows)if(r.float)this.addFloat(r.float,r.x,r.z,r.heading);
+    }
     for(const [kind,x,z,heading=0,scale=1,tint=null,seed=null] of lists.floats??[])this.addFloat(kind,x,z,heading,{scale,tint,seed:seed??undefined});
     for(const [kind,x,y,z,heading=0,scale=1,tint=null,seed=null] of lists.props??[])
       this.put(kind,{x,y:y??this.ground(x,z),z,q:quaternion(heading),scale,tint:tint?new T.Color(tint).toArray():undefined,seed:seed??undefined});
+  }
+  // Metres to the racing line, 0 without one.
+  toCourse(x,z){
+    let d=Infinity;
+    for(const [a,b] of this.course)d=Math.min(d,Math.hypot(a-x,b-z));
+    return d===Infinity?0:d;
   }
   // A boat or buoy that rides the waves. Long hulls roll less and slower.
   addFloat(kind,x,z,heading,{scale=1,tint=null,seed}={}){
     const part=this.store?.byName.get(kind),L=(part?.extras.length??8)*scale;
     const heave=clamp(1.15-L/30,.15,1),roll=clamp(.11-L*.0035,.012,.10),pitch=clamp(.05-L*.0014,.006,.05);
-    return this.put(kind,{x,y:0,z,q:quaternion(heading),scale,mode:modes.float,shape:[heave,roll,pitch,clamp(3.4/Math.sqrt(L),.5,1.9)],
-      tint:tint?new T.Color(tint).toArray():undefined,seed});
+    const seat={x,y:0,z,q:quaternion(heading),scale,mode:modes.float,shape:[heave,roll,pitch,clamp(3.4/Math.sqrt(L),.5,1.9)],seed:seed??hash(x,z)};
+    const boat=this.put(kind,{...seat,tint:tint?new T.Color(tint).toArray():undefined});
+    if(boat)this.crew(boat,seat);
+    return boat;
+  }
+  // What lies and who sits on this boat today. spots come with the model.
+  crew({part},seat){
+    let n=0;
+    const luck=()=>hash(seat.x+17.3*++n,seat.z-9.1*n),pick=a=>a[Math.floor(luck()*a.length)];
+    const add=(names,share,at)=>{
+      for(const [x,y,z,turn=0] of at??[]){
+        const known=names.filter(name=>this.store.byName.has(name));
+        if(!known.length||luck()>share)continue;
+        const child=this.store.byName.get(pick(known));
+        this.put(child,{...seat,tint:child.tints?pick(child.tints):undefined,slots:child.slots?.map(s=>pick(s)),offset:[x,y,z,-turn*Math.PI/180]});
+      }
+    };
+    const {spots={}}=part.extras,busy=luck();
+    add(['fender'],luck()<.5?.9:0,spots.fender);
+    add(['boat_flag_us','boat_flag'],.6,spots.flag);
+    if(busy>.25){add(people.stand,.3+.6*busy,spots.stand);add(people.sit,.3+.6*busy,spots.sit)}
   }
 
   // ---- every frame ------------------------------------------------------------------

@@ -28,8 +28,8 @@ try{
   const complain=text=>{if(!seen.has(text)){seen.add(text);process.exitCode=1;console.log('ERROR',text.slice(0,2500))}};
   page.on('pageerror',e=>complain(e.message+'\n'+e.stack));
   page.on('console',m=>{if(m.type()==='error'||/THREE|WebGL|GL_/.test(m.text()))complain(m.text())});
-  await page.goto(pathToFileURL(html).href);
-  await page.waitForFunction(()=>window.lab,{timeout:60000});
+  await page.goto(pathToFileURL(html).href,{timeout:240000});
+  await page.waitForFunction(()=>window.lab,{timeout:240000});
   if(args.surfaces){
     const dir=path.join(process.env.HZ_TMP||'C:/Claude Scratch/BoatSim/hz/tmp','surfaces'),tiles=[];
     await fs.mkdir(dir,{recursive:true});
