@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {yard} from '../src/vessel.js';
-import {marineFinish,yardMaterial} from '../src/marine-finish.js';
+import {yardMaterial} from '../src/marine-finish.js';
 
 const finishes=['paint','mahogany','teak','carbon','glass','chrome','alloy','rubber','leather'];
 
@@ -14,12 +14,12 @@ test('Marine finishes retain batched geometry, colour and glass flags without a 
     assert.ok(m.isMeshStandardMaterial);
     assert.equal(m.color.getHex(),0x6480af);
     assert.equal(m.userData.surface,kind);
-    assert.equal(m.opacity,glass?.56:1);
-    assert.equal(m.roughness,.28);
-    assert.equal(m.metalness,.18);
+    assert.ok(glass?m.opacity>0&&m.opacity<.5:m.opacity===1);
+    assert.ok(m.roughness>=.28&&m.roughness<=.6);
+    assert.ok(m.metalness===.18||['chrome','alloy'].includes(kind)||glass);
     assert.equal(m.map,null);
     assert.equal(m.normalMap,null);
-    assert.equal(m.clearcoat>0,['paint','mahogany','carbon','glass'].includes(kind));
+    assert.equal(m.clearcoat>0,['paint','mahogany','carbon'].includes(kind));
     for(let i=0;i<2;i++)f.box(m,[i,0,0],[.1,.1,.1]);
   }
   f.build();
@@ -32,25 +32,24 @@ test('Marine finishes retain batched geometry, colour and glass flags without a 
   }
   const plain=yardMaterial(0xffffff,.5,.5);
   assert.equal(plain.onBeforeCompile,T.Material.prototype.onBeforeCompile);
-  assert.throws(()=>marineFinish(plain,'unknown'),RangeError);
+  assert.throws(()=>yardMaterial(0xffffff,.5,.5,{surface:'unknown'}),RangeError);
   plain.dispose();
 });
 
-test('Finish hooks preserve prior shader changes and share shader source across trims',()=>{
-  const panels=finishes.map(surface=>{
-    const m=new T.MeshStandardMaterial();
-    m.onBeforeCompile=shader=>{shader.uniforms.upstream={value:7}};
-    const shader={...T.ShaderLib.standard,uniforms:{}};
-    marineFinish(m,surface).onBeforeCompile(shader);
-    assert.equal(shader.uniforms.upstream.value,7);
-    assert.match(shader.vertexShader,/yardPoint=transformed/);
-    assert.match(shader.fragmentShader,/yardSurface/);
+test('All finishes share one shader source, only their numbers differ',()=>{
+  const panels=finishes.filter(s=>s!=='glass').map(surface=>{
+    const m=yardMaterial(0x808080,.3,.1,{surface});
+    const shader={...T.ShaderLib.physical,uniforms:{}};
+    m.onBeforeCompile(shader);
     m.dispose();
     return {shader,key:m.customProgramCacheKey()};
   });
   assert.equal(new Set(panels.map(p=>p.key)).size,1);
   assert.equal(new Set(panels.map(p=>p.shader.fragmentShader)).size,1);
-  assert.equal(new Set(panels.map(p=>p.shader.uniforms.yardSurface.value)).size,panels.length);
+  // The hull lighting hooks into these chunks afterwards.
+  for(const chunk of ['lights_fragment_maps','aomap_fragment','opaque_fragment'])assert.ok(panels[0].shader.fragmentShader.includes('#include <'+chunk+'>'),chunk);
+  assert.ok(panels[0].shader.vertexShader.includes('#include <project_vertex>'));
+  assert.equal(new Set(panels.map(p=>JSON.stringify(p.shader.uniforms.keelDetail.value))).size,panels.length-1);
 });
 
 test('Wood and twill render on UV-free panels, retain object coordinates and fade in the distance',

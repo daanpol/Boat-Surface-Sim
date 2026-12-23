@@ -111,6 +111,8 @@ function flap(root){
 }
 
 export function installHydroplane(boat){
+  // A new model brings its own foils and fin.
+  if(boat.group.foils){boat.hydroplane=boat.group.foils;return}
   skidFin(boat.group);
   const wing=flap(boat.group);
   boat.hydroplane={wing,setAngle(degrees){

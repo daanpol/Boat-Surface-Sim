@@ -10,6 +10,7 @@ import {createElement,ShipWheel,Search,ChevronDown,Pause,Play,StepForward,Rotate
 import {makeVessel} from './vessel.js';
 import {configureYard} from './shipyard.js';
 import {loadFleetMesh,prepareBoat} from './fleet-models.js';
+import {prepareMaterials} from './hifi/detail-maps.js';
 import {prepareCourse} from './world/index.js';
 import {WindLoad} from './aero.js';
 import {Hydro} from './hydro.js';
@@ -22,6 +23,7 @@ import {tropicalPreset,windSeaPreset} from './water-settings.js';
 import {islands} from './atoll.js';
 import {graphicsDefaults,legacyGraphics} from './graphics.js';
 import {Drives,makeDrive,bollardThrust} from './drives.js';
+import {powertrain} from './powertrain.js';
 import {Wake} from './wake.js';
 import {FrameLimiter,savedFrameLimit} from './frame-limiter.js';
 import {prepareWakeStep,startWakeStep} from './wake-worker.js';
@@ -226,6 +228,7 @@ function reset(){
   acc=elapsed=queued=undrawn=0;sea.time=0;sea.waveClock.reset();env.hour=initialHour;
   trial?.reset();
   sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();driveSpray.reset();spindrift.reset();sea.crests.reset();sea.trails?.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
+  powertrain(drives).reset();
   if(blowover){
     body.pos.y=body.cg.y-.096;
     body.v.z=-62;
@@ -233,6 +236,7 @@ function reset(){
     pilot.setFlap(15);body.foils.angle=15;
     drives.update(0,body,sea,pilot.input);
     body.prime(sea);aero.apply(null,body,env,sea);
+    powertrain(drives).settle(pilot.input,body);
     body.neck.reset(body);
   }
   firstSample();syncHull();
@@ -279,7 +283,7 @@ function syncHull(){
   sea.interior.update(boat,group.position,group.quaternion);
   survey.sync(boat,body,env.xray,active==='vessel');
   boat.updateInstruments?.(body);
-  boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3);
+  boat.group.helmRig?.update(body,pilot.input,drives,boat,env,elapsed,pilot.mode===3,{sea,trial});
   if(body.foils)boat.hydroplane.setAngle(body.foils.angle);
   // Ask the sun, not the clock: in June it sets after nine.
   boat.lightsAtDusk?.(1-T.MathUtils.smoothstep(sea.uniforms.sun.value.y,-.162,.246));
@@ -683,6 +687,7 @@ function simulate(){
     paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
   }
   body.neck.step(dt,body,env);
+  powertrain(drives).step(dt,pilot.input,body);
   if(trial){
     trial.step(dt,body,pilot.input.throttle);
     if(trial.result){paused=true;pilot.idle();acc=queued=0;updatePlay()}
@@ -767,6 +772,7 @@ function frame(now){
     camera.up.set(0,1,0);
     camera.fov=inspect.fov??50;camera.near=.02;camera.updateProjectionMatrix();camera.updateMatrixWorld();
   }
+  boat.group.helmRig?.view?.(camera);
   if(trial)markGate(trial,camera,env.xray||pilot.mode===7);
   const displayState={time:elapsed,delta:real,mode:pilot.mode,shot:pilot.shot,
     cover,paused:paused||modal.open,inspect:env.xray,blur:env.blur,exposure:env.exposure,toneMap:env.toneMap,filmSettings:env,
@@ -888,7 +894,7 @@ function launchTrial(jets=false,banks=false,windSea=false,sprint=''){
 }
 async function boot(){
   const initial=sprayDemo||(hydroDemo?'unlimited':'aster');
-  await prepareBoat(initial).catch(error=>console.error(error));
+  await Promise.all([prepareBoat(initial),prepareMaterials(renderer)]).catch(error=>console.error(error));
   if(sprayDemo){
     prepareSprint(sprayDemo);
   }else if(hydroDemo){
