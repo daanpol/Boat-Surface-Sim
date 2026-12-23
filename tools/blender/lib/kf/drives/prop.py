@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from kf.helm.geo import Geo, chunk, grid_faces, lathe, rot, unit
+from kf.helm.geo import Geo, chunk, grid_faces, lathe, near, rot, segs, unit
 
 # Racing cleaver: straight cut-off trailing edge, the leading edge sweeps in a curve to a pointed tip.
 CLEAVER = [(.20, .30, -.15), (.34, .43, -.15), (.50, .52, -.14), (.66, .52, -.12), (.80, .43, -.09), (.90, .30, -.06), (.965, .15, -.035), (1.0, .02, -.015)]
@@ -82,10 +82,17 @@ def _thickness(w, r, s):
     return np.maximum(.0011, t * lens)
 
 
+def _stations(w):
+    """Radii and chord fractions of the blade grid, fewer inside geo.detail()."""
+    if near():
+        return w.root * .97 + (w.R - w.root * .97) * np.array(w.rows), np.array(w.cols)
+    fine = segs(10, 2) > 3
+    return w.root * .97 + (w.R - w.root * .97) * np.array((0, .4, .78, 1.) if fine else (0, .6, 1.)), np.array((0., .4, 1.) if fine else (0., 1.))
+
+
 def _side(w, side):
     """Points and normals of one face of a blade: side +1 pressure (aft), -1 suction (ahead)."""
-    rr = w.root * .97 + (w.R - w.root * .97) * np.array(w.rows)
-    ss = np.array(w.cols)
+    rr, ss = _stations(w)
 
     def P(r, s):
         e = 1e-4
@@ -109,11 +116,13 @@ def blade(w):
     aft, na, rr = _side(w, 1)
     bow, nb, _ = _side(w, -1)
     n, m = aft.shape[:2]
-    chord = np.array(w.cols) * w.R * .9
+    chord = _stations(w)[1] * w.R * .9
     uv = np.stack(np.meshgrid(rr, chord, indexing='ij'), -1)
     F = grid_faces(n, m)
     g = Geo()
     g.add(chunk(w.metal, aft, na, uv, F)).add(chunk(w.metal, bow, nb, uv, F))
+    if not near():
+        return g                                                      # the edges are thinner than a pixel out there
 
     def edge(a, b, other):
         """Strip between the two faces, looking away from the blade."""
@@ -158,6 +167,8 @@ def blur(w, around=40):
 
 def nut(r, z, length=.03, metal='alloy_nut', shaft=None, sides=6):
     """Propeller nut on the threaded end of the shaft. z: its forward face."""
+    if not near():
+        return Geo()
     g = lathe([(r, z), (r, z + length), (0, z + length)], metal, sides, smooth=10)
     s = shaft or r * .55
     return g.add(lathe([(s, z + length), (s, z + length * 1.6), (0, z + length * 1.75)], 'alloy_polished', 8))

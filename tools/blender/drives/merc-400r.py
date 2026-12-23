@@ -16,12 +16,13 @@ from kf.drives.parts import bar, both, decal, fitting, hose, land, plan, ribs, s
 from kf.drives.prop import CLEAVER, Wheel, blur, nut, propeller
 from kf.drives.unit import Unit, args, offset, tint
 from kf.helm.draw import Canvas
-from kf.helm.geo import Geo, frame, lathe, move, outline, rbox, rot, tube
+from kf.helm.geo import Geo, frame, lathe, move, near, outline, rbox, rot, tube
 
 T = Trace(.0017, 627, 754)
 PAINT = livery.paint('paint_gloss_cowl', '#08090b', .09)
 SILVER = 'paint_satin_silver'
 BLACK = tint(SILVER, 'black', '#121315', .42)
+PLAIN = tint(PAINT, 'plain', '#08090b', .09)          # facets behind the stripe
 
 # ---- cowl, chaps and midsection shroud -----------------------------------------------------------------------
 # Rows from the foot of the shroud to the ridge, columns from the bow round starboard to the stern: middle, spine
@@ -48,6 +49,7 @@ def cowl():
              hard_u={1: .003, 2: [(6, 9, .006)], 7: [(3, 9, .010)], 9: [(4, 9, .005)], 10: .003},
              hard_v={2: [(0, 7, 0)], 3: [(0, 7, .005)], 6: [(0, 2, .006)], 9: [(0, 2, .006), (7, 11, .006)]},
              grooves={4: (.004, .007)}, mat=PAINT)
+    s.paint(PLAIN, rows=(1, 9), cols=(7, 9))
     top = T.y(48)
     s.pocket(.075, rows=(6, 8), cols=(8, 8), where=lambda c: c.y < top and c.y > T.y(196), floor=BLACK, wall=BLACK, rim=.004, along=(.93, -.25, -.26))
     return s.geo(steps=1)
@@ -73,6 +75,8 @@ PLACE = (.985, .534, 5.342)            # root on the boat: clamp on the transom 
 DECK = .755 - PLACE[1]
 ENTRY = T(553, 472, .088)              # hole for the rigging hose
 TIE = T(1112, 598, 0)                  # eye of the tie bar
+STEER_CYL = T(543, 588, 0)
+UPPER, LOWER = T(662, 606, 0), T(672, 800, 0)          # rubber mounts of the engine
 WHITE, GREY = '#f1f3f4', '#c9cdd1'
 
 
@@ -190,6 +194,8 @@ HEAD_X = [(0,) * 10, (0, .032, .060, .081, .088, .084, .066, .050, .036, 0), (0,
 def head():
     half = [[T(px, py, x) for px, py, x in zip(*row)] for row in zip(HEAD_PX, HEAD_PY, HEAD_X)]
     s = body(half, us=1, vs=1, hard_u={8: .002}, hard_v={1: .003, 4: .0015, 5: 0, 6: 0}, mat=SILVER)
+    if not near():
+        return s.geo()
     s.pocket(.008, rows=(1, 1), cols=(3, 4), floor=SILVER, rim=0)
     g = s.geo(steps=1)
     for px in (692, 772):                                                          # the two bolts in the recess
@@ -208,6 +214,8 @@ def gearcase():
     g.add(plan([(0, T.z(608)), (.052, T.z(613)), (.094, T.z(640)), (.112, T.z(700)), (.112, T.z(800)), (.092, T.z(890)), (.060, T.z(952)), (0, T.z(952))], T.y(858), .005, SILVER, 0))
     g.add(plan([(0, T.z(655)), (.05, T.z(662)), (.082, T.z(705)), (.090, T.z(775)), (.078, T.z(850)), (.045, T.z(908)), (0, T.z(908))], T.y(838), .036, SILVER, 0, back=False, top=False))
     g.add(plan([(.075, T.z(740)), (.062, T.z(870)), (.036, T.z(948))], T.y(860), .036, SILVER, 0, back=False, top=False))
+    if not near():
+        return g
     slots = Geo()
     for i in range(8):                                                            # water pickups on both sides of the strut
         z, y = T.z(700 - i * .6), T.y(912 + i * 7.2)
@@ -227,6 +235,8 @@ def arm():
     """The bent silver arm from the tilt tube to the upper engine mount, on both sides."""
     g = side([(T.z(551), T.y(521), .031), (T.z(620), T.y(529), .006), (T.z(634), T.y(552), .004), (T.z(692), T.y(598), .012), (T.z(675), T.y(634), .010), (T.z(634), T.y(603), .008), (T.z(616), T.y(569), .020), (T.z(551), T.y(558), .029)],
              .190, .026, SILVER, .004, seg=2, bseg=1, back=False)
+    if not near():
+        return both(g)
     end = move(.190, *T(569, 539)[::-1]) @ rot('y', 90)
     g.add(lathe([(.018, 0), (.018, .004), (.012, .004)], SILVER, 10).moved(end)).add(lathe([(.012, .003), (0, .003)], BLACK, 10).moved(end))
     g.add(lathe([(.0095, 0), (.0095, .004), (0, .005)], SILVER, 8).moved(move(.190, *T(662, 606)[::-1]) @ rot('y', 90)))
@@ -240,6 +250,8 @@ def swivel():
     s = body(half, us=[1, 1, 1, 1, 2, 1], vs=1, hard_u={1: .003, 2: .003, 3: .006}, hard_v={0: .002, 4: .002}, mat=SILVER)
     s.cap(0), s.cap(-1)
     g = s.geo(steps=1)
+    if not near():
+        return g
     for y, a in ((610, 577), (672, 576), (735, 572)):                               # ribs from the flange to the tube
         g.add(both(rbox(.032, .009, .030, SILVER, 0).moved(move(.086, T.y(y), T.z(a + 21)))))
     return g
@@ -253,6 +265,8 @@ def clamp():
     g.add(rack(.26, T(549, 806), T(570, 630)))
     pump = [(580, 770), (660, 770), (669, 803), (660, 816), (640, 823), (585, 831), (582, 808), (571, 805), (571, 790)]
     g.add(side([(T.z(px), T.y(py)) for px, py in pump], .152, .304, BLACK, .007, bseg=1))
+    if not near():
+        return g
     for px, py in ((611, 798), (627, 801)):
         g.add(both(lathe([(.0055, 0), (.0055, .003), (0, .003)], SILVER, 8).moved(move(.152, T.y(py), T.z(px)) @ rot('y', 90))))
     return g
@@ -277,18 +291,61 @@ def grommet():
     return lathe([(.037, .004), (.044, .004), (.050, -.010), (.050, -.05)], BLACK, 12).moved(frame(ENTRY, (0, -.03, -1)))
 
 
-def rigging(k, cyl):
-    """Hose and steering lines from the deck. Their ends down there are measured on photos of the boat (kit-core), so the
+def rigging(k):
+    """Rigging hose from the deck. Its end down there is measured on photos of the boat (kit-core), so the
     port set (k = -1) is not the mirror image of the starboard set: the cowl has one hole."""
     x, y, z = k * .095, DECK, -.322
     e = np.array(ENTRY)
     g = ribs(hose([(x, y - .02, z), (x, y + .10, z), (x + (e[0] - x) * .12, y + .20, z + .012), (x + (e[0] - x) * .45, y + .275, z + .070), tuple(e + (0, .010, -.09)), tuple(e + (0, 0, .03))], .035, 'rubber_ribbed', step=.055, seg=11), 12)
+    return g
+
+
+def lines(k):
+    """The two steering lines, from their plate on the deck to the cylinder."""
+    g = Geo()
     for i in (-1, 1):
-        end = cyl + (i * .08, .012, -.030)
+        end = np.array(STEER_CYL) + (i * .08, .012, -.030)
         foot = np.array([-k * .065 + i * .014, DECK - .01, -.482])
         g.add(hose([foot, foot + (i * .004, .075, .010), (foot + end) / 2 + (i * .02, .085, -.015), end + (0, .010, -.09), end + (0, 0, -.03)], .0075, 'rubber_ribbed', step=.08, seg=5))
-        g.add(fitting(end, (0, .1, -1), .0085, .04, 'alloy_steel', 6))
     return g
+
+
+def saddle():
+    """What tilts but does not steer: arms, swivel casting, steering tube and cylinder."""
+    s = arm().add(swivel())
+    if near():
+        s.add(rbox(.33, .055, .05, SILVER, .010, bseg=1, seg=1).moved(move(0, T.y(560), T.z(585))))
+        for i in (-1, 1):
+            s.add(fitting(np.array(STEER_CYL) + (i * .08, .012, -.030), (0, .1, -1), .0085, .04, SILVER, 6))
+    return s.add(lathe([(0, -.182), (.036, -.182), (.036, -.128), (.030, -.128), (.030, .128), (.036, .128), (.036, .182), (0, .182)], BLACK, 10).moved(move(*STEER_CYL) @ rot('y', 90)))
+
+
+def tilt_tube():
+    p = np.array(T(567, 539, 0))
+    g = bar(p + (-.160, 0, 0), p + (.160, 0, 0), .024, SILVER, 12)
+    return g.add(both(bar(p + (.105, 0, 0), p + (.160, 0, 0), .031, SILVER, 12))) if near() else g
+
+
+def ports(c):
+    """The two round service caps on the port side."""
+    g, r = Geo(), .029
+    for px, py in ((617, 483), (678, 488)):
+        g.add(lathe([(r, -.002), (r, .006), (r * .70, .006), (r * .66, .002), (0, .002)], BLACK, 12).moved(frame(*land(c, T(px, py, -1), (1, 0, 0)))))
+    return g
+
+
+def strap():
+    """Loop round the back of the chaps with the eye for the tie bar."""
+    outer = [(.090, T.z(905)), (.100, T.z(935)), (.078, T.z(985)), (.045, T.z(1040)), (.030, T.z(1104), .008), (0, T.z(1104))]
+    inner = [(0, T.z(1030)), (.030, T.z(1012)), (.062, T.z(965)), (.080, T.z(925))]
+    ring = [(x, z, .003) for x, z, *_ in outer[:-1]] + [(-x, z, .003) for x, z, *_ in outer[-2::-1]] + [(-x, z) for x, z in inner[::-1]] + inner[1:]
+    return plan(ring, T.y(592), .026, BLACK, .003).add(lathe([(.013, -.026), (.020, -.026), (.020, .026), (.013, .026), (0, .026)], SILVER, 12).moved(move(*TIE) @ rot('x', 90)))
+
+
+def engine(c):
+    """Everything that hangs on the rubber mounts. c: the fine cowl, small parts land on it."""
+    g = Geo().add(cowl()).add(gearcase()).add(strap())
+    return g.add(lip(c)).add(badges(c)).add(ports(c)).add(grommet()) if near() else g
 
 
 def lip(c):
@@ -306,60 +363,43 @@ def main():
     hz.scene.reset()
     axis = np.array(T(905, 1015, 0))
     u = Unit('merc-400r', hp=400, rpm_max=6600, ratio=1.6, length=2.0, mass=315, order='trim>steer', place=list(PLACE),
-             outlet_offset=offset(PLACE + axis, (.985, .090, 5.655)))
+             outlet_offset=offset(PLACE + axis, (1.01, .090, 5.655)), cog=[0, .33, .21], mounts={'upper': list(UPPER), 'lower': list(LOWER), 'half_width': .10})
     tilt, mount = T(567, 539, 0), u.mount
     trim = u.pivot('trim', mount, tilt)
     steer = u.pivot('steer', trim, T(612, 640, 0))
     w = wheel()
 
-    # engine
     art()
     c = cowl()
-    case = gearcase()
-    engine = Geo().add(c).add(case)
-    for px, py, r in ((617, 483, .029), (678, 488, .029)):                        # service ports, port side
-        p, n = land(c, T(px, py, -1), (1, 0, 0))
-        engine.add(lathe([(r, -.002), (r, .006), (r * .70, .006), (r * .66, .002), (0, .002)], BLACK, 12).moved(frame(p, n)))
-    engine.add(yoke()).add(lip(c)).add(badges(c)).add(grommet())
-    strap = [(.090, T.z(905)), (.100, T.z(935)), (.078, T.z(985)), (.045, T.z(1040)), (.030, T.z(1104), .008), (0, T.z(1104))]
-    inner = [(0, T.z(1030)), (.030, T.z(1012)), (.062, T.z(965)), (.080, T.z(925))]
-    ring = [(x, z, .003) for x, z, *_ in strap[:-1]] + [(-x, z, .003) for x, z, *_ in strap[-2::-1]] + [(-x, z) for x, z in inner[::-1]] + inner[1:]
-    engine.add(plan(ring, T.y(592), .026, BLACK, .003))
-    eye = np.array(TIE)
-    engine.add(lathe([(.013, -.026), (.020, -.026, .002), (.020, .026, .002), (.013, .026), (0, .026)], SILVER, 12).moved(move(*eye) @ rot('x', 90)))
-    u.mesh(steer, 'engine', engine)
-    u.pivot('tie_eye', steer, eye)
-    u.pivot('exhaust_1', steer, T(985, 770, 0))
-    u.pivot('exhaust_2', steer, axis + (0, 0, .055))
+    power = u.pivot('power', steer, (np.array(UPPER) + LOWER) / 2)
+    u.mesh(power, 'engine', lambda: engine(c))
+    u.mesh(steer, 'yoke', yoke)
+    u.pivot('tie_eye', power, TIE)
+    u.pivot('exhaust_1', power, T(985, 770, 0))
+    u.pivot('exhaust_2', power, axis + (0, 0, .055))
 
-    # swivel: arms, steering tube, steering cylinder
-    s = arm().add(swivel())
-    cyl = np.array(T(543, 588, 0))
-    s.add(lathe([(0, -.182), (.036, -.182), (.036, -.128), (.030, -.128), (.030, .128), (.036, .128), (.036, .182), (0, .182)], BLACK, 10).moved(move(*cyl) @ rot('y', 90)))
-    u.mesh(trim, 'swivel', s)
-
-    # clamp bracket on the transom, tilt tube, rigging
-    m = clamp()
-    m.add(bar(np.array(tilt) + (-.160, 0, 0), np.array(tilt) + (.160, 0, 0), .024, SILVER, 12)).add(both(bar(np.array(tilt) + (.105, 0, 0), np.array(tilt) + (.160, 0, 0), .031, SILVER, 12)))
-    u.mesh(mount, 'bracket', m)
-    for k, name in ((-1, 'rigging_P'), (1, 'rigging_S')):
-        u.mesh(u.pivot(name, mount), 'hoses' + name[-2:], rigging(k, cyl))
+    u.mesh(trim, 'swivel', saddle)
+    u.mesh(mount, 'bracket', lambda: clamp().add(tilt_tube()))
+    for k, s in ((-1, '_P'), (1, '_S')):
+        r = u.pivot('rigging' + s, mount)
+        u.hose(r, 'hose' + s, lambda k=k: rigging(k), power, (k * .095, DECK, -.322), ENTRY)
+        u.hose(r, 'lines' + s, lambda k=k: lines(k), trim, (-k * .065, DECK, -.482), STEER_CYL)
     u.ram(1, mount, T(617, 800, 0), trim, T(660, 608, 0), .028, .012, cover=.80, spread=.134)
 
     # propeller
     for name, wh in (('prop', w), ('prop_P', Wheel(**{**w.__dict__, 'hand': -1}))):
-        p = u.pivot(name, steer, axis, blades=w.blades, diameter=round(2 * w.R, 4), hand=wh.hand)
-        u.mesh(p, 'wheel' + name[4:], propeller(wh, nut(.017, .030, .022, 'alloy_polished')).moved(move(*axis)))
-        b = u.pivot(name.replace('prop', 'prop_blur'), steer, axis)
-        u.mesh(b, 'disc' + name[4:], blur(wh, 32).moved(move(*axis)), lods=None)
-    u.pivot('outlet', steer, axis)
+        p = u.pivot(name, power, axis, blades=w.blades, diameter=round(2 * w.R, 4), hand=wh.hand)
+        u.mesh(p, 'wheel' + name[4:], lambda wh=wh: propeller(wh, nut(.017, .030, .022, 'alloy_polished')).moved(move(*axis)))
+        b = u.pivot(name.replace('prop', 'prop_blur'), power, axis)
+        u.mesh(b, 'disc' + name[4:], blur(wh, 32).moved(move(*axis)))
+    u.pivot('outlet', power, axis)
 
     # the bar that keeps both engines parallel, once per boat
     c = np.array([0, PLACE[1] + TIE[1], PLACE[2] + TIE[2]])
     tie = u.pivot('tie_bar', u.shared(), c, length=2 * PLACE[0])
     ends = PLACE[0] - .02
-    u.mesh(tie, 'bar', bar(c + (-ends, 0, 0), c + (ends, 0, 0), .015, 'chrome', 12, caps=None).add(both(bar(c + (ends - .055, 0, 0), c + (ends, 0, 0), .019, 'chrome', 8))))
-    print('TRIS', u.root.table(), u.root.tris())
+    u.mesh(tie, 'bar', lambda: bar(c + (-ends, 0, 0), c + (ends, 0, 0), .015, 'chrome', 12, caps=None).add(both(bar(c + (ends - .055, 0, 0), c + (ends, 0, 0), .019, 'chrome', 8))))
+    print('TRIS', u.count(), u.root.table())
 
     if not a.no_shots:
         u.gallery({'side': ((-5.2, .30, .27), (0, .28, .27), 23), 'rear34': ((2.0, 1.75, 2.5), (0, .42, .28), 32), 'front34': ((-1.9, 1.15, -2.1), (0, .38, .18), 33),

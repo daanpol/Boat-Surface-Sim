@@ -15,9 +15,9 @@ from kf.drives import livery
 from kf.drives.form import Trace, body, leg
 from kf.drives.parts import bar, both, land, plan, side
 from kf.drives.prop import Wheel, blur, nut, propeller
-from kf.drives.unit import Unit, args, offset, tint
+from kf.drives.unit import Unit, aim, args, offset, tint
 from kf.helm.draw import Canvas
-from kf.helm.geo import Geo, frame, lathe, move, patch, rbox, rot, sheet, rect, tube, unit
+from kf.helm.geo import Geo, frame, lathe, move, near, outline, patch, rbox, rect, rot, segs, sheet, tube, unit
 
 T = Trace(.00545, 243.8, 399.6, bow='right')
 G = Trace(.0037, 223.05, 311.2, bow='right')
@@ -51,6 +51,8 @@ def cowl():
     s = body([[T(*q) for q in row] for row in ROWS], us=[1, 1, 3, 2, 2, 3, 2, 3, 2], vs=[1, 1, 2, 1, 1, 1, 1, 1, 2, 2, 1],
              hard_u={1: .003, 2: .003}, hard_v={8: [(4, 6, 0)]}, mat=PAINT)
     g = s.geo(steps=1)
+    if not near():
+        return g
     p, n = land(g, T(203, 200, 0), (0, -1, 0))                                       # catch of the cowl on top
     return g.add(rbox(.030, .085, .012, STEEL, .003, bseg=1, seg=1).moved(frame(p, n, (0, 0, 1)))).add(rbox(.018, .030, .020, BLACK, .003, bseg=1, seg=1).moved(frame(p, n, (0, 0, 1))))
 
@@ -82,6 +84,8 @@ def housing():
     """Exhaust housing: a flat casting with lugs under the tray, a deep notch behind them and an outlet lip at the foot."""
     ring = [(163, 359), (163.5, 382, .010), (156, 389, .020), (149, 407, .012), (150, 418, .004), (233, 418, .004), (233, 407.5, .008), (218, 404, .010), (216, 391, .010), (211.5, 386, .006), (211.5, 359)]
     g = side([(T.z(px), T.y(py), *r) for px, py, *r in ring], .080, .160, BLACK, .012, seg=3, bseg=2)
+    if not near():
+        return g
     for px in (163.8, 172.3, 178.6, 188.4, 201.5, 208.2):
         z = T.z(px)
         g.add(both(rbox(.021, .052, .011, BLACK, .008, bevel=.004, bseg=1, seg=2).moved(frame((.079, T.y(378.5), z), (1, 0, 0), (0, 1, 0)))))
@@ -103,6 +107,8 @@ def arms():
     M = frame((a + b) / 2, (0, 1, 0), np.cross((0, 1, 0), d))
     g.add(sheet(rect(long + .03, .034, .010, 2), RED, .012, .002, 1, back=True).moved(M))
     g.add(rbox(.040, .036, .052, BLACK, .004, bseg=1, seg=1).moved(move(b[0], b[1], b[2] - .035)))
+    if not near():
+        return both(g)
     for dy in (-1, 1):
         g.add(lathe([(.007, 0), (.007, .020), (0, .020)], STEEL, 6, smooth=10).moved(frame(b + (0, dy * .010, 0), (0, dy, 0), (0, 0, 1))))
     g.add(lathe([(.012, -.008), (.024, -.008), (.018, 0), (.024, .008), (.012, .008)], STEEL, 10).moved(frame(b + (0, 0, -.052), (0, 1, 0), (0, 0, 1))))
@@ -120,6 +126,8 @@ def gearcase():
     g.add(plan(block, G.y(339), .0485, SILVER, .003, bseg=1))
     g.add(plan([(0, G.z(219)), (.045, G.z(214)), (.078, G.z(190)), (.090, G.z(150)), (.086, G.z(110)), (.066, G.z(76), .012), (0, G.z(76))], G.y(336.5), .0065, SILVER, .002, bseg=1))
     g.add(plan([(0, T.z(232)), (.036, T.z(230)), (.062, T.z(220)), (.066, T.z(195)), (.058, T.z(181)), (0, T.z(180))], T.y(414.5), .030, SILVER, .003, bseg=1))      # height spacer
+    if not near():
+        return g
     for px, py in ((160, 346), (190, 346)):
         g.add(both(lathe([(.0065, 0), (.0065, .005), (0, .005)], STEEL, 6, smooth=10).moved(move(.044, G.y(py), G.z(px)) @ rot('y', 90))))
     slots = Geo()
@@ -135,9 +143,9 @@ def wheel(hand=1):
 
 def bellows():
     """Pleated cloth between cowl and hull: folds of uneven depth, slack at the sides."""
-    a = np.linspace(0, 2 * math.pi, 27)[:-1]
+    a = np.linspace(0, 2 * math.pi, segs(26, 8) + 1)[:-1]
     rng = np.random.default_rng(5)
-    rings = 15
+    rings = 15 if near() else 7
     P = []
     phase = rng.uniform(0, 6.28, (rings, 2))
     for i, s in enumerate(np.linspace(0, 1, rings)):
@@ -205,10 +213,11 @@ def bracket():
     """Transom plates with the slides of the height adjustment."""
     ring = [(-.025, .150), (-.025, -.120), (.004, -.125), (.050, -.085), (.105, -.050), (.128, .000), (.112, .060), (.086, .125), (.060, .172), (.020, .185)]
     holes = [np.array([(.020, -.085), (.064, -.052), (.020, -.020)]), np.array([(.082, -.032), (.098, .008), (.070, .040), (.034, .000)]), np.array([(.018, .020), (.050, .058), (.018, .090)])]
-    from kf.helm.geo import outline
     hs = [outline([(z, y, .008) for z, y in h[::-1]], 0, 2) for h in holes]
     g = both(side([(z, y, .010) for z, y in ring], .112, .014, BLACK, .002, holes=hs, seg=2, bseg=1))
     g.add(rbox(.30, .29, .016, BLACK, .008, bseg=1, seg=2).moved(move(0, .015, -.034)))
+    if not near():
+        return g
     for x in (-.075, .075):
         g.add(bar((x, -.115, -.006), (x, .150, -.006), .011, STEEL, 10))
         for y in (-.09, .12):
@@ -219,44 +228,56 @@ def bracket():
     return g
 
 
+def saddle():
+    """What tilts but does not steer: steering tube, tilt pin, trim cylinders with their eyes."""
+    s = Geo()
+    s.add(lathe([(.030, -.030), (.036, -.026), (.036, .010), (.029, .014), (.029, .130), (.036, .134), (.036, .176), (0, .178)], BLACK, 10).moved(move(0, 0, .081) @ rot('x', -90)))
+    s.add(both(bar((.035, -.100, .000), (.035, .045, .062), .016, BLACK, 10)))
+    if not near():
+        return s
+    s.add(bar((-.104, .155, .040), (.104, .155, .040), .014, STEEL, 10)).add(rbox(.12, .034, .050, BLACK, .004, bseg=1, seg=1).moved(move(0, .155, .036)))
+    s.add(both(bar((.035, .030, .056), (.035, .100, .074), .008, STEEL, 8)))
+    eye = np.array(T(228, 397, .058))
+    return s.add(both(lathe([(.011, -.009), (.022, -.009), (.022, .009), (.011, .009)], STEEL, 10).moved(move(*eye) @ rot('y', 90)).add(bar(eye + (0, -.004, -.020), eye + (0, -.018, -.085), .009, STEEL, 8))))
+
+
+def engine(c):
+    """Everything that steers. c: the fine cowl, the latches land on it."""
+    g = Geo().add(cowl()).add(tray()).add(housing()).add(arms()).add(gearcase())
+    if near():
+        g.add(both(latch(c, 229, 343.5, 359))).add(both(latch(c, 158.6, 344.5, 366)))
+        g.add(both(tube([T(222, 372, .070), T(219, 384, .082), T(214, 398, .080), T(211, 408, .068)], .0045, YELLOW, 6, caps=None)))
+    return g
+
+
 def main():
     a = args()
     hz.scene.reset()
-    u = Unit('merc-f1', hp=400, rpm_max=10500, ratio=1.87, length=1.35, mass=120, order='trim>steer', place=list(PLACE), outlet_offset=offset(PLACE + AXIS, (0, .037, 2.914)))
+    u = Unit('merc-f1', hp=400, rpm_max=10500, ratio=1.87, length=1.35, mass=120, order='trim>steer', place=list(PLACE), outlet_offset=offset(PLACE + AXIS, (0, .037, 2.914)),
+             cog=[0, .34, .20], mounts={'upper': [0, .145, .13], 'lower': [0, -.055, .15], 'half_width': .07})
     lift = u.pivot('lift', u.mount, (0, 0, 0), travel=.10)
     trim = u.pivot('trim', lift, (0, .155, .040))
     steer = u.pivot('steer', trim, (0, 0, .081))
     art()
     c = cowl()
-    e = Geo().add(c).add(tray()).add(housing()).add(arms()).add(gearcase())
-    e.add(both(latch(c, 229, 343.5, 359))).add(both(latch(c, 158.6, 344.5, 366)))
-    e.add(both(tube([T(222, 372, .070), T(219, 384, .082), T(214, 398, .080), T(211, 408, .068)], .0045, YELLOW, 6, caps=None)))
-    u.mesh(steer, 'engine', e)
-    u.mesh(steer, 'bellows', bellows())
-    print('PARTS', dict(cowl=c.tris(), tray=tray().tris(), housing=housing().tris(), arms=arms().tris(), case=gearcase().tris(), bellows=bellows().tris(), bracket=bracket().tris()))
-
-    s = Geo()
-    s.add(lathe([(.030, -.030), (.036, -.026), (.036, .010), (.029, .014), (.029, .130), (.036, .134), (.036, .176), (0, .178)], BLACK, 10).moved(move(0, 0, .081) @ rot('x', -90)))
-    s.add(bar((-.104, .155, .040), (.104, .155, .040), .014, STEEL, 10)).add(rbox(.12, .034, .050, BLACK, .004, bseg=1, seg=1).moved(move(0, .155, .036)))
-    s.add(both(bar((.035, -.100, .000), (.035, .045, .062), .016, BLACK, 10))).add(both(bar((.035, .030, .056), (.035, .100, .074), .008, 'chrome', 8)))
-    eye = np.array(T(228, 397, .058))
-    s.add(both(lathe([(.011, -.009), (.022, -.009), (.022, .009), (.011, .009)], STEEL, 10).moved(move(*eye) @ rot('y', 90)).add(bar(eye + (0, -.004, -.020), eye + (0, -.018, -.085), .009, STEEL, 8))))
-    u.mesh(trim, 'swivel', s)
-    u.mesh(u.mount, 'bracket', bracket())
+    power = u.pivot('power', steer, (0, .045, .14))
+    u.mesh(power, 'engine', lambda: engine(c))
+    u.mesh(power, 'bellows', bellows)
+    u.mesh(trim, 'swivel', saddle)
+    u.mesh(u.mount, 'bracket', bracket)
     for i, x in ((2, -1), (3, 1)):                                                    # steering cables to the hull
         end, hull = np.array([x * .405, T.y(369.5), T.z(235) - .052]), np.array([x * .50, .075, -.52])
-        A, B = u.pivot(f'ram_body_{i}', u.mount, hull, joins=f'ram_rod_{i}'), u.pivot(f'ram_rod_{i}', steer, end, joins=f'ram_body_{i}')
-        from kf.drives.unit import aim
-        A.M[:3, :3], B.M[:3, :3] = aim(end - hull)[:3, :3], aim(hull - end)[:3, :3]
-        B.child(f'cable_{i}', lods=[.5, .3]).add(tube([(0, 0, 0), (0, np.linalg.norm(hull - end), 0)], .0032, STEEL, 5, caps=None))
+        u.pivot(f'ram_body_{i}', u.mount, hull, aim(end - hull), joins=f'ram_rod_{i}')
+        B = u.pivot(f'ram_rod_{i}', power, end, aim(hull - end), joins=f'ram_body_{i}')
+        u.mesh(B, f'cable_{i}', lambda: tube([(0, 0, 0), (0, np.linalg.norm(hull - end), 0)], .0032, STEEL, 5, caps=None), M=np.eye(4))
 
     w = wheel()
-    p = u.pivot('prop', steer, AXIS, blades=4, diameter=round(2 * w.R, 3), hand=1)
-    u.mesh(p, 'wheel', propeller(w, nut(.013, .036, .016, 'alloy_polished')).moved(move(*AXIS)))
-    u.mesh(u.pivot('prop_blur', steer, AXIS), 'disc', blur(w, 32).moved(move(*AXIS)), lods=None)
-    u.pivot('outlet', steer, AXIS)
-    u.pivot('exhaust_1', steer, T(146, 404, 0))
-    print('TRIS', u.root.table(), u.root.tris())
+    p = u.pivot('prop', power, AXIS, blades=4, diameter=round(2 * w.R, 3), hand=1)
+    u.mesh(p, 'wheel', lambda: propeller(w, nut(.013, .036, .016, 'alloy_polished')).moved(move(*AXIS)))
+    u.mesh(u.pivot('prop_blur', power, AXIS), 'disc', blur(w, 32).moved(move(*AXIS)))
+    u.pivot('outlet', power, AXIS)
+    u.pivot('exhaust_1', power, T(146, 410, 0))
+    print('TRIS', u.count(), u.root.table())
     if not a.no_shots:
         u.gallery({'side': ((4.6, .45, .10), (0, .20, .10), 19), 'rear34': ((1.55, .95, 2.75), (0, .22, .15), 26), 'front34': ((-1.7, .95, -1.7), (0, .22, .15), 27), 'low': ((1.0, -.05, 1.7), (0, -.10, .22), 28), 'rear': ((0, .6, 3.2), (0, .22, .2), 22)}, a, floor=-.62, zebra=('rear34',))
     if not a.shots:

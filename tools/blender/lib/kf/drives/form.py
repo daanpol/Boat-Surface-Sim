@@ -10,6 +10,7 @@
     boxed(geo)                          metric UV0 for castings: every face from the side it looks to
 
 A crease is a row or a column of the net that keeps its corner. Its radius is the bevel that catches the light.
+Inside geo.detail(k) everything comes out coarser, with sharp creases but with the normals of the true surface.
 """
 import math
 
@@ -18,7 +19,7 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from kf.helm.geo import Chunk, Geo, unit
+from kf.helm.geo import Chunk, Geo, near, segs, unit
 from kf.helm.node import TURN, from_object
 
 
@@ -146,7 +147,7 @@ class Skin:
             self._soften(e, radius)
 
     def _soften(self, e, radius):
-        self.radii[e] = radius
+        self.radii[e] = radius = radius if near() else 0
         if radius <= 0:
             e.smooth = False
 
@@ -238,6 +239,9 @@ class Skin:
     def geo(self, steps=2, sharp=45.):
         """Bevel the creases and return the Geo with metric UVs."""
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
+        middle = sum((v.co for v in self.bm.verts), Vector()) / len(self.bm.verts)
+        if sum((f.calc_center_median() - middle).dot(f.normal) * f.calc_area() for f in self.bm.faces) < 0:
+            bmesh.ops.reverse_faces(self.bm, faces=self.bm.faces)          # an open shell can choose the wrong side
         top = max([r for r in self.radii.values()] + [0])
         for e, r in self.radii.items():
             if e.is_valid and top > 0:
@@ -315,8 +319,8 @@ def net(ctrl, us, vs, hard_u=None, hard_v=None, closed=True, grooves=None, mat='
     grooves: {row: (width, depth)}, a real gap along a control row (panel split)."""
     C = np.asarray(ctrl, float)
     R, K = C.shape[:2]
-    vs = [vs] * (R - 1) if np.isscalar(vs) else list(vs)
-    us = [us] * (K if closed else K - 1) if np.isscalar(us) else list(us)
+    vs = [segs(n, 1) for n in ([vs] * (R - 1) if np.isscalar(vs) else vs)]
+    us = [segs(n, 1) for n in ([us] * (K if closed else K - 1) if np.isscalar(us) else us)]
     hu, cols = _spans(hard_u, K)
     hv, rows = _spans(hard_v, R)
 
@@ -332,7 +336,7 @@ def net(ctrl, us, vs, hard_u=None, hard_v=None, closed=True, grooves=None, mat='
     span_v = [min(int(p), R - 2) for p in pos]
     knot_v = {i: int(np.searchsorted(pos, i - 1e-9)) for i in range(R)}
     sharp = set()
-    if grooves:
+    if grooves and near():
         G, pos, span_v, knot_v, sharp = _cut(G, pos, span_v, knot_v, grooves, closed)
     s = Skin(G, closed, mat, list(span_v), list(span_u) + ([] if closed else [len(us) - 1]))
     nv, nu = G.shape[:2]
@@ -457,6 +461,9 @@ def leg(le, te, thick, bullet, axis_y, tail, bottom, cols=13, rows=None, tmax=.4
         below = np.linspace(axis_y - R * 1.04, bottom, max(4, int((axis_y - R - bottom) / .04)))
         rows = np.concatenate([above, ring, below])
     rows = np.asarray(rows, float)
+    if not near():
+        cols = segs(cols, 4)
+        rows = rows[sorted({0, len(rows) - 1, *np.linspace(0, len(rows) - 1, segs(len(rows), 5)).round().astype(int)})]
 
     def at(curve, y, k):
         o = np.argsort(curve[:, 1 - k])

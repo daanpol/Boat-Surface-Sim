@@ -14,7 +14,7 @@ import math
 
 import numpy as np
 
-from kf.helm.geo import Chunk, Geo, chunk, circle, fill, frame, lathe, outline, sheet, spline, tube, unit
+from kf.helm.geo import Chunk, Geo, chunk, circle, fill, frame, lathe, near, outline, segs, sheet, spline, tube, unit
 
 UP = np.array([[1., 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])          # sheet (u, v, w) -> (x, -z, y)
 STARBOARD = np.array([[0., 0, 1, 0], [0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1]])   # sheet (u, v, w) -> (-z, y, x)
@@ -24,6 +24,7 @@ def plan(points, y, thick, mat, bevel=.003, r=0., holes=(), back=True, seg=3, bs
     """points: (x, z[, corner radius]) round the plate. Give one half (x >= 0, bow to stern) to have it mirrored.
     top=False: only the rim, for a block between two others."""
     p = [tuple(q) for q in points]
+    bevel, seg = (bevel, seg) if near() else (0, 1)
     if min(q[0] for q in p) >= 0:
         p = p + [(-q[0], *q[1:]) for q in p[::-1] if q[0] > 1e-9]
     o = outline([(q[0], -q[1], *q[2:]) for q in p], r, seg)
@@ -38,6 +39,7 @@ def plan(points, y, thick, mat, bevel=.003, r=0., holes=(), back=True, seg=3, bs
 
 def side(points, x, thick, mat, bevel=.003, r=0., holes=(), back=True, seg=3, bseg=2, surf=None, step=None):
     """points: (z, y[, corner radius]) round the plate."""
+    bevel, seg, holes = (bevel, seg, holes) if near() else (0, 1, ())
     o = outline([(-q[0], q[1], *q[2:]) for q in points], r, seg)
     M = STARBOARD.copy()
     M[0, 3] = x
@@ -59,6 +61,8 @@ def both(g):
 
 def bolt(p, n, r, mat='alloy_steel', washer=True, h=None, sides=6):
     h = h or r * .72
+    if not near():
+        return Geo()
     g = lathe([(r, 0), (r, h * .82), (r * .84, h), (0, h)], mat, sides, smooth=8)
     if washer:
         g.add(lathe([(r * 1.5, 0), (r * 1.5, h * .18), (r * .8, h * .18)], mat, 12))
@@ -72,6 +76,7 @@ def bar(a, b, r, mat, seg=14, caps='flat'):
 
 def hose(points, r, mat='rubber', step=.035, seg=10, wave=0., pitch=.0):
     """Hose through points. wave: height of real corrugations at `pitch`."""
+    step, seg = (step, seg) if near() else (step * 1.8, segs(seg, 4))
     p = spline(points, step=step) if not wave else spline(points, step=pitch / 2)
     size = r if not wave else r + wave * np.where(np.arange(len(p)) % 2, .5, -.5)
     return tube(p, size, mat, seg, caps=None)
@@ -88,7 +93,7 @@ def fitting(p, d, r, length=.035, mat='alloy_steel', seg=10):
     """Crimped sleeve and hexagon at the end of a hydraulic line. p: seat, d: direction of the hose."""
     g = lathe([(r * 1.5, 0), (r * 1.5, length * .3), (r * 1.15, length * .34), (r * 1.15, length)], mat, seg)
     d = np.asarray(d, float)
-    return g.moved(frame(p, d, (0, 1, 0) if abs(unit(d)[1]) < .9 else (1, 0, 0)))
+    return g.moved(frame(p, d, (0, 1, 0) if abs(unit(d)[1]) < .9 else (1, 0, 0))) if near() else Geo()
 
 
 def land(g, p, d):

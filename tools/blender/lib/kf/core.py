@@ -138,6 +138,12 @@ class Mesh:
         out.materials = list(materials)
         return out
 
+    def pick(self, where):
+        """The part whose face centres pass where(points) -> mask, with its own vertices."""
+        keep = where(np.array([self.P[list(f)].mean(0) for f in self.faces]))
+        return Mesh(self.P, self.N, [f for f, k in zip(self.faces, keep) if k], [s for s, k in zip(self.slots, keep) if k],
+                    self.materials, **self.channels()).compact()
+
     def oriented(self):
         """Turn faces whose winding disagrees with their vertex normals."""
         out = []
@@ -232,7 +238,7 @@ class Mesh:
             extra['color'] = c.reshape(-1, 4)[index if colour.domain == 'POINT' else slice(None)]
         faces = [tuple(range(p.loop_start, p.loop_start + p.loop_total)) for p in me.polygons]
         slots = [p.material_index for p in me.polygons]
-        materials = [m for m in me.materials] or ['paint']
+        materials = [m.name if m else 'paint' for m in me.materials] or ['paint']     # names outlive the material
         ev.to_mesh_clear()
         return Mesh(from_blender(P), from_blender(N), faces, slots, materials, **extra)
 
