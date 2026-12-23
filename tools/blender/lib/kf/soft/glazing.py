@@ -18,7 +18,7 @@ import math
 import numpy as np
 from mathutils import Matrix
 
-from .base import frame, part
+from .base import detail_of, frame, part
 from .hardware import move, screw, screws, turn
 from .quilt import Skin, normal_of
 from .shell import (Curve, Shell, ball, box_outline, cap, circle_outline, ellipse_outline, fillet, inset, lathe, loft, plate, sweep, tube,
@@ -65,14 +65,24 @@ class Sheet:
         """Closed line in the pattern that follows both edges of the sheet, corners rounded. radii: four values from
         the lower start corner, counter-clockwise."""
         u1 = self.length if u1 is None else u1
-        n = max(3, int((u1 - u0) / .03))
-        u = np.linspace(u0 + inset, u1 - inset, n)
+        u = np.linspace(u0 + inset, u1 - inset, 41)
         top = self.tall(u) - inset if v1 is None else np.minimum(self.tall(u) - inset, v1)
-        low = np.full(n, v0 + inset)
+        k = _simple(np.column_stack([u, top]), detail_of(detail).pick(.0004, .0012, .004))
+        pts = [(u[0], v0 + inset), (u[-1], v0 + inset)] + [(u[i], top[i]) for i in k[::-1]]
         r = radii or [radius] * 4
-        pts = [(x, y) for x, y in zip(u, low)] + [(x, y) for x, y in zip(u[::-1], top[::-1])]
-        rr = [r[0]] + [.02] * (n - 2) + [r[1]] + [r[2]] + [.02] * (n - 2) + [r[3]]
+        rr = [r[0], r[1], r[2]] + [.02] * (len(k) - 2) + [r[3]]
         return fillet(_open_corners(pts, rr), _open_corners(pts, rr, True), detail, True)
+
+
+def _simple(p, tol):
+    """Indices of the points a line needs to stay within tol of all of them."""
+    a, b = p[0], p[-1]
+    t = unit(b - a)
+    off = np.abs((p[:, 0] - a[0]) * t[1] - (p[:, 1] - a[1]) * t[0])
+    i = int(np.argmax(off))
+    if off[i] < tol or len(p) < 3:
+        return [0, len(p) - 1]
+    return _simple(p[:i + 1], tol) + [i + j for j in _simple(p[i:], tol)[1:]]
 
 
 def _open_corners(pts, r, radii=False):
