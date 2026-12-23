@@ -264,7 +264,8 @@ function takePhotos(renderer,kit,textures){
 // ---------------------------------------------------------------- loading
 
 // Unpack the wanted species. Everything else of the kit stays on disk.
-export async function loadPlants(renderer,species){
+// tints: {bald_cypress:[r,g,b]} multiplies the leaf colour, for the season.
+export async function loadPlants(renderer,species,{tints={}}={}){
   const [head,maps,raw]=await Promise.all([assetJSON('plants/plants.json'),assetJSON('plants/maps.json'),assetBytes('plants/plants.bin').then(inflate)]);
   releaseAsset('plants/plants.bin');
   const atlas=atlasOf(head,maps.leaf),barks=head.barks.map(n=>maps.bark[n]);
@@ -274,9 +275,10 @@ export async function loadPlants(renderer,species){
     if(!info)throw Error('Unknown plant '+name);
     const variants=info.variants.map(entry=>{
       const plant=readPlant(raw,entry),near=hasNear(plant),levels=[];
-      for(let level=near?0:1;level<LEVELS;level++)levels[level]=expand(plant,level,leaf,bark,atlas,barks);
+      // Dead wood is cheap and its outline is all there is: no coarse level.
+      for(let level=near?0:1;level<LEVELS;level++)levels[level]=level===2&&info.solid?levels[1]:expand(plant,level,leaf,bark,atlas,barks);
       const {height,radius}=entry;
-      const v={id:kit.variants.length,name,levels,near,height,crown:radius,base:height*info.base,low:info.low,depth:Math.hypot(height*.5,radius)};
+      const v={id:kit.variants.length,name,levels,near,height,size:entry.length??height,crown:radius,base:height*info.base,low:info.low,depth:Math.hypot(height*.5,radius)};
       kit.variants.push(v);
       return v;
     });
@@ -285,7 +287,7 @@ export async function loadPlants(renderer,species){
   const k=new Float32Array(4*KIND*max(1,kit.variants.length)),{columns,rows}=maps.leaf;
   for(const v of kit.variants){
     const {tint,gloss,vary,fine}=kit.species.get(v.name),t=atlas.tiles.find(t=>t.name===fine);
-    k.set([...tint,gloss, v.height,v.crown,v.depth,vary, 0,0,0,0, v.crown*.9,v.base,v.low,0],4*KIND*v.id);
+    k.set([...tint.map((c,i)=>c*(tints[v.name]?.[i]??1)),gloss, v.height,v.crown,v.depth,vary, 0,0,0,0, v.crown*.9,v.base,v.low,0],4*KIND*v.id);
     // The middle half of one cell of the leaf tile, without its ragged rim.
     if(t)k.set([(t.u0+t.u1)/2,(t.v0+t.v1)/2,.25/columns,head.tiles[fine][2]/t.w],4*(KIND*v.id+4));
   }

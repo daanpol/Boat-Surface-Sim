@@ -269,7 +269,8 @@ def leaf_clump(plant, rng, crown, c, r, spec, sway, phase):
             front = turn(side_of(axis), axis, rng.uniform(0, 2 * math.pi))
             front = front if np.dot(front, o) > 0 else -front
         else:
-            front = unit(o + rng.normal(0, 0.28, 3))
+            # Turned well away from the outline. Cards that lie flat on it show their own round edge.
+            front = unit(o + rng.normal(0, 0.50, 3))
             axis = unit(turn(side_of(front), front, rng.uniform(0, 2 * math.pi)) * 0.7 + UP * (0.35 + lift) + d * 0.4)
         plant.card(lod, p + o * push, axis, front, size * math.exp(rng.normal(0, 0.10)), tile, o, sway + 0.12, phase,
                    tone + rng.normal(0, 0.45))
@@ -278,9 +279,9 @@ def leaf_clump(plant, rng, crown, c, r, spec, sway, phase):
         for i, d in enumerate(ball(rng, n0 or 18, 0.30, out)):
             place(0, d, rng.uniform(0.62, 1.0) if i % 4 else rng.uniform(0.2, 0.55), s0, near, i % 3 == 0)
     for i, d in enumerate(ball(rng, n1, 0.30, out, 1.0)):
-        place(1, d, rng.uniform(0.45, 0.80), s1, far, i % 3 == 0)
+        place(1, d, rng.uniform(0.35, 0.95), s1, far, i % 2 == 0)
     for i, d in enumerate(ball(rng, n2, 0.35, out, 1.4)):
-        place(2, d, 0.36, s2, far, i % 3 == 2)
+        place(2, d, rng.uniform(0.30, 0.60), s2, far, i % 2 == 1)
 
 
 def broadleaf(rng, spec):
@@ -665,7 +666,7 @@ def openness(plant, lai, size_of, foot=0.0):
             drop = f['droop'] * x * x * f['length'] * 0.5
             pts.append(f['p'] + f['d'] * f['length'] * x * (1 - 0.15 * x) - UP * drop)
             area.append(f['length'] * 1.2 / 8)
-    if not pts:
+    if not pts:                     # bare wood, which brings its own light
         return
     pts, area = np.array(pts), np.array(area)
     lo, hi = pts.min(0) - 0.3, pts.max(0) + 0.3
@@ -700,7 +701,7 @@ def openness(plant, lai, size_of, foot=0.0):
             d = np.linalg.norm(np.array([y['p'] for y in src]) - (x['p'] + x['out'] * 0.2 * size_of(x)[1]), axis=1) / (0.55 * max(size_of(x)))
             w = np.exp(-2 * d * d) * (0.05 + np.clip(light[:, 0], 0, 1) ** 2)
             x['open'] = (light * w[:, None]).sum(0) / max(1e-9, w.sum()) if w.sum() > 1e-6 else light[int(np.argmin(d))]
-    for t in plant.tubes:
+    for t in (t for t in plant.tubes if 'open' not in t):
         t['open'] = see(t['pts'] + UP * 0.02)
     for f, v in zip(plant.fronds, see(np.array([f['p'] + f['d'] * f['length'] * 0.55 for f in plant.fronds])) if plant.fronds else ()):
         f['open'] = v

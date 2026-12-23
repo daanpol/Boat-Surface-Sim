@@ -641,6 +641,76 @@ def _(rng):
     return tuft(rng, SAWGRASS, 96, 1.94, 0.30, 0.014, 0.10, 4, seed, lean=0.8, rows=12)
 
 
+def heart(t):
+    # Blade of a spatterdock or pickerelweed: broad lobes at the stalk, round tip.
+    return np.clip(np.sin(np.pi * np.clip(0.18 + 0.80 * t, 0, 1)), 0, 1) ** 0.65 * (1 - 0.25 * t)
+
+
+SPATTERDOCK = Look((0.062, 0.132, 0.030), (0.120, 0.180, 0.060), spread=0.13, hue=0.08, old=0.06, old_color=(0.30, 0.20, 0.04), young=0.08, rough=0.30, rib=1.6)
+PICKEREL = Look((0.056, 0.128, 0.034), (0.105, 0.165, 0.060), spread=0.13, hue=0.07, old=0.04, rough=0.33, rib=1.3)
+FERN = Look((0.090, 0.165, 0.030), (0.120, 0.190, 0.055), spread=0.14, hue=0.09, old=0.05, old_color=(0.30, 0.17, 0.05), rough=0.5)
+
+
+def standing_leaves(rng, look, W, count, L, wide, low, high, upright):
+    """Leaves on bare stalks that rise from the water, seen from the side."""
+    s = Soup()
+    for i in range(count):
+        x = (i + rng.uniform(0.1, 0.9)) / count - 0.5
+        h = rng.uniform(low, high) * (1 - 0.8 * x * x)
+        foot, top = np.array([x * 0.62 * W, -0.5 * W, rng.normal(0, 0.05)]), np.array([x * 0.80 * W + rng.normal(0, 0.02), -0.5 * W + h, rng.normal(0, 0.09)])
+        stem(s, np.array([foot, foot * 0.5 + top * 0.5 + X * rng.normal(0, 0.012), top]), 0.0045, 0.0030, (0.090, 0.140, 0.045), 0.2, 0.4)
+        lean = X * (2.2 * x + rng.normal(0, 0.45)) * (1 - upright)
+        a = unit(Y * upright + lean + Z * rng.normal(0.15, 0.25))
+        leaf(s, top - a * 0.02, a, unit(Z + X * rng.normal(0, 0.8) - Y * 0.2), L * rng.uniform(0.8, 1.12), wide * rng.uniform(0.85, 1.1), heart, fold=0.30,
+             bend=rng.uniform(0.0, 0.7), rows=11, wave=0.05, phase=rng.uniform(0, 6), **look.pick(rng))
+    return s
+
+
+@tile('spatterdock', 1, 1, 1.0)
+def _(rng, W=1.0):
+    s = standing_leaves(rng, SPATTERDOCK, W, 26, 0.27, 0.21, 0.24, 0.60, 0.80)
+    for _ in range(3):                    # small yellow globes
+        c = np.array([rng.uniform(-0.3, 0.3), rng.uniform(-0.05, 0.15), 0.16])
+        for k in range(6):
+            a = 2 * np.pi * k / 6
+            leaf(s, c, unit(Y * 0.9 + X * math.cos(a) * 0.6 + Z * math.sin(a) * 0.6), unit(X * math.cos(a) + Z * math.sin(a)), 0.035, 0.032, lk.disc, bend=-1.0,
+                 rows=5, narrow=True, top=(0.62, 0.42, 0.02), back=(0.60, 0.40, 0.02))
+    return s
+
+
+@tile('pickerel', 1, 1, 0.95)
+def _(rng, W=0.95):
+    s = standing_leaves(rng, PICKEREL, W, 34, 0.17, 0.092, 0.34, 0.66, 0.92)
+    for _ in range(5):                    # blue flower spikes
+        c = curve((rng.uniform(-0.32, 0.32), -0.5 * W, 0.10), unit(Y + X * rng.normal(0, 0.08)), rng.uniform(0.68, 0.86), (0, 0, 0), 6)
+        stem(s, c, 0.004, 0.003, (0.085, 0.135, 0.045), 0.2, 0.4)
+        for _ in range(70):
+            p, d = at(c, rng.uniform(0.84, 1.0))
+            leaf(s, p, unit(d * 0.4 + rng.normal(0, 1, 3)), Y, 0.014, 0.006, lk.elliptic, rows=3, narrow=True, top=(0.17, 0.13, 0.50), back=(0.17, 0.13, 0.50))
+    return s
+
+
+@tile('fern', 1, 1, 0.95)
+def _(rng, W=0.95):
+    # Royal fern: airy fronds with separate oblong leaflets, twice divided.
+    s = Soup()
+    for i in range(15):
+        f = (i + 0.5) / 15 * 2 - 1
+        f += rng.normal(0, 0.05)
+        L = W * rng.uniform(0.70, 0.98) * (1 - 0.18 * abs(f))
+        main = curve((0.05 * f, -0.49 * W, rng.normal(0, 0.03)), unit(Y + X * 0.62 * f + Z * rng.normal(0, 0.2)), L, (0.85 * f, -0.20, 0.10), 10, 0.10, rng)
+        stem(s, main, 0.0030, 0.0012, (0.150, 0.160, 0.050), 0.2, 0.5)
+        for k in range(18):
+            t = 0.34 + 0.64 * (k // 2 + 0.5) / 9
+            p, d = at(main, t)
+            q = unit(np.cross(d, Z)) * (1 if k % 2 else -1)
+            n = 0.21 * W * math.sin(math.pi * min(1, 0.22 + 0.72 * (t - 0.34) / 0.64)) * rng.uniform(0.85, 1.1)
+            sub = curve(p, unit(q + d * 0.55 + Z * rng.normal(0, 0.2)), n, (0, -0.15, 0), 6)
+            leafy_twig(s, rng, sub, FERN, 0.0125, 0.042, 0.0125, lk.elliptic, pairs=True, angle=66, bend=0.2, fold=0.15, petiole=0, taper=0.2, rows=4, tilt=0.35,
+                       narrow=True, r0=0.0010, wood=(0.150, 0.160, 0.050))
+    return s
+
+
 # Eight flat strips for modelled leaflets and blades.
 BLADES = ['palm', 'palm_light', 'palm_dark', 'palm_yellow', 'yellowing', 'dry', 'reed', 'dead']
 

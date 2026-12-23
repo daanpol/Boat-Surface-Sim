@@ -74,7 +74,7 @@ function kitOf(names){
   const kit={species:new Map(),variants:[]};
   for(const name of names){
     const info=head.species[name],variants=info.variants.map(e=>{
-      const v={id:kit.variants.length,name,height:e.height,crown:e.radius,base:e.height*info.base,near:hasNear(readPlant(raw,e))};
+      const v={id:kit.variants.length,name,height:e.height,size:e.length??e.height,crown:e.radius,base:e.height*info.base,near:hasNear(readPlant(raw,e))};
       kit.variants.push(v);return v;
     });
     kit.species.set(name,{...info,variants});

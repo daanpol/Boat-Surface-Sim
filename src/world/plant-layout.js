@@ -12,7 +12,8 @@ export const LEVELS=3,BLOCK=128,CELL=32,MIRROR=28;
 export const reach=h=>[40,12+7.5*h,35+14*h+70*exp(-.9*h)];
 const BAND=.88;                              // a hand-over takes the last 12 percent
 
-// Pick a variant of about the right height for every plant of the list.
+// Pick a variant of about the right height for every plant of the list. For a
+// fallen log the height of the list means its length (size of the variant).
 export function chooseVariants(kit,{species,data,kind}){
   const n=kind.length,infos=species.map(name=>kit.species.get(name)??null);
   const p={count:n};
@@ -21,8 +22,8 @@ export function chooseVariants(kit,{species,data,kind}){
   for(let i=0;i<n;i++){
     const info=infos[kind[i]],o=6*i;
     if(!info)throw Error('Plant '+species[kind[i]]+' is not in the loaded kit');
-    const want=max(.05,data[o+3]),off=v=>abs(log(want/v.height)),best=min(...info.variants.map(off));
-    const fit=info.variants.filter(v=>off(v)<best+.22),v=fit[mixBits(i)%fit.length],scale=clamp(want/v.height,.5,1.7);
+    const want=max(.05,data[o+3]),off=v=>abs(log(want/v.size)),best=min(...info.variants.map(off));
+    const fit=info.variants.filter(v=>off(v)<best+.22),v=fit[mixBits(i)%fit.length],scale=clamp(want/v.size,.5,1.7);
     p.x[i]=data[o];p.y[i]=info.wet?max(0,data[o+1]):data[o+1];p.z[i]=data[o+2];
     p.scale[i]=scale;p.yaw[i]=((data[o+4]%(2*PI))+2*PI)%(2*PI);p.tint[i]=clamp(data[o+5],0,1);
     p.height[i]=scale*v.height;p.crown[i]=scale*v.crown;p.base[i]=scale*v.base;p.variant[i]=v.id;

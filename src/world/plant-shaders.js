@@ -72,6 +72,12 @@ vec3 sway(vec3 p,Plant plant,vec4 move,vec3 n){
 }
 `;
 
+// Light left for a leaf that lies deep in its bough. x: sun, y: sky. This is
+// what breaks a card up into lit leaves and dark gaps.
+const leafDepth=/* glsl */`
+vec2 leafDepth(float ao){return vec2(.12+1.13*smoothstep(.12,.92,ao),.30+.80*ao);}
+`;
+
 // Light on a leaf. n is the side that is seen, open the light that reaches the
 // spot: constant and direction. Everything is linear radiance.
 export const plantLight=/* glsl */`
@@ -97,6 +103,7 @@ vec3 skyLight(vec3 n){
   #endif
   return c;
 }
+${leafDepth}
 vec3 plantColour(vec3 rgb,float tint,float vary){
   // Two plants never have the same green: brightness, yellow against blue.
   vec2 h=fract(tint*vec2(17.31,41.77))-.5;
@@ -235,9 +242,10 @@ void main(){
   rgb=mix(rgb,vec3(.30,.175,.085)*(.35+3.2*dot(rgb,vec3(.3,.6,.1))),clamp(vTone.z,0.,1.)*.85);
   if(!gl_FrontFacing){n=-n;rgb*=vec3(1.18,1.12,1.35);}
   rgb*=1.-.22*wet;
-  float under=.72+.28*data.w,rough=mix(.40,.62,smoothstep(15.,110.,far));
+  vec2 under=leafDepth(data.w);
+  float rough=mix(.40,.62,smoothstep(15.,110.,far));
   gl_FragColor=vec4(leafLight(rgb,data.z*(1.-.6*vTone.z),look.a*(1.+.8*wet),mix(rough,.28,wet*.6),n,view,sunDir,directionalLights[0].color,
-    vLight.x*sunAt(vWorld)*under,vLight.y*under,1.-.75*smoothstep(25.,160.,far)),mainView?.56:1.);
+    vLight.x*sunAt(vWorld)*under.x,vLight.y*under.y,1.-.75*smoothstep(25.,160.,far)),mainView?.56:1.);
 }
 `;
 
@@ -504,6 +512,7 @@ layout(location=0) out vec4 colour;
 layout(location=1) out vec4 shape;
 layout(location=2) out vec4 light;
 ${wood?'uniform sampler2DArray barkColour,barkData;':'uniform sampler2D leafColour,leafData;'}
+${leafDepth}
 void main(){
   vec3 n=normalize(vNormal),rgb;
   float shade;
@@ -512,7 +521,7 @@ void main(){
   rgb=texture(barkColour,at).rgb;shade=.35+.65*texture(barkData,at).z;`:`
   vec4 t=texture(leafColour,vMap);
   if(t.a<.5)discard;
-  shade=.72+.28*texture(leafData,vMap).w;
+  vec2 under=leafDepth(texture(leafData,vMap).w);shade=.5*(under.x+under.y);
   rgb=t.rgb*exp(.55*(vTone.x-.5));
   rgb=mix(rgb,vec3(.30,.175,.085)*(.35+3.2*dot(rgb,vec3(.3,.6,.1))),clamp(vTone.z,0.,1.)*.85);
   if(!gl_FrontFacing){n=-n;rgb*=vec3(1.18,1.12,1.35);}`}

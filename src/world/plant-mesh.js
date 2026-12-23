@@ -93,6 +93,7 @@ function tube(sink,plant,t,level,barks){
   keep.push(end);
   const thick=max(radius[keep[0]],radius[keep[1]]),fluted=t.lobes>0&&t.flute>.15;
   const sides=fluted?t.lobes*[4,2,1][level]:rule.sides[thick>.16?0:thick>.07?1:thick>.03?2:3];
+  const inside=t.level===3?-1:1;                         // a hollow end is seen from within
   const {size}=barks[t.bark],around=max(1,round(2*PI*thick*.85/size[0]))/32,ph=1.7*t.phase*6;
   sink.room(keep.length*(sides+1),keep.length*sides*6);
   let bx=0,by=0,bz=0,way=0;
@@ -116,9 +117,9 @@ function tube(sink,plant,t,level,barks){
       const w=2*PI*j/sides,c=cos(w),e=sin(w);
       const wave=t.lobes?cos(t.lobes*w+ph)*deep:deep?sin(3*w+y*2)*deep:0,turn=t.lobes?t.lobes*sin(t.lobes*w+ph)*deep:0;
       const R=r*(1+wave),ux=bx*c+cx*e,uy=by*c+cy*e,uz=bz*c+cz*e,vx=cx*c-bx*e,vy=cy*c-by*e,vz=cz*c-bz*e;
-      const v=sink.vertex(x+ux*R,y+uy*R,z+uz*R,ux+vx*turn+dx*slope,uy+vy*turn+dy*slope,uz+vz*turn+dz*slope,0,
+      const v=sink.vertex(x+ux*R,y+uy*R,z+uz*R,inside*(ux+vx*turn+dx*slope),inside*(uy+vy*turn+dy*slope),inside*(uz+vz*turn+dz*slope),0,
         around*j/sides,way/size[1]/32,sway[i],t.phase,0,(t.bark+.5)/255,open.c[i],open.d[i],open.d[i+N],open.d[i+2*N]);
-      if(k&&j){const o=v-sides-1;sink.quad(o-1,o,v,v-1)}
+      if(k&&j){const o=v-sides-1;inside>0?sink.quad(o-1,o,v,v-1):sink.quad(o,o-1,v-1,v)}
     }
   });
 }

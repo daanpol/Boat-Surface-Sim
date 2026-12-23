@@ -24,7 +24,7 @@ import tiles  # noqa: E402
 COLUMNS = 8
 MARGIN = 3          # pixels kept empty around a tile
 FIXED = {'coco_side', 'blades', 'lawn'}       # these fill their tile on purpose
-LOOSE = {'reeds', 'sawgrass', 'dunegrass', 'moss', 'casuarina', 'willow'}      # single blades may leave the tile
+LOOSE = {'reeds', 'sawgrass', 'dunegrass', 'moss', 'casuarina', 'willow', 'fern', 'spatterdock', 'pickerel'}      # single blades may leave the tile
 
 ap = hz.parser('plant card atlas')
 ap.add_argument('--only', default='')

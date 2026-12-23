@@ -77,6 +77,9 @@ def scan(name, target, repeat=(1, 2), contrast=1.0, hue=0.55):
     return a, np.tile(h, (repeat[1], repeat[0]))
 
 
+ROW = 8                   # layers side by side in the sheet
+
+
 def layers():
     rng = np.random.default_rng(5)
     y = np.arange(H)[:, None] / H
@@ -134,6 +137,12 @@ def layers():
     out['plane'] = c * (1 + 0.06 * noise(rng, 30, 60, 2))[..., None], height, (1.0, 2.0)
     out['shaft'] = mix((0.085, 0.140, 0.040), (0.140, 0.185, 0.070), step(-1, 1, noise(rng, 18, 2, 3))), 0.5 + 0.03 * noise(rng, 60, 3, 2), (1.0, 2.0)
     out['nut'] = mix((0.150, 0.155, 0.040), (0.180, 0.110, 0.050), step(-0.4, 0.9, noise(rng, 3, 4, 3))), 0.5 + 0.03 * noise(rng, 30, 30, 2), (1.0, 2.0)
+    # Dead cypress that has lost its bark: silver grey, long grain, deep checks, lichen and rust-brown rot.
+    grain, check = noise(rng, 44, 2, 3, 0.7), step(0.9, 1.9, noise(rng, 20, 2, 3, 0.6))
+    c = mix((0.235, 0.228, 0.212), (0.375, 0.365, 0.340), step(-1.2, 1.2, noise(rng, 6, 3, 3)))
+    c = mix(c, (0.175, 0.125, 0.085), step(0.7, 1.8, noise(rng, 3, 3, 4)) * 0.7)
+    c = mix(c, (0.265, 0.300, 0.235), step(0.9, 1.6, noise(rng, 9, 14, 4)) * 0.6)
+    out['silver'] = mix(c * (1 + 0.13 * grain)[..., None], (0.055, 0.046, 0.038), check * 0.9), np.clip(0.72 + 0.09 * grain - 0.62 * check, 0, 1), (1.0, 2.4)
     leaf = step(-0.3, 1.4, noise(rng, 34, 68, 2))
     out['dark'] = mix((0.006, 0.010, 0.005), (0.022, 0.040, 0.014), leaf), 0.4 + 0.5 * leaf, (1.4, 2.8)
     return out
@@ -142,12 +151,12 @@ def layers():
 def main():
     os.makedirs(OUT, exist_ok=True)
     made = layers()
-    color = np.zeros((H * 2, W * 7, 3))
-    height = np.zeros((H * 2, W * 7))
+    color = np.zeros((H * 2, W * ROW, 3))
+    height = np.zeros((H * 2, W * ROW))
     info = {}
     for i, name in enumerate(S.BARKS):
         c, h, size = made[name]
-        box = (slice((i // 7) * H, (i // 7 + 1) * H), slice((i % 7) * W, (i % 7 + 1) * W))
+        box = (slice((i // ROW) * H, (i // ROW + 1) * H), slice((i % ROW) * W, (i % ROW + 1) * W))
         color[box], height[box] = srgb(c), np.clip(h, 0, 1)
         info[name] = dict(size=size, albedo=[round(float(v), 4) for v in c.mean((0, 1))])
     Image.fromarray((color * 255 + 0.5).astype(np.uint8)).save(f'{OUT}/barks-color.png')
