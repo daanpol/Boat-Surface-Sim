@@ -21,7 +21,7 @@ const euler=new Euler(),turned=new Quaternion(),off=new Vector3(),neckToEye=new 
 // pitch and roll stay as the levelling settings leave them.
 function calm(s,q,dt,steady){
   euler.setFromQuaternion(q,'YXZ');
-  if(!s.steady||!Number.isFinite(dt))s.steady={x:euler.x,z:euler.z};
+  if(!s.steady||!Number.isFinite(dt)){s.steady={x:euler.x,z:euler.z};return}
   const k=ease(6.5,dt),gap=euler.z-s.steady.z;
   s.steady.x+=(euler.x-s.steady.x)*k;
   s.steady.z+=Math.atan2(Math.sin(gap),Math.cos(gap))*k;
@@ -54,7 +54,7 @@ export function helm(pilot,camera,group,body,boat,env,wall){
   camera.position.copy(here.applyQuaternion(body.q).add(group.position));
   camera.up.set(0,1,0).applyQuaternion(head);
   camera.quaternion.copy(head);
-  camera.position.add(off.applyQuaternion(head));
+  if(turn)camera.position.add(off.applyQuaternion(head));
   camera.rotateY(turn);camera.rotateX(nod);
   return clamp(seat.fov*pilot.distance*lens,28,95);
 }

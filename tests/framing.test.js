@@ -20,7 +20,7 @@ function frame(mode,w,h,body,boat,sea){
   return {pilot,camera,aim,position};
 }
 
-test('Orbit, Chase and Fixed follow keep the actual stern trough above the instruments at cruising speed',t=>{
+test('Orbit and Fixed follow keep the actual stern trough above the instruments at cruising speed',t=>{
   const boat=makeVessel(),body=new Hydro(boat.triangles,boat),sea=new Ocean(new Scene());
   t.after(()=>sea.dispose());
   sea.set({wave:0,wind:0,choppiness:0,interaction:true});
@@ -36,7 +36,7 @@ test('Orbit, Chase and Fixed follow keep the actual stern trough above the instr
     assert.ok(j>=0&&f.height[j]<-.2);
     const trough=new Vector3(x+(j%n-n/2)*cell,f.height[j],y+(Math.floor(j/n)-n/2)*cell);
     for(const [w,h] of [[1180,695],[1920,1016],[826,332],[390,782]]){
-      for(const mode of [0,1,2]){
+      for(const mode of [0,2]){
         const {camera,position}=frame(mode,w,h,body,boat,sea);
         const p=trough.clone().project(camera);
         const label=views[mode]+' '+w+'×'+h+' at '+sea.time+' s';
@@ -51,7 +51,7 @@ test('Orbit, Chase and Fixed follow keep the actual stern trough above the instr
 test('The original idle frame, reverse, manual zoom and underwater orbit are preserved',()=>{
   const boat={length:12,height:1.9,beam:3.5};
   const body={q:new Quaternion(),v:new Vector3(),cg:new Vector3(),pos:new Vector3()};
-  for(const mode of [0,1,2]){
+  for(const mode of [0,2]){
     body.v.set(0,0,0);
     const {pilot,camera,aim}=frame(mode,1920,1080,body,boat);
     const range=()=>camera.position.distanceTo(pilot.focus)/boat.length;

@@ -10,8 +10,8 @@ const {clamp,lerp,smoothstep,degToRad}=MathUtils;
 const rigs={
   // width: share of the picture that the beam fills at rest. slope: how steeply
   // the lens looks down on the stern. lens: at rest and at full pace.
-  near:{width:.29,extra:0,slope:.35,lens:[50,69],horizon:.405},
-  far:{width:.17,extra:.18,slope:.29,lens:[46,63],horizon:.39}
+  near:{width:.32,extra:0,slope:.35,lens:[50,69],horizon:.405},
+  far:{width:.18,extra:.18,slope:.29,lens:[46,63],horizon:.39}
 };
 
 // The side away from the rooster tail: windward, or the outside of a steady
@@ -109,7 +109,7 @@ export function chase(pilot,camera,group,body,boat,aspect,sea,env,far){
   }else s.tilt=undefined;
   camera.position.set(x,y+.02*boat.height*ring,z);
   camera.rotation.set(-(tilt+lift)+tremble(1)+.011*ring,-(bearing+look)+.6*tremble(2),
-    -.2*track.bank+.004*noise(1.1*t,5)*pace*gain+.006*hit*noise(17*t,6),'YXZ');
+    -.3*track.bank-.05*track.turn*pace+.004*noise(1.1*t,5)*pace*gain+.006*hit*noise(17*t,6),'YXZ');
   pilot.focus.set(track.x,track.level.x+.5*air,track.z);
   return fov;
 }

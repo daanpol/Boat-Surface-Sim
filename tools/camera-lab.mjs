@@ -7,11 +7,11 @@
 //   job <folder>/<name>.json: {build, runs:[{name, scene, course, boat, view, env, cam, width, height, before,
 //       script:[[seconds,[keys]],...], shots:[seconds,...], end, eval, png}]}
 //   answer <folder>/<name>.done, pictures <folder>/<name>/<run>-<seconds>.jpg, numbers <run>.json
-// The key "Auto" lets the helmsman of src/camera/helmsman.js drive.
+// The key "Auto" switches the attract mode on, so the boat drives itself.
 import {createRequire} from 'node:module';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
-import {existsSync,readdirSync} from 'node:fs';
+import {existsSync,readdirSync,statSync} from 'node:fs';
 import path from 'node:path';
 import {chromium} from 'playwright-core';
 import {build,context} from 'esbuild';
@@ -41,7 +41,7 @@ async function buildPage(){
   const names=[...new Set(text.match(/__KEEL_\w+__/g))],define=Object.fromEntries(names.map(n=>[n,'undefined']));
   for(const [,name,file,entry] of text.matchAll(/(__KEEL_\w+__):await workerSource\('([^']+)','([^']+)'\)/g))
     define[name]=JSON.stringify((await build({alias:{three:'./node_modules/three/build/three.core.js'},
-      stdin:{contents:`import {${entry}} from './src/${file}.js';${entry}()`,resolveDir:root},bundle:true,format:'iife',target:'es2022',write:false})).outputFiles[0].text);
+      stdin:{contents:`import {${entry}} from './src/${file}.js';${entry}()`,resolveDir:root},absWorkingDir:root,bundle:true,format:'iife',target:'es2022',write:false})).outputFiles[0].text);
   // Camera files come from this checkout.
   const mine={name:'mine',setup(k){k.onLoad({filter:/[\\/]src[\\/](pilot\.js|race-cameras\.js|camera[\\/].*\.js|ui[\\/]keymap\.js)$/},async({path:p})=>{
     const q=path.join(here,path.relative(root,p));
@@ -51,7 +51,7 @@ async function buildPage(){
     const own=path.join(here,path.relative(root,q));return existsSync(own)?{path:q}:undefined;
   })}};
   app?.dispose();
-  app=await context({define,entryPoints:['src/app.js'],bundle:true,format:'iife',target:'es2022',write:false,plugins:[mine,plugin],external:['path','crypto','fs','node:fs/promises'],
+  app=await context({absWorkingDir:root,define,entryPoints:['src/app.js'],bundle:true,format:'iife',target:'es2022',write:false,plugins:[mine,plugin],external:['path','crypto','fs','node:fs/promises'],
     loader:{'.wasm':'binary','.dat':'binary','.gz':'binary','.glsl':'text','.png':'dataurl','.jpg':'dataurl'},legalComments:'none',logLevel:'silent'});
   const js=(await app.rebuild()).outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
   const parts=[];
@@ -67,8 +67,7 @@ const pageThree={name:'page-three',setup(b){
   b.onLoad({filter:/.*/,namespace:'page'},()=>({contents:'module.exports=window.KEEL.T',loader:'js'}));
 }};
 async function hot(){
-  const helmsman=existsSync(path.join(here,'src/camera/helmsman.js'))?"export {helmsman} from './src/camera/helmsman.js';":'export const helmsman=null;';
-  const out=await build({stdin:{contents:"export {Pilot,views} from './src/pilot.js';"+helmsman,resolveDir:here},
+  const out=await build({stdin:{contents:"export {Pilot,views} from './src/pilot.js';",resolveDir:here},absWorkingDir:here,
     bundle:true,format:'iife',globalName:'__hot',target:'es2022',write:false,plugins:[pageThree],logLevel:'silent'});
   return out.outputFiles[0].text+'\nwindow.__hot=__hot;';
 }
@@ -102,12 +101,10 @@ async function open(scene,size){
 // Frames with a record of what the lens does.
 const drive=async({frames,keys,hz})=>{
   const {T,pilot,camera,sea}=KEEL,p=new T.Vector3(),e=new T.Euler(),rows=[];
-  const auto=keys.includes('Auto')&&window.__hot.helmsman;
+  pilot.attract=keys.includes('Auto');
   for(const k of pilot.keys)if(!keys.includes(k))pilot.keys.delete(k);
   for(const k of keys)if(k!=='Auto')pilot.keys.add(k);
   for(let i=0;i<frames;i++){
-    pilot.auto=auto?window.__hot.helmsman:null;
-    if(auto)Object.assign(pilot.input,auto(KEEL.body,KEEL.boat,KEEL.trial,pilot.input));
     trialFrame(window.labTime=(window.labTime??1000)+1000/hz);
     if(i%2)await new Promise(r=>setTimeout(r,0));
     const {body,boat}=KEEL,group=boat.group.parent,box=[9,-9,9,-9];
@@ -184,10 +181,12 @@ async function serve(name){
   log(name,answer.error??'done',answer.ms+' ms');
 }
 
+// A job is open until its answer is newer. A stop file counts from the start on.
+const born=Date.now(),age=f=>existsSync(path.join(dir,f))?statSync(path.join(dir,f)).mtimeMs:0;
 log('ready');
 for(let quiet=0;;){
-  if(existsSync(path.join(dir,'stop')))break;
-  const next=readdirSync(dir).filter(f=>f.endsWith('.json')&&!existsSync(path.join(dir,f.replace(/json$/,'done')))).sort()[0];
+  if(age('stop')>born)break;
+  const next=readdirSync(dir).filter(f=>f.endsWith('.json')&&age(f)>age(f.replace(/json$/,'done'))).sort()[0];
   if(next){quiet=0;await serve(next.slice(0,-5))}
   else{
     await new Promise(r=>setTimeout(r,300));

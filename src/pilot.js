@@ -320,10 +320,10 @@ export class Pilot{
   }
   // The shared record of the boat and of what stands around it.
   follow(dt,group,body,boat,sea){
-    this.wall=(this.wall??0)+dt;
     this.track??=new Track();
     if(this.snap)this.track.body=null;
-    this.track.update(this.clock??sea?.time??this.wall,group,body,boat);
+    // Without a clock every frame stands alone.
+    this.track.update(sea?.time??NaN,group,body,boat);
     this.pace=this.track.speed/rigOf(boat).pace;
     const course=this.trial?.course;
     if(!this.around||this.around.course!==course||this.around.ground!==this.ground)this.around=new Surroundings(course,this.ground);

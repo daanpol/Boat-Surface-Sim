@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {PerspectiveCamera,Quaternion,Vector3,Raycaster,MathUtils} from 'three';
 import {Pilot} from '../src/pilot.js';
+import {seatOf} from '../src/camera/helm.js';
 import {designs,makeDesign} from '../src/fleet.js';
 
 test('Each fleet helm has a clear forward view through the actual cockpit geometry',()=>{
@@ -15,6 +16,8 @@ test('Each fleet helm has a clear forward view through the actual cockpit geomet
     const {boat}=makeDesign(id);
     assert.ok(boat.helm?.length===3&&boat.helm.every(Number.isFinite),id);
     pilot.view(3);
+    // Raise the eyes from the resting line of sight to the horizon.
+    pilot.pitch=-MathUtils.degToRad(seatOf(boat).pitch);
     boat.group.updateMatrixWorld(true);
     pilot.aim(camera,1/60,boat.group,body,boat,0,false);
     assert.deepEqual(camera.position.toArray(),boat.helm);

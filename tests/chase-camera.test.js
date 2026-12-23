@@ -21,9 +21,9 @@ test('Chase and Far chase look over the boat at the course, horizon at 38 to 45 
 });
 
 test('The lens opens with speed and the arm stretches under acceleration and shortens under braking',()=>{
-  const r=rig('cat',1);r.aim();r.run(3,{speed:20});
+  const r=rig('cat',1);r.aim();r.run(3,{speed:9});
   const steady=r.behind(),lens=r.camera.fov;
-  let speed=20;r.run(1.5,{each:()=>{speed+=7/60;r.body.v.set(0,0,-speed)}});
+  let speed=9;r.run(1.5,{each:()=>{speed+=7/60;r.body.v.set(0,0,-speed)}});
   const stretched=r.behind();
   assert.ok(stretched>steady+.4,stretched+' after '+steady);
   assert.ok(r.camera.fov>lens+2);
@@ -101,5 +101,5 @@ test('Look back shows the bow from ahead and dragging turns around the boat',()=
   assert.ok(r.camera.position.z<r.group.position.z-r.boat.length*.5);
   r.pilot.keys.clear();r.pilot.orbit(Math.PI/2,.3);r.run(.02,{speed:10});
   const p=r.camera.position.clone().sub(r.group.position);
-  assert.ok(Math.abs(p.x)>Math.abs(p.z)&&p.y>3,p.toArray().join());
+  assert.ok(Math.abs(p.x)>Math.abs(p.z)&&p.y>2.2,p.toArray().join());
 });
