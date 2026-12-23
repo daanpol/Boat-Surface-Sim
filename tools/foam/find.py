@@ -24,18 +24,22 @@ def get(url, tries=4):
     print('  failed', url[:110], last)
 
 
-def commons(words, limit=50):
-    """Words, or a category when they start with 'Category:'."""
-    source = ({'generator': 'categorymembers', 'gcmtitle': words, 'gcmtype': 'file', 'gcmlimit': 200} if words.startswith('Category:')
+def commons(words, limit=50, depth=6, more={}):
+    """Words, a category ('Category:') or the start of a file name ('Prefix:')."""
+    source = ({'generator': 'categorymembers', 'gcmtitle': words, 'gcmtype': 'file', 'gcmlimit': limit} if words.startswith('Category:')
+              else {'generator': 'allimages', 'gaiprefix': words[7:], 'gailimit': limit} if words.startswith('Prefix:')
               else {'generator': 'search', 'gsrnamespace': 6, 'gsrsearch': words + ' filetype:bitmap', 'gsrlimit': limit})
-    q = urllib.parse.urlencode({'action': 'query', 'format': 'json', **source, 'prop': 'imageinfo',
-        'iiprop': 'url|size|extmetadata', 'iiurlwidth': 400,
+    q = urllib.parse.urlencode({'action': 'query', 'format': 'json', **source, **more, 'prop': 'imageinfo',
+        'iiprop': 'url|size|extmetadata', 'iiurlwidth': 330,
         'iiextmetadatafilter': 'LicenseShortName|Artist|License|Credit|UsageTerms'})
-    for wait in (3, 10, 25, 60):
+    for wait in (20, 40, 80, 120):
         data = json.loads(get('https://commons.wikimedia.org/w/api.php?' + q) or b'{"error":1}')
+        time.sleep(12)
         if 'error' not in data:
             break
         time.sleep(wait)
+    if 'continue' in data and depth and not words.startswith('Prefix:'):
+        yield from commons(words, limit, depth - 1, data['continue'])
     for p in data.get('query', {}).get('pages', {}).values():
         i = p.get('imageinfo', [{}])[0]
         m = {k: re.sub('<[^>]+>', '', str(v.get('value', ''))).strip() for k, v in i.get('extmetadata', {}).items()}
@@ -58,6 +62,35 @@ def openverse(words, limit=20):
         time.sleep(1)
 
 
+def nasa(words):
+    """NASA pictures are public domain unless their page says otherwise."""
+    q = urllib.parse.urlencode({'q': words, 'media_type': 'image', 'page_size': 60})
+    data = json.loads(get('https://images-api.nasa.gov/search?' + q) or b'{}')
+    for r in data.get('collection', {}).get('items', []):
+        d, links = r['data'][0], {k['href'].rsplit('~', 1)[-1]: k for k in r.get('links', [])}
+        big = links.get('orig.jpg') or links.get('large.jpg')
+        if big:
+            yield {'title': d['title'], 'page': 'https://images.nasa.gov/details/' + d['nasa_id'], 'file': big['href'],
+                   'thumb': (links.get('small.jpg') or links.get('thumb.jpg') or big)['href'], 'w': big.get('width', 0),
+                   'h': big.get('height', 0), 'licence': 'NASA media, public domain', 'author': d.get('photographer', d.get('center', ''))}
+
+
+def wordpress(words):
+    """The WordPress photo directory takes CC0 pictures only."""
+    for page in (1, 2):
+        q = urllib.parse.urlencode({'search': words, 'per_page': 100, 'page': page})
+        raw = get('https://wordpress.org/photos/wp-json/wp/v2/photos?' + q, 1 if page > 1 else 3)
+        data = json.loads(raw or b'[]')
+        for r in data:
+            thumb = r.get('photo-thumbnail-url') or ''
+            if thumb:
+                text = re.sub('<[^>]+>', '', r['content']['rendered'])
+                yield {'title': text.strip()[:140], 'page': r['link'], 'file': re.sub(r'-\d+x\d+(?=\.\w+$)', '', thumb),
+                       'thumb': thumb, 'w': 0, 'h': 0, 'licence': 'CC0', 'author': str(r['author'])}
+        if len(data) < 100:
+            break
+
+
 def sheets(out, hits, columns=7, cell=270):
     rows = 5
     for s in range(0, len(hits), columns * rows):
@@ -66,6 +99,7 @@ def sheets(out, hits, columns=7, cell=270):
         d = ImageDraw.Draw(img)
         for k, h in enumerate(part):
             raw = get(h['thumb'], 2) if h['thumb'] else None
+            time.sleep(1 if 'wikimedia' in (h['thumb'] or '') else 0)
             x, y = k % columns * cell, k // columns * cell
             if raw:
                 try:
@@ -85,13 +119,13 @@ if __name__ == '__main__':
     seen, hits = set(), []
     for words in sys.argv[3:]:
         n = 0
-        for h in {'commons': commons, 'openverse': openverse}[sys.argv[2]](words):
+        for h in {'commons': commons, 'openverse': openverse, 'nasa': nasa, 'wordpress': wordpress}[sys.argv[2]](words):
             if h['file'] in seen or max(h['w'], h['h']) < 1500 and h['w']:
                 continue
             seen.add(h['file'])
             hits.append(h)
             n += 1
-        print(words, n)
-        time.sleep(1)
+        print(words, n, flush=True)
+        time.sleep(15 if sys.argv[2] == 'commons' else 1)
     (out / 'hits.json').write_text(json.dumps(hits, indent=1), 'utf8')
     sheets(out, hits)
