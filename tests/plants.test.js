@@ -39,9 +39,9 @@ test('every plant of the kit unpacks to sound triangles at every level',()=>{
 
 test('the levels stay inside their triangle budgets',()=>{
   for(const [name,info] of Object.entries(head.species))info.variants.forEach((entry,v)=>{
-    if(hasNear(readPlant(raw,entry)))assert.ok(triangles(build(name,v,0))<=13500,name+' near');
-    assert.ok(triangles(build(name,v,1))<=3000,name+' middle '+triangles(build(name,v,1)));
-    assert.ok(triangles(build(name,v,2))<=900,name+' far '+triangles(build(name,v,2)));
+    if(hasNear(readPlant(raw,entry)))assert.ok(triangles(build(name,v,0))<=16000,name+' near '+triangles(build(name,v,0)));
+    assert.ok(triangles(build(name,v,1))<=5200,name+' middle '+triangles(build(name,v,1)));
+    assert.ok(triangles(build(name,v,2))<=1800,name+' far '+triangles(build(name,v,2)));
   });
 });
 

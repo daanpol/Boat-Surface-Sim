@@ -35,8 +35,8 @@ def tile(name, w, h, width):
 MANGROVE = Look((0.066, 0.142, 0.020), (0.170, 0.240, 0.060), spread=0.17, hue=0.09, old=0.045,
                 old_color=(0.42, 0.34, 0.03), young=0.10, young_color=(0.15, 0.25, 0.035), rough=0.34, rib=1.55)
 BLACKMANGROVE = Look((0.052, 0.096, 0.034), (0.165, 0.190, 0.115), spread=0.15, hue=0.07, old=0.02, rough=0.5)
-SEAGRAPE = Look((0.060, 0.120, 0.026), (0.105, 0.170, 0.055), spread=0.16, hue=0.09, old=0.10,
-                old_color=(0.34, 0.09, 0.02), young=0.05, young_color=(0.26, 0.17, 0.05), rough=0.38, rib=1.9)
+SEAGRAPE = Look((0.060, 0.120, 0.026), (0.105, 0.170, 0.055), spread=0.16, hue=0.09, old=0.025,
+                old_color=(0.30, 0.09, 0.02), young=0.05, young_color=(0.16, 0.17, 0.05), rough=0.38, rib=1.9)
 GUMBO = Look((0.056, 0.128, 0.024), (0.110, 0.190, 0.055), spread=0.15, hue=0.08, old=0.02, young=0.10, rough=0.40)
 HEDGE = Look((0.036, 0.088, 0.018), (0.085, 0.145, 0.045), spread=0.18, hue=0.08, old=0.01, young=0.14,
              young_color=(0.13, 0.22, 0.045), rough=0.33)
@@ -168,7 +168,7 @@ def mangrove_twig(rng):
     return rosettes(rng, MANGROVE, 0.62, 12, (8, 13), 0.105, 0.052, lk.elliptic, open_angle=(28, 84), bend=0.45, fold=0.28)
 
 
-from_twigs('mangrove', mangrove_twig, 0.62, 1.45, (11, 12, 13, 14), 13, 0.86, dome=0.5)
+from_twigs('mangrove', mangrove_twig, 0.62, 1.45, (11, 12, 13, 14), 24, 0.86, dome=0.5)
 
 
 def lance_twig(rng, look=BLACKMANGROVE, L=0.078, W=0.025, width=0.50, count=15):
@@ -176,7 +176,7 @@ def lance_twig(rng, look=BLACKMANGROVE, L=0.078, W=0.025, width=0.50, count=15):
         s, rng, c, look, 0.027, L, W, lk.lance, pairs=True, angle=46, face=unit(Z + Y * 0.3), taper=0.25, fold=0.35))
 
 
-from_twigs('lance', lance_twig, 0.50, 1.25, (21, 22, 23, 24), 13, 0.88, dome=0.5)
+from_twigs('lance', lance_twig, 0.50, 1.25, (21, 22, 23, 24), 24, 0.88, dome=0.5)
 
 
 def palm_leaflet(t):
@@ -233,7 +233,7 @@ def tropic_twig(rng, W=0.75):
         wood=(0.09, 0.11, 0.04), r0=0.002))
 
 
-from_twigs('tropic', tropic_twig, 0.75, 1.7, (31, 32, 33, 34), 13, 0.84, dome=0.5)
+from_twigs('tropic', tropic_twig, 0.75, 1.7, (31, 32, 33, 34), 24, 0.84, dome=0.5)
 
 
 def seagrape_twig(rng, W=0.85):
@@ -242,7 +242,7 @@ def seagrape_twig(rng, W=0.85):
         fold=0.18, wave=0.03, r0=0.006))
 
 
-from_twigs('seagrape', seagrape_twig, 0.85, 1.8, (41, 42, 43), 11, 0.84, dome=0.5)
+from_twigs('seagrape', seagrape_twig, 0.85, 1.8, (41, 42, 43), 20, 0.84, dome=0.5)
 
 
 @tile('casuarina', 1, 2, 0.85)
@@ -291,8 +291,15 @@ def hedge_twig(rng):
 
 @tile('hedge', 1, 1, 0.62)
 def _(rng, W=0.62):
-    return lk.bough(rng, variants(hedge_twig, (51, 52, 53, 54, 55)), 74, W * 1.10, 1.0, dome=0.3, stems=False,
-                    inside=lambda q: max(abs(q)) < 0.98 - 0.12 * math.sin(7 * q[0] + 5 * q[1]), layers=(0, -0.12))
+    # Clipped shrubs are closed: a mat of twigs with a ragged rim, two layers deep.
+    s, twigs = Soup(), variants(hedge_twig, (51, 52, 53, 54, 55))
+    inside = lambda q: max(abs(q)) < 0.96 - 0.16 * math.sin(7 * q[0] + 5 * q[1]) * math.cos(4 * q[0] - 6 * q[1])
+    for depth, count, tint in ((-0.10, 52, 0.72), (0.0, 62, 1.0)):
+        for q in lk.poisson(rng, count, inside):
+            axis = unit(np.array([q[0] * 0.7, q[1] * 0.7 + 0.35, 0.55]) + rng.normal(0, 0.28, 3))
+            k = tint * math.exp(rng.normal(0, 0.14))
+            s.merge(twigs[int(rng.integers(5))], np.array([q[0] * 0.44 * W, q[1] * 0.44 * W, depth * W]), lk.frame(axis, unit(Z + rng.normal(0, 0.25, 3))), rng.uniform(0.8, 1.1), (k,) * 3)
+    return s
 
 
 @tile('dunegrass', 1, 1, 1.05)
@@ -430,14 +437,14 @@ def maple_twig(rng, W=0.95):
     return sprays(rng, W, 13, W * 0.34, grow)
 
 
-from_twigs('maple', maple_twig, 0.95, 2.1, (61, 62, 63, 64), 13, 0.82, dome=0.5)
+from_twigs('maple', maple_twig, 0.95, 2.1, (61, 62, 63, 64), 24, 0.82, dome=0.5)
 
 
 def leather_twig(rng):
     return rosettes(rng, LEATHER, 0.70, 11, (7, 12), 0.135, 0.056, lk.elliptic, open_angle=(35, 88), bend=0.55, fold=0.35)
 
 
-from_twigs('leather', leather_twig, 0.70, 1.6, (71, 72, 73, 74), 13, 0.84, dome=0.5)
+from_twigs('leather', leather_twig, 0.70, 1.6, (71, 72, 73, 74), 24, 0.84, dome=0.5)
 
 
 def poplar_twig(rng, W=0.58):
@@ -446,7 +453,7 @@ def poplar_twig(rng, W=0.58):
         droop=0.25, bend=0.3))
 
 
-from_twigs('poplar', poplar_twig, 0.58, 1.45, (81, 82, 83, 84), 15, 0.9, dome=0.5, up=0.6)
+from_twigs('poplar', poplar_twig, 0.58, 1.45, (81, 82, 83, 84), 27, 0.9, dome=0.5, up=0.6)
 
 
 @tile('willow', 1, 2, 0.85)
@@ -509,14 +516,14 @@ def pine_twig(rng, W=0.66):
         s, rng, c, PINE, 0.0011, 0.125, 0.0042, spread=52, start=0.35, up=0.10, taper=0.1, forward=0.3, r0=0.005), lift=0.8)
 
 
-from_twigs('pine', pine_twig, 0.66, 1.6, (91, 92, 93), 14, 0.85, dome=0.45, up=0.6)
+from_twigs('pine', pine_twig, 0.66, 1.6, (91, 92, 93), 26, 0.85, dome=0.45, up=0.6)
 
 
 def olive_twig(rng):
     return lance_twig(rng, OLIVE, 0.060, 0.0145, 0.46, 17)
 
 
-from_twigs('olive', olive_twig, 0.46, 1.15, (101, 102, 103, 104), 13, 0.9, dome=0.5, up=0.4)
+from_twigs('olive', olive_twig, 0.46, 1.15, (101, 102, 103, 104), 24, 0.9, dome=0.5, up=0.4)
 
 
 def chestnut_twig(rng, W=0.85):
@@ -525,7 +532,7 @@ def chestnut_twig(rng, W=0.85):
         bend=0.7, rows=14, start=0.05))
 
 
-from_twigs('chestnut', chestnut_twig, 0.85, 1.9, (111, 112, 113, 114), 13, 0.84, dome=0.5)
+from_twigs('chestnut', chestnut_twig, 0.85, 1.9, (111, 112, 113, 114), 24, 0.84, dome=0.5)
 
 
 def oak_twig(rng, W=0.60):
@@ -534,7 +541,7 @@ def oak_twig(rng, W=0.60):
         rows=15, start=0.05))
 
 
-from_twigs('oak', oak_twig, 0.60, 1.5, (121, 122, 123, 124), 15, 0.88, dome=0.5)
+from_twigs('oak', oak_twig, 0.60, 1.5, (121, 122, 123, 124), 27, 0.88, dome=0.5)
 
 
 @tile('oleander', 1, 1, 0.66)
@@ -567,7 +574,7 @@ def swamp_twig(rng, W=0.62):
     return sprays(rng, W, 16, W * 0.36, grow, bend=(0, -0.2, 0))
 
 
-from_twigs('swamp', swamp_twig, 0.62, 1.5, (131, 132, 133), 14, 0.86, dome=0.45, up=0.15)
+from_twigs('swamp', swamp_twig, 0.62, 1.5, (131, 132, 133), 26, 0.86, dome=0.45, up=0.15)
 
 
 @tile('moss', 1, 2, 0.55)
@@ -594,7 +601,7 @@ def liveoak_twig(rng, W=0.52):
         fold=0.3, start=0.05, rows=7))
 
 
-from_twigs('liveoak', liveoak_twig, 0.52, 1.35, (141, 142, 143, 144), 17, 0.88, dome=0.5)
+from_twigs('liveoak', liveoak_twig, 0.52, 1.35, (141, 142, 143, 144), 31, 0.88, dome=0.5)
 
 
 @tile('lily', 1, 1, 1.5)
@@ -694,14 +701,14 @@ def _(rng, W=0.95):
 def _(rng, W=0.95):
     # Royal fern: airy fronds with separate oblong leaflets, twice divided.
     s = Soup()
-    for i in range(15):
-        f = (i + 0.5) / 15 * 2 - 1
+    for i in range(10):
+        f = (i + 0.5) / 10 * 2 - 1
         f += rng.normal(0, 0.05)
         L = W * rng.uniform(0.70, 0.98) * (1 - 0.18 * abs(f))
         main = curve((0.05 * f, -0.49 * W, rng.normal(0, 0.03)), unit(Y + X * 0.62 * f + Z * rng.normal(0, 0.2)), L, (0.85 * f, -0.20, 0.10), 10, 0.10, rng)
         stem(s, main, 0.0030, 0.0012, (0.150, 0.160, 0.050), 0.2, 0.5)
-        for k in range(18):
-            t = 0.34 + 0.64 * (k // 2 + 0.5) / 9
+        for k in range(16):
+            t = 0.34 + 0.64 * (k // 2 + 0.5) / 8
             p, d = at(main, t)
             q = unit(np.cross(d, Z)) * (1 if k % 2 else -1)
             n = 0.21 * W * math.sin(math.pi * min(1, 0.22 + 0.72 * (t - 0.34) / 0.64)) * rng.uniform(0.85, 1.1)

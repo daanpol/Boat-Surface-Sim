@@ -83,7 +83,7 @@ export class Sink{
 }
 
 // Every n-th ring and the number of sides by thickness, for the three levels.
-const RULES=[{stride:1,sides:[12,7,4,3]},{stride:2,sides:[8,5,3,3]},{stride:3,sides:[5,3,3,3]}];
+const RULES=[{stride:1,sides:[12,6,4,3]},{stride:2,sides:[7,4,3,3]},{stride:3,sides:[5,3,3,3]}];
 
 // ---------------------------------------------------------------- wood
 

@@ -217,7 +217,7 @@ def limbs(plant, sk, bark, flutes=(0, 0.0), flare=0.35, flare_height=0.8, sway=1
         w = np.clip(far / max(1e-6, sk.span), 0, 1) * sway
         level = 0 if depth == 0 else 1 if r.max() > 0.022 else 2
         plant.tube(pts, r, bark, level, phase_of(limb), (w[0] if depth else trunk_flex * 0, w[1]), flutes if depth == 0 else (0, 0.0),
-                   last=2 if r.max() > 0.10 else 1 if r.max() > 0.05 else 0)
+                   last=2 if r.max() > 0.13 else 1 if r.max() > 0.07 else 0)
 
 
 def phase_of(limb):
@@ -407,8 +407,6 @@ def conifer(rng, spec):
     plant.tube(np.concatenate([[trunk[0] - UP], trunk]), np.concatenate([[radius[0]], radius]), spec['bark'], 0, 0, (0, 0))
     base = spec['base'] * H
     crown = Crown(rng, base, H, R, spec['shape'], spec.get('bumps', 0.14))
-    if spec.get('hanging', True):
-        core(plant, crown, fill=0.26, foot=base + 0.04 * H)
     y, k = base, 0
     gap = spec['gap']
     while y < H * 0.985:
@@ -541,8 +539,10 @@ def willow(rng, spec):
             p = top + axis * s * 0.42
             plant.card(lod, p, axis, o, s, 'willow', o, 0.5, (az * 0.5) % 1, rng.normal(0, 0.5))
             q = top + axis * s * 0.85
-            drop = q[1] - rng.uniform(0.15, 0.30) * H * (1.2 - f)
-            rows = int(round(drop / (s * 0.80))) if f > 0.45 else 0
+            # Every curtain has its own start, length and number of pieces, or the tree shows tiers like a roof.
+            q = q - UP * rng.uniform(-0.25, 0.55) * s
+            drop = q[1] - rng.uniform(0.06, 0.34) * H * (1.2 - f)
+            rows = max(0, int(round(drop / (s * rng.uniform(0.62, 1.05))))) if f > 0.45 else 0
             for k in range(rows):
                 c = q - UP * (k + 0.5) * drop / rows + away * 0.10 * k
                 front = unit(away + rng.normal(0, 0.35, 3) * np.array([1, 0.2, 1]))
