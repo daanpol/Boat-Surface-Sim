@@ -61,6 +61,14 @@ test('Depth contours follow the bed and soundings repeat it',()=>{
   }
   assert.ok(d.soundings.length>40);
   for(const s of d.soundings)assert.ok(Math.abs(s.depth+bed(s.x,s.z))<1e-3);
+  // No two figures of the chart may touch: they keep half a mesh apart.
+  const gap=(d.bounds.x1-d.bounds.x0)/64;
+  let near=Infinity;
+  for(let i=0;i<d.soundings.length;i++)for(let j=0;j<i;j++){
+    const x=d.soundings[i].x-d.soundings[j].x,z=d.soundings[i].z-d.soundings[j].z;
+    near=Math.min(near,x*x+z*z);
+  }
+  assert.ok(Math.sqrt(near)>.5*gap);
   // Coarse soundings are fewer than fine ones, so a small scale stays readable.
   const rank=r=>d.soundings.filter(s=>s.rank===r).length;
   assert.ok(rank(0)>0&&rank(1)>rank(0)&&rank(2)>rank(1));
@@ -73,12 +81,21 @@ test('Deep water without a bed has no soundings, land has none either',()=>{
   for(const s of d.soundings){assert.ok(s.x<=500);assert.ok(!onLand(c,s.x,s.z));assert.equal(s.depth,6)}
 });
 
+test('A surveyed course brings its depths, names, bridge and racing line',()=>{
+  const line=[[0,0],[40,-300],[0,-900]],c={id:'real',laps:2,gates:[{x:0,z:0,dx:0,dz:-1,half:40},{x:0,z:-900,dx:0,dz:-1,half:40}],
+    chart:{depth:x=>x>300?-1:4,line,names:[[500,-400,'Pigeon Key','island']],lines:[{kind:'bridge',points:[[-900,-450],[900,-450]]}]}};
+  const d=chartData({course:c});
+  assert.deepEqual([...d.route],line.flat());
+  assert.deepEqual(d.names,[{x:500,z:-400,text:'Pigeon Key',kind:'island'}]);
+  assert.deepEqual([...d.lines[0].points],[-900,-450,900,-450]);
+  assert.ok(d.soundings.length&&d.soundings.every(s=>s.depth===4&&s.x<=300));
+  assert.ok(d.coast.length===1,'dry ground east of 300 m');
+});
 test('A lone shoal gets a danger mark, an island and a wide bank do not',()=>{
-  const c={gates:[{x:0,z:0,dx:0,dz:-1,half:20},{x:900,z:-900,dx:0,dz:-1,half:20}]},bump=(x,z,cx,cz,r,top)=>Math.max(0,1-Math.hypot(x-cx,z-cz)/r)*top;
-  const bed=(x,z)=>-12+bump(x,z,200,-300,26,11.6)+bump(x,z,600,-200,60,15)+(Math.hypot(x-500,z+750)<150?11:0);
-  const d=chartData({course:c,depthAt:bed});
+  const c={gates:[[0,0],[300,-300],[600,0]].map(([x,z])=>({x,z,dx:0,dz:-1,half:20}))},within=(x,z,cx,cz,r)=>Math.hypot(x-cx,z-cz)<r;
+  const d=chartData({course:c,depthAt:(x,z)=>within(x,z,200,-300,15)?-.6:within(x,z,600,-200,25)?1:within(x,z,500,500,180)?-1:-12});
   assert.equal(d.dangers.length,1,JSON.stringify(d.dangers));
-  assert.ok(Math.hypot(d.dangers[0].x-200,d.dangers[0].z+300)<6);
+  assert.ok(Math.hypot(d.dangers[0].x-200,d.dangers[0].z+300)<d.cell);
 });
 
 test('The track keeps the newest points in order and starts again after a jump',()=>{

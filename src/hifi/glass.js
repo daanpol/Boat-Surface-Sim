@@ -70,7 +70,7 @@ if(keelWet.y>.01&&detailReady>0.){
 const finish=/* glsl */`
 {
   float c=abs(dot(nonPerturbedNormal,geometryViewDir)),graze=pow(1.-saturate(c),5.);
-  float through=pow(1.-diffuseColor.a,1./max(.18,c))*(1.-(.04+.9*graze));
+  float through=pow(1.-diffuseColor.a,1./max(.5,c))*(1.-(.04+.9*graze));
   vec3 mirror=totalSpecular;
   #ifdef USE_ENVMAP
     // From inside, a leaning screen mirrors the top of the dash, not the sea.
@@ -79,7 +79,7 @@ const finish=/* glsl */`
     vec3 dash=getIBLIrradiance((viewMatrix*vec4(0.,1.,0.,0.)).xyz)*.012;
     mirror=mix(mirror,reflectedLight.directSpecular*.4+dash*(.04+.9*graze),home);
   #endif
-  outgoingLight=totalDiffuse*diffuseColor.a+mirror;
+  outgoingLight=.4*totalDiffuse*diffuseColor.a+mirror;
   #if defined(KEEL_DROPS)&&defined(ENVMAP_TYPE_CUBE_UV)
   if(paneDrop>0.){
     // Each drop is a small lens: it shows sky and sea upside down.

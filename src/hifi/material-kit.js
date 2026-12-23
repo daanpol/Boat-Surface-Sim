@@ -47,7 +47,7 @@ export class MaterialKit{
     return mat;
   }
   screen(node){
-    const {page=node.name.replace(/^screen_/,''),px,side}=node.userData;
+    const {page=node.name.replace(/^screen_/,''),px,side}=node.extras;
     const mat=finishMaterial('screen',{color:new Color(0x020203),roughness:.09,metalness:0});
     this.screens.push({page:page.replace(/_[PS]$/,''),px,id:this.id,side:side==='S'||/_S$/.test(node.name)?1:0,material:mat,level:.62});
     return mat;

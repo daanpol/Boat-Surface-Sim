@@ -63,7 +63,7 @@ export const raymarineChart={
   layout:()=>({...fieldBoxes(),chart:[0,bar+strip,1024,640-bar-strip]}),
   backdrop(g,L,t){dataBar(g,t,captions,[[8,'CRUISING','left'],[330,'HEAD-UP','center'],[560,'RELATIVE MOTION','center'],[790,'CHART 1','center'],[1016,'NAV','right']])},
   parts(L,boat){
-    const {unit}=boat,[,,w,h]=L.chart;
+    const {unit}=boat,[,,w,h]=L.chart,overview=overviewPart();
     return {...lifted(fields(boat)),chart:{hz:10,opaque:true,value:chartKey,draw(g,W,H,t,s,view){
       const chart=chartIn(view),range=chartRange(chart.data),next=nextGate(chart.data,s);
       const own={x:s.x,z:s.z,heading:s.heading,cog:s.cog,knots:s.knots,style:t.chart,next,unit:unit.depth,ringUnit:unit.distance};
@@ -73,22 +73,32 @@ export const raymarineChart={
       g.fillStyle=t.halo;g.fillRect(12,12,b.px+14,32);
       g.fillStyle=t.ink;g.fillRect(19,34,b.px,4);g.fillRect(19,28,2.5,10);g.fillRect(16.5+b.px,28,2.5,10);
       text(g,b.label,19+b.px/2,29,{size:15,family:'swiss',weight:700,color:t.ink,align:'center'});
-      overview(g,chart,own,t,h,s);
+      overview(g,chart,own,t,h,s,view.now??0);
       northMark(g,w-44,46,s.heading,t);
     }}};
   }
 };
-// The whole course north up in the lower left corner.
-function overview(g,chart,own,t,h,s){
-  const w=228,tall=158,x=10,y=h-tall-10,{gates}=chart.data;
-  if(!gates.length)return;
-  const xs=gates.map(m=>m.x),zs=gates.map(m=>m.z),cx=(max(...xs)+min(...xs))/2,cz=(max(...zs)+min(...zs))/2;
-  const scale=min((w-34)/(max(...xs)-min(...xs)),(tall-30)/(max(...zs)-min(...zs)));
-  g.fillStyle=t.outline;g.fillRect(x-3,y-3,w+6,tall+6);g.fillStyle=t.scale;g.fillRect(x-1.5,y-1.5,w+3,tall+3);
-  chart.draw(g,{...own,x:cx,z:cz,heading:0,rotate:false,range:tall/2/scale,box:[x,y,w,tall],anchor:[.5,.5],em:8,soundings:false,plain:true});
-  const px=x+w/2+(s.x-cx)*scale,py=y+tall/2+(s.z-cz)*scale;
-  g.save();g.translate(px,py);g.rotate(s.heading*PI/180);g.beginPath();g.moveTo(0,-10);g.lineTo(6,7);g.lineTo(0,4);g.lineTo(-6,7);g.closePath();
-  g.fillStyle=t.chart.ship;g.strokeStyle=t.halo;g.lineWidth=2.5;g.stroke();g.fill();g.restore();
+// The whole course north up in the lower left corner. Land and lines change
+// slowly: they are kept as a picture for two seconds, only the boat moves.
+const inset=[228,158];
+function overviewPart(){
+  let canvas,q,until=-1,look,data;
+  return (g,chart,own,t,h,s,now)=>{
+    const [w,tall]=inset,x=10,y=h-tall-10,{gates}=chart.data;
+    if(!gates.length)return;
+    const xs=gates.map(m=>m.x),zs=gates.map(m=>m.z),cx=(max(...xs)+min(...xs))/2,cz=(max(...zs)+min(...zs))/2;
+    const scale=min((w-34)/(max(...xs)-min(...xs)),(tall-30)/(max(...zs)-min(...zs)));
+    if(!canvas)[canvas,q]=canvasOf(w,tall);
+    if(!(now<until)||look!==t||data!==chart.data){
+      until=now+2;look=t;data=chart.data;
+      chart.draw(q,{...own,x:cx,z:cz,heading:0,rotate:false,range:tall/2/scale,box:[0,0,w,tall],anchor:[.5,.5],em:8,soundings:false,plain:true});
+    }
+    g.fillStyle=t.outline;g.fillRect(x-3,y-3,w+6,tall+6);g.fillStyle=t.scale;g.fillRect(x-1.5,y-1.5,w+3,tall+3);
+    g.drawImage(canvas,x,y);
+    g.save();g.translate(x+w/2+(s.x-cx)*scale,y+tall/2+(s.z-cz)*scale);g.rotate(s.heading*PI/180);
+    g.beginPath();g.moveTo(0,-10);g.lineTo(6,7);g.lineTo(0,4);g.lineTo(-6,7);g.closePath();
+    g.fillStyle=t.chart.ship;g.strokeStyle=t.halo;g.lineWidth=2.5;g.stroke();g.fill();g.restore();
+  };
 }
 function northMark(g,x,y,heading,t){
   g.save();g.translate(x,y);

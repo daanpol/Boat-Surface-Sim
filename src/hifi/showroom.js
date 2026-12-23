@@ -156,7 +156,8 @@ window.show=async o=>{
   if(window.lit!==name){await light(name);env.hour=skies[name].hour;window.lit=name}
   env.finishes=finishes;
   run(seconds,control);
-  group.weather?.value.set(wet,drops,group.weather.value.z,0);
+  const {wetness}=group.helmRig??{};
+  if(wetness)wetness.reset(wet,drops);else group.weather?.value.set(wet,drops,0,0);
   group.lightsAtDusk?.(T.MathUtils.smoothstep(Math.abs(env.hour-12),5,6.65));
   scene.traverse(m=>{for(const mat of [m.material].flat())if(mat)setFinish(mat,env)});
   water.visible=sea&&!skies[name].room;water.position.y=o.level??boat.designDraft??.42;

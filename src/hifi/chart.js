@@ -154,7 +154,7 @@ function soundingsOf({bounds:{x0,z0,x1,z1}},depthAt,isLand){
     const gap=coarse/2**rank;
     for(let j=1;j*gap<z1-z0;j++)for(let i=1;i*gap<x1-x0;i++){
       if(rank&&!(i&1)&&!(j&1))continue;
-      const seed=rank*7919,x=x0+(i+.62*(hash(i+seed,j)-.5))*gap,z=z0+(j+.62*(hash(i,j+seed)-.5))*gap;
+      const seed=rank*7919,x=x0+(i+.42*(hash(i+seed,j)-.5))*gap,z=z0+(j+.42*(hash(i,j+seed)-.5))*gap;
       const depth=-depthAt(x,z);
       if(!(depth>flat&&depth<abyss)||isLand(x,z))continue;
       // Some carry the kind of bottom, as on every chart: sand, grass, coral, shell.
@@ -358,7 +358,7 @@ export class Chart{
     g.strokeStyle=style.grid;g.lineWidth=1.5;g.stroke();
   }
   soundings(g,view,[bx,by,bw,bh],style,em,unit){
-    const {bounds:b,soundings}=this.data,rank=floor(log2(max(b.x1-b.x0,b.z1-b.z0)/8*view.scale/(em*4.6)));
+    const {bounds:b,soundings}=this.data,rank=floor(log2(max(b.x1-b.x0,b.z1-b.z0)/8*view.scale/(em*5)));
     g.font='600 '+em+'px Arial,sans-serif';g.fillStyle=style.text;g.textAlign='center';g.textBaseline='middle';
     const small='600 '+round(em*.72)+'px Arial,sans-serif',tail=[],kinds=[];
     for(const s of soundings){

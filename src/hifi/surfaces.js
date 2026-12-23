@@ -22,14 +22,14 @@ export const surfaces={
   paint:surface({coat:1,coatRough:.045,base:.42,peel:.0065,specular:.5,follow:0,scratch:.35},{
     metallic:{flake:.55,layer:'flake',tile:[.04,.04],relief:.34,base:.24,metal:.62,specular:1},
     flake:{flake:1,layer:'flake',tile:[.1,.1],relief:.42,base:.17,metal:.9,specular:1},
-    pearl:{flake:.35,layer:'flake',tile:[.03,.03],relief:.22,base:.3,metal:.3,specular:1,pearl:1},
+    pearl:{flake:.35,layer:'flake',tile:[.03,.03],relief:.22,base:.3,metal:.3,specular:1},
     satin:{coatRough:.34,peel:.012,scratch:0},matte:{coat:.35,coatRough:.62,base:.7,peel:.02,scratch:0}
   }),
   gelcoat:surface({coat:1,coatRough:.062,base:.5,peel:.0135,specular:.5,follow:0,scratch:.55},{
     metallic:{flake:.55,layer:'flake',tile:[.04,.04],relief:.34,base:.26,metal:.6,specular:1},
     flake:{flake:1,layer:'flake',tile:[.1,.1],relief:.42,base:.18,metal:.9,specular:1}
   }),
-  carbon:surface({coat:1,coatRough:.05,base:.33,layer:'twill',tile:[.032,.032],relief:.5,tone:.7,rough:.3,follow:.05,brush:.72,peel:.007,scratch:.4,specular:1.6,ior:1.6},{
+  carbon:surface({coat:1,coatRough:.05,base:.33,layer:'twill',tile:[.032,.032],relief:.5,tone:.7,rough:.3,follow:.05,brush:.72,peel:.007,scratch:.4,specular:1.1,ior:1.55},{
     plain:{},forged:{layer:'forged',tile:[.16,.16],relief:.16,brush:.6},
     kevlar:{layer:'twill',brush:.4,base:.55,coat:.4,coatRough:.3},matte:{coat:.25,coatRough:.45,base:.42}
   }),

@@ -19,12 +19,15 @@ uniform vec4 keelDetail;
 uniform vec4 keelBlend;
 // orange peel slope, scratches, anisotropy, direction of the fibres
 uniform vec4 keelCoat;
-// perforation, hose rings, pearl, back light
+// perforation, hose rings, metal flakes, back light
 uniform vec4 keelExtra;
 // wet film, drops, back light level, spare
 uniform vec4 keelWet;
 // width of a plank and of its caulked seam
 uniform vec2 keelBoard;
+// roughness below a clear coat, or 0 without one
+uniform float keelBase;
+float keelCoatRough;
 varying vec3 keelPoint;
 #ifndef KEEL_BOX
 varying vec2 keelUv;
@@ -95,7 +98,14 @@ const colour=/* glsl */`
 const relief=/* glsl */`
 vec3 keelSmooth=normal;
 {
-  float gain=keelDetail.w*yardDetail;
+  #if defined(USE_ROUGHNESSMAP)&&defined(USE_CLEARCOAT)
+    // The map holds the gloss that one sees. That is the coat while it is
+    // glossy, and film or matt lettering has no gloss at all.
+    keelCoatRough=roughnessFactor<.3?.25*roughnessFactor+.03:.9*roughnessFactor;
+    roughnessFactor=max(keelBase,.8*roughnessFactor);
+  #endif
+  // Plain colours and lettering in a livery have no flakes.
+  float gain=keelDetail.w*yardDetail*mix(1.,smoothstep(.08,.5,metalnessFactor),keelExtra.z);
   vec2 slope=(2.*keelTexel.rg-1.)*gain;
   // Second moment minus the square of the mean: the part of the relief that
   // this pixel only sees as a wider highlight.
@@ -162,7 +172,12 @@ const shading=/* glsl */`
   material.roughness=min(1.,sqrt(sqrt(a2+bend+keelVariance)));
   #ifdef USE_CLEARCOAT
     material.clearcoat=clearcoat;
-    float c2=pow2(pow2(max(clearcoatRoughness,.045)));
+    #ifdef USE_ROUGHNESSMAP
+      float seen=max(keelCoatRough,clearcoatRoughness);
+    #else
+      float seen=clearcoatRoughness;
+    #endif
+    float c2=pow2(pow2(max(seen,.045)));
     material.clearcoatRoughness=min(1.,sqrt(sqrt(c2+bend+keelBlend.z*keelBlend.z*keelVariance)));
   #endif
   #ifdef USE_ANISOTROPY
@@ -241,9 +256,9 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
   // the coat, and the layer below keeps the roughness of its pigment.
   const gloss=options.roughness??.5;
   const mat=new MeshPhysicalMaterial({...options,side,vertexColors,name:String(name),
-    roughness:coated&&look.base!==null?Math.max(look.base,.8*gloss):gloss,
+    roughness:coated&&look.base!==null&&!options.roughnessMap?Math.max(look.base,.8*gloss):gloss,
     metalness:look.metal===undefined?options.metalness??0:Math.max(options.metalness??0,look.metal),
-    clearcoat:look.coat,clearcoatRoughness:Math.max(.045,coated&&gloss<.3?Math.min(look.coatRough,.25*gloss+.03):look.coatRough),
+    clearcoat:look.coat,clearcoatRoughness:Math.max(.045,coated&&gloss<.3&&!options.roughnessMap?Math.min(look.coatRough,.25*gloss+.03):look.coatRough),
     ior:look.ior,specularIntensity:Math.min(1,look.specular),
     anisotropy:look.brush,sheen:look.sheen,sheenRoughness:look.sheenRough});
   if(look.specular>1)mat.specularColor.setScalar(look.specular);
@@ -260,8 +275,9 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
     keelDetail:U(new Vector4(layer,1/look.tile[0],1/look.tile[1],look.relief)),
     keelBlend:U(new Vector4(look.rough,look.tone,look.follow,look.wetDark)),
     keelCoat:U(new Vector4(look.peel,look.scratch,look.brush,fibres(look))),
+    keelBase:U(coated?look.base??0:0),
     keelBoard:U(new Vector2(look.board,look.caulk)),
-    keelExtra:U(new Vector4(look.holes??0,look.ribs??0,look.pearl??0,look.lit??0))
+    keelExtra:U(new Vector4(look.holes??0,look.ribs??0,look.layer==='flake'?1:0,look.lit??0))
   };
   mat.userData.uniforms=uniforms;
   if(box)mat.defines.KEEL_BOX=1;
@@ -286,7 +302,7 @@ export function finishMaterial(name,{contact=false,box=false,weather=dry,side=Fr
       .replace('#include <lights_fragment_end>','#include <lights_fragment_end>\n'+studio)
       .replace('#include <aomap_fragment>','#include <aomap_fragment>\n'+occlusion);
   };
-  mat.customProgramCacheKey=()=>'keel-finish-1'+(box?'-box':'');
+  mat.customProgramCacheKey=()=>'keel-finish-2'+(box?'-box':'');
   return mat;
 }
 
@@ -305,6 +321,7 @@ export function setFinish(material,env){
   }
   if(state.sheen>0)material.sheen=edit?.sheen??state.sheen;
   if(state.detail)state.detail.value=edit?.detail??1;
+  if(material.aoMap)material.aoMapIntensity=env.xray?0:Math.min(1.5,(env.contactAO??1)*(env.ao??1));
   if(state.contact)state.contact.value=env.xray?0:(env.contactAO??1)*(env.ao??1);
 }
 export const registerFinish=(material,surface,state)=>{material.userData.surface=surface;controls.set(material,state);return material};

@@ -1,6 +1,6 @@
 // Every helm display with a running boat: pictures, a contact sheet, timings.
 //
-//   node tools/screens.mjs [--only garmin_engine,vesselview] [--out shots/fleet-screens] [--single] [--seconds 75]
+//   node tools/screens.mjs [--only garmin_engine,vesselview] [--out shots/fleet-screens] [--single] [--seconds 75] [--courses src/courses.js]
 //
 // The boats follow the reference lap of the Keys course in three states: a
 // cruise in the morning, full throttle at noon and a slow run at night. Each
@@ -20,7 +20,7 @@ function inPage({createScreen,pages,Chart,chartData,HelmSignals,adventures,onLan
   const {PI,sin,cos,min,max,hypot,atan2,exp}=Math;
   const course=adventures.find(c=>c.id==='keys'),land=(x,z)=>onLand(course,x,z);
   // A sea bed for the pictures: shelves around the islands, banks and a reef.
-  const bed=(x,z)=>{
+  const bed=course.chart?(x,z)=>-course.chart.depth(x,z):(x,z)=>{
     if(land(x,z))return 1.4;
     let shore=hypot(max(0,Math.abs(x+389)-9),max(0,Math.abs(z+160)-1333));
     for(const [cx,cz,rx,rz] of course.islands)shore=min(shore,(hypot((x-cx)/rx,(z-cz)/rz)-1)*min(rx,rz));
@@ -160,7 +160,7 @@ const bundle=await build({stdin:{contents:`
     import {createScreen,pages} from './src/hifi/screens/index.js';
     import {Chart,chartData} from './src/hifi/chart.js';
     import {HelmSignals} from './src/hifi/signals.js';
-    import {adventures,onLand,PaceLine,TimeTrial} from './src/courses.js';
+    import {adventures,onLand,PaceLine,TimeTrial} from ${JSON.stringify(path.resolve(args.courses||path.join(root,'src/courses.js')))};
     import {Quaternion,Euler} from 'three';
     window.shoot=(${inPage})({createScreen,pages,Chart,chartData,HelmSignals,adventures,onLand,PaceLine,TimeTrial,Quaternion,Euler});`,resolveDir:root},
   bundle:true,format:'iife',target:'es2022',write:false,logLevel:'error'});

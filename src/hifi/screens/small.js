@@ -25,9 +25,10 @@ function glow(colour){
 }
 const square=(g,x,y,c)=>{g.fillStyle=c;g.beginPath();g.roundRect(round(x-led/2),round(y-led/2),round(led),round(led),1.6);g.fill()};
 function light(g,x,y,colour,core){g.drawImage(glow(colour),x-36,y-36);square(g,x,y,colour);g.fillStyle=core;g.beginPath();g.roundRect(x-led/2+1.5,y-led/2+1.5,led-3,led-3,3);g.fill()}
-function leds(i,read){
+const groups={drives:[0,28,126,300],tabs:[128,28,128,300]};
+function leds(i,[left,top],read){
   return {hz:5,value:s=>s.check?-1:keyOf(...read(s).map(v=>round(16*v))),draw(g,w,h,t,s){
-    g.translate(-(i?128:0),0);
+    g.translate(-left,-top);
     for(const [k,v] of read(s).entries()){
       const x=column[2*i+k],one=round(16*v);
       for(let n=0;n<17;n++)if(s.check||n===one)light(g,x,row(n),n===8?t.green:t.blue,t.core);
@@ -39,7 +40,7 @@ export const livorsiTrim={
   px:[256,372],hz:5,
   themes:{day:{back:'#0a0b0c',ink:'#eef1f3',off:'#b9bda4',blue:'#4a50ff',green:'#19e03a',red:'#ff2a20',core:'#f4f6ff',sensor:'#1d1f22',rim:'#3b3f44'},
     night:{back:'#030304',ink:'#5b6064',off:'#26281f',blue:'#3338d8',green:'#12a82a',red:'#c01c14',core:'#c9ccf6',sensor:'#0a0b0c',rim:'#1b1d20'}},
-  layout:()=>({drives:[0,28,126,300],tabs:[128,28,128,300]}),
+  layout:()=>groups,
   backdrop(g,L,t){
     for(const [i,name] of ['DRIVES','TABS'].entries()){
       const [a,b]=column.slice(2*i),mid=(a+b)/2;
@@ -65,9 +66,9 @@ export const livorsiTrim={
     text(g,'LIVORSI',131,mm(88),{size:16,family:'din',weight:700,color:t.ink,align:'center',wide:1.18,slant:.32});
     g.beginPath();g.moveTo(88,mm(88)+1.4);g.lineTo(163,mm(88)+1.4);g.lineTo(162,mm(88)+3.4);g.lineTo(86,mm(88)+3.4);g.closePath();g.fillStyle=t.ink;g.fill();
   },
-  parts:()=>({drives:leds(0,s=>[s.port,s.starboard].map(e=>trimUnits(e.trim)/10)),
+  parts:()=>({drives:leds(0,groups.drives,s=>[s.port,s.starboard].map(e=>trimUnits(e.trim)/10)),
     // No boat of the fleet moves its tabs: they rest just above the stop.
-    tabs:leds(1,()=>[.125,.125])})
+    tabs:leds(1,groups.tabs,()=>[.125,.125])})
 };
 
 // ---- starting watch ---------------------------------------------------------

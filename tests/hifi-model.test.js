@@ -82,13 +82,13 @@ test('V of a pane rises with its height, whatever the exporter did',()=>{
 });
 
 test('A kit shares materials by name, gives every lamp and screen its own, and hides the proxy',()=>{
-  const kit=new MaterialKit('cat'),geometry=new BoxGeometry(),node={name:'hull',userData:{}};
+  const kit=new MaterialKit('cat'),geometry=new BoxGeometry(),node={name:'hull',extras:{}};
   const make=(name,n=node)=>kit.make({name,material:paint,geometry},n);
   assert.equal(make('paint_metallic'),make('paint_metallic'));
   assert.equal(make('proxy').visible,false);
-  assert.notEqual(make('light_red',{name:'lamp_oil',userData:{}}),make('light_red',{name:'lamp_fuel',userData:{}}));
+  assert.notEqual(make('light_red',{name:'lamp_oil',extras:{}}),make('light_red',{name:'lamp_fuel',extras:{}}));
   assert.deepEqual(kit.lamps.map(l=>l.signal),['oil','fuel']);
-  make('screen',{name:'screen_evc_S',userData:{page:'evc',px:[320,240]}});
+  make('screen',{name:'screen_evc_S',extras:{page:'evc',px:[320,240]}});
   assert.equal(kit.screens[0].side,1);assert.equal(kit.screens[0].page,'evc');
   const glass=make('glass_smoke');
   assert.ok(glass.transparent&&!glass.depthWrite&&glass.opacity>=.5);
