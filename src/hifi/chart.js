@@ -2,8 +2,11 @@
 // and land once and turns them into coast lines, contours and soundings. Chart
 // paints them once per look and range into an off-screen canvas; a frame is
 // one drawImage plus vectors and upright text.
-import {scaleBar} from './screens/format.js';
-const {PI,abs,atan2,ceil,cos,floor,hypot,max,min,round,sin}=Math;
+import {canvasOf} from './screens/screen.js';
+import {text} from './screens/type.js';
+import {fixed,distance} from './screens/format.js';
+import {chartStyles} from './screens/chart-styles.js';
+const {PI,abs,ceil,cos,floor,hypot,log2,max,min,round,sin}=Math;
 const clamp=(x,lo,hi)=>max(lo,min(hi,x));
 const rad=PI/180;
 
@@ -226,4 +229,169 @@ export function nextGate(data,s){
   let best=-1,near=25;
   for(const g of data.gates){const d=hypot(g.x-x,g.z-z);if(d<near){near=d;best=g.n}}
   return best;
+}
+
+const pathOf=rings=>{
+  const p=new Path2D();
+  for(const r of rings){p.moveTo(r[0],r[1]);for(let i=2;i<r.length;i+=2)p.lineTo(r[i],r[i+1]);p.closePath()}
+  return p;
+};
+// Boat seen from above, bow up, one unit from the middle to the bow.
+const hull=()=>new Path2D('M0,-1C.3,-.62 .4,-.25 .39,.82Q.38,.94 .27,.95L-.27,.95Q-.38,.94 -.39,.82C-.4,-.25 -.3,-.62 0,-1Z');
+const deck=()=>new Path2D('M0,-.7C.17,-.42 .23,-.2 .22,.05L-.22,.05C-.23,-.2 -.17,-.42 0,-.7ZM-.24,.2H.24V.72H-.24Z');
+let shapes;
+const p=[0,0],q=[0,0];
+
+// One chart serves every display on board: the painted maps are shared, and so
+// is the track. ctx may be scaled, coordinates are those of the page.
+export class Chart{
+  constructor(data=chartData()){
+    this.data=data;this.maps=new Map();
+    this.track=new Track(900,max(2,chartRange(data)/110));
+    this.since=0;
+  }
+  // The runtime or any page calls this. The line starts again after a reset.
+  follow(s){
+    if(s.since<this.since)this.track.clear();
+    this.since=s.since;this.track.add(s.x,s.z);
+  }
+  // Land, depth bands and contours at the resolution of the window that asks.
+  map(style,scale){
+    const {bounds:b}=this.data,fit=min(scale,3000/max(b.x1-b.x0,b.z1-b.z0)),key=style.key+fit.toFixed(4);
+    let map=this.maps.get(key);
+    if(map)return map;
+    const {contours,coast,flats}=this.data,[canvas,g]=canvasOf((b.x1-b.x0)*fit,(b.z1-b.z0)*fit,{alpha:false});
+    g.fillStyle=style.water.at(-1);g.fillRect(0,0,canvas.width,canvas.height);
+    g.setTransform(fit,0,0,fit,-b.x0*fit,-b.z0*fit);
+    g.lineJoin='round';
+    const bands=contours.map(c=>pathOf(c.rings));
+    for(let i=bands.length-1;i>=0;i--){g.fillStyle=style.water[i];g.fill(bands[i],'evenodd')}
+    g.strokeStyle=style.contour;g.lineWidth=1.3/fit;
+    for(const band of bands)g.stroke(band);
+    g.fillStyle=style.flat;g.fill(pathOf(flats),'evenodd');
+    const land=pathOf(coast);
+    g.fillStyle=style.land;g.fill(land,'evenodd');
+    g.strokeStyle=style.coast;g.lineWidth=1.8/fit;g.stroke(land);
+    this.maps.set(key,map={canvas,scale:fit});
+    return map;
+  }
+  // box: window in page pixels. em: height of the small chart text. range: see
+  // chartView. next: number of the active mark. unit: ft or m for soundings.
+  draw(g,{x,z,heading=0,cog=heading,knots=0,range=chartRange(this.data),rotate=true,box,anchor,style=chartStyles.day.garmin,
+    track=this.track,next=-1,em=15,unit='ft',rings=0,ringUnit='mi',soundings=true,dpr=1}){
+    const {data}=this,view=chartView({x,z,heading,range,rotate,box,anchor}),[bx,by,bw,bh]=box,{scale}=view;
+    if(typeof style==='string')style=chartStyles.day[style];
+    g.save();g.beginPath();g.rect(bx,by,bw,bh);g.clip();
+    g.fillStyle=data.outside==='land'?style.land:style.water.at(-1);g.fillRect(bx,by,bw,bh);
+    if(data.coast.length||data.flats.length||data.soundings.length){
+      const map=this.map(style,scale*dpr),k=scale/map.scale;
+      g.save();g.translate(view.cx,view.cy);g.rotate(view.angle);g.scale(k,k);
+      g.drawImage(map.canvas,(data.bounds.x0-x)*map.scale,(data.bounds.z0-z)*map.scale);
+      g.restore();
+    }else this.grid(g,view,box,style);
+    if(soundings)this.soundings(g,view,box,style,em,unit);
+    this.course(g,view,style,em,next);
+    this.wake(g,view,style,em,track,x,z);
+    this.names(g,view,box,style,em);
+    this.own(g,view,box,style,em,{heading:rotate?0:heading,cog:rotate?cog-heading:cog,knots,range,rings,ringUnit});
+    g.restore();
+    return view;
+  }
+  // Open water has nothing to show but the graticule.
+  grid(g,view,[bx,by,bw,bh],style){
+    const gap=1852/(view.scale*1852>260?10:2),reach=hypot(bw,bh)/view.scale;
+    g.beginPath();
+    for(let i=ceil((view.x-reach)/gap);i*gap<view.x+reach;i++){project(view,i*gap,view.z-reach,p);project(view,i*gap,view.z+reach,q);g.moveTo(...p);g.lineTo(...q)}
+    for(let i=ceil((view.z-reach)/gap);i*gap<view.z+reach;i++){project(view,view.x-reach,i*gap,p);project(view,view.x+reach,i*gap,q);g.moveTo(...p);g.lineTo(...q)}
+    g.strokeStyle=style.grid;g.lineWidth=1.5;g.stroke();
+  }
+  soundings(g,view,[bx,by,bw,bh],style,em,unit){
+    const {bounds:b,soundings}=this.data,rank=floor(log2(max(b.x1-b.x0,b.z1-b.z0)/8*view.scale/(em*4.6)));
+    g.font='600 '+em+'px Arial,sans-serif';g.fillStyle=style.text;g.textAlign='center';g.textBaseline='middle';
+    const small='600 '+round(em*.72)+'px Arial,sans-serif',tail=[];
+    for(const s of soundings){
+      if(s.rank>rank)break;
+      project(view,s.x,s.z,p);
+      if(p[0]<bx-em||p[1]<by-em||p[0]>bx+bw+em||p[1]>by+bh+em)continue;
+      // Metres carry a small decimal at the foot, feet are whole.
+      const n=unit==='ft'?round(s.depth/.3048):s.depth,main=floor(n+1e-6);
+      g.fillText(main,round(p[0]),round(p[1]));
+      if(unit!=='ft'&&n<20)tail.push(floor((n-main)*10),round(p[0]+em*(main>9?.62:.38)),round(p[1]+em*.32));
+    }
+    if(tail.length){g.font=small;g.textAlign='left';for(let i=0;i<tail.length;i+=3)g.fillText(tail[i],tail[i+1],tail[i+2])}
+  }
+  course(g,view,style,em,next){
+    const {gates,laps,fence}=this.data;
+    if(fence){
+      g.beginPath();
+      for(let i=0;i<fence.length;i+=2){project(view,fence[i],fence[i+1],p);i?g.lineTo(...p):g.moveTo(...p)}
+      g.closePath();g.strokeStyle=style.fence;g.lineWidth=em*.11;g.setLineDash([em*.75,em*.45]);g.stroke();g.setLineDash([]);
+    }
+    if(!gates.length)return;
+    g.lineJoin='round';g.beginPath();
+    gates.forEach((m,i)=>{project(view,m.x,m.z,p);i?g.lineTo(...p):g.moveTo(...p)});
+    if(laps)g.closePath();
+    g.strokeStyle=style.route;g.lineWidth=em*.2;g.globalAlpha=.8;g.stroke();g.globalAlpha=1;
+    if(next>=0){
+      // The active leg runs from the boat, as on a plotter that steers "to".
+      project(view,gates[next].x,gates[next].z,p);
+      g.beginPath();g.moveTo(view.cx,view.cy);g.lineTo(...p);g.strokeStyle=style.leg;g.lineWidth=em*.34;g.stroke();
+    }
+    for(const m of gates){
+      project(view,m.x-m.dz*m.half,m.z+m.dx*m.half,p);project(view,m.x+m.dz*m.half,m.z-m.dx*m.half,q);
+      g.beginPath();g.moveTo(...p);g.lineTo(...q);g.strokeStyle=style.gate;g.lineWidth=em*.1;g.stroke();
+      const r=em*(m.n===next?.42:.32);
+      g.fillStyle=style.mark;g.strokeStyle=style.edge;g.lineWidth=em*.12;
+      for(const [a,b] of [p,q]){g.beginPath();g.moveTo(a,b-r*1.35);g.lineTo(a+r,b);g.lineTo(a,b+r*1.35);g.lineTo(a-r,b);g.closePath();g.fill();g.stroke()}
+      project(view,m.x,m.z,p);
+      if(m.n===next){g.beginPath();g.arc(p[0],p[1],em*.62,0,7);g.strokeStyle=style.leg;g.lineWidth=em*.2;g.stroke()}
+      this.tag(g,m.n?String(m.n):laps?'S/F':'',p[0],p[1]-em*1.15,em*1.02,style.name,style.halo,700);
+    }
+  }
+  tag(g,str,x,y,size,color,halo,weight=600){
+    if(!str)return;
+    g.font=weight+' '+size+'px Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';
+    g.strokeStyle=halo;g.lineWidth=size*.26;g.lineJoin='round';g.strokeText(str,x,y);
+    g.fillStyle=color;g.fillText(str,x,y);
+  }
+  wake(g,view,style,em,track,x,z){
+    if(track.length<2)return;
+    g.beginPath();
+    for(let i=0;i<track.length;i++){project(view,track.x(i),track.z(i),p);i?g.lineTo(...p):g.moveTo(...p)}
+    project(view,x,z,p);g.lineTo(...p);
+    g.strokeStyle=style.track;g.lineWidth=em*.17;g.lineJoin='round';g.stroke();
+  }
+  names(g,view,[bx,by,bw,bh],style,em){
+    for(const n of this.data.names){
+      project(view,n.x,n.z,p);
+      if(p[0]>bx-90&&p[1]>by&&p[0]<bx+bw+90&&p[1]<by+bh)this.tag(g,n.text,round(p[0]),round(p[1]),em*1.12,style.name,style.halo);
+    }
+  }
+  own(g,view,[bx,by],style,em,{heading,cog,knots,range,rings,ringUnit}){
+    const {cx,cy,scale}=view,turn=heading*rad;
+    if(rings){
+      g.strokeStyle=style.ring;g.lineWidth=1.5;
+      for(let i=1;i<=rings;i++){
+        const r=i/rings*range*scale*.96;
+        g.beginPath();g.arc(cx,cy,r,0,7);g.stroke();
+        const d=distance(i/rings*range*.96,ringUnit);
+        this.tag(g,d[0]+d[1],cx+r*.707,cy-r*.707,em*.86,style.text,style.halo);
+      }
+    }
+    // Heading line to the edge, course over ground as far as 12 seconds carry.
+    g.strokeStyle=style.line;g.lineWidth=em*.1;g.beginPath();g.moveTo(cx,cy);
+    const far=hypot(cx-bx,cy-by)*1.5;g.lineTo(cx+far*sin(turn),cy-far*cos(turn));g.stroke();
+    const run=knots*.5144*12*scale;
+    if(run>em*1.6){
+      const a=cog*rad,ex=cx+run*sin(a),ey=cy-run*cos(a);
+      g.strokeStyle=style.cog;g.lineWidth=em*.16;g.setLineDash([em*.5,em*.3]);g.beginPath();g.moveTo(cx,cy);g.lineTo(ex,ey);g.stroke();g.setLineDash([]);
+      g.beginPath();g.arc(ex,ey,em*.24,0,7);g.stroke();
+    }
+    shapes??=[hull(),deck()];
+    g.save();g.translate(cx,cy);g.rotate(turn);g.scale(em*1.25,em*1.25);
+    g.fillStyle=style.ship;g.strokeStyle=style.halo;g.lineWidth=.16;g.stroke(shapes[0]);g.fill(shapes[0]);
+    g.fillStyle=style.deck;g.fill(shapes[1]);
+    g.restore();
+  }
+  dispose(){for(const {canvas} of this.maps.values())canvas.width=canvas.height=0;this.maps.clear()}
 }
