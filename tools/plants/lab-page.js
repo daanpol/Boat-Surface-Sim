@@ -3,6 +3,7 @@
 // AA does. Built and driven by tools/plants/lab.mjs.
 import * as T from 'three';
 import {loadPlants,Plants} from '../../src/world/plants.js';
+import {reach} from '../../src/world/plant-layout.js';
 import {shoreList,shoreGround} from '../../src/world/plants-lab.js';
 
 const canvas=document.querySelector('canvas');
@@ -92,6 +93,7 @@ window.lab={
     const plain={minFilter:T.NearestFilter,magFilter:T.NearestFilter};
     const one=new T.WebGLRenderTarget(w,h,{...plain,type:T.HalfFloatType}),sum=new T.WebGLRenderTarget(w,h,{...plain,type:T.FloatType,depthBuffer:false});
     const sea={uniforms:{keyDir:{value:dir},windDir:{value:new T.Vector2(.8,.6)},wind:{value:wind},time:{value:time}}};
+    this.sea=sea;
     renderer.setRenderTarget(sum);renderer.setClearColor(0,0);renderer.clear();
     let cpu=0;
     for(let k=0;k<frames;k++){
@@ -115,6 +117,37 @@ window.lab={
     renderer.render(show,camera);
     one.dispose();sum.dispose();
     return {...plants.stats,cpu:+(cpu/frames).toFixed(3),loadMs:Math.round(loadMs),error:renderer.getContext().getError()};
+  },
+  // How much a plant changes where one level hands over to the next: covered
+  // pixels and mean light of both levels at the real distance and size.
+  async levels({s,h}){
+    const ends=reach(h),out=[],W=512,H=512,target=new T.WebGLRenderTarget(W,H,{type:T.FloatType,minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+    const near=(await kitFor([s])).variants[0].near;
+    for(let k=near?0:1;k<3;k++){
+      const row=[];
+      for(const share of [.86,1.02]){
+        await this.shoot({plants:[{s,h,yaw:.6,tint:.5}],eye:[0,.3*h+1.5,ends[k]],look:[0,.5*h,0],bias:share,frames:1,wind:0,soil:[.10,.10,.06]});
+        ground.visible=backdrop.visible=false;
+        const fov=2*Math.atan(.75*h/ends[k])*180/Math.PI,sea=this.sea,sum=[0,0,0,0],data=new Float32Array(4*W*H);
+        camera.fov=fov;camera.aspect=1;
+        renderer.setClearColor(0,0);renderer.autoClear=true;
+        for(let f=0;f<12;f++){
+          camera.updateProjectionMatrix();
+          const m=camera.projectionMatrix.elements;m[8]+=((f*.7548777+.5)%1-.5)*2/W;m[9]+=((f*.5698403+.5)%1-.5)*2/H;
+          plants.zoomBias=share*Math.abs(m[5])/2.904;
+          plants.update(camera,sea);
+          renderer.setRenderTarget(target);renderer.render(scene,camera);
+          renderer.readRenderTargetPixels(target,0,0,W,H,data);
+          for(let i=0;i<data.length;i+=4)if(data[i+3]>0){sum[0]+=data[i];sum[1]+=data[i+1];sum[2]+=data[i+2];sum[3]++}
+        }
+        row.push([sum[3]/12,...sum.slice(0,3).map(v=>v/sum[3])]);
+      }
+      const [a,b]=row,luma=v=>.2126*v[1]+.7152*v[2]+.0722*v[3];
+      out.push({from:k,metres:Math.round(ends[k]),cover:+(b[0]/a[0]).toFixed(2),light:+(luma(b)/luma(a)).toFixed(2),red:+(b[1]/a[1]).toFixed(2),blue:+(b[3]/a[3]).toFixed(2)});
+    }
+    ground.visible=backdrop.visible=true;
+    renderer.setRenderTarget(null);target.dispose();
+    return out;
   },
   // GPU time of one frame, in milliseconds.
   async time({frames=40}={}){

@@ -348,7 +348,7 @@ def bough(rng, twigs, count, size, twig_scale=1.0, dome=0.45, lean=0.75, up=0.25
                 stem(out, (1 - t) ** 2 * foot + 2 * t * (1 - t) * mid + t * t * p, 0.007 * size, 0.0025 * size, wood, sides=5)
     for _ in range(int(count * stray)):
         az = rng.uniform(-0.35 * math.pi, 1.35 * math.pi)          # few of them point back to the branch
-        r = next((x for x in np.linspace(1.3, 0.2, 40) if inside((x * math.cos(az), x * math.sin(az)))), 0.6)
+        r = next((x for x in np.linspace(1.3, 0.2, 40) if inside(np.array([x * math.cos(az), x * math.sin(az)]))), 0.6)
         r *= rng.uniform(0.92, 1.18)
         put(np.array([r * math.cos(az), r * math.sin(az)]), -0.05 * size, 0.92, 0.72, 2.2)
     return out

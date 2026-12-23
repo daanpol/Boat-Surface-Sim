@@ -326,7 +326,9 @@ function envDefines(texture){
 const frustum=new T.Frustum(),matrix=new T.Matrix4(),sphere=new T.Sphere(),euler=new T.Euler();
 
 export class Plants{
-  constructor(kit,list,{sea=null,ground=null}={}){
+  // light: {mainView, sunField} of the light pipeline, shared uniforms. Without
+  // them the plants tell the main view by themselves and see no cloud shadow.
+  constructor(kit,list,{sea=null,light={}}={}){
     this.kit=kit;this.sea=sea;
     const {renderer}=kit,U=value=>({value});
     const chosen=chooseVariants(kit,list);
@@ -348,7 +350,8 @@ export class Plants{
     this.level=0;
     const shared=this.uniforms={instances:U(this.instances),visible:U(this.visible),kinds:U(kit.kinds),eye:U(new T.Vector3()),zoom:U(1),frame:U(0),
       hashed:U(1),breeze:U(new T.Vector4(1,0,0,0)),sunDir:U(new T.Vector3(0,1,0)),envMap:U(null),envTurn:U(new T.Matrix3()),envGain:U(1),
-      mainView:U(true),wet:U(0)};
+      mainView:light.mainView??U(true),wet:U(0),...light.sunField};
+    this.marksView=!light.mainView;
     const lit=(name,vertexShader,fragmentShader,uniforms)=>{
       const m=new T.ShaderMaterial({name,vertexShader,fragmentShader,lights:true,toneMapped:false,side:T.DoubleSide,
         uniforms:{...T.UniformsUtils.clone(T.UniformsLib.lights),...shared,...uniforms},...multi(renderer)});
@@ -403,7 +406,7 @@ export class Plants{
       u.envTurn.value.setFromMatrix4(matrix.makeRotationFromEuler(euler));
       u.envGain.value=scene.environmentIntensity;
     }
-    u.mainView.value=!this.mirrored&&!this.skipped&&this.tagged!==false;
+    if(this.marksView)u.mainView.value=!this.mirrored&&!this.skipped;
     const far=!!u.nearest;
     u.draws.value=far?this.mirrored?this.farMirror:this.farDraws:this.mirrored?this.nearMirror:this.nearDraws;
     if(far){
@@ -429,7 +432,7 @@ export class Plants{
       this.level=s.mirrorLevel?.value??0;
     }
     matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-    frustum.setFromProjectionMatrix(matrix);
+    frustum.setFromProjectionMatrix(matrix,camera.coordinateSystem,camera.reversedDepth);
     this.collect(u.eye.value,u.zoom.value);
   }
 
