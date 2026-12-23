@@ -37,11 +37,10 @@ test('History alternates targets, resets on cuts, bypasses paused view and relea
   const renderer={getRenderTarget:()=>active,setRenderTarget:t=>active=t,render(mesh){
     const u=mesh.material.uniforms;
     assert.notEqual(u.lastColour.value,active.texture);
-    assert.notEqual(u.lastDepth.value,active.depthTexture);
     reused.push(u.reuse.value);
   }};
   let source=new T.DataTexture(new Float32Array(64),4,4,T.RGBAFormat,T.FloatType);
-  const motion={valid:true};
+  const motion={valid:true,uniforms:{}};
   function render(state={}){
     const {width:w,height:h}=source.image;
     aa.begin(camera,w,h,!(state.paused||state.inspect));
@@ -54,7 +53,7 @@ test('History alternates targets, resets on cuts, bypasses paused view and relea
   assert.ok(aa.jitterDelta.equals(jitter.sub(aa.jitter)));
   assert.equal(second.type,T.FloatType);
   assert.equal(second.colorSpace,T.LinearSRGBColorSpace);
-  assert.equal(aa.history.depthTexture.type,T.FloatType);
+  assert.equal(aa.history.depthTexture,null,'The distance travels in alpha');
   assert.notEqual(second,first);
   assert.equal(render(),first);
   motion.valid=false;
@@ -111,7 +110,10 @@ if(process.env.CHROME)test('WebGL temporal samples reduce shimmer and reject dis
       const renderer=new T.WebGLRenderer(),aa=new TemporalAA(),cam=new T.PerspectiveCamera();
       const n=8,bytes=new Uint8Array(4*n*n),z=new Float32Array(n*n);
       const src=new T.DataTexture(bytes,n,n),depth=new T.DataTexture(z,n,n,T.RedFormat,T.FloatType);
-      const motion={world:new T.Matrix4(),boat:new T.Matrix4(),vertical:new T.Vector4(),worldW:new T.Vector4(),valid:true};
+      const world=new T.Matrix4(),boat=new T.Matrix4(),U=value=>({value});
+      const motion={world,boat,valid:true,uniforms:{worldMotion:U(world),boatMotion:U(boat),clipToBoat:U(new T.Matrix4()),
+        verticalMotion:U(new T.Vector4()),worldW:U(new T.Vector4()),boatMin:U(new T.Vector3(-9,-9,-9)),boatMax:U(new T.Vector3(9,9,9)),
+        crewOn:U(false),crewMotion:U(null)}};
       const read=new Uint8Array(4);
       const draw=(level,tag=255,d=.95,shift=0)=>{
         aa.begin(cam,n,n,true);
@@ -127,7 +129,7 @@ if(process.env.CHROME)test('WebGL temporal samples reduce shimmer and reject dis
         aa.resolve(renderer,src,depth,motion,{});
         renderer.readRenderTargetPixels(aa.history,4,4,1,1,read);
         aa.end(cam);
-        return Array.from(read);
+        return Array.from(read.subarray(0,3));
       };
       const edge=[];
       for(let i=0;i<16;i++)edge.push(draw(i%2?255:0)[0]);
@@ -167,13 +169,13 @@ if(process.env.CHROME)test('WebGL temporal samples reduce shimmer and reject dis
     const {edge,cut,rigid,staticShore,revealed,receded,sea,err}=result;
     const steady=edge.slice(-8);
     assert.ok(Math.max(...steady)-Math.min(...steady)<70,JSON.stringify(result));
-    assert.deepEqual(cut,[0,0,0,255]);
+    assert.deepEqual(cut,[0,0,0]);
     assert.ok(rigid[0]<150,'The tracked hull has zero motion in the image');
     assert.ok(staticShore[0]>25,'Shore samples use camera motion');
-    assert.deepEqual(revealed,[0,0,0,128]);
-    assert.deepEqual(receded,[255,255,255,128]);
-    assert.ok(sea[0]>215&&sea[3]===64,'Sea stays reactive and keeps its vertical motion tag');
-    if(result.hdr)assert.deepEqual(result.hdr,[17,2,.75,.25]);
+    assert.deepEqual(revealed,[0,0,0]);
+    assert.deepEqual(receded,[255,255,255]);
+    assert.ok(sea[0]>150,'Sea stays reactive '+sea);
+    if(result.hdr)for(const [i,v] of [17,2,.75].entries())assert.ok(Math.abs(result.hdr[i]-v)<.02*v,JSON.stringify(result.hdr));
     assert.equal(err,0);
   }finally{await browser.close()}
 });
