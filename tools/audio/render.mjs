@@ -4,7 +4,7 @@
 //   node tools/audio/render.mjs --boat cat --course keys --views 3,1,10 --out "C:/Claude Scratch/BoatSim/shots/sound/a"
 //
 // --script full | idle | cruise | jumps   --seconds 40   --env '{"wave":1}'
-// --engine off | on                       --solo engines|water|wind|heli|places
+// --engine off | on                       --solo engines|water|blow|wind|heli|places
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -99,7 +99,7 @@ export async function renderRide({boat='cat',course='keys',view=[3],script='full
         events.push(...place.events,...e.mask.step(dt,e.scene.ear?.mask,ride.neck.loads));
         const frame=e.scene.frame({body:ride.body,boat:ride.boat,drives:ride.drives,sea:ride.sea,env:ride.env,camera:lens,pilot,powertrain:train,
           real:dt,rate:1,events,calls:place.calls,beds:place.beds,echo:place.echo,blow:hits.reduce((m,b)=>Math.max(m,b.strength),0)},now);
-        if(solo)for(const key of ['engines','water','wind','heli','places'])if(!solo.includes(key))frame.volume[key]=0;
+        if(solo)for(const key of ['engines','water','blow','wind','heli','places'])if(!solo.includes(key))frame.volume[key]=0;
         e.world.message({frame});
         onFrame?.(e,frame,ride,train);
       }

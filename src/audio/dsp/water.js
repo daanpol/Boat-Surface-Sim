@@ -99,7 +99,7 @@ export function water(K){
       if(b1>1e-6||b0>1e-6)for(const [i,x,flow] of [[0,L,F.bedL],[1,R,F.bedR]]){
         const a=flow.step(.9),z=flow.last;
         this.bed[i].add(x,b0*a,b1*z,1.12);
-        dice.noise(n);this.foam[i].band(n);K.mix(x,n,.9*b0*a,.9*b1*z);
+        dice.noise(n);this.foam[i].band(n);K.mix(x,n,.55*b0*a,.55*b1*z);
       }
       const l0=G.lap.step(),l1=G.lap.next;
       if(l1>1e-6||l0>1e-6){this.laps[0].add(chineP,l0,l1,f.lapPitch);this.laps[1].add(chineS,l0,l1,f.lapPitch*.93)}

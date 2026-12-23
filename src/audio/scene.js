@@ -224,16 +224,16 @@ export class Scene{
     const coming=U+1.2;
     const swamped=l.under?0:1;
     frame.water={
-      rush:rush*sharp,bow:rush*(1-.7*sharp)*(1+.8*gush),hiss:spl(rushLevel(U)-8)*smoothstep(U,7,24)*flow*(1+1.1*gush),
-      churn:boil,plume:plume*spl(98)*smoothstep(U,4,18),wake:spl(rushLevel(U)-9)*moving*Math.min(1,this.wetMean?1:0),
+      rush:rush*sharp,bow:rush*(1-.7*sharp)*(1+.8*gush),hiss:spl(rushLevel(U)-14)*smoothstep(U,7,24)*flow*(1+1.1*gush),
+      churn:boil,plume:plume*spl(95)*smoothstep(U,4,18),wake:spl(rushLevel(U)-9)*moving*Math.min(1,this.wetMean?1:0),
       vent:spl(103)*vent,gulp:clamp(12+U*.45,10,34)/20,
       lap:rest*calm*spl(55+17*Math.log10(1+Hs/.08)),lapPitch:clamp(1.12-.022*L,.78,1.1),
       skin:inside*l.solid*spl(rushLevel(U)-(l.shell==='canopy'?21:l.helm.planks?24:29))*flow*(1+.9*gush)*moving,skinPitch:clamp(.82+.011*U,.8,1.35)*(l.helm.planks?1.25:1),
       sea:l.shell==='canopy'?0:swamped*spl(44+20*Math.log10(1+3*Hs)+.9*wind),seaHz:clamp(380+260*Hs,350,1100),swellRate:clamp(4/(state.period||4),.4,2),
       under:l.under?spl(88)+.4*rush:0,
       // A camera that keeps company hangs over the wake, foam on both sides.
-      bed:l.place==='follow'&&!l.under?spl(rushLevel(U)-15)*moving/Math.max(1,.12*this.eye.y+.5):0,
-      flutter:.55+.5*unit(U/25),pitch:clamp(.84+.0075*U,.84,1.2),bright:clamp(2600+260*U,2600,15000),
+      bed:l.place==='follow'&&!l.under?spl(rushLevel(U)-17)*moving/Math.max(1,.12*this.eye.y+.5):0,
+      flutter:.55+.5*unit(U/25),pitch:clamp(.84+.0075*U,.84,1.2),bright:clamp(1900+150*U,1900,9500),
       sprayHz:clamp(2900+48*U,2900,5200),boilHz:clamp(170+190*unit(watts/5e5)+3*U,150,480)
     };
     frame.hull={
