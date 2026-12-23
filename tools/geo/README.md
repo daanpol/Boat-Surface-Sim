@@ -85,6 +85,10 @@ Section `trees` of `trees.bin`, columns one after the other (all x, then all z .
 Header facts: `species` (names of the plants kit, see design/log/plants.md), `cell` (128 m), `cells` = `[[x, z, first, count], ...]`.
 Order: by cell, inside a cell by species, then random, so the first part of a run is a valid thinner wood.
 
+**Woods.** A list costs 8 bytes per plant, so list only surveyed single trees, hedges, gardens and the first row at the shore.
+Closed woods go into section `woods` as a raster of 8 m cells (three bytes per cell: species + 1, height in quarter metres, cover)
+and the page grows the same single plants from it every time (`src/world/woods.js`). 300,000 trees cost about 100 kB.
+
 ### 2.6 Lists for the structures builder
 
 JSON object, every key optional, fields as agreed with structures (metres, world frame, headings in radians):
@@ -93,7 +97,10 @@ JSON object, every key optional, fields as agreed with structures (metres, world
 ### 2.7 Chart
 
 `export default {id, origin, crs, start:{x,z,heading}, laps, gates:[[x,z,heading,half],...], line:[[x,z],...], grid:{x,z,cell,cols,rows}, depth:'...',
-marks:[...], names:[[x,z,'Pigeon Key'],...]}`. `depth` is run length text over the classes land, 0, .5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15,
+marks:[{x,z,name,number,colour,shape,kind:'race'|'channel'}], names:[[x,z,'Pigeon Key','island'|'channel'|'bridge'|'town']],
+lines:[{kind:'bridge'|'road',points}], solids:[{x,z,r}|{x,z,w,l,heading,y0?,y1?,deck?}], cameras:[{name,x,z,y,fov?,kind}], credit}`.
+A gate is `[x, z, heading, half, clear?]`: `half` counts, `clear` is the free half width of a bridge opening. `solids` end a race on
+contact unless they start (`y0`) more than 2.5 m above the water, decks steer the helicopter. `depth` is run length text over the classes land, 0, .5, 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15,
 25 m. `src/world/chart.js` opens it: `openChart(table).depth(x,z)`.
 
 ## 3. A new place
@@ -111,6 +118,7 @@ Write `tools/geo/places/<id>.py` with the names below. `places/keys.py` is the w
 | `error(x, z, size)` | tolerance of the triangles in metres |
 | `bed()` | `{x, z, span, heights, kind, shelter}` or None |
 | `plants()` | columns `x z height yaw tint species` (y is taken from `heights`) |
+| `woods()` | optional: `{grid: Grid of species + 1, height, cover, kinds: [{name, spacing}]}` |
 | `lists()` | dict for structures |
 | `chart()` | dict with start, gates, line, marks, names |
 

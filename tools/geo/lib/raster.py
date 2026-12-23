@@ -67,7 +67,7 @@ class Grid:
         """The cells of a rectangle, clipped to the grid."""
         c0, r0 = max(0, int(np.floor((x0 - self.x) / self.cell))), max(0, int(np.floor((z0 - self.z) / self.cell)))
         c1, r1 = int(np.ceil((x1 - self.x) / self.cell)), int(np.ceil((z1 - self.z) / self.cell))
-        return Grid(self.x + c0 * self.cell, self.z + r0 * self.cell, self.cell, self.data[r0:r1, c0:c1])
+        return Grid(self.x + c0 * self.cell, self.z + r0 * self.cell, self.cell, self.data[r0:max(r0, r1), c0:max(c0, c1)])
 
 
 def empty(rect, cell, dtype=np.float32, bands=0, fill=0):

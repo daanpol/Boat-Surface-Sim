@@ -3,20 +3,27 @@ import * as T from 'three';
 import {Plants} from './plants.js';
 import {RaceMarks} from './buoys.js';
 import {PaceBoat} from './pace-boat.js';
+import {makeCanopy} from './canopy.js';
+import {sunPath} from './sun-path.js';
 import {dress as dressKeys} from './places/keys.js';
+import {dress as dressComo} from './places/como.js';
 import {dress as dressHydro} from './places/hydro.js';
 
 // Gear that only one place has.
-const dressers={keys:dressKeys,hydro:dressHydro};
+const dressers={keys:dressKeys,como:dressComo,hydro:dressHydro};
 
 export class WorldScene{
   constructor(world,course,ghost,context){
     this.world=world;this.course=course;this.context=context;
     this.root=new T.Group();
     this.root.name=world.facts.title;
+    this.root.userData.world={part:world,scene:this};       // for developer tools
     this.parts=[];
-    const {sea}=context,{terrain,flora,trees}=world;
-    this.root.add(terrain.attach({sea}));
+    const {sea,renderer}=context,{terrain,flora,trees,facts}=world;
+    // The sun of the real day at the real place.
+    if(facts.sun){sea.sunPath=sunPath(facts.sun);sea._sunlight()}
+    const canopy=facts.canopy?this.add(makeCanopy(renderer)):undefined;
+    this.root.add(terrain.attach({sea,canopy}));
     if(world.bed)sea.setBed(world.bed);
     if(flora){
       const plants=new Plants(flora,trees,{sea,ground:world.height});
@@ -41,5 +48,6 @@ export class WorldScene{
     this.root.removeFromParent();
     for(const part of this.parts)part.dispose?.();
     this.context.sea.setBed(null);
+    this.context.sea.sunPath=null;
   }
 }

@@ -7,6 +7,7 @@ import {prepareReflections} from './ray-reflections.js';
 import {FidelityFX} from './fidelity.js';
 import {renderScale,multisampleCounts} from './graphics.js';
 import {AirVolume} from './air-volume.js';
+import {matchOffsets} from './scene-depth.js';
 import {mainView} from './surface-tag.js';
 import {Daylight} from './daylight.js';
 import {SunShadows} from './sun-shadow.js';
@@ -77,6 +78,7 @@ const spot=new T.Vector3();
 export class Cinema {
   constructor(renderer){
     this.format=chooseFormat(renderer);
+    matchOffsets(renderer);
     this.formatLabel=this.format.label;
     const gl=renderer.getContext();
     this.samples=multisampleCounts(gl,this.format.type===T.HalfFloatType?gl.RGBA16F:gl.RGBA8);
