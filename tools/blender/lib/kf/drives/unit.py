@@ -8,9 +8,6 @@
 
 The node names are a contract with src/hifi, see tools/blender/drives/README.md.
 """
-import json
-import math
-import os
 import subprocess
 from pathlib import Path
 
@@ -84,10 +81,16 @@ def fold_tints(ob):
 class Unit:
     def __init__(self, model, **extras):
         self.model = model
-        self.root = Node('drive_' + model, **extras)
+        self.root, self.rig = Node('drive_' + model, **extras), None
         self.at = {id(self.root): np.zeros(3)}
         self.parent = {}
         self.mount = self.pivot('mount', self.root)
+
+    def shared(self):
+        """Second root for what a boat has once: tie bar, tabs, exhaust tails. In hull coordinates."""
+        self.rig = Node('rig_' + self.model)
+        self.at[id(self.rig)] = np.zeros(3)
+        return self.rig
 
     def pivot(self, name, parent, pos=(0, 0, 0), M=None, **extras):
         """An empty at `pos`. M: rotation of its axes in the rest pose (rams, outlets), else none."""
@@ -135,29 +138,31 @@ class Unit:
 
     def tree(self):
         """Blender objects of the unit (made once)."""
-        if not hasattr(self, 'top'):
-            self.top = scene([self.root])[0]
-            livery.apply(self.top)
-        return self.top
+        if not hasattr(self, 'tops'):
+            self.tops = scene([r for r in (self.root, self.rig) if r])
+            for t in self.tops:
+                livery.apply(t)
+        return self.tops
 
     def build(self, reach=.22, blockers=(), limits=('--colour', 84)):
-        top = self.tree()
+        tops = self.tree()
         with hz.timer('occlusion'):
-            occlude(top, reach, rays=36, floor=.1, blockers=list(blockers))
-        for o in hz.scene.descendants(top):
-            if o.type == 'MESH':
-                fold_tints(o)
-        names = {m.name for o in hz.scene.descendants(top) if o.type == 'MESH' for m in o.data.materials}
+            for t in tops:
+                occlude(t, reach, rays=36, floor=.1, blockers=list(blockers))
+        meshes = [o for t in tops for o in hz.scene.descendants(t) if o.type == 'MESH']
+        for o in meshes:
+            fold_tints(o)
+        names = {m.name for o in meshes for m in o.data.materials}
         for n in names:
             if n not in livery.PAINTED:
                 mats.plain(n)
             else:
                 livery.plain(n)
         raw, out = hz.paths.tmp('raw', self.model + '.glb'), OUT / (self.model + '.glb')
-        hz.export.export_glb(raw, [top], tangents=False, copyright='KEEL', vertex_colors='ACTIVE', check_names=False)
+        hz.export.export_glb(raw, tops, tangents=False, copyright='KEEL', vertex_colors='ACTIVE', check_names=False)
         run = subprocess.run(['node', str(REPO / 'tools/pack-glb.mjs'), str(raw), str(out), *map(str, limits)], check=True, capture_output=True, text=True)
         print(run.stdout)
-        hz.result(model=self.model, bytes=out.stat().st_size, triangles=self.root.tris())
+        hz.result(model=self.model, bytes=out.stat().st_size, triangles=self.root.tris() + (self.rig.tris() if self.rig else 0))
         return out
 
     def picture(self, name, eye, look, fov=30, size=(1400, 1000), samples=64, **kw):
@@ -169,7 +174,7 @@ class Unit:
         stripe test of the paint: even bands mean a fair surface."""
         self.tree()
         for o in bpy.data.objects:
-            if o.name in {'disc', 'disc_2', *hide} or o.name.endswith('_P'):
+            if o.name in {'disc', 'disc_2', *hide} or o.name.endswith('_P') or any(p.name.startswith('rig_') for p in _parents(o)):
                 o.hide_render = True
         if floor is not None:
             ground(floor)
@@ -179,6 +184,12 @@ class Unit:
             self.picture(name, eye, look, fov, samples=a.samples, size=size)
             if name in zebra:
                 stripes(SHOTS / self.model / (name + '-zebra.jpg'), eye, look, fov, size)
+
+
+def _parents(o):
+    while o.parent:
+        o = o.parent
+        yield o
 
 
 def stripes(out, eye, look, fov, size):
@@ -204,6 +215,11 @@ def stripes(out, eye, look, fov, size):
     with hz.gpu_slot():
         bpy.ops.render.render(write_still=True)
     layer.material_override = None
+
+
+def offset(real, physics):
+    """Real propeller centre minus the outlet of the physics item, both in hull coordinates, in millimetre steps."""
+    return [round(float(a - b), 3) for a, b in zip(real, physics)]
 
 
 def aim(d):
@@ -235,4 +251,4 @@ def args():
     return ap.parse()
 
 
-__all__ = ['Unit', 'aim', 'ground', 'args', 'LODS', 'json', 'math', 'os', 'bpy']
+__all__ = ['Unit', 'aim', 'ground', 'offset', 'tint', 'args', 'LODS']

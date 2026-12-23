@@ -41,7 +41,7 @@ class Wheel:
     z: float = 0.                           # shift of the blades along the shaft
     metal: str = 'alloy_polished'
     turn: float = 0.                        # first blade, degrees from straight up
-    seg: int = 20                           # steps round the hub
+    seg: int = 16                           # steps round the hub
     rows: tuple = (.0, .10, .26, .44, .62, .77, .88, .95, 1.)   # stations between root and tip
     cols: tuple = (0., .07, .27, .52, .77, .92, 1.)             # stations from the leading to the trailing edge
 

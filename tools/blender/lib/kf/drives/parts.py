@@ -4,7 +4,8 @@
     side(outline, x, thick, mat)       upright plate, outline of (z, y) points seen from starboard, x = outer face
     both(geo)                          the part and its mirror image on port
     bolt(p, n, r)                      hexagon head with washer, looking along n
-    hose(points, r), fitting(...)      flexible lines and their crimped ends
+    hose(points, r), ribs(g, pitch)    flexible lines, their corrugations
+    fitting(p, d, r)                   crimped end of a line
     land(geo, p, d)                    where a ray meets a body: (point, normal)
     decal(geo, outline, ...)           a thin dark or printed patch lying on a curved body
     relax(geo, radius, angle)          even out normals on a fair panel
@@ -19,15 +20,20 @@ UP = np.array([[1., 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1]])       
 STARBOARD = np.array([[0., 0, 1, 0], [0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 0, 1]])   # sheet (u, v, w) -> (-z, y, x)
 
 
-def plan(points, y, thick, mat, bevel=.003, r=0., holes=(), back=True, seg=3, bseg=2):
-    """points: (x, z[, corner radius]) round the plate. Give one half (x >= 0, bow to stern) to have it mirrored."""
+def plan(points, y, thick, mat, bevel=.003, r=0., holes=(), back=True, seg=3, bseg=2, top=True):
+    """points: (x, z[, corner radius]) round the plate. Give one half (x >= 0, bow to stern) to have it mirrored.
+    top=False: only the rim, for a block between two others."""
     p = [tuple(q) for q in points]
     if min(q[0] for q in p) >= 0:
         p = p + [(-q[0], *q[1:]) for q in p[::-1] if q[0] > 1e-9]
     o = outline([(q[0], -q[1], *q[2:]) for q in p], r, seg)
     M = UP.copy()
     M[1, 3] = y
-    return sheet(o, mat, thick, bevel, bseg, holes=[(h[0] * (1, -1), h[1] * (1, -1)) for h in holes], back=back).moved(M)
+    g = sheet(o, mat, thick, bevel, bseg, holes=[(h[0] * (1, -1), h[1] * (1, -1)) for h in holes], back=back).moved(M)
+    if not top:
+        for c in g.chunks:
+            c.F = c.F[np.abs(np.cross(c.P[c.F[:, 1]] - c.P[c.F[:, 0]], c.P[c.F[:, 2]] - c.P[c.F[:, 0]])[:, 1]) < 1e-9]
+    return g
 
 
 def side(points, x, thick, mat, bevel=.003, r=0., holes=(), back=True, seg=3, bseg=2, surf=None, step=None):
@@ -71,9 +77,16 @@ def hose(points, r, mat='rubber', step=.035, seg=10, wave=0., pitch=.0):
     return tube(p, size, mat, seg, caps=None)
 
 
-def fitting(p, d, r, length=.035, mat='alloy_steel'):
+def ribs(g, pitch):
+    """Rings of a corrugated hose come from its material, 6 mm apart. Stretch its uv for another pitch in mm."""
+    for c in g.chunks:
+        c.uv = c.uv * (1, 6 / pitch)
+    return g
+
+
+def fitting(p, d, r, length=.035, mat='alloy_steel', seg=10):
     """Crimped sleeve and hexagon at the end of a hydraulic line. p: seat, d: direction of the hose."""
-    g = lathe([(r * 1.5, 0), (r * 1.5, length * .3), (r * 1.15, length * .34), (r * 1.15, length), (r * .9, length)], mat, 10)
+    g = lathe([(r * 1.5, 0), (r * 1.5, length * .3), (r * 1.15, length * .34), (r * 1.15, length)], mat, seg)
     d = np.asarray(d, float)
     return g.moved(frame(p, d, (0, 1, 0) if abs(unit(d)[1]) < .9 else (1, 0, 0)))
 

@@ -1,5 +1,7 @@
 """Cowl graphics: vector drawings on flat charts, packed into one image and laid onto the paint through UV1.
 
+    badge(...)       a round emblem with its own chart
+    word(...)        lettering with outlines
     chart('side_S', canvas, facing=(1, 0, 0), x=(0, 0, -1), y=(0, 1, 0), at=(x, y, z), where=...)
     apply(top)       writes UV1 for every face with a livery material and hangs the image into the material
 
@@ -12,6 +14,7 @@ import numpy as np
 
 import hz
 from kf.helm import draw, mats
+from kf.helm.geo import frame, lathe
 from kf.helm.node import TURN
 
 PAINTED = {}          # material name -> colour of the paint without print
@@ -27,6 +30,31 @@ def paint(name, color, roughness, metalness=0.):
 
 def chart(material, name, canvas, at, x, y, where):
     CHARTS[material].append(dict(name=name, canvas=canvas, at=np.array(at, float), x=np.array(x, float), y=np.array(y, float), where=where))
+
+
+def word(c, text, x, y, size, fill, coats=(), font='sans', skew=0., turn=0., sx=1., track=0.):
+    """Lettering with outlines. size: capital height in mm, (x, y): middle. coats: (colour, width of the border in mm)
+    from the outermost in."""
+    g = draw.glyphs(text, font, track)
+    b = np.concatenate(g)
+    mid = (b[:, 0].min() + b[:, 0].max()) / 2
+    t = np.radians(turn)
+    R = np.array([[np.cos(t), np.sin(t)], [-np.sin(t), np.cos(t)]])
+    loops = [np.stack([(p[:, 0] - mid) * size * sx + (p[:, 1] - .5) * size * skew, (p[:, 1] - .5) * size], 1) @ R + (x, y) for p in g]
+    for color, w in coats:
+        for q in loops:
+            c.line(q[np.linalg.norm(q - np.roll(q, 1, 0), axis=1) > 1e-6], 2 * w, color, closed=True)
+        c.shape(loops, color)
+    return c.shape(loops, fill)
+
+
+def badge(material, name, canvas, p, n, r, up=(0, 1, 0), height=.0035, seg=18):
+    """A domed emblem on the paint with its own chart. p, n: point and normal on the body."""
+    M = frame(p, n, up)
+    axis = M[:3, 2]
+    CHARTS[material].insert(0, dict(name=name, canvas=canvas, at=np.array(p, float), x=M[:3, 0], y=M[:3, 1],
+                                    where=lambda c, m: (c - p) @ axis > height * .4 and np.linalg.norm(c - p) < r))
+    return lathe([(r, -.004), (r, height * .5), (r * .9, height), (0, height * 1.15)], material, seg, smooth=50).moved(M)
 
 
 def _image(material):
