@@ -1,4 +1,6 @@
 import {CatmullRomCurve3,Vector3,MathUtils} from 'three';
+import {openChart} from './world/chart.js';
+import keysChart from './world/keys-chart.js';
 
 // East and south in metres. The launch faces north at the timing line.
 // Two straights and two semicircles make a two-statute-mile lap.
@@ -25,6 +27,19 @@ function gates(points,width){
   });
 }
 
+// A real place brings its own gates, start pose, racing line and depths. A gate
+// in an opening of a bridge counts for every span nearby, the piers are solid.
+function charted(table){
+  const chart=openChart(table),n=table.gates.length;
+  return {
+    chart,start:table.start,laps:table.laps,length:table.length,trees:[],
+    gates:table.gates.map(([x,z,heading,half,clear=half],i)=>{
+      const [nx,nz]=table.gates[(i+1)%n];
+      return {x,z,dx:Math.sin(heading),dz:-Math.cos(heading),half,clear,leg:Math.hypot(nx-x,nz-z)};
+    })
+  };
+}
+
 export const adventures=[
   {
     id:'hydro',title:'Hydroplane race',location:'Lake Washington',region:'Seattle, USA',
@@ -33,16 +48,11 @@ export const adventures=[
     env:{wave:.08,period:4.7,wind:4,direction:180,hour:15.6,waterColor:'atlantic',haze:.72},
     gates:gates(oval(),84),shore:[-172,0,585,1090],trees:[]
   },{
-    id:'keys',title:'Offshore race',location:'Florida Keys',region:'Florida, USA',
-    fleet:['offshore','warpath','cat'],laps:2,pace:25,
-    description:'Pick an offshore boat and ride the long swells past the islands and causeway.',
-    env:{wave:2.35,period:9.6,swell:1.75,spread:.58,wind:9,direction:152,hour:14.3,waterColor:'tropical',choppiness:.36},
-    gates:gates([[0,0],[0,-465],[170,-865],[545,-1180],[1030,-1090],[1320,-720],
-      [1280,-120],[1080,295],[780,715],[305,770],[25,524]],145),
-    shore:[625,-200,1270,1620],trees:[],
-    islands:[[-390,-1360,210,276],[-412,-570,164,218],[-450,187,209,207],
-      [-358,1020,214,287],[265,1405,313,107],[344,-1620,392,154],
-      [1241,-1607,293,89],[508,-275,123,238],[765,-536,112,89]]
+    id:'keys',title:'Offshore race',location:'Seven Mile Bridge',region:'Marathon, Florida Keys',
+    fleet:['offshore','warpath','cat'],pace:38,
+    description:'Round Pigeon Key. Flat out down the Gulf side, through the old swing span, then into the Atlantic swell and back between the bridge piers.',
+    env:{wave:2.35,period:9.6,swell:1.75,spread:.58,wind:9,direction:300,hour:14.5,waterColor:'gulfstream',choppiness:.36},
+    ...charted(keysChart)
   },{
     id:'f1',title:'F1 tunnel race',location:'Florida backwaters',region:'Florida, USA',
     fleet:['f1'],laps:3,pace:34,
@@ -77,30 +87,56 @@ for(const course of adventures)course.length??=course.gates.reduce((sum,g)=>sum+
 export function shoreRadius(angle){
   return 1+.067*Math.sin(5*angle+.3)+.032*Math.sin(9*angle)+.019*Math.cos(17*angle);
 }
+// Dry land, or so little water that no hull of the fleet can float there.
 export function onLand(course,x,z,margin=0){
-  if(course.islands){
-    if(Math.abs(x+389)<8.5+margin&&Math.abs(z+160)<1333)return true;
-    return course.islands.some(([cx,cz,rx,rz])=>Math.hypot((x-cx)/(rx+margin),(z-cz)/(rz+margin))<1);
-  }
+  if(course.chart)return course.chart.depth(x,z)<.25;
   const [cx,cz,rx,rz]=course.shore;
   const u=(x-cx)/(rx-margin),v=(z-cz)/(rz-margin);
   return Math.hypot(u,v)>=shoreRadius(Math.atan2(v,u));
 }
 
-// A non-contact reference lap. Sample the spline in equal pieces per
-// gate interval, then integrate travel time with a corner speed limit.
-// The same timing table drives the visible ghost and split comparisons.
+// The path of the pace boat as a closed curve, and the place of every gate on
+// it as a fraction. Courses with a chart follow the surveyed racing line, a boat
+// width beside the player, and move to the middle for a narrow opening.
+function pacePath(course){
+  const {gates,chart}=course;
+  if(!chart)return {curve:new CatmullRomCurve3(gates.map(({x,z,dx,dz,half})=>
+    new Vector3(x-.36*half*dz,0,z+.36*half*dx)),true),at:gates.map((g,i)=>i/gates.length),samples:36*gates.length};
+  const {line}=chart,n=line.length;
+  const points=line.map(([x,z],i)=>{
+    const [px,pz]=line[(i+n-1)%n],[qx,qz]=line[(i+1)%n],l=Math.hypot(qx-px,qz-pz);
+    const room=Math.min(14,...gates.map(g=>.3*g.clear+.05*Math.hypot(g.x-x,g.z-z)));
+    return new Vector3(x-room*(qz-pz)/l,0,z+room*(qx-px)/l);
+  });
+  const curve=new CatmullRomCurve3(points,true),samples=8*n,p=new Vector3();
+  // Where the path crosses the plane of each gate, nearest to its middle.
+  const at=gates.map(g=>{
+    const across=u=>{curve.getPoint(u,p);return (p.x-g.x)*g.dx+(p.z-g.z)*g.dz};
+    let best=0,range=Infinity;
+    for(let i=0;i<samples;i++){
+      curve.getPoint(i/samples,p);
+      const d=Math.hypot(p.x-g.x,p.z-g.z);
+      if(d<range){range=d;best=i}
+    }
+    let a=(best-3)/samples,b=(best+3)/samples;
+    for(let i=0;i<24;i++){const m=(a+b)/2;if(across((m+1)%1)<0)a=m;else b=m}
+    return (a+b)/2;
+  });
+  return {curve,at,samples};
+}
+
+// A non-contact reference lap. Sample the path in equal pieces, then integrate
+// travel time with a corner speed limit. The same timing table drives the
+// visible ghost and split comparisons.
 export class PaceLine{
   constructor(course){
-    const division=36,n=course.gates.length*division;
-    const points=course.gates.map(({x,z,dx,dz,half})=>
-      new Vector3(x-.36*half*dz,0,z+.36*half*dx));
-    const curve=this.curve=new CatmullRomCurve3(points,true);
-    this.times=[0];this.gateTimes=[0];
+    const {curve,at,samples:n}=pacePath(course);
+    this.curve=curve;
+    this.times=[0];
     this.direction=new Vector3();this.position=new Vector3();
     const lengths=curve.getLengths(n);
     this.speeds=[];
-    const dt=.009;
+    const dt=course.chart?2/n:.009;
     for(let i=1;i<=n;i++){
       const t=(i-.5)/n;
       const a=curve.getTangent((1+t-dt)%1),b=curve.getTangent((t+dt)%1);
@@ -109,9 +145,12 @@ export class PaceLine{
       const speed=Math.min(course.pace,Math.sqrt(9*span/Math.max(.0001,bend)));
       this.speeds.push(speed);
       this.times.push(this.times[i-1]+(lengths[i]-lengths[i-1])/speed);
-      if(i%division===0)this.gateTimes.push(this.times[i]);
     }
     this.period=this.times[n];
+    // The timing line is gate 0. A path need not start exactly on it.
+    const when=u=>{const s=u*n,i=Math.floor(s);return MathUtils.lerp(this.times[i],this.times[i+1]??this.period,s-i)};
+    this.offset=at[0]<0?when(1+at[0])-this.period:when(at[0]);
+    this.gateTimes=[...at.map((u,i)=>i?when(u)-this.offset:0),this.period];
     this.finish=this.timeAt(course.laps,0);
   }
   // Ramp up linearly over four seconds from the standing start.
@@ -120,7 +159,7 @@ export class PaceLine{
     return t<2?Math.sqrt(t*8):t+2;
   }
   sample(time){
-    const phase=(time<4?time*time/8:time-2)%this.period;
+    const phase=((time<4?time*time/8:time-2)+this.offset+this.period)%this.period;
     const t=this.times;
     let a=0,b=t.length-1;
     while(b-a>1){
@@ -135,31 +174,56 @@ export class PaceLine{
   }
 }
 
+// Solid things in the water that a race can end on. A round pile {x,z,r}, or a
+// block {x,z,w,l,heading} with its length along the heading. Anything that
+// starts higher above the water than a boat is a bridge deck and does not count.
+const headroom=2.5;
+function gap(solid,x,z){
+  const dx=x-solid.x,dz=z-solid.z;
+  if(solid.r!==undefined)return Math.hypot(dx,dz)-solid.r;
+  const s=Math.sin(solid.heading),c=Math.cos(solid.heading);
+  const along=Math.abs(dx*s-dz*c)-solid.l/2,across=Math.abs(dx*c+dz*s)-solid.w/2;
+  return Math.hypot(Math.max(0,along),Math.max(0,across))+Math.min(0,Math.max(along,across));
+}
+
 export class TimeTrial{
   constructor(course,beam,pace=false){
     this.course=course;
     this.radius=beam*.5;
+    this.solids=[...course.trees.map(([x,z])=>({x,z,r:.65,name:'Tree strike'})),
+      ...(course.solids??[]).filter(o=>!(o.y0>headroom))];
     if(pace&&course.laps)this.pace=new PaceLine(course);
     this.reset();
   }
   reset(){
+    const {x=0,z=0}=this.course.start??{};
     this.next=1;this.splits=[];this.time=0;this.started=false;
-    this.result='';this.x=0;this.z=0;this.delta=null;
+    this.result='';this.x=x;this.z=z;this.delta=null;this.near=null;
   }
   get target(){return this.course.gates[this.next]}
+  // The hull is a row of circles from bow to stern. Sweep them over the whole
+  // tick, so that a fast boat cannot jump a pier.
+  collides(body,x,z,dx,dz){
+    if(!this.near||Math.hypot(x-this.near.x,z-this.near.z)>40)
+      this.near={x,z,list:this.solids.filter(o=>gap(o,x,z)<60+(body.length??0))};
+    const {list}=this.near;
+    if(!list.length)return '';
+    const {q,length}=body,half=q&&length?length*.5-this.radius:0;
+    const fx=q?-2*(q.x*q.z+q.w*q.y):0,fz=q?2*(q.x*q.x+q.y*q.y)-1:-1;
+    const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.7)),rings=half>0?Math.ceil(2*half/(1.6*this.radius)):0;
+    for(const solid of list)for(let i=1;i<=steps;i++)for(let j=0;j<=rings;j++){
+      const k=i/steps-1,r=rings?half*(2*j/rings-1):0;
+      if(gap(solid,x+k*dx+r*fx,z+k*dz+r*fz)<this.radius)return solid.name??'Hit a pier';
+    }
+    return '';
+  }
   step(dt,body,throttle){
     if(this.result)return;
-    const {x,z}=body.pos,{gates,trees,laps}=this.course;
+    const {x,z}=body.pos,{gates,laps}=this.course;
     if(!this.started&&Math.abs(throttle)>.01)this.started=true;
     const dx=x-this.x,dz=z-this.z;
-    // Sweep the hull centre over the whole tick to avoid tunnelling.
-    for(const [tx,tz] of trees){
-      const k=Math.min(1,Math.max(0,((tx-this.x)*dx+(tz-this.z)*dz)/(dx*dx+dz*dz||1)));
-      if(Math.hypot(this.x+k*dx-tx,this.z+k*dz-tz)<this.radius+.65){
-        this.result='Tree strike';return;
-      }
-    }
-    if(onLand(this.course,x,z,this.radius)){this.result='Aground';return}
+    this.result=this.collides(body,x,z,dx,dz)||(onLand(this.course,x,z,this.radius)?'Aground':'');
+    if(this.result)return;
     const g=this.target;
     if(g&&this.started){
       const from=(this.x-g.x)*g.dx+(this.z-g.z)*g.dz;

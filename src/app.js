@@ -218,6 +218,12 @@ function applyMass(values){
 function reset(){
   cine.reset();
   pilot.clear();body.reset();
+  const pose=trial?.course.start;
+  if(pose){
+    // A real course starts on the heading of its first straight.
+    body.pos.x+=pose.x;body.pos.z+=pose.z;
+    body.q.setFromAxisAngle(new T.Vector3(0,1,0),-pose.heading);
+  }
   body.neck=new PilotNeck(boat);body.neck.reset(body);
   acc=elapsed=queued=undrawn=0;sea.time=0;sea.waveClock.reset();env.hour=initialHour;
   trial?.reset();
@@ -250,6 +256,7 @@ async function startAdventure(course,id,pace=true){
   if(course){
     trial=new TimeTrial(course,next.beam,pace);
     courseScene=makeCourseScene(course,trial.pace?next:null,{renderer,sea,camera});scene.add(courseScene.root);
+    if(course.start)reset();
     if(course.laps){view(1);pilot.distance=1.36}
     else {view(0);pilot.yaw=.98;pilot.pitch=.05;pilot.distance=1.22}
     notify(course.laps?'Apply throttle to start · Pass through the green gates':'Free cruise · C to change camera');
