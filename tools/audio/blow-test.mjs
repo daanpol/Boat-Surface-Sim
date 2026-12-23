@@ -16,7 +16,7 @@ for(const [strength,edge,flight] of [[.1,.05,0],[.3,.12,0],[1,.5,0],[2,.9,.3],[4
   const row=[];
   for(const [name,pick] of Object.entries(layers)){
     const {world}=makeWorld(RATE);world.message({clips});world.message({boat:hullSound(ride.boat)});
-    const e=pick(slamEvent({strength,edge,flight,x:0,z:-1.5,speed:25,mass:ride.boat.mass},ride.boat.length,0));
+    const e=pick(slamEvent({strength,edge,flight,x:0,z:-1.5,speed:25,mass:ride.boat.mass},hullSound(ride.boat).blow,0));
     if(e.crackOff)world.hull.shots.play=()=>{};
     let peak=0;
     world.message({frame:frame([],0)});

@@ -123,14 +123,14 @@ export class MarineSound{
     if(this.on&&real<QUICKEST)return;
     this.sent=this.clock;
     const {ctx,node}=this,now=ctx.currentTime,train=powertrain(drives);
-    if(this.boatSent!==boat){this.boatSent=boat;node.post({boat:hullSound(boat)})}
+    if(this.boatSent!==boat){this.boatSent=boat;this.hull=hullSound(boat);node.post({boat:this.hull})}
     this.plug(train,boat);
     this.fetch(env,course,pilot,helicopter);
 
     // Blows keep their spacing within the picture, one picture late.
     const hits=this.blows.take(),from=this.simulated||this.blows.time;
     this.simulated=this.blows.time;
-    const events=hits.map(b=>slamEvent(b,boat.length,(b.time-from)/rate));
+    const events=hits.map(b=>slamEvent(b,this.hull.blow,(b.time-from)/rate));
     if(hits.length)this.scene.blowAt=[hits.at(-1).x,hits.at(-1).z];
     this.right.set(1,0,0).applyQuaternion(camera.quaternion);
     const life=this.places.step({course,place,env,eye:camera.position,right:this.right,dt:real});

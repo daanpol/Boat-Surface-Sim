@@ -89,7 +89,7 @@ export class Ride{
     this.neck.begin(this.body);
     this.body.step(dt,this.sea,this.loads);
     this.neck.step(dt,this.body,this.env);
-    this.train.step(dt,this.input,this.body);
+    this.train.step(dt,this.input,this.body,this.sea);
     this.sea.weather?.update(this.time);
     this.place();
   }

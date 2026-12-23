@@ -4,7 +4,7 @@
 //   node tools/audio/render.mjs --boat cat --course keys --views 3,1,10 --out "C:/Claude Scratch/BoatSim/shots/sound/a"
 //
 // --script full | idle | cruise | jumps   --seconds 40   --env '{"wave":1}'
-// --engine off | stand-in                 --solo engines|water|wind|heli|places
+// --engine off | on                       --solo engines|water|wind|heli|places
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,7 +16,8 @@ import {Places} from '../../src/audio/places.js';
 import {Mask} from '../../src/audio/mask.js';
 import {hullSound} from '../../src/audio/boats.js';
 import {makeWorld} from '../../src/audio/dsp/index.js';
-import {slots} from '../../src/audio/slots.js';
+import {makeKit} from '../../src/audio/engine/processor.js';
+import {voiceDef} from '../../src/audio/engine/engines.js';
 
 export const RATE=48000,BLOCK=128;
 export const views=['orbit','chase','fixed','helm','starboard','overhead','flyby','under','bow','stern','pass','heli'];
@@ -49,40 +50,34 @@ export async function writeWav(file,channels,rate=RATE){
   await fs.writeFile(file,b);
 }
 
-// A stand-in for the engine voices: firing pulses with the right level.
-export class Standin{
-  constructor(e){
-    this.e=e;this.p=0;this.low=0;this.x=[0,1,2,3].map(()=>new Float32Array(BLOCK));this.s=7;
-    this.loud=e.kind==='turbine'?122:e.places.exhaust.wet?112:127;
-  }
-  render(){
-    const {e,x}=this,[exhaust,intake,mech,prop]=x;
-    const fires=e.kind==='petrol2'?6:e.kind==='turbine'?0:({merc2100:2,rotax1630:1.5,d6:3,v10r:5}[e.id]??4);
-    const level=10**((this.loud-26*(1-Math.min(1,.15+.85*e.load*Math.min(1,e.rpm/e.spec.rated)))-120)/20);
-    const dp=fires*e.rpm/60/RATE;
-    for(let i=0;i<BLOCK;i++){
-      this.p+=dp;if(this.p>=1)this.p-=1;
-      this.s=(Math.imul(this.s,1664525)+1013904223)|0;
-      const n=this.s*4.656612873077393e-10;
-      this.low+=.12*(n-this.low);
-      const pulse=fires?2.6*Math.exp(-this.p*7)-.37:0;
-      exhaust[i]=level*(pulse*.8+(fires?1.4:5)*this.low*(fires?Math.exp(-this.p*3):1));
-      intake[i]=level*.2*n*(fires?Math.exp(-this.p*4):1);
-      mech[i]=level*.08*n;prop[i]=level*.05*this.low;
-    }
-    return x;
-  }
+// The real engine voices, straight from their classes.
+const STEMS=['exhaust','intake','mech','prop'];
+let kit;
+export function engineVoice(e,index){
+  kit??=makeKit();
+  const voice=new kit.Voice(voiceDef(e.fit,index)),out=Object.fromEntries(STEMS.map(k=>[k,new Float32Array(BLOCK)])),list=Object.values(out);
+  let first=true;
+  return {
+    speed:e.fit.speed,
+    update(way=0){
+      voice.set({rpm:e.rpm,load:e.load,throttle:e.throttle,boost:e.boost,belt:e.belt,cut:e.cut,wet:e.wet,way:e.way??way,map:e.map,
+        running:e.running,glide:.016,slip:e.slip,gear:e.gear,n1:e.n1,n2:e.n2,pace:1},first);
+      first=false;
+    },
+    render(){voice.render(BLOCK,out);return list}
+  };
 }
 
-export async function renderRide({boat='cat',course='keys',view=[3],script='full',seconds=40,env={},engine='stand-in',solo,start={},onFrame}){
+export async function renderRide({boat='cat',course='keys',view=[3],script='full',seconds=40,env={},engine='on',solo,start={},onFrame}){
   const clips=await loadClips();
   const ride=new Ride({boat,course,env,...start});
   const {train}=ride;
-  const voices=engine==='off'?[]:train.engines.slice(0,4).map(e=>new Standin(e));
+  const voices=engine==='off'?[]:train.engines.slice(0,4).map(engineVoice);
   const blows=new Blows(),plan=scripts[script];
+  const hull=hullSound(ride.boat);
   const ears=view.map(mode=>{
     const made=makeWorld(RATE);
-    made.world.message({clips});made.world.message({boat:hullSound(ride.boat)});
+    made.world.message({clips});made.world.message({boat:hull});
     return {mode,cam:camera(mode),scene:new Scene(),places:new Places(),mask:new Mask(),world:made.world,out:[[],[]],trace:[]};
   });
   const L=new Float32Array(BLOCK),R=new Float32Array(BLOCK),total=Math.round(seconds*RATE/BLOCK);
@@ -98,7 +93,7 @@ export async function renderRide({boat='cat',course='keys',view=[3],script='full
       const a=performance.now();
       for(const e of ears){
         ride.aim(e.cam);
-        const {lens,pilot}=e.cam,events=hits.map(b=>slamEvent(b,ride.boat.length,0));
+        const {lens,pilot}=e.cam,events=hits.map(b=>slamEvent(b,hull.blow,0));
         e.scene.blowAt=hits.length?[hits.at(-1).x,hits.at(-1).z]:e.scene.blowAt;
         const right=e.scene.listener.right.set(1,0,0).applyQuaternion(lens.quaternion);
         const place=e.places.step({course:ride.course,env:ride.env,eye:lens.position,right,dt});
@@ -110,6 +105,7 @@ export async function renderRide({boat='cat',course='keys',view=[3],script='full
         onFrame?.(e,frame,ride,train);
       }
       front+=performance.now()-a;
+      for(const v of voices)v.update(Math.max(0,ride.body.stats.surge||0)/v.speed);
       next+=dt;frames++;
     }
     const inputs=[];
@@ -129,7 +125,7 @@ export async function renderRide({boat='cat',course='keys',view=[3],script='full
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===path.resolve('tools/audio/render.mjs')){
-  const args={boat:'cat',course:'keys',views:'3,1',script:'full',seconds:40,out:'C:/Claude Scratch/BoatSim/shots/sound/render',engine:'stand-in'};
+  const args={boat:'cat',course:'keys',views:'3,1',script:'full',seconds:40,out:'C:/Claude Scratch/BoatSim/shots/sound/render',engine:'on'};
   for(let i=2;i<process.argv.length;i+=2)args[process.argv[i].slice(2)]=process.argv[i+1];
   const r=await renderRide({boat:args.boat,course:args.course==='none'?undefined:args.course,view:args.views.split(',').map(Number),script:args.script,
     seconds:+args.seconds,env:args.env?JSON.parse(args.env):{},engine:args.engine,solo:args.solo,start:args.start?JSON.parse(args.start):{}});

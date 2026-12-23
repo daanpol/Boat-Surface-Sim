@@ -215,7 +215,7 @@ export class Scene{
       churn:boil,plume:plume*spl(98)*smoothstep(U,4,18),wake:spl(rushLevel(U)-9)*moving*Math.min(1,this.wetMean?1:0),
       vent:spl(103)*vent,gulp:clamp(12+U*.45,10,34)/20,
       lap:rest*calm*spl(55+17*Math.log10(1+Hs/.08)),lapPitch:clamp(1.12-.022*L,.78,1.1),
-      skin:inside*l.solid*spl(rushLevel(U)-(l.shell==='canopy'?21:29))*flow*(1+.9*gush)*moving,skinPitch:clamp(.82+.011*U,.8,1.35),
+      skin:inside*l.solid*spl(rushLevel(U)-(l.shell==='canopy'?21:l.helm.planks?24:29))*flow*(1+.9*gush)*moving,skinPitch:clamp(.82+.011*U,.8,1.35)*(l.helm.planks?1.25:1),
       sea:l.shell==='canopy'?0:swamped*spl(44+20*Math.log10(1+3*Hs)+.9*wind),seaHz:clamp(380+260*Hs,350,1100),swellRate:clamp(4/(state.period||4),.4,2),
       under:l.under?spl(88)+.4*rush:0,
       flutter:.55+.5*unit(U/25),pitch:clamp(.84+.0075*U,.84,1.2),bright:clamp(2600+260*U,2600,15000),
@@ -225,13 +225,15 @@ export class Scene{
       inside:inside*l.solid+(l.place==='deck'?.22:0),feel:inside*l.solid,
       chop:swamped*spl(57+37*Math.log10(Math.max(1,U)/5)+110*chop)*flow*smoothstep(U,2.5,9),chopIn:.8,
       chopRate:clamp(coming/(.55+5*chop),4,42),chopHz:clamp(780+26*U,800,2100),
-      up:body.neck?.loads?.pilot_up_g??1,shake:unit(this.rough+.12*smoothstep(U,8,40)*(1+4*chop)),rattle:inside*(l.shell==='canopy'?1.5:1),spill:!l.inside
+      up:body.neck?.loads?.pilot_up_g??1,shake:unit(this.rough+.12*smoothstep(U,8,40)*(1+4*chop)+(l.helm.planks?.05*smoothstep(U,1.5,6)*(1+5*chop):0)),rattle:inside*(l.shell==='canopy'?1.5:1),spill:!l.inside
     };
     frame.wetness=flow;
   }
 
   airs(frame,{boat,env,powertrain},l,{wind}){
-    const v=l.airspeed*l.exposure,free=l.airspeed;
+    const free=l.airspeed,calm=l.inside&&l.helm.calm;
+    // A screen that shields the whole seat keeps the air still at low speed.
+    const v=free*l.exposure*(calm?smoothstep(free,.75*calm,1.7*calm):1);
     const canopy=l.shell==='canopy',helmet=l.helmet;
     // Inside a canopy the stream is heard through the shell.
     const level=canopy?windLevel(free)-25:windLevel(v)-(helmet?5:0)-(l.place==='follow'?7:0);
@@ -271,8 +273,10 @@ export class Scene{
     if(!h?.pos||near||!(main.rpm>5))return;
     const at=h.pos,to=local.copy(this.eye).sub(at),d=Math.max(1,to.length());
     // Slap goes forward and down, the tail rotor and the exhaust to the back.
+    // The rotor turns clockwise from above, its advancing blade is on the left.
     const ahead=h.forward?to.dot(h.forward)/d:0,below=-to.y/d;
-    frame.heli.outside=1;frame.heli.slap*=.45+.75*unit(.3+.7*ahead+.3*below);
+    const left=h.forward&&h.up?axis.crossVectors(h.up,h.forward).dot(to)/d:0;
+    frame.heli.outside=1;frame.heli.slap*=.45+.75*unit(.3+.6*ahead+.3*below+.3*left);
     const loss=(l.under?.004:1)*(l.shell==='canopy'?.13:l.inside?.75:1),cut=l.shell==='canopy'?820:20000,room=l.room*.6;
     this.put(slots.rotor,at,{gain:spl(125)*(.6+.55*load),onHull:false,height:at.y,loss,cut,room});
     this.put(slots.turbine,at,{gain:spl(125)*(1-.35*ahead),onHull:false,height:at.y,loss,cut,room});
