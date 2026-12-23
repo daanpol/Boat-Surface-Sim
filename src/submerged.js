@@ -18,8 +18,8 @@ ${depthGLSL}
 varying vec2 screen;
 uniform sampler2D frame,depthMap,foamMap;
 uniform mat4 invProject,eyeToWorld;
-uniform vec3 sun,keyDir,keyRGB,seaTint,crestTint;
-uniform float time,day,eyeDepth,mirrorLevel,flash,overcast;
+uniform vec3 sun,keyDir,sunPower,skyPower,seaBody,extinction;
+uniform float time,day,eyeDepth,mirrorLevel,flash,overcast,waterIOR;
 ${bankGLSL}
 void main(){
   float stored=texture2D(depthMap,screen).x,depth=1.-nearness(stored);
@@ -29,7 +29,7 @@ void main(){
   vec3 origin=eyeToWorld[3].xyz;
   bool isBed=false;
   if(shallows>0.){
-    float floorHit=traceBank(origin,ray,path);
+    float floorHit=traceBed(origin,ray,path);
     if(floorHit<path){
       isBed=true;
       path=floorHit;
@@ -53,16 +53,20 @@ void main(){
     veil+=.2*max(.0,.65*light.x+.35*light.y-.35);
   }
   float forward=pow(max(0.,dot(ray,sunlight)),5.);
-  vec3 fog=(seaTint*(.056+.98*viewUp)+crestTint*(.009+.094*viewUp))
-          *(.054+.946*day)*(.10+.90*trans)*vec3(.79,.81,1.23);
-  fog+=(.002+.24*veil)*(.10+.90*viewUp+1.8*forward)*direct*trans*vec3(.18,.76,.96);
+  // Light that is left at the depth of the lens, scattered once more towards
+  // it. Looking up there is more of it, and more again around the sun.
+  vec3 skyIn=skyPower,sunIn=sunPower*max(0.,keyDir.y);
+  vec3 dim=seaAbsorb+seaScatter;
+  vec3 here=(sunIn+skyIn)*exp(-dim*eyeDepth);
+  vec3 fog=here*(seaBody*(1.2+7.*viewUp)+.012*viewUp*exp(-3.*dim));
+  fog+=sunIn*exp(-dim*eyeDepth*1.3)*(.004+.05*veil)*(.10+.90*viewUp+1.8*forward)*direct*exp(-2.*dim);
   vec4 raw=texture2D(frame,screen);
   vec3 rgb;
   float pixelWidth=max(.001,2.*path*invProject[1].y/float(textureSize(frame,0).y));
   vec3 normal=cross(dFdx(point),dFdy(point));
   float mu=max(.0,dot(normal,sunlight)/max(.0000001,length(normal)));
   if(isBed){
-    rgb=sandRadiance(point,pixelWidth,1.-.86*overcast);
+    rgb=bedRadiance(point,pixelWidth,sunIn*.96,skyIn*.93);
   }else{
     rgb=raw.rgb*exp(-down*vec3(.14,.059,.038));
     if(depth<.999999 && direct*mu>.0001 && down>.01){
@@ -81,7 +85,8 @@ void main(){
 export class WaterColumn{
   constructor(shared,format){
     const uniforms={};
-    for(const k of ['islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bankMap','bankDepth','waterIOR','extinction','shallows','flash','overcast','foamMap','keyDir','keyRGB','seaTint','crestTint','time','day','eyeDepth','mirrorLevel'])
+    for(const k of ['islandsOn','hullMask','hullRect','lensActivity','causticGain','sun','bedMap','bedKind','bedRect','bankDepth','waterIOR','extinction',
+      'seaAbsorb','seaScatter','seaBody','sunPower','skyPower','shallows','flash','overcast','foamMap','keyDir','time','day','eyeDepth','mirrorLevel'])
       uniforms[k]=shared[k];
     this.target=colourTarget(1,1,format,true);
     this.size=new T.Vector2();

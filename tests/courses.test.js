@@ -14,25 +14,62 @@ test('Unlimited follows a two-mile left oval and the Keys selection only lists o
   assert.ok(keys.env.wave>2&&keys.env.period>9);
 });
 
+test('The Keys course is a counter-clockwise loop around Pigeon Key in water a race boat can use',()=>{
+  const {chart,gates,start,length}=adventures[1],{line}=chart;
+  assert.ok(length>9000&&length<13000);
+  let turn=0;
+  line.forEach(([x,z],i)=>{
+    const [px,pz]=line.at(i-1),[nx,nz]=line[(i+1)%line.length];
+    turn+=Math.atan2((x-px)*(nz-z)-(z-pz)*(nx-x),(x-px)*(nx-x)+(z-pz)*(nz-z));
+    assert.ok(chart.depth(x,z)>2.2,'depth at '+x+', '+z);
+  });
+  assert.ok(Math.abs(turn+2*Math.PI)<.01,'one full turn to port');
+  const pigeon=[-1470,1280];
+  assert.ok(chart.depth(...pigeon)<0);
+  assert.equal(Math.hypot(gates[0].x-start.x,gates[0].z-start.z),0);
+  assert.ok(gates.every(g=>Math.abs(Math.hypot(g.dx,g.dz)-1)<1e-9));
+});
+
+test('Piers end a race for every part of the hull, decks and open spans do not',()=>{
+  const course={...adventures[1],solids:[{x:0,z:-30,w:2,l:7,heading:0},{x:30,z:-30,r:1.2},{x:15,z:-30,w:40,l:9,heading:0,y0:6}]};
+  const sail=(x,yaw=0)=>{
+    const run=new TimeTrial({...course,start:{x,z:0,heading:0}},3);
+    const q={x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)};
+    for(let z=0;z>-60&&!run.result;z-=.9)run.step(1/60,{pos:{x,z},q,length:12},1);
+    return run.result;
+  };
+  assert.equal(sail(0),'Hit a pier');
+  assert.equal(sail(2.2),'Hit a pier');
+  assert.equal(sail(15),'');
+  assert.equal(sail(30.5),'Hit a pier');
+  // The same track, but the boat slides sideways and its bow sticks out.
+  assert.equal(sail(6),'');
+  assert.equal(sail(6,Math.PI/2),'Hit a pier');
+});
+
 for(const course of adventures)test(course.id+' start, scenery and complete centreline traversal',()=>{
-  const scene=new CourseScene(course),run=new TimeTrial(course,4.35);
+  const scene=new CourseScene(course),run=new TimeTrial(course,4.35),{x:x0=0,z:z0=0}=course.start??{};
   try{
     assert.equal(scene.marks.length,course.gates.length*2);
-    assert.ok(!onLand(course,0,0));
+    assert.ok(!onLand(course,x0,z0));
     const step=(x,z,t=1)=>run.step(.1,{pos:{x,z}},t);
-    step(0,0,0);assert.equal(run.time,0);
+    step(x0,z0,0);assert.equal(run.time,0);
     if(!course.laps){
       step(0,-300);assert.equal(run.time,0);assert.ok(!run.result);
       step(800,-300);assert.equal(run.result,'Aground');return;
     }
+    // Along the surveyed line where there is one, else from gate to gate.
+    const path=course.chart?.line??course.gates.map(g=>[g.x,g.z]);
+    const at=[x0,z0];
+    const go=(x,z)=>{
+      const n=Math.ceil(Math.hypot(x-at[0],z-at[1])/2),[a,b]=at;
+      for(let t=1;t<=n;t++)step(a+(x-a)*t/n,b+(z-b)*t/n);
+      at[0]=x;at[1]=z;
+    };
     for(let i=0;i<course.laps;i++){
-      const route=[...course.gates,course.gates[0]];
-      for(let j=1;j<route.length;j++){
-        const a=route[j-1],b=route[j];
-        const ticks=Math.ceil(a.leg/2);
-        for(let t=1;t<=ticks;t++)step(a.x+(b.x-a.x)*t/ticks,a.z+(b.z-a.z)*t/ticks);
-      }
-      assert.equal(run.splits.length,i+1);
+      for(const [x,z] of [...path.slice(1),path[0],path[1]])go(x,z);
+      assert.equal(run.splits.length,i+1,run.result);
+      go(...path[0]);
     }
     assert.equal(run.result,'Finished');
     const end=run.time;step(0,-10);assert.equal(run.time,end);
