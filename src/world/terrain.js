@@ -5,7 +5,7 @@ import {assetBytes,releaseAsset} from '../assets.js';
 import {tags,tagSurface} from '../surface-tag.js';
 import {decodeHeights} from './pack.js';
 import {meshTile,heightIn} from './mesher.js';
-import {groundShader} from './ground-shader.js';
+import {groundShader,materialTable,layers} from './ground-shader.js';
 
 export const flag={canopy:1,noMirror:2,noShadow:4};
 const pause=()=>new Promise(r=>setTimeout(r,0));
@@ -43,7 +43,7 @@ export async function readTiles({n,list},pack,progress=()=>{}){
 
 // Cut an atlas into the layers of an array texture without a detour through
 // a canvas: the browser hands each page to the graphics card.
-async function pageTexture(renderer,name,{page,count,across,srgb}){
+async function pageTexture(renderer,name,{page,count,across,srgb,repeat}){
   const atlas=await createImageBitmap(new Blob([await assetBytes(name)],{type:'image/webp'}),
     {premultiplyAlpha:'none',colorSpaceConversion:'none'});
   releaseAsset(name);
@@ -51,6 +51,7 @@ async function pageTexture(renderer,name,{page,count,across,srgb}){
   map.name=name;
   map.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace;
   map.minFilter=T.LinearMipmapLinearFilter;map.magFilter=T.LinearFilter;
+  if(repeat)map.wrapS=map.wrapT=T.RepeatWrapping;
   map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
   map.generateMipmaps=true;
   map.source.dataReady=false;                 // allocate only, the pages follow
@@ -119,11 +120,13 @@ export class Terrain{
     terrain.maps={
       groundColour:await pageTexture(renderer,at('ortho.webp'),{page,count,across,srgb:true}),
       groundCover:await pageTexture(renderer,at('cover.webp'),{page:cover,count,across}),
-      groundRelief:reliefTexture(tiles,n)
+      groundRelief:reliefTexture(tiles,n),
+      groundDetail:await pageTexture(renderer,'world/ground/detail.webp',{page:512,count:Object.keys(layers).length,across:8,repeat:true})
     };
     progress(.4);
     terrain.uniforms={pageFit:{value:new T.Vector2(margin/page,1-2*margin/page)},
-      reliefFit:{value:new T.Vector2(.5/n,(n-1)/n)},pageSize:{value:page}};
+      reliefFit:{value:new T.Vector2(.5/n,(n-1)/n)},
+      groundMaterials:{value:materialTable(facts.ground).map(m=>new T.Vector3(...m))}};
     for(const [k,value] of Object.entries(terrain.maps))terrain.uniforms[k]={value};
     terrain.parts=[];
     for(const [k,tile] of tiles.entries()){
