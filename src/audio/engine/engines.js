@@ -28,7 +28,7 @@ const reverse='01001011';
 // its cowl, a diesel in an engine room (bands of recording 21).
 const block8=[[310,.016,.25],[620,.011,.5],[960,.008,.8],[1540,.006,1.2],[2350,.005,1.6],[3500,.0035,1.9],[5100,.0026,2.1],[7400,.0018,2]];
 const cowl=[[240,.014,.25],[460,.01,.5],[820,.007,.8],[1420,.0055,1.2],[2300,.0042,1.4],[3600,.003,1.4],[5600,.0022,1.4],[8200,.0015,1.1]];
-const iron=[[170,.02,.4],[380,.013,.7],[590,.011,.9],[1080,.008,1.4],[1950,.0062,2.2],[3050,.0045,2.3],[4900,.003,2.2],[7600,.002,2]];
+const iron=[[170,.02,.12],[380,.013,.35],[590,.011,.9],[1080,.008,1.4],[1950,.0062,2.2],[3050,.0045,2.3],[4900,.003,2.2],[7600,.002,2]];
 
 export const engines={
   // Apache 41 Warpath. Keith Eickert big block, Roots blower, two carburettors.
@@ -42,7 +42,7 @@ export const engines={
     // Headers to a four inch collector, long chrome tail pipes to the transom.
     exhaust:{runner:[.74,.82,.68,.9,.78,.72,.86,.7],area:.00204,tail:[[2.45,.0127]],far:.75,speed:[430,560],damp:[2600,9000],edge:5200,
       mouth:'stack',water:.35},
-    intake:{runner:[.3,.0024],plenum:.012,duct:[.25,.02],hiss:.006,box:7000,pass:.4},
+    intake:{runner:[.3,.0024],plenum:.012,duct:[.25,.02],hiss:.0018,box:7000,pass:.4},
     voice:{uneven:.07,spread:.035,miss:.08,lope:.35,sway:.04,rasp:.045,jet:5,crackle:.03,pop:.5,
       knock:.5,valve:.4,rattle:.05,modes:block8,whineTo:'intake',
       whines:[{order:6.6,gain:.55,by:'boost',rise:1.5,rich:[1,.62,.36,.16],rough:1.2,beat:[1.1,.3]},{order:47,gain:.05,by:'boost',rise:1.3,rich:[1,.3],rough:.8,beat:[1.1,.2]}]}
@@ -57,7 +57,7 @@ export const engines={
     burn:{fill:1,cold:.93,hot:4.6},
     exhaust:{runner:[.2,.34,.26,.42,.24,.38,.3,.46],area:.0012,tail:[[1.55,.0095]],far:.8,speed:[410,530],damp:[2200,8500],edge:5000,
       mouth:'stack',water:.4},
-    intake:{runner:[.34,.0016],plenum:.007,duct:[.3,.0065],hiss:.02,box:5200},
+    intake:{runner:[.34,.0016],plenum:.007,duct:[.3,.0065],hiss:.006,box:5200},
     voice:{uneven:.055,spread:.03,miss:.03,lope:.22,sway:.04,rasp:.05,jet:4.5,crackle:.02,pop:.4,
       knock:.45,valve:.3,rattle:.045,modes:block8,whines:[{order:17,gain:.02,by:'load',rough:1}]}
   },
@@ -74,7 +74,7 @@ export const engines={
     // Fitted by tune.mjs to an Aquarama Special under way on Lago Maggiore.
     exhaust:{runner:[.265,.16,.26,.24,.36,.34,.44,.52],area:.00097,tail:[[.8,.0045]],skew:.51,trunk:[[.175,.0079],[.84,.014],[1.06,.008]],speed:[385,473],damp:[770,7000],edge:4390,
       mouth:'line',deep:330,leak:.6,bubbles:.3,gurgle:240,relief:.12,water:.35,idle:1.8},
-    intake:{runner:[.28,.0019],plenum:.006,duct:[.12,.012],hiss:.012,box:4200,planes:.45},
+    intake:{runner:[.28,.0019],plenum:.006,duct:[.12,.012],hiss:.0036,box:4200,planes:.45},
     voice:{uneven:.044,planes:.2,spread:.028,miss:.02,lope:.2,sway:.035,rasp:.027,jet:3.5,crackle:.008,pop:.25,starter:2,
       knock:.4,valve:.2,rattle:.035,modes:block8,whines:[{order:24,gain:.012,by:'load',rough:1}]}
   },
@@ -88,7 +88,7 @@ export const engines={
     burn:{fill:1.08,cold:.93,hot:4.8},
     exhaust:{runner:[.66,.72,.69,.75,.67,.73,.7,.76],area:.0018,tail:[[1.35,.0123]],far:.78,speed:[420,570],damp:[2300,9500],edge:5600,
       mouth:'stack',water:.4},
-    intake:{runner:[.26,.0034],plenum:.012,duct:[.35,.011],hiss:.014,box:7500},
+    intake:{runner:[.26,.0034],plenum:.012,duct:[.35,.011],hiss:.0042,box:7500},
     voice:{uneven:.05,spread:.026,miss:.045,lope:.25,sway:.035,rasp:.045,jet:5,crackle:.03,pop:.5,
       knock:.5,valve:.35,rattle:.06,modes:block8,whines:[{order:19,gain:.035,by:'load',rough:1.1,rich:[1,.3]},{order:46,gain:.02,by:'load',rise:1.6}]}
   },
@@ -102,9 +102,9 @@ export const engines={
     burn:{fill:1,cold:.93,hot:4.6},
     // Cast manifold, mid section, silencer chamber of the leg, propeller hub.
     exhaust:{runner:[.1,.2,.16,.08],area:.00095,tail:[[.5,.0028],[.34,.011],[.32,.0036]],speed:[390,500],damp:[1700,5200],edge:4200,
-      mouth:'hub',under:.93,free:.1,deep:270,leak:.6,bubbles:1.1,relief:.05,water:.3},
-    intake:{runner:[.42,.0011],plenum:.0035,duct:[.22,.0028],hiss:.05,box:3400},
-    voice:{uneven:.045,spread:.028,miss:.01,lope:.16,sway:.05,rasp:.05,jet:2,crackle:.004,pop:.2,
+      mouth:'hub',under:.93,free:.1,deep:270,leak:.6,bubbles:.4,relief:.05,water:.3},
+    intake:{runner:[.42,.0011],plenum:.0035,duct:[.22,.0028],hiss:.015,box:3400},
+    voice:{uneven:.045,spread:.028,miss:.01,lope:.16,sway:.05,rasp:.03,jet:1,crackle:.004,pop:.2,
       knock:.5,valve:.35,rattle:.06,modes:cowl,whines:[{order:13,gain:.03,by:'load',rough:1.2,rich:[1,.35]},{order:26,gain:.014,by:'load',rough:1}]}
   },
   // MTI 340X. Mercury Racing 400R, 64 degree V10, one fire every 72 degrees.
@@ -116,9 +116,9 @@ export const engines={
       valves:{evo:118,evc:382,ivo:345,ivc:594,out:.0006,in:.00084}},
     burn:{fill:1.04,cold:.93,hot:4.7},
     exhaust:{runner:[.1,.14,.18,.2,.26,.26,.32,.3,.14,.1],area:.0012,tail:[[.6,.0042],[.3,.012],[.34,.0048]],far:.85,speed:[400,540],damp:[2000,7000],edge:4800,
-      mouth:'hub',under:.82,free:.75,deep:460,leak:.8,bubbles:.5,relief:.08,water:.3},
-    intake:{runner:[.38,.0016],plenum:.008,duct:[.3,.0066],hiss:.016,box:4600},
-    voice:{uneven:.03,spread:.024,miss:.012,lope:.16,sway:.03,rasp:.05,jet:3,crackle:.012,pop:.3,
+      mouth:'hub',under:.82,free:.75,deep:460,leak:.8,bubbles:.2,relief:.08,water:.3},
+    intake:{runner:[.38,.0016],plenum:.008,duct:[.3,.0066],hiss:.0048,box:4600},
+    voice:{uneven:.03,spread:.024,miss:.012,lope:.16,sway:.03,rasp:.03,jet:1.5,crackle:.012,pop:.3,
       knock:.45,valve:.3,rattle:.06,modes:cowl,whines:[{order:14,gain:.035,by:'load',rough:1.2,rich:[1,.35]},{order:29,gain:.018,by:'load',rough:1}]}
   },
   // MTI 340X, choice. Mercury Racing 500R: 4.6 L 64 degree V8, 32 valves,
@@ -136,9 +136,9 @@ export const engines={
     // Short manifolds, down through the leg, out through the hub. Four unevenly
     // spaced beats per bank make it burble where the V10 sings.
     exhaust:{runner:[.12,.26,.18,.3,.2,.34,.14,.24],area:.0013,tail:[[.62,.0046],[.3,.0125],[.36,.0052]],far:.72,skew:.09,speed:[410,560],damp:[2200,7600],edge:4800,
-      mouth:'hub',under:.8,free:.85,deep:480,leak:.95,bubbles:.5,relief:.12,water:.3},
-    intake:{runner:[.16,.0019],plenum:.006,duct:[.34,.0072],hiss:.014,box:5600,pass:.4},
-    voice:{uneven:.06,spread:.028,miss:.02,lope:.22,sway:.035,rasp:.05,jet:3.5,crackle:.02,pop:.35,
+      mouth:'hub',under:.8,free:.85,deep:480,leak:.95,bubbles:.2,relief:.12,water:.3},
+    intake:{runner:[.16,.0019],plenum:.006,duct:[.34,.0072],hiss:.0042,box:5600,pass:.4},
+    voice:{uneven:.06,spread:.028,miss:.02,lope:.22,sway:.035,rasp:.035,jet:2,crackle:.02,pop:.35,
       knock:.5,valve:.3,rattle:.06,modes:cowl,whineTo:'intake',
       // Twin screw: four lobes on the male rotor at 1.65 times crank speed.
       whines:[{order:6.6,gain:.5,by:'boost',rise:1.7,rich:[1,.7,.5,.3,.16],rough:1,beat:[1.65,.22]},{order:41,gain:.12,by:'boost',rise:1.5,rich:[1,.3],rough:.8,beat:[1.65,.25]},
@@ -156,7 +156,7 @@ export const engines={
     // Each bank blows through its turbine into a short open stack.
     exhaust:{runner:[.3,.36,.32,.4,.34,.38,.3,.36],area:.0019,tail:[[.1,.0023],[.75,.0113]],far:.8,speed:[430,600],damp:[2600,8000],edge:5200,
       mouth:'stack',water:0},
-    intake:{runner:[.24,.0034],plenum:.014,duct:[.5,.013],hiss:.01,box:7000,pass:.25},
+    intake:{runner:[.24,.0034],plenum:.014,duct:[.5,.013],hiss:.003,box:7000,pass:.25},
     voice:{uneven:.05,spread:.026,miss:.05,lope:.26,sway:.03,rasp:.05,jet:6,crackle:.05,pop:.7,flutter:1,
       knock:.55,valve:.35,rattle:.06,modes:block8,whineTo:'intake',
       whines:[{order:15.4,gain:.3,by:'boost',free:true,rise:0,rich:[1,.2],rough:.8},{order:92,gain:.14,by:'boost',free:true,rise:0,rough:.8},{order:19,gain:.03,by:'load',rough:1.1,rich:[1,.3]}]}
@@ -174,7 +174,7 @@ export const engines={
     // Tuned headers, five into one per bank, dry until close to the stern.
     exhaust:{runner:[.72,.7,.76,.78,.7,.72,.8,.76,.74,.8],area:.0016,tail:[[1.5,.0113]],far:.8,speed:[420,570],damp:[2600,9500],edge:5200,
       mouth:'stack',water:.2},
-    intake:{runner:[.32,.0026],plenum:.012,duct:[.3,.011],hiss:.012,box:6500},
+    intake:{runner:[.32,.0026],plenum:.012,duct:[.3,.011],hiss:.0036,box:6500},
     voice:{uneven:.045,spread:.026,miss:.03,lope:.22,sway:.03,rasp:.045,jet:5,crackle:.03,pop:.5,
       knock:.5,valve:.45,rattle:.06,modes:block8,whines:[{order:18,gain:.03,by:'load',rough:1.1,rich:[1,.3]}]}
   },
@@ -189,7 +189,7 @@ export const engines={
     // Cooled manifold, water box, resonator, outlet by the jet pump.
     exhaust:{runner:[.24,.2,.26],area:.00125,tail:[[.45,.0036],[.3,.026],[.55,.0044]],speed:[390,510],damp:[1800,6000],edge:4600,
       mouth:'line',under:.75,deep:360,leak:.7,bubbles:1,relief:.1,water:.4},
-    intake:{runner:[.24,.0018],plenum:.006,duct:[.35,.004],hiss:.05,box:5200},
+    intake:{runner:[.24,.0018],plenum:.006,duct:[.35,.004],hiss:.015,box:5200},
     voice:{uneven:.04,spread:.03,miss:.02,lope:.18,sway:.05,rasp:.05,jet:3,crackle:.012,pop:.3,
       knock:.5,valve:.3,rattle:.06,modes:cowl,whineTo:'intake',
       whines:[{order:41.3,gain:.34,by:'load',rise:2.2,rich:[1,.3,.1],rough:.9,beat:[5.9,.18]},{order:5.9,gain:.05,by:'load',rise:2,rough:1},{order:31,gain:.09,by:'load',rise:1.8,rich:[1,.4],rough:1.3,beat:[1,.2]}]}
@@ -205,7 +205,7 @@ export const engines={
     // The turbine is a narrow nozzle and takes most of the beat out.
     exhaust:{runner:[.34,.26,.18,.2,.28,.36],area:.0013,tail:[[.1,.0011],[1.1,.0056],[.5,.0095]],speed:[370,480],damp:[1200,3200],edge:3000,
       mouth:'hub',under:.95,free:0,deep:230,leak:.7,bubbles:1.2,relief:.08,water:.45},
-    intake:{runner:[.3,.0022],plenum:.008,duct:[.5,.0075],hiss:.02,box:4200,pass:.35},
+    intake:{runner:[.3,.0022],plenum:.008,duct:[.5,.0075],hiss:.006,box:4200,pass:.35},
     voice:{uneven:.035,spread:.02,miss:0,lope:.05,sway:.035,rasp:.04,jet:1.5,crackle:0,pop:0,steep:.8,
       knock:1.4,knockTime:.0011,valve:.25,rattle:.06,modes:iron,whineTo:'intake',
       whines:[{order:27.4,gain:.12,by:'boost',free:true,rise:0,rich:[1,.2],rough:.8},{order:164,gain:.05,by:'boost',free:true,rise:0,rough:.8},
@@ -222,7 +222,7 @@ export const engines={
     // Short stacks behind the leg, tuned for the top.
     exhaust:{runner:[.08,.09,.085,.095,.08,.09],area:.0015,tail:[[.13,.0032],[.2,.0046],[.2,.0078]],far:.8,speed:[430,600],damp:[5000,12000],edge:8000,
       mouth:'stack',water:.12},
-    intake:{runner:[.1,.003],plenum:.004,duct:[.45,.0075],hiss:.02,box:8000},
+    intake:{runner:[.1,.003],plenum:.004,duct:[.45,.0075],hiss:.006,box:8000},
     voice:{uneven:.06,spread:.045,miss:.22,lope:.4,sway:.05,rasp:.06,jet:5,crackle:.03,pop:.5,
       knock:.5,valve:.12,rattle:.07,modes:cowl,whines:[{order:13,gain:.05,by:'load',rough:1.2,rich:[1,.35]},{order:26,gain:.03,by:'load',rough:1}]}
   },

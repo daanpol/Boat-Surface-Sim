@@ -66,6 +66,7 @@ export function pistonKit(kit){
       // Cylinders are never equal. A two-plane carburettor manifold feeds every
       // other one a little better, which beats twice per turn.
       this.level=Float64Array.from({length:n},(_,k)=>1+v.uneven*noise.normal()+(k%2?-1:1)*(v.planes??0));
+      this.force=Float64Array.from({length:n},()=>Math.max(.4,1+.24*noise.normal()));
       const gulps=this.spec.intake.planes??0;
       this.draw=Float64Array.from({length:n},(_,k)=>1+1.5*v.uneven*noise.normal()+(k%2?-1:1)*gulps);
       this.turn=0;
@@ -207,7 +208,7 @@ export function pistonKit(kit){
       this.burnt[k]=q=q<0?0:q>1.4?1.4:q;
       if(q<.4){this.missed[k]=s.running?1:0;this.fuel=Math.min(4,this.fuel+this.load)}
       // The pressure rise shakes the block. A diesel knocks at idle too.
-      this.tapSlow+=v.knock*(this.diesel?.55+.45*this.load:.1+.9*this.load)*q*this.level[k]*(.75+.5*noise.unit());
+      this.tapSlow+=v.knock*(this.diesel?.55+.45*this.load:.1+.9*this.load)*q*this.force[k]*(.85+.3*noise.unit());
       this.push+=q*(.1+this.load);
     }
 
@@ -241,7 +242,7 @@ export function pistonKit(kit){
     gas(at,count,out){
       const {noise,spec,n,stage,p,co,so,offset,evo,evc,ivo,ivc,swept,clear,rod,bank,runLost,sum,join,members,popping}=this;
       const {kPipe,kEcho,kHiss,hissGain,kMouth,kFar,map,cover,choked,revs,white,rough,step,rev}=this;
-      const {pieces,areas,tailLost,tailEcho,tailBefore,back,draw}=this,jump=this.steps,groups=sum.length,{first}=this,chains=first.length,merge=chains>groups,mouth=areas[areas.length-1];
+      const {pieces,areas,tailLost,tailEcho,tailBefore,back,draw,force}=this,jump=this.steps,groups=sum.length,{first}=this,chains=first.length,merge=chains>groups,mouth=areas[areas.length-1];
       const ro=this.runOut.b,rb=this.runBack.b,rl=this.runOut.last,rd=this.runOut.delay,re=this.runBack.delay,rn=this.runOut.size,rm=rn-1;
       const to=this.tailOut.b,tb=this.tailBack.b,tl=this.tailOut.last,td=this.tailOut.delay,te=this.tailBack.delay,tn=this.tailOut.size,tm=tn-1;
       const ab=this.air.b,an=this.air.size,am=an-1,d1=this.inDelay,d2=this.ductDelay;
@@ -319,7 +320,7 @@ export function pistonKit(kit){
             }
             const next=P-GAMMA/V*flow*DT;
             p[k]=next<.05?.05:next>12?12:next;
-            if(f>=ivc&&f>=evc){stage[k]=2;this.tapFast+=v.valve*rev*(.6+.8*noise.unit())}
+            if(f>=ivc&&f>=evc){stage[k]=2;this.tapFast+=v.valve*rev*force[k]*(.8+.4*noise.unit())}
           }
           ro[base+(i&rm)]=a;
           // Hot gas under pressure carries sound faster, so a strong pulse
@@ -436,7 +437,8 @@ export function pistonKit(kit){
       let {tapFast,tapSlow}=this;
       noise.fill(burst,count);
       for(let s=0;s<count;s++){
-        burst[s]=burst[s]*(tapFast+tapSlow+rattle)+.35*tapSlow;
+        // Half of every blow is the same each time, half is grit.
+        burst[s]=burst[s]*(.55*tapFast+.5*tapSlow+rattle)+.8*tapFast+.22*tapSlow;
         tapFast*=kFast;tapSlow*=kSlow;
       }
       this.tapFast=tapFast;this.tapSlow=tapSlow;

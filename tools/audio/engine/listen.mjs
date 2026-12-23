@@ -8,7 +8,7 @@ import {renderRide,writeWav} from '../render.mjs';
 
 const plans={
   aquarama:[
-    ['1-start-and-idle-at-the-jetty',{course:'como',view:[9],seconds:24,env:{wave:.05},start:{cold:true},script:[[0,0,0]]}],
+    ['1-start-and-idle-at-the-jetty',{course:'como',view:[9],seconds:22,env:{wave:.05},start:{cold:true},script:[[0,0,0]]}],
     ['2-pulling-away-over-the-hump',{course:'como',view:[1],seconds:26,env:{wave:.07},start:{},script:[[0,0,0],[2.5,.12,0],[5,.5,0],[7,1,0]]}],
     ['3-cruise-at-the-helm',{course:'como',view:[3],seconds:22,env:{wave:.1},start:{speed:17,throttle:.36},script:[[0,.36,0],[11,.42,.12],[16,.36,0]]}],
     ['4-full-speed-pass-by',{course:'como',view:[10],seconds:26,env:{wave:.08},start:{speed:24,throttle:1},script:[[0,1,0]]}],
