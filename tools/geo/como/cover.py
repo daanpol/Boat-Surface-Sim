@@ -1,5 +1,7 @@
 """Ground colour of Lake Como. No free photo of the lake is finer than 10 m, so the colour is composed: the surveyed land use gives
 the borders, Sentinel-2 the hue of every wood and meadow, measured albedos the level. The shader adds structure below 2 m."""
+import concurrent.futures as cf
+import cv2
 import numpy as np
 import shapely
 from rasterio.features import rasterize
@@ -55,6 +57,7 @@ class Paint:
         self.line = cKDTree(line)
         walls = [g.buffer(.55) for g, _ in survey.things['wall']] + [shapely.force_2d(g).buffer(.3) for g, _ in survey.things.get('divide_wall', [])]
         self.walls = shapely.STRtree(walls)
+        self.woods(work)
         self.crowns = np.array([(g.x, g.y) for g, _ in survey.things['tree']])
 
     def sentinel(self, rect, cell):
@@ -98,54 +101,53 @@ class Paint:
 
     def ground(self, rect, cell):
         """Albedo and cover of a rectangle. Coarse cells are means of finer ones."""
-        k = max(1, int(round(cell / 4)))
-        while (rect[2] - rect[0]) / cell * k > 2600:
-            k -= 1
-        fine = cell / k
-        colour, cover = self._ground(rect, fine)
+        k = 1 if cell <= 4 else max(1, round(cell / 4)) if cell < 9 else 2
+        colour, cover = self._ground(rect, cell / k)
         if k > 1:
             colour, cover = R.shrink(colour, k), R.shrink(cover, k)
         at = R.empty(rect, cell)
         return at.like(colour.astype(np.float32)), at.like(cover.astype(np.float32))
 
-    def _ground(self, rect, cell):
-        m = 4
-        big = tuple(v + s * m * cell for v, s in zip(rect, (-1, -1, 1, 1)))
-        grid = R.empty(big, cell)
+    def _shares(self, grid):
+        """What covers the ground: share of every class, of the woods, and the helpers that the colours need."""
+        big, cell = grid.rect, grid.cell
         x, z = np.meshgrid(*grid.centres())
+        x, z = x.astype(np.float32), z.astype(np.float32)
         s2 = self.sentinel(big, cell).data
         ndvi = (s2[..., 3] - s2[..., 0]) / (s2[..., 3] + s2[..., 0])
         kind = self.survey.classes(big, cell) if cell < 9 else np.zeros(grid.shape, np.uint8)
         # Where nobody surveyed the land use, the satellite decides.
-        open_land = kind == 0
         guess = np.where(ndvi > .66, np.where((s2[..., 1] < .056) & (ndvi > .74), K['wood'], K['meadow']), np.where(ndvi > .42, K['scrub'], np.where(s2[..., :3].mean(-1) > .10, K['yard'], K['rock'])))
-        alpine = z * 0 + self.terrain.bare(big, cell).data if cell > 6 else None
-        kind = np.where(open_land, guess, kind)
+        kind = np.where(kind == 0, guess, kind)
         # Parks that are closed woodland in the picture are drawn as wood.
-        kind = np.where((kind == K['garden']) & (ndvi > .78) & (s2[..., 1] < .055), K['wood'], kind)
+        kind = np.where((kind == K['garden']) & (ndvi > .78) & (s2[..., 1] < .055), K['wood'], kind).astype(np.uint8)
         slope, high = self.slope(big, cell)
-        if alpine is not None:
-            high = alpine
         natural = np.isin(kind, [K[n] for n in ('wood', 'scrub', 'pasture', 'meadow', 'rock')])
         # Limestone comes out where the slope is too steep for soil, in bands with bushes on every ledge.
         ledge = .55 * noise(x + .3 * high, z + 1.1 * high, 34, 3) + .45 * noise(x, z + 2 * high, 11, 4)
         steep = R.smoothstep(slope + .75 * (ledge - .5), 1.12, 1.42)
-        bare = np.where(natural, np.maximum(steep, (kind == K['rock']) * R.smoothstep(ledge + .5 * (slope - .9), .30, .52)), 0)
+        bare = np.where(natural, np.maximum(steep, (kind == K['rock']) * R.smoothstep(ledge + .5 * (slope - .9), .30, .52)), 0).astype(np.float32)
         weights = np.zeros(grid.shape + (len(CLASSES) + 1,), np.float32)
         for i in np.unique(kind):
-            weights[..., i] = kind == i
-        weights = nd.gaussian_filter(weights, (.7, .7, 0))
+            weights[..., i] = cv2.GaussianBlur((kind == i).astype(np.float32), (0, 0), .7)
         weights *= (1 - bare)[..., None]
         weights[..., K['rock']] += bare
         weights /= np.maximum(weights.sum(-1, keepdims=True), 1e-6)
-        w = lambda name: weights[..., K[name]]
+        trees = weights[..., K['wood']] * (1 - .85 * R.smoothstep(slope, 1.05, 1.5))
+        return x, z, s2, slope, high, weights, trees
 
+    def _ground(self, rect, cell):
+        m = 4
+        big = tuple(v + s * m * cell for v, s in zip(rect, (-1, -1, 1, 1)))
+        grid = R.empty(big, cell)
+        x, z, s2, slope, high, weights, trees = self._shares(grid)
+        w = lambda name: weights[..., K[name]]
         base = np.zeros((len(CLASSES) + 1, 3), np.float32)
         for name, v in ALBEDO.items():
             base[K[name]] = v
         # Hue and brightness of the meadows and woods from the satellite, relative to the usual value of their kind.
-        tone = np.clip(s2[..., :3] / np.array([.0262, .0420, .0165]), .5, 2.2)
-        grass = np.clip(s2[..., :3] / np.array([.0455, .0620, .0285]), .55, 1.9)
+        tone = np.clip(s2[..., :3] / np.array([.0262, .0420, .0165], np.float32), .5, 2.2)
+        grass = np.clip(s2[..., :3] / np.array([.0455, .0620, .0285], np.float32), .55, 1.9)
         fields = w('meadow') + w('pasture') + w('scrub') + .5 * w('garden') + w('orchard') + w('olive')
         rgb = weights @ base
         rgb *= 1 + (fields[..., None] * (grass ** .7 - 1))
@@ -159,20 +161,18 @@ class Paint:
 
         # Dry stone walls of the terraces: narrow from above, but the whole face of a step from the lake.
         window = shapely.box(*big)
-        near = self.walls.query(window)
+        near = self.walls.query(window) if cell < 5 else ()
         wall = np.zeros(grid.shape, np.float32)
-        if len(near) and cell < 5:
+        if len(near):
             at = Affine(cell / 2, 0, big[0], 0, cell / 2, big[1])
             wall = R.shrink(rasterize([(self.walls.geometries[i], 1) for i in near], out=np.zeros((2 * grid.shape[0], 2 * grid.shape[1]), np.uint8), transform=at).astype(np.float32), 2)
             wall *= 1 - np.clip(w('building') + w('road'), 0, 1)
             rgb += wall[..., None] * (np.array(WALL) * (.8 + .4 * patch)[..., None] - rgb)
 
         # Forest: single plants near the course stand on leaf litter, the relief forest behind them is seen from above.
-        d = self.far_from_course(big, cell)
-        beyond = R.smoothstep(d, *SINGLE)
-        trees = w('wood') * (1 - .85 * R.smoothstep(slope, 1.05, 1.5))
+        beyond = R.smoothstep(self.far_from_course(big, cell), *SINGLE)
         canopy = trees * beyond
-        # Oak and chestnut below, beech from 900 m above the lake, firs where the near infrared is dark.
+        # Oak and chestnut below, beech from 700 m above the lake, firs where the near infrared is dark.
         up = R.smoothstep(high + 260 * (noise(x, z, 420, 21) - .5), 620, 900)[..., None]
         nut = R.smoothstep(noise(x, z, 260, 22) * .7 + noise(x, z, 60, 23) * .3, .38, .62)[..., None]
         crown = (1 - up) * (nut * np.array(CROWNS['chestnut']) + (1 - nut) * np.array(CROWNS['oak'])) + up * np.array(CROWNS['beech'])
@@ -183,7 +183,7 @@ class Paint:
         # Trees that stand alone beyond the plants: a dark crown in the meadow.
         spots = self._crowns(big, cell)
         alone = spots * beyond * (1 - canopy)
-        rgb += (alone * .92)[..., None] * (np.array(CROWNS['oak']) * (.8 + .5 * patch)[..., None] - rgb)
+        rgb += (alone * .92)[..., None] * (.45 * np.array(CROWNS['oak']) * (.8 + .5 * patch)[..., None] - rgb)
 
         off = self.terrain.offshore(big, cell).data
         wet = R.smoothstep(off, -.4, .6)
@@ -215,19 +215,33 @@ class Paint:
             out = R.smoothstep(out, .25, .95)
         return out
 
+    def woods(self, work):
+        """Share of closed wood on 8 m cells for the whole 5 m terrain, kept in the work folder."""
+        file = work / 'woods8.npy'
+        x, z = -13696., -10744.
+        if not file.exists():
+            out = np.zeros((2496, 2992), np.float32)
+            jobs = [(r, c) for r in range(0, out.shape[0], 416) for c in range(0, out.shape[1], 374)]
+
+            def one(job):
+                r, c = job
+                g = R.empty((x + (c - 4) * 8, z + (r - 4) * 8, x + (c + 378) * 8, z + (r + 420) * 8), 8.)
+                out[r:r + 416, c:c + 374] = self._shares(g)[-1][4:-4, 4:-4]
+            with cf.ThreadPoolExecutor(6) as pool:
+                list(pool.map(one, jobs))
+            np.save(file, out)
+        self.wood = R.Grid(x, z, 8., np.load(file))
+        self.wood.data = cv2.GaussianBlur(self.wood.data, (0, 0), .8)
+
     def lift(self, rect, cell):
-        """Height of the relief forest above the soil. Smooth, because the terrain mesh carries it."""
-        pad = 24.
-        n = int(np.ceil(pad / cell))
-        big = tuple(v + s * n * cell for v, s in zip(rect, (-1, -1, 1, 1)))
-        if self.far_from_course(big, max(cell, 16.)).max() < SINGLE[0]:
-            return R.empty(rect, cell).data
-        c = max(cell, 4.)
-        if c > cell:
-            # Work on 4 m cells and read them back at the samples.
-            r = (np.floor(big[0] / 4) * 4, np.floor(big[1] / 4) * 4, np.ceil(big[2] / 4) * 4, np.ceil(big[3] / 4) * 4)
-            g = self.ground(r, 4.)[1]
-            soft = g.like(nd.gaussian_filter(g.data[..., 3], 1.2))
-            return LIFT * soft.sample(*np.meshgrid(*R.empty(rect, cell).centres()))
-        g = self.ground(big, cell)[1].data[..., 3]
-        return LIFT * nd.gaussian_filter(g, max(.3, 5 / cell))[n:-n, n:-n]
+        """Height of the relief forest above the soil. The far terrain model already contains its trees."""
+        x, z = np.meshgrid(*R.empty(rect, cell).centres())
+        a, b, c, d = self.wood.rect
+        rim = np.minimum(np.minimum(x - a, c - x), np.minimum(z - b, d - z))
+        if rim.max() < 0:
+            return np.zeros(x.shape, np.float32)
+        beyond = R.smoothstep(self.far_from_course(rect, cell), *SINGLE)
+        if beyond.max() <= 0:
+            return beyond
+        g = self.wood if cell <= 12 else self.wood.like(cv2.GaussianBlur(self.wood.data, (0, 0), .4 * cell / 8))
+        return LIFT * g.sample(x, z) * beyond * R.smoothstep(rim, 40, 400)

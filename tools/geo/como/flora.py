@@ -47,12 +47,10 @@ def plants(survey, terrain, paint, line, area=(-6912., -5376., 3584., 3840.)):
 
     # Classes, heights and slopes on a 4 m lattice.
     kind = R.Grid(x0, z0, 4., np.zeros((round((z1 - z0) / 4), round((x1 - x0) / 4)), np.uint8))
-    canopy, ground = kind.like(np.zeros(kind.shape, np.float32)), None
     for r in range(0, kind.shape[0], 512):
         for c in range(0, kind.shape[1], 512):
             rect = x0 + c * 4, z0 + r * 4, min(x1, x0 + (c + 512) * 4), min(z1, z0 + (r + 512) * 4)
             kind.data[r:r + 512, c:c + 512] = survey.classes(rect, 4.)
-            canopy.data[r:r + 512, c:c + 512] = paint.ground(rect, 4.)[1].data[..., 0]
     bare = terrain.bare((x0, z0, x1, z1), 8.)
     at = lambda g, xy, order=0: g.sample(xy[:, 0], xy[:, 1], order)
     off = lambda xy: shapely.contains(survey.lake, shapely.points(xy))
@@ -117,7 +115,7 @@ def plants(survey, terrain, paint, line, area=(-6912., -5376., 3584., 3840.)):
     xy = np.stack([gx.ravel(), gz.ravel()], 1) + rng.uniform(-.42 * gap, .42 * gap, (gx.size, 2))
     d = d_line(xy)
     xy, d = xy[d < SINGLE[1]], d[d < SINGLE[1]]
-    share = at(canopy, xy, 1)
+    share = at(paint.wood, xy, 1)
     wood = (at(kind, xy) == K['wood']) | (share > .8)
     ok = wood & (share > .25 + .5 * rng.random(len(xy))) & (rng.random(len(xy)) > R.smoothstep(d, *SINGLE))
     xy = xy[ok]

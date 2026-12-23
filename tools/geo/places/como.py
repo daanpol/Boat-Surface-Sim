@@ -4,8 +4,9 @@ Inputs: geo/como/raw (5 m terrain and land survey of Regione Lombardia, Copernic
 geo/como/processed (lake outline, shoreline types). See design/geo-como.md. The parts live in tools/geo/como.
 """
 import numpy as np
+import shapely
 from lib import raster as R, tiles as T
-from como import cover, flora, route, terrain, view
+from como import cover, flora, route, terrain, towns, view
 from como.survey import Survey
 
 ID, TITLE = 'como', 'Lake Como'
@@ -26,6 +27,7 @@ AT = {}
 
 
 def prepare(raw, work):
+    AT.update(raw=raw, work=work)
     survey = AT['survey'] = Survey(work, raw)
     AT['terrain'] = terrain.Terrain(raw, work, survey)
     AT['paint'] = cover.Paint(raw, work, survey, AT['terrain'], LINE)
@@ -59,8 +61,7 @@ def visible(x, z, size):
 
 def dry(x, z, size):
     """Is there any land in the square?"""
-    d = AT['terrain'].offshore((x, z, x + size, z + size), size / 64)
-    return bool((d.data < 0).any())
+    return not shapely.contains(AT['survey'].lake, shapely.box(x, z, x + size, z + size))
 
 
 def roots():
@@ -76,12 +77,12 @@ def split(x, z, size):
     d = distance(x, z, size)
     # Metres per colour texel that the distance deserves. There is no finer photo of this place than 10 m, the shader
     # adds the structure, so the pages may stay coarse. Squares that are mostly hidden wait one level.
-    texel = max(1.0, d / 420) * (1 if share > .12 else 1.8)
+    texel = max(1.0, d / 340) * (1 if share > .12 else 1.8)
     return 'split' if size / 496 > texel * 1.42 and size > 256 else 'keep'
 
 
 def error(x, z, size):
-    return float(np.clip(.06 + distance(x, z, size) * 4e-4, .06, 14))
+    return float(np.clip(.07 + distance(x, z, size) * 5e-4, .07, 16))
 
 
 def step(x, z, size):
@@ -108,7 +109,7 @@ def plants():
 
 
 def lists():
-    return {}
+    return towns.lists(AT['survey'], AT['terrain'], LINE, AT['raw'], AT['work'])
 
 
 def bed_heights():
