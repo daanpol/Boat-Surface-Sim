@@ -34,6 +34,7 @@ import {SprayField} from './spray/index.js';
 import {CloudLayer} from './clouds.js';
 import {installAnnotations} from './annotations.js';
 import {Pilot,views} from './pilot.js';
+import {Tape,Replay} from './camera/replay.js';
 import {PilotNeck} from './neck.js';
 import {updateGMeter} from './g-meter.js';
 import {setupImport} from './import-ui.js';
@@ -124,6 +125,7 @@ for(const type of ['pointerdown','keydown','touchend']){
 }
 const pilot=new Pilot($('scene'),action,modal),rec=new Recorder(),survey=new Survey(scene,group);
 const drives=new Drives(group);
+const tape=pilot.tape=new Tape();
 let env={...defaults},boat,body,aero,items,paused=false,rate=1,elapsed=0,acc=0,queued=0,active='',tickUI,night=false;
 let trial,courseScene,crew,blowover=false,loading=false;
 const prepareBoat=id=>Promise.all([prepareMesh(id),prepareCrew(id)]);
@@ -219,7 +221,14 @@ function applyMass(values){
     reset();panel('vessel');notify('Mass properties applied. Trial reset.');
   }catch(e){notify(e.message)}
 }
+// Everything that remembers the last seconds of the sea around the hull.
+function clearHistory(){
+  sea.waveClock.reset();sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();
+  sea.crests.reset();sea.trails?.reset();sea.weather.reset();sound.reset();
+}
 function reset(){
+  if(replay.active)replay.stop();
+  tape.clear();
   cine.reset();
   pilot.clear();body.reset();
   const pose=trial?.course.start;
@@ -229,11 +238,10 @@ function reset(){
     body.q.setFromAxisAngle(new T.Vector3(0,1,0),-pose.heading);
   }
   body.neck=new PilotNeck(boat);body.neck.reset(body);
-  body.neck=new PilotNeck(boat);body.neck.reset(body);crew?.reset(body);
-  acc=elapsed=queued=undrawn=0;sea.time=0;sea.waveClock.reset();env.hour=initialHour;
+  crew?.reset(body);
+  acc=elapsed=queued=undrawn=0;sea.time=0;env.hour=initialHour;
   trial?.reset();
-  sea.interaction.reset();sea.cutout.reset();wake.reset();spray.reset();sea.crests.reset();sea.trails?.reset();sea.weather.reset();sound.reset();rec.reset();external.reset();environment();
-  powertrain(drives).reset();
+  clearHistory();powertrain(drives).reset();rec.reset();external.reset();environment();
   if(blowover){
     body.pos.y=body.cg.y-.096;
     body.v.z=-62;
@@ -245,6 +253,35 @@ function reset(){
     body.neck.reset(body);
   }
   firstSample();syncHull();
+}
+// The replay runs the simulator with the recorded controls. The live trial
+// waits as it was and comes back at the end.
+const replay=new Replay(tape,{
+  get paused(){return paused},
+  pause(on){paused=on;if(on)acc=0;updatePlay()},
+  freeze:()=>({pose:[body.pos,body.q,body.v,body.omega].map(v=>v.clone()),input:{...pilot.input},elapsed,paused,rate,camera:cameraBookmark(),program:pilot.program}),
+  thaw(state){
+    [body.pos,body.q,body.v,body.omega].forEach((v,i)=>v.copy(state.pose[i]));
+    Object.assign(pilot.input,state.input);
+    pilot.program='';elapsed=sea.time=state.elapsed;rate=state.rate;
+    settleHull();restoreCamera(state.camera);
+    paused=state.paused;updatePlay();
+  },
+  settle(time,steps){
+    pilot.program='replay';
+    elapsed=sea.time=time;
+    tape.controls(time,pilot.input);tape.pose(time,body);
+    settleHull();
+    if(replay.camera==='auto')view(16);else view(replay.camera);
+    for(let i=1;i<=steps;i++){simulate();if(i%6===0)wake.update(6*dt,body,sea,boat,driveSpray,spray,env)}
+    pilot.snap=true;
+  }
+});
+function settleHull(){
+  acc=queued=undrawn=0;clearHistory();cine.reset();
+  body.neck.reset(body);
+  drives.update(0,body,sea,pilot.input);body.prime(sea);aero.apply(null,body,env,sea);
+  syncHull();
 }
 function leaveCourse(){
   courseScene?.dispose();courseScene=trial=null;
@@ -264,7 +301,7 @@ async function startAdventure(course,id,pace=true){
     trial=new TimeTrial(course,next.beam,pace);
     courseScene=makeCourseScene(course,trial.pace?next:null,{renderer,sea,camera});scene.add(courseScene.root);
     if(course.start)reset();
-    if(course.laps){view(1);pilot.distance=1.36}
+    if(course.laps)view(1);
     else {view(0);pilot.yaw=.98;pilot.pitch=.05;pilot.distance=1.22}
     notify(course.laps?'Apply throttle to start · Pass through the green gates':'Free cruise · C to change camera');
   }else{
@@ -409,6 +446,7 @@ for(const [id,title,ico,full] of panels){
   btn.onclick=()=>panel(active===id?'':id);$('rail').append(btn);
 }
 function cameraBookmark(){
+  if(pilot.auto)return {mode:16,angles:{}};
   const {mode,pitch,yaw,distance,panX,panY,panZ}=pilot;
   return {mode,angles:{pitch,yaw,distance,panX,panY,panZ},map:wakeMap};
 }
@@ -423,10 +461,6 @@ function view(mode){
   if(mode===8&&pilot.mode!==8)bowReturn=pilot.mode;
   lastPanel=-1000;
   pilot.view(mode);
-  if(mode===3&&boat.group.helmRig&&!boat.helmOverride){
-    pilot.distance=boat.fleetId==='warpath'?1.169:1.09;
-    pilot.pitch=boat.fleetId==='warpath'?-.48:boat.fleetId==='sport'||boat.fleetId==='aquarama'?-.442:boat.fleetId==='pwc'?-.46:-.342;
-  }
   $('helmQuick').setAttribute('aria-pressed',String(mode===3));
   document.body.classList.toggle('atHelm',mode===3);
   $('cameraName').textContent=views[mode];
@@ -545,7 +579,7 @@ function about(){
   $('licence').onclick=()=>{showDialog('Third-party notices','<pre id="credits"></pre>');$('credits').textContent=$('licences').content.textContent};
 }
 function action(name){
-  if(trial?.result&&(name==='pause'||name==='step')){action('reset');return}
+  if(trial?.result&&!replay.active&&(name==='pause'||name==='step')){action('reset');return}
   switch(name){
     case 'pause':paused=!paused;if(paused)acc=0;updatePlay();break;
     case 'reset':if(trial?.result)paused=false;reset();updatePlay();notify('Trial reset');break;
@@ -554,7 +588,10 @@ function action(name){
     case 'helm':view(3);break;
     case 'eyePass':view(10);break;
     case 'helicopter':view(11);break;
-    case 'camera':view((pilot.mode+1)%views.length);break;
+    case 'camera':view(pilot.next);break;
+    case 'television':view(16);break;
+    case 'onboard':view(13);break;
+    case 'trackside':view(14);break;
     case 'xray':toggleXray();break;
     case 'neutral':pilot.idle();notify('Neutral');break;
     case 'hold':pilot.held=pilot.held===null&&Math.abs(pilot.input.throttle)>.02?pilot.input.throttle:null;notify(pilot.held===null?'Throttle released':'Holding '+Math.round(pilot.held*100)+'% throttle');break;
@@ -688,20 +725,24 @@ function simulate(){
   elapsed+=dt;sea.time=elapsed;
   if(env.cycle){env.hour=(env.hour+env.cycle*dt/3600)%24;sea.set({hour:env.hour})}
   body.neck.begin(body);
+  if(replay.active)replay.before(pilot.input);
+  else pilot.drive(dt,body,boat,trial);
   body.step(dt,sea,driveAndWindLoads);
+  if(replay.active)replay.after(body);
   if(!Number.isFinite(body.pos.lengthSq()+body.v.lengthSq()+body.omega.lengthSq())||body.v.length()>250||body.omega.length()>100){
     paused=true;reset();updatePlay();notify('Trial stopped. Check hull scale, mass, inertia and drive loads.');return;
   }
   body.neck.step(dt,body,env);
   powertrain(drives).step(dt,pilot.input,body);
   crew?.step(dt,body,pilot.input,sea);
-  if(trial){
+  if(trial&&!replay.active){
     trial.step(dt,body,pilot.input.throttle);
     if(trial.result){paused=true;pilot.idle();acc=queued=0;updatePlay()}
   }
-  rec.pilot.add(body.neck,env);
+  if(!replay.active){tape.add(elapsed,body,pilot.input,trial);rec.pilot.add(body.neck,env)}
   sound.capture(body);
   spray.step(dt,body,sea,boat,drives,env);
+  if(replay.active)return;
   if(elapsed+1e-6>=rec.next||body.stats.grounded!==!!rec.samples.at(-1)?.grounded)rec.add(readings(body,pilot.input,elapsed,drives,env));
 }
 const markup=installAnnotations({
@@ -731,7 +772,7 @@ function frame(now){
   pilot.poll(tick);
   const flapChanged=body.foils&&body.foils.angle!==pilot.input.flap;
   if(flapChanged)body.foils.angle=pilot.input.flap;
-  if(!paused&&!modal.open)acc+=tick*rate;
+  if(!paused&&!modal.open)acc+=tick*(replay.active?replay.rate:rate);
   // Large grids can take longer than real time. Never accumulate a backlog
   // or skip a physical step. Let the viewport continue while the FFT runs.
   if(large)acc=Math.min(acc,dt);
@@ -765,7 +806,10 @@ function frame(now){
   undrawn=0;
   const cover=active&&innerWidth>770&&!document.body.classList.contains('hidehud')?$('panel').getBoundingClientRect().right:0;
   if(pilot.snap)cine.reset();
-  pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea,env);
+  pilot.trial=trial;pilot.ground=courseScene?.world;
+  if(pilot.stage)pilot.aimStage(camera,real,group,body,boat,sea,env);
+  else pilot.aim(camera,real,group,body,boat,cover,wakeMap,sea,env);
+  $('cameraName').textContent=pilot.title;
   const inspect=window.KEEL?.free;
   if(inspect){
     // Developer captures from a point fixed to the hull, or to the world.
@@ -920,7 +964,7 @@ async function boot(){
 // Automated captures and profiling drive the page through this handle. It
 // exists only when the harness sets the flag before the program starts.
 if(window.KEEL_DEV)window.KEEL={
-  T,scene,renderer,camera,cine,sea,sound,pilot,drives,clouds,spray,driveSpray,wake,view,action,
+  T,scene,renderer,camera,cine,sea,sound,pilot,replay,drives,clouds,spray,driveSpray,wake,view,action,
   get body(){return body},get boat(){return boat},get env(){return env},get trial(){return trial},
   get course(){return courseScene},get crew(){return crew},get time(){return elapsed},
   set(values){Object.assign(env,values);initialHour=env.hour;environment()},

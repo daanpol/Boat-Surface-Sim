@@ -1,15 +1,29 @@
 import {raceCamera} from './race-cameras.js';
 import {canard} from './foils.js';
-import {helmEye} from './neck.js';
+import {actions,command,held,isControl} from './ui/keymap.js';
+import {wrap,ease,randoms} from './camera/motion.js';
+import {Track} from './camera/track.js';
+import {Surroundings} from './camera/surroundings.js';
+import {chase} from './camera/chase.js';
+import {helm} from './camera/helm.js';
+import {onboard} from './camera/onboard.js';
+import {trackside,choosePlace} from './camera/trackside.js';
+import {drone} from './camera/drone.js';
+import {stage} from './camera/stage.js';
+import {Director} from './camera/director.js';
+import {forecast} from './camera/route.js';
+import {helmsman} from './camera/helmsman.js';
+import {rigOf} from './camera/rigs.js';
+import {steer,dead} from './camera/steering.js';
 import {Vector3, Quaternion, MathUtils} from 'three';
 const {clamp,lerp,degToRad}=MathUtils;
 
-const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const dead=a=>Math.abs(a)<.14 ? 0 : (Math.abs(a)-.14)*Math.sign(a)/.86;
-export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view','Stern view','Eye-level flyby','Helicopter'];
-const bindings={Digit1:'helm',Digit2:'eyePass',Digit3:'helicopter',Space:'pause',KeyC:'camera',KeyG:'flyby',KeyV:'xray',KeyR:'reset',Period:'step',KeyB:'bucket',KeyH:'hud',KeyF:'full',KeyT:'hold',Slash:'help',Escape:'escape',KeyN:'neutral'};
-const controlKeys=new Set('KeyY KeyU KeyP KeyW KeyS KeyA KeyD KeyQ KeyE KeyZ KeyX ArrowLeft ArrowRight ArrowDown ArrowUp Equal Minus ShiftLeft PageUp PageDown'.split(' '));
-const panKeys=new Set(['KeyI','KeyJ','KeyK','KeyL']);
+export const views=['Orbit camera','Chase camera','Fixed follow','Helm view','Starboard view','Overhead','Flyby','Underwater','Bow view','Stern view','Eye-level flyby','Helicopter',
+  'Far chase','Onboard','Trackside','Drone','Television'];
+const television=16;
+const padCommands=actions.filter(a=>!a.hold&&typeof a.pad==='number');
+// The views one drives with, in the order of the camera key.
+const driving=[1,12,3,13,11,television];
 export class Pilot{
   constructor(canvas,action,modal){
     this.action=action; this.modal=modal; this.keys=new Set(); this.padButtons=[];this.mode=0;
@@ -21,9 +35,10 @@ export class Pilot{
         if(e.code==='Escape')e.target.blur();
         if(!['range','checkbox','select-one'].includes(e.target.type)||e.code.startsWith('Arrow')||e.code==='Space')return;
       }
-      if(bindings[e.code]||controlKeys.has(e.code)||(this.mode===7&&panKeys.has(e.code))) {
+      const name=command(e.code);
+      if(name||isControl(e.code)){
         e.preventDefault();this.keys.add(e.code);
-        if(!e.repeat&&bindings[e.code]) action(bindings[e.code]);
+        if(!e.repeat&&name)action(name);
       }
     });
     window.addEventListener('keyup',e=>this.keys.delete(e.code));
@@ -62,19 +77,40 @@ export class Pilot{
     this.flapTrim=this.input.flap=clamp(angle,-canard.limit,canard.limit);
   }
   clear(){this.idle();this.setFlap(0);this.input.trim=this.input.bucket=0;this.snap=true;this.shot=null}
+  // The choice of a person. Television hands the choice to the director, who
+  // then sets the mode to the camera on air. A replay stays a replay.
   view(mode){
+    this.mount=mode===13&&this.mode===13&&!this.auto?(this.mount??0)+1:0;
+    this.auto=mode===television;
+    if(this.program!=='replay')this.program=this.auto?'television':'';
+    this.director?.reset();
+    this.enter(this.auto?15:mode);
+  }
+  enter(mode){
     this.mode=mode; this.yaw=mode===0?1.06:mode===4?Math.PI/2:mode===7?.98:mode===8?Math.PI-.52:mode===9?1.36:0;
-    this.pitch=[.134,.255,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.009,0,0][mode];
+    this.pitch=[.134,0,.273,0,.033,Math.PI/2-.0001,0,-.416,.24,.009][mode]??0;
     this.distance=1; this.returnAt=0; this.snap=true;this.offset=0;this.shot=null;
     this.panX=this.panY=this.panZ=0;
   }
+  // What the camera button of the screen says.
+  get title(){
+    const name=views[this.mode];
+    return this.program==='replay'?'Replay · '+name:this.program?views[television]+' · '+name:name;
+  }
+  // Next view of the short list. From anywhere else it starts at the front.
+  get next(){return driving[(driving.indexOf(this.auto?television:this.mode)+1)%driving.length]}
+  get chasing(){return this.mode===1||this.mode===12}
+  // One of the held actions of the key table.
+  down(id){return held(this.keys,id)}
   orbit(dx,dy){
     if(this.mode===3){this.yaw=clamp(this.yaw+dx,-2.6,2.6);this.pitch=clamp(this.pitch-dy,-.7,.8);return}
     if(this.mode===11){this.yaw=wrap(this.yaw+dx);this.pitch=clamp(this.pitch+dy,-.26,.89);return}
+    if(this.mode===13||this.mode===14){this.yaw=clamp(this.yaw+dx*.5,-1.3,1.3);this.pitch=clamp(this.pitch+dy*.5,-.7,.7);return}
+    if(this.mode===15){this.yaw=wrap(this.yaw+dx);this.pitch=clamp(this.pitch+dy,-.4,1.1);return}
     if(this.mode===8||this.mode===9){this.yaw=wrap(this.yaw+dx);this.pitch=clamp(this.pitch+dy,-.12,1.49);return}
-    if(this.mode!==0&&this.mode!==1&&this.mode!==7)return;
+    if(this.mode!==0&&!this.chasing&&this.mode!==7)return;
     this.yaw=wrap(this.yaw+dx);
-    this.pitch=clamp(this.pitch+dy,this.mode===1?-.38:-1.56,this.mode===7?.0:1.56);
+    this.pitch=clamp(this.pitch+dy,this.chasing?-.3:-1.56,this.mode===7?.0:this.chasing?1.2:1.56);
     this.returnAt=performance.now()+1650;
   }
   zoom(k){this.distance=clamp(this.distance*k,.21,5)}
@@ -88,42 +124,74 @@ export class Pilot{
     this.panZ=clamp(this.panZ+k*(dx*s-u*c),-.85,.85);
   }
   poll(dt){
-    const value=k=>+this.keys.has(k),a=this.input;
+    const a=this.input,value=id=>this.down(id);
     let pad=null;
     try{pad=Array.from(navigator.getGamepads?.()??[]).find(p=>p?.connected&&p.mapping==='standard')}catch{}
     this.connected=!!pad;
     const btn=i=>pad?.buttons[i]?.value||0;
-    for(const [i,fn] of [[0,'hold'],[1,'bucket'],[2,'xray'],[3,'camera'],[8,'reset'],[9,'pause'],[10,'neutral']]){
-      if(btn(i)>.5&&!this.padButtons[i]&&!this.modal.open)this.action(fn);
+    // Remember a button that is down while a menu reads the pad itself.
+    const busy=this.menu||this.modal.open;
+    for(const {id,pad:i} of padCommands){
+      if(btn(i)>.5&&!this.padButtons[i]&&!busy)this.action(id);
       this.padButtons[i]=btn(i)>.5;
     }
-    if(this.modal.open)return;
+    if(busy){this.stick=null;return}
     const axis=i=>dead(pad?.axes[i]||0);
-    if(axis(2)||axis(3))this.orbit(-axis(2)*dt*2,axis(3)*dt*1.6);
-    if(value('PageUp')||value('PageDown'))this.orbit(0,(value('PageUp')-value('PageDown'))*dt*.85);
+    // The right stick turns the head and lets it come back. Around the boat it orbits.
+    this.stick=this.mode===3?{x:-axis(2),y:-axis(3)}:null;
+    if(!this.stick&&(axis(2)||axis(3)))this.orbit(-axis(2)*dt*2,axis(3)*dt*1.6);
+    if(value('camUp')||value('camDown'))this.orbit(0,(value('camUp')-value('camDown'))*dt*.85);
     if(this.mode===7){
       const step=.37*this.distance*dt;
-      this.panX=clamp(this.panX+step*(value('KeyL')-value('KeyJ')),-.8,.8);
-      this.panZ=clamp(this.panZ+step*(value('KeyK')-value('KeyI')),-.85,.85);
+      this.panX=clamp(this.panX+step*(value('panRight')-value('panLeft')),-.8,.8);
+      this.panZ=clamp(this.panZ+step*(value('panAft')-value('panFore')),-.85,.85);
     }
-    this.zoom(Math.exp((btn(14)-btn(15)+value('Minus')-value('Equal'))*dt));
-    const throttle=clamp(btn(7)-btn(6)+value('KeyW')-value('KeyS')+value('ArrowUp')-value('ArrowDown'),-1,1);
-    const steer=clamp(axis(0)+value('KeyD')-value('KeyA')+value('ArrowRight')-value('ArrowLeft'),-1,1);
+    this.zoom(Math.exp((btn(14)-btn(15)+value('zoomOut')-value('zoomIn'))*dt));
+    if(this.program==='replay'||this.attract)return;
+    const throttle=clamp(btn(7)-btn(6)+value('throttleUp')-value('throttleDown'),-1,1);
     if(this.launch&&(Math.abs(throttle)>.02||this.held===null)){this.launch=false;this.held=null}
     if(this.held!==null&&(throttle*this.held<0||(Math.abs(this.held)<.02&&throttle)))this.held=null;
     a.throttle=lerp(a.throttle,this.held??throttle,1-Math.exp(-dt*5.2));
     if(Math.abs(a.throttle)<.002)a.throttle=0;
-    a.lateral=clamp(value('KeyE')-value('KeyQ')+btn(5)-btn(4),-1,1);
+    a.lateral=clamp(value('thrusterRight')-value('thrusterLeft')+btn(5)-btn(4),-1,1);
     if(this.hasFlap){
       // Keyboard, touch and the slider set a held neutral position.
       // Pulling the stick back adds nose-up authority, pushing lowers it.
-      this.setFlap(value('KeyP')?0:this.flapTrim+dt*21*(value('KeyU')-value('KeyY')));
+      this.setFlap(value('flapCentre')?0:this.flapTrim+dt*21*(value('flapUp')-value('flapDown')));
       const y=-axis(1);
       a.flap=clamp(this.flapTrim-y*(canard.limit+Math.sign(y)*this.flapTrim),-canard.limit,canard.limit);
     }
-    a.trim=clamp(a.trim+dt*9*(value('KeyX')-value('KeyZ')+btn(12)-btn(13)),-15,25);
-    a.steer=lerp(a.steer,steer,1-Math.exp(-dt*6.8));
+    a.trim=clamp(a.trim+dt*9*(value('trimUp')-value('trimDown')+btn(12)-btn(13)),-15,25);
+    a.steer=steer(a.steer,value('steerRight')-value('steerLeft'),axis(0),this.pace??0,dt);
   }
+  // The boat drives itself while the game waits for a player.
+  drive(dt,body,boat,trial){
+    if(!this.attract)return;
+    const a=this.input,want=helmsman(body,boat,trial);
+    a.throttle+=(want.throttle-a.throttle)*ease(3,dt);
+    a.steer+=clamp(want.steer-a.steer,-2.2*dt,2.2*dt);
+  }
+  // Television and replays: ask the director once per frame, look for good
+  // places twice a second.
+  direct(boat,sea){
+    const {track,around,tape}=this,recorded=this.program==='replay'&&tape?(t,out)=>tape.where(t,out):null;
+    this.path=forecast(track,around.course,recorded);
+    if(track.cut)this.director.reset();
+    if(track.cut||!(track.time-this.scouted<.5)||track.time<this.scouted){
+      this.scouted=track.time;
+      this.scout=choosePlace(track,around,boat,sea,{path:this.path,last:this.shot?.place,side:this.side??1,random:this.random});
+    }
+    const jump=recorded&&tape.next('jump',track.time);
+    const shot=this.director.step({time:track.time,speed:track.speed,air:track.air,landed:track.landed,
+      jumpIn:jump?jump-track.time:undefined,place:this.scout.score,heli:this.sources?.[11]?.quality,over:!!this.shot?.done});
+    if(!shot)return;
+    this.enter(shot.view);
+    this.mount=shot.mount??0;this.side=shot.side;this.nextPlace=shot.kind==='trackside'?this.scout.place:null;
+    this.sources?.[11]?.request?.(shot.wish??null);
+  }
+  // Quiet shots for the title, the boat list and the pause screen. They run on
+  // the clock of the player. Returns true when the picture has jumped.
+  aimStage(camera,dt,group,body,boat,sea,env){return stage(this,camera,dt,group,body,boat,sea,env)}
   flyby(camera,body,boat,aspect,sea,dt){
     const {focus,forward}=this,L=boat.length;
     const speed=Math.hypot(body.v.x,body.v.z);
@@ -222,7 +290,7 @@ export class Pilot{
     const elapsed=Number.isFinite(sea?.time)?sea.time-bow.time:dt;
     bow.time=sea?.time;
     bow.z=this.snap||!Number.isFinite(elapsed)||elapsed<0?contact:lerp(bow.z,contact,1-Math.exp(-elapsed*6));
-    const yaw=this.yaw+(this.keys.has('ShiftLeft')?Math.PI:0);
+    const yaw=this.yaw+(this.down('lookBack')?Math.PI:0);
     focus.set(.13*B*Math.sin(yaw),boat.designDraft??H*.3,bow.z).applyQuaternion(body.q).add(group.position);
     const level=sea?.sample(focus.x,focus.z,bow.sample).h??0;
     focus.y=(Number.isFinite(z)?level:Math.max(level,focus.y))+.035*L;
@@ -250,20 +318,32 @@ export class Pilot{
     here.y=Math.max(here.y,(sea?.sample(here.x,here.z,bow.sample).h??0)+clamp(.035*L,.10,.9));
     camera.position.copy(here);camera.up.set(0,1,0);camera.lookAt(focus);
   }
+  // The shared record of the boat and of what stands around it.
+  follow(dt,group,body,boat,sea){
+    this.wall=(this.wall??0)+dt;
+    this.track??=new Track();
+    if(this.snap)this.track.body=null;
+    this.track.update(this.clock??sea?.time??this.wall,group,body,boat);
+    this.pace=this.track.speed/rigOf(boat).pace;
+    const course=this.trial?.course;
+    if(!this.around||this.around.course!==course||this.around.ground!==this.ground)this.around=new Surroundings(course,this.ground);
+  }
   aim(camera,dt,group,body,boat,panelWidth,wakeMap,sea,env={}){
-    const {mode,forward,focus,here}=this,L=boat.length;
+    this.random??=randoms(0x42a1);
+    this.follow(dt,group,body,boat,sea);
+    this.director??=new Director(()=>this.random());
+    if(this.auto)this.direct(boat,sea);
+    const {mode,forward,focus,here}=this,L=boat.length,source=this.sources?.[mode];
     forward.set(0,0,-1).applyQuaternion(body.q);
     const theta=Math.atan2(-forward.x,-forward.z);
-    const smooth=this.snap?1:1-Math.exp(-dt*5.3);
-    if(mode===1&&performance.now()>this.returnAt){
-      this.yaw*=Math.exp(-dt*2.7);this.pitch=lerp(this.pitch,.238,1-Math.exp(-dt*2));
+    if(this.chasing&&performance.now()>this.returnAt){
+      this.yaw*=Math.exp(-dt*2.7);this.pitch*=Math.exp(-dt*2.2);
     }
-    this.trail=this.snap?theta:this.trail+wrap(theta-this.trail)*smooth;
     // Keep the side camera on the same side of a pitching hydroplane.
     // The projected bow heading reverses twice during a blowover.
     const tracking=mode===4&&body.foils&&Math.hypot(body.v.x,body.v.z)>5;
-    const bearing=this.yaw+(tracking?Math.atan2(-body.v.x,-body.v.z):mode===1?this.trail:theta);
-    let fov=mode===3?clamp(72*this.distance,32,93):mode===4||mode===5?25:mode===7?44:38;
+    const bearing=this.yaw+(tracking?Math.atan2(-body.v.x,-body.v.z):theta);
+    let fov=mode===4||mode===5?25:mode===7?44:38;
     this.offset=panelWidth*.50+(camera.viewportWidth<630&&!panelWidth?20:0);
     const available=Math.max(.4,1-(mode===11?2*this.offset:panelWidth)/camera.viewportWidth);
     const aspect=camera.aspect*available;
@@ -277,7 +357,7 @@ export class Pilot{
     const horizontal=mode===4?1.8:mode===0?lerp(1.25,1.32,frame):mode===5?1.51:mode===7?1.16:lerp(.92,.85,frame);
     const scale=mode===4?1.58:mode===5?3.05:mode===0?lerp(1.15,1.48,frame):lerp(1.1,1.65,frame);
     const range=L*this.distance*Math.max(scale,horizontal/Math.max(.24,aspect*.61));
-    const focusY=mode===0?lerp(.13,.73,MathUtils.smoothstep(this.pitch,-.32,.19)):mode===1?.93:mode===4?.46:mode===7?.14:.76;
+    const focusY=mode===0?lerp(.13,.73,MathUtils.smoothstep(this.pitch,-.32,.19)):mode===4?.46:mode===7?.14:.76;
     const focusZ=mode===0?.103:mode===7?.23*Math.cos(this.yaw)*MathUtils.smoothstep(this.distance,.35,1.):mode===4||mode===5?0:-.05;
     const aft=mode===0?lerp(.158,.238,MathUtils.smoothstep(aspect,.6,1.18)):.275;
     // When orbiting the three-point hull from ahead, centre the canard
@@ -292,7 +372,13 @@ export class Pilot{
     focus.applyQuaternion(body.q).add(group.position);
     // At a wide X-ray scale, leave room for the radiated wake astern.
     if(mode===5&&wakeMap)focus.addScaledVector(forward,-.76*L*clamp((this.distance-1)/1.6,0,1));
-    if(mode===6){
+    for(const s of Object.values(this.sources??{}))s?.update(this.track.dt,{group,body,boat,track:this.track,around:this.around,
+      trial:this.trial,course:this.trial?.course,sea,env,aspect,pilot:this,onAir:s===source,cut:this.track.cut});
+    if(source){
+      // A camera that flies by itself. See src/helicopter.
+      camera.position.copy(source.position);camera.quaternion.copy(source.quaternion);
+      fov=source.fov;this.shot=source.shot;
+    }else if(mode===6){
       fov=this.flyby(camera,body,boat,aspect,sea,dt);
     }else if(mode===10||mode===11){
       fov=raceCamera(this,camera,group,body,boat,aspect,sea,dt);
@@ -313,19 +399,19 @@ export class Pilot{
     }else if(mode===8){
       fov=40;
       this.bow(camera,group,body,boat,theta,aspect,sea,dt);
-    }else if(mode===3) {
-      const head=this.headRotation??=new Quaternion();
-      if(body.neck)body.neck.pose(body,env,here,head);
-      else {helmEye(boat,here);head.identity()}
-      camera.position.copy(here.applyQuaternion(body.q).add(group.position));
-      // Compose the driver's free look after the physical head pose.
-      head.premultiply(body.q);
-      camera.up.set(0,1,0).applyQuaternion(head);
-      camera.quaternion.copy(head);
-      camera.rotateY(this.yaw);camera.rotateX(this.pitch);
+    }else if(mode===3){
+      fov=helm(this,camera,group,body,boat,env,dt);
+    }else if(this.chasing){
+      fov=chase(this,camera,group,body,boat,aspect,sea,env,mode===12);
+    }else if(mode===13){
+      fov=onboard(this,camera,group,body,boat,env);
+    }else if(mode===14){
+      fov=trackside(this,camera,group,body,boat,aspect,sea,env);
+    }else if(mode===15){
+      fov=drone(this,camera,group,body,boat,aspect,sea,env);
     }else{
-      const look=this.keys.has('ShiftLeft')?bearing+Math.PI:bearing;
-      const el=this.pitch+frame*(mode===0?.09:mode===1?.08:.027);
+      const look=this.down('lookBack')?bearing+Math.PI:bearing;
+      const el=this.pitch+frame*(mode===0?.09:.027);
       here.set(Math.sin(look)*Math.cos(el),Math.sin(el),Math.cos(look)*Math.cos(el)).multiplyScalar(range).add(focus);
       if(mode===7){
         const water=sea?.sample(here.x,here.z,this.diveSample??={}).h??0;
@@ -339,7 +425,9 @@ export class Pilot{
       }
       camera.position.copy(here);camera.up.set(0,1,0);camera.lookAt(focus);
     }
-    camera.fov=fov;camera.near=Math.max(.006,Math.min(.10,L*.003));
+    // Views without a shot of their own still have to tell where a cut was.
+    this.shot??={view:mode};
+    camera.fov=fov;camera.near=source?.near??Math.max(.006,Math.min(.10,L*.003));
     const w=camera.viewportWidth,h=camera.viewportHeight;
     camera.setViewOffset(w,h,-this.offset,-(mode===0?.024:0)*h,w,h);
     camera.updateProjectionMatrix();camera.updateMatrixWorld();this.snap=false;
