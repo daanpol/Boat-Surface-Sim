@@ -1,11 +1,18 @@
 import {Vector3,MathUtils} from 'three';
-import {SprayPool} from './spray.js';
+import {Tally,source as emitter} from './spray/emitters.js';
 import {hasLeg,workingArea} from './drives.js';
 
 const {clamp,smoothstep}=MathUtils;
-const capacity=3072,patches=192,foamLife=1.35;
-const source=()=>({point:new Vector3(),velocity:new Vector3(),axis:new Vector3(),
-  right:new Vector3(),up:new Vector3(),water:{},credit:0,upCredit:0});
+const outlet=()=>({point:new Vector3(),velocity:new Vector3(),axis:new Vector3(),
+  right:new Vector3(),up:new Vector3(),water:{},wash:new Tally(),blades:new Tally(),edge:new Tally(),
+  drops:new Tally(),mists:new Tally()});
+
+// Parcels per second and m² of drop cross section per second for one unit at
+// its reference power. Both grow with the installation as noted in _source.
+const parcels={jet:7600,wash:5200,blades:11000,surface:17000};
+const areas={jet:300,wash:170,blades:520,surface:980};
+// Clusters that may be in the air at once from all drives, High quality.
+const airborne=74000;
 
 // T = rho A V (V-U) at a nozzle. For a propeller, the equivalent ideal
 // disk sees the mean of inflow and far-wake speed. These velocities seed
@@ -15,25 +22,26 @@ export function streamSpeed(jet,thrust,advance,rho,scale,type=jet?'jet':'stern')
   return jet ? .5*u+Math.sqrt(.25*u*u+q) : Math.sqrt(u*u+2*q);
 }
 
-export class DriveSpray extends SprayPool{
-  constructor(scene){
-    super(scene,'Drive spray',capacity,{lanes:24,rows:96});
+// Sources behind propellers and nozzles. Adds emitters for the step and keeps
+// the state that sound and wake read. Parcels live on the graphics card.
+export class DriveSpray{
+  constructor(list){
+    this.list=list;this.spec=emitter();
     this.sources=[];
-    this.foam=Array.from({length:patches},()=>({}));
     this.reset();
   }
 
   reset(){
-    this.clearPool();
-    this.seed=0x5ca1ab1e;
-    this.time=this.hits=this.next=this.used=this.jetIntensity=this.sternIntensity=0;
+    this.time=this.intensity=this.jetIntensity=this.sternIntensity=0;
     this.sources.length=0;
   }
 
+  _quiet(s){for(const t of [s.wash,s.blades,s.edge,s.drops,s.mists])t.reset()}
+
   _source(s,d,unit,t,body,sea){
     const jet=d.type==='jet',surface=d.type==='arneson',inboard=d.type==='shaft';
-    s.rate=s.upRate=s.power=s.apexTime=s.chop=0;
-    if(!d.enabled||!(t.streamThrust>0)||(!jet&&!hasLeg(d))){s.credit=s.upCredit=0;return}
+    s.power=s.apexTime=s.chop=0;
+    if(!d.enabled||!(t.streamThrust>0)||(!jet&&!hasLeg(d)))return this._quiet(s);
     const {point:p,velocity:v,axis:a,right:r,water:w}=s;
     const {joint,root,scale}=unit;
     p.copy(unit.outlet).applyQuaternion(joint.quaternion).add(joint.position)
@@ -61,9 +69,8 @@ export class DriveSpray extends SprayPool{
     const watts=t.shaftWatts*(t.immersion??1);
     const energy=Number.isFinite(watts)
       ? Math.cbrt(watts/(volume*lengthScale*(jet?237000:193000))) : load;
-    const strength=Math.sqrt(load*energy);
-    s.power=Math.min(1,strength)*exposure*(inboard?.24:1);
-    if(s.power<.015){s.power=s.credit=s.upCredit=0;return}
+    s.power=Math.min(1,Math.sqrt(load*energy))*exposure*(inboard?.24:1);
+    if(s.power<.015){s.power=0;return this._quiet(s)}
     s.jet=jet;s.surface=surface;s.scale=scale;s.reverse=reverse;s.exposure=exposure;
     // Keep sound and foam intensity bounded while taller and wider tails
     // continue to grow above the reference rating. Smooth limits avoid
@@ -76,8 +83,7 @@ export class DriveSpray extends SprayPool{
     s.speed=speed/Math.hypot(1,speed/(100*lengthScale));
     s.reach=Math.max(0,depth)*scale*(jet?.76:1.45);
     s.shear=Math.sqrt(t.streamThrust/(body.rho*unit.area));
-    const rate=s.power*Math.sqrt(s.size)/lengthScale;
-    s.rate=(jet?2200:surface?1590:1720)*rate;
+    s.rate=s.power*Math.sqrt(s.size)/lengthScale;
     if(!jet&&!reverse&&unit.spin>0){
       const {blades,radius,tipSweep}=unit.rotor.userData;
       // The disc is tilted by trim, roll and steering. Solve for the
@@ -95,162 +101,99 @@ export class DriveSpray extends SprayPool{
         s.exitZ=r.z*cos+(a.x*r.y-a.y*r.x)*sin;
       }
     }
-    s.upRate=(surface?3500:2400)*rate*s.chop;
-    if(!s.upRate)s.upCredit=0;
     s.throwSpeed=s.speed*s.lift*(surface?.422:.34)*(.58+.42*s.chop);
-    const vertical=jet?.46*s.shear:s.chop?s.throwSpeed:.29*s.speed*s.lift;
-    s.apexTime=vertical*(1-.55*reverse)/9.80665;
+    const lifted=jet?.46*s.shear:s.chop?s.throwSpeed:.29*s.speed*s.lift;
+    s.apexTime=lifted*(1-.55*reverse)/9.80665;
   }
 
-  _film(s,index){
-    const {point:p,velocity:v,axis:a,right:r,water:w,scale,jet,surface,speed,reverse,power}=s;
-    const root=Math.sqrt(scale),upLimit=30*root;
-    // A short continuous sheet connects the aft stream to the hardware.
-    // The bucket interrupts that sheet even if the pump is still running.
-    const load=power*(1-reverse);
-    const row=load>.05&&index<8&&this.film.emit(index,(jet?.46:surface?.48:.29)*root,scale,true);
-    if(!row)return;
-    for(let j=0;j<row.length;j++){
-      const d=row[j],u=2*j/(row.length-1)-1;
-      const aft=s.reach,side=u*scale*(jet?.136:.22);
-      const ripples=Math.sin(27*this.time+index*2+u*6);
-      const along=speed*(jet?.96:surface?.88:.78)*(1-.065*u*u);
-      const cross=speed*u*(jet?.062:surface?.12:.21);
-      const lift=speed*(jet?.156-.06*u*u:.21-.09*u*u)*s.lift*(1+.075*ripples);
-      d.x=p.x+a.x*aft+r.x*side;
-      d.z=p.z+a.z*aft+r.z*side;
-      d.waterY=w.h;
-      d.y=Math.max(w.h,p.y+(jet?a.y*aft+r.y*side:0))+.026*scale;
-      d.vx=v.x+a.x*along+r.x*cross+s.up.x*lift;
-      d.vz=v.z+a.z*along+r.z*cross+s.up.z*lift;
-      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-upLimit:.3*root),upLimit);
-      d.drag=(jet?.34:surface?.48:.73)/root;
-      d.alpha=smoothstep(load,.045,.78)*(jet?1:.86);
-    }
-    if(s.upRate>0)for(const side of [-1,1])this._bladeSheet(s,index,side);
+  // Everything an outlet throws shares its frame. Vectors here are full
+  // speeds, so that an emitter only sets the ranges of its fan.
+  _place(s,index,x,y,z,width,rise){
+    const e=this.spec,{velocity:v,axis:a,right:r,up,water:w,speed,scale}=s,root=Math.sqrt(scale);
+    e.originX=x-.5*width*r.x;e.originY=y-.5*width*r.y*(s.jet?1:0);e.originZ=z-.5*width*r.z;
+    e.edgeX=width*r.x;e.edgeY=s.jet?width*r.y:0;e.edgeZ=width*r.z;
+    e.sourceX=v.x;e.sourceY=v.y;e.sourceZ=v.z;
+    e.baseX=v.x;e.baseY=.45*(v.y+w.vy);e.baseZ=v.z;
+    e.sideX=r.x*speed;e.sideY=r.y*speed;e.sideZ=r.z*speed;
+    e.runX=a.x*speed;e.runY=a.y*speed;e.runZ=a.z*speed;
+    const top=Math.min(30*root,rise);
+    e.riseX=up.x*top;e.riseY=up.y*top;e.riseZ=up.z*top;
+    e.family=1;e.bond=e.beat=e.phase=0;e.lane=400+57*index;e.reach=width;
+    e.life=6;
+    return e;
   }
 
-  // Two sides of the aerated core share a rising ridge. Each row moves
-  // under the same drag, gravity and wind as the released blade packets.
-  _bladeSheet(s,index,side){
-    const {point:p,velocity:v,axis:a,right:r,water:w,scale,speed}=s;
-    const life=Math.min(1.45,.16+.054*s.throwSpeed);
-    const row=this.film.emit(index+(side<0?8:16),life,scale,true);
-    if(!row)return;
-    for(let i=0;i<row.length;i++){
-      const d=row[i],u=i/(row.length-1);
-      const phase=this.time*14+index+u*2.7;
-      const lift=s.throwSpeed*(.20+.78*u)*(.97+.014*Math.sin(phase));
-      const along=speed*(.89+.10*u+.015*Math.sin(phase*1.7));
-      const cross=speed*side*(.015+.072*(1-u))*(1+.12*Math.sin(phase));
-      d.x=p.x+s.exitX+r.x*side*(1-u)*scale*.11;
-      d.z=p.z+s.exitZ+r.z*side*(1-u)*scale*.11;
-      d.waterY=w.h;d.y=w.h+.04*scale;
-      d.vx=v.x+a.x*along+r.x*cross;
-      d.vz=v.z+a.z*along+r.z*cross;
-      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+lift,.3,30*Math.sqrt(scale));
-      d.drag=.32/Math.sqrt(scale);
-      d.alpha=smoothstep(s.power*s.chop,.08,.72);
-    }
+  _add(s,e,n,area,drops,mists){
+    if(!n)return;
+    e.area=area/n;
+    this.list.add(e,n,s.drops.take(drops*n),s.mists.take(mists*n));
   }
 
-  _emit(s,n,dt,passes=0){
-    const {point:p,velocity:v,axis:a,right:r,water:w,scale,jet,surface,speed,reverse,power}=s;
-    const root=Math.sqrt(scale),upLimit=30*root,blade=passes>0;
-    for(let i=0;i<n;i++){
-      const d=this.particles[this.count++];
-      const back=!blade&&this.random()<reverse;
-      const style=this.random();
-      const sheet=style<(blade?.47:jet?.25:.17),mist=!sheet&&style<(blade?.85:.60);
-      const side=this.random()*2-1;
-      const fan=back?Math.sign(side):side;
-      const radial=this.random()+this.random()-1;
-      let age,along,lift,cross;
-      if(blade){
-        // Several blade passes can occur in a single 60 Hz tick. Release
-        // a packet on each pass, clustered around the rising blade tip.
-        const pass=Math.floor(i*passes/n);
-        age=clamp(s.pass+pass*s.period+radial*.19*s.period,0,dt);
-        const burst=.94+.06*Math.sin((this.time-s.pass-pass*s.period)*37);
-        along=speed*(.84+.24*this.random());
-        cross=speed*radial*(surface?.18:.26);
-        lift=s.throwSpeed*burst*(.69+.36*this.random()-.14*radial*radial);
-        d.x=p.x+s.exitX+r.x*side*.07*scale;
-        d.z=p.z+s.exitZ+r.z*side*.07*scale;
-        d.y=w.h;
-      }else{
-        age=dt*(i+this.random())/n;
-        if(back){
-          // Split bucket discharge. A reversing propeller boils forward too.
-          along=-speed*(.14+.21*this.random());
-          cross=speed*fan*(.30+.24*this.random());
-          lift=speed*(.103+.195*this.random())*s.lift;
-        }else if(jet){
-          // The fast core stays close to the nozzle axis. Turbulence
-          // strips slower droplets from the edges in proportion to load.
-          const core=this.random()<.77;
-          along=speed*(core?.89+.11*this.random():.60+.30*this.random());
-          cross=speed*radial*(core?.085:.26);
-          lift=core?speed*s.lift*(.10+.095*this.random()):
-            s.shear*(.24+.24*this.random())*s.exposure;
-        }else{
-          along=speed*(.65+.35*this.random());
-          cross=speed*radial*(surface?.28:.39);
-          lift=speed*(.10+(surface?.112:.235)*this.random())*s.lift*(.62+.38*s.exposure);
-        }
-        const lateral=scale*(back?.22*fan:side*(jet?.125:.21));
-        const aft=(back?.08*scale:s.reach)+this.random()*(jet?.10:.32)*scale;
-        d.x=p.x+a.x*aft+r.x*lateral;
-        d.z=p.z+a.z*aft+r.z*lateral;
-        d.y=Math.max(w.h,p.y+(jet?a.y*aft+r.y*lateral:0));
-      }
-      // Break away in the moving outlet frame. Once airborne each parcel
-      // is independent of later throttle changes, turns and hull heave.
-      d.vx=v.x+a.x*along+r.x*cross+s.up.x*lift;
-      d.vz=v.z+a.z*along+r.z*cross+s.up.z*lift;
-      d.vy=clamp(.45*(v.y+w.vy)+a.y*along+r.y*cross+s.up.y*lift,(jet?-upLimit:.3*root),upLimit);
-      d.blade=blade;
-      d.x+=(d.vx-v.x)*age;
-      d.z+=(d.vz-v.z)*age;
-      // A stream can clear the low transom trough and land on a higher
-      // part of the wake. Start checking for re-entry above mean level.
-      d.waterY=Math.max(w.h,.23*scale);
-      d.y+=scale*(.01+.095*this.random())+(d.vy-v.y)*age;
-      d.age=age;d.seed=this.random();d.sheet=+sheet;d.mist=+mist;
-      // Entrained droplets travel with the core for longer than loose mist.
-      const entrained=mist&&(blade||jet||surface)&&style<(blade?.76:.48)&&!back;
-      d.drag=(entrained?(blade?.24+.24*d.seed:.36+.47*d.seed):
-        mist?1.95+1.6*d.seed:sheet?.24+.29*d.seed:1.08-.72*d.seed)/root;
-      // At race speed each packet represents a larger volume of aerated
-      // water. Grow its optical cross section within the fixed pool.
-      const cloud=blade&&mist;
-      const diameter=blade&&sheet?(.15+.40*d.seed)*(1+.43*s.chop):
-        cloud?(.48+.65*d.seed)*(1+.74*smoothstep(speed/root,14,54)):
-        mist?.32+.45*d.seed:sheet?.075+.12*d.seed:.009+.027*d.seed**2;
-      // The narrow nozzle packs more parcels into each mist voxel.
-      const opacity=blade&&sheet?.98:cloud?.52:mist?(entrained?.37:.23)*(jet?.25:1):sheet?.58:.93;
-      d.diameter=scale*s.size*diameter;
-      d.alpha=opacity*(.8+.32*d.seed)*Math.min(1,.38+1.4*power);
-      d.life=blade?Math.min(3.2,.38*root+.21*d.vy):
-        mist&&!entrained?(.55+.55*this.random())*root:Math.min(3,.25*root+.23*Math.max(0,d.vy));
-      d.foam=sheet||entrained?power:0;d.scale=scale;
-      this._release(d,v.x,v.y,v.z);
+  // Low, broad wash behind a propeller. It stays close to the water.
+  _wash(s,index,dt,budget){
+    const {point:p,axis:a,water:w,scale,size,power,reverse,lift,speed,exposure}=s,root=Math.sqrt(scale);
+    const forward=1-reverse,density=this.list.density;
+    const n=forward?s.wash.take(dt*parcels.wash*s.rate*forward*budget*density):0;
+    const e=this._place(s,index,p.x+a.x*s.reach,w.h+.03*scale,p.z+a.z*s.reach,.42*scale,speed*lift*(.62+.38*exposure));
+    e.side0=-.27;e.side1=.27;e.run0=.60;e.run1=1;e.rise0=.03;e.rise1=.20;
+    e.slow=.62;e.core=.35;e.chaos=.022*speed+.3;e.ragged=.42;e.streaks=.55;
+    e.size=.085*scale*size;e.bead=.011;e.drag=.62/root;e.aero=.05;
+    this._add(s,e,n,areas.wash*power*size*scale**2*forward*dt,.55,.018);
+  }
+
+  // The rising blade throws a tall, narrow ridge. Single passes stay visible
+  // as cross stripes, bumps along the crest come from the ragged wake.
+  _bladeFan(s,index,dt,budget){
+    const {point:p,water:w,scale,size,power,surface,throwSpeed}=s,root=Math.sqrt(scale);
+    if(!(s.chop>0))return s.blades.reset();
+    const rate=(surface?parcels.surface:parcels.blades)*s.rate*s.chop;
+    const n=s.blades.take(dt*rate*budget*this.list.density);
+    const e=this._place(s,index,p.x+s.exitX,w.h+.04*scale,p.z+s.exitZ,.30*scale,throwSpeed);
+    e.side0=-.075;e.side1=.075;e.run0=.68;e.run1=1.02;e.rise0=.16;e.rise1=1.10;
+    e.slow=.93;e.core=.30;e.chaos=.018*s.speed+.35;e.ragged=.40;e.streaks=.50;
+    e.beat=s.period;e.phase=s.pass;
+    e.size=.095*scale*size;e.bead=.012;e.drag=.20/root;e.aero=surface?.024:.034;
+    this._add(s,e,n,(surface?areas.surface:areas.blades)*power*size*scale**2*s.chop*dt,.60,.026);
+  }
+
+  // A directed jet keeps a fast core. Slower drops strip from its edge.
+  _jet(s,index,dt,budget){
+    const {point:p,axis:a,water:w,scale,size,power,reverse,lift,shear,exposure,speed}=s,root=Math.sqrt(scale);
+    const forward=1-reverse,density=this.list.density;
+    if(!forward)return;
+    const y=Math.max(w.h,p.y+a.y*s.reach)+.03*scale,area=areas.jet*power*size*scale**2*forward*dt;
+    let e=this._place(s,index,p.x+a.x*s.reach,y,p.z+a.z*s.reach,.25*scale,speed*lift);
+    e.side0=-.075;e.side1=.075;e.run0=.88;e.run1=1;e.rise0=.09;e.rise1=.205;
+    e.slow=.92;e.core=.5;e.chaos=.012*speed+.2;e.ragged=.30;e.streaks=.45;
+    e.size=.060*scale*size;e.bead=.010;e.drag=.34/root;e.aero=.030;
+    this._add(s,e,s.wash.take(dt*.72*parcels.jet*s.rate*forward*budget*density),.72*area,.5,.012);
+    e=this._place(s,index+.4,p.x+a.x*s.reach,y,p.z+a.z*s.reach,.25*scale,shear*(.4+.6*exposure));
+    e.side0=-.19;e.side1=.19;e.run0=.60;e.run1=.90;e.rise0=.22;e.rise1=.50;
+    e.slow=.8;e.core=.2;e.chaos=.03*speed+.3;e.ragged=.5;e.streaks=.6;
+    e.size=.075*scale*size;e.bead=.010;e.drag=.7/root;e.aero=.055;
+    this._add(s,e,s.edge.take(dt*.28*parcels.jet*s.rate*forward*budget*density),.28*area,.7,.03);
+  }
+
+  // The bucket splits the stream and turns it forward. A reversing propeller
+  // boils forward as well.
+  _reverse(s,index,dt,budget){
+    const {point:p,axis:a,right:r,water:w,scale,size,power,reverse,lift,speed,jet}=s,root=Math.sqrt(scale);
+    if(!reverse)return;
+    const area=(jet?areas.jet:areas.wash)*power*size*scale**2*reverse*dt;
+    for(const side of [-1,1]){
+      const out=.22*side*scale,y=Math.max(w.h,p.y+(jet?a.y*.1*scale+r.y*out:0))+.03*scale;
+      const e=this._place(s,index+(side>0?.2:.7),p.x+a.x*.1*scale+r.x*out,y,p.z+a.z*.1*scale+r.z*out,.12*scale,speed*lift);
+      e.side0=side*.30;e.side1=side*.54;e.run0=-.14;e.run1=-.35;e.rise0=.10;e.rise1=.30;
+      e.slow=.7;e.core=0;e.chaos=.03*speed+.3;e.ragged=.5;e.streaks=.5;
+      e.size=.075*scale*size;e.bead=.011;e.drag=.8/root;e.aero=.055;
+      const tally=side>0?s.edge:s.wash;
+      this._add(s,e,tally.take(dt*.5*parcels.wash*s.rate*reverse*budget*this.list.density),.5*area,.6,.02);
     }
   }
 
-  // Thin the re-entry samples into a bounded trail of world-space foam
-  // patches. The trail survives the pump stopping and follows old turns.
-  onHit(d){
-    if(!d.foam||++this.hits%7)return;
-    const p=this.foam[this.next];
-    p.x=d.x;p.z=d.z;p.time=this.time;p.scale=d.scale;
-    p.power=d.foam*clamp(-d.vy/(4*Math.sqrt(d.scale)),.32,1);
-    this.next=(this.next+1)%patches;
-    this.used=Math.min(patches,this.used+1);
-  }
+  get active(){return this.intensity>0}
 
-  get active(){return this.used>0||this.intensity>0}
-
+  // Fresh prop wash boils on the surface in front of the parcels' landing.
   stampWake(wake){
     for(const s of this.sources){
       if(!s.power)continue;
@@ -260,60 +203,36 @@ export class DriveSpray extends SprayPool{
         const dx=j?(j===1?1:-1)*.86:0,dz=j?-.33:1;
         const x=s.axis.x*dz+s.right.x*dx,z=s.axis.z*dz+s.right.z*dx;
         for(let i=0;i<8;i++){
-          const dist=i*s.scale*(j?.24:.43);
-          const glow=255*s.power*fraction*(1-.097*i);
-          wake._stamp(s.point.x+x*dist,s.point.z+z*dist,s.scale*(.53+i*.10),
-            glow,glow,glow*.52,glow);
+          const dist=i*s.scale*(j?.24:.43),glow=s.power*fraction*(1-.097*i);
+          wake.stamp(s.point.x+x*dist,s.point.z+z*dist,s.scale*(.53+i*.10),glow,glow,glow*.52,glow);
         }
       }
     }
-    for(let i=0;i<this.used;i++){
-      const p=this.foam[(this.next+patches-1-i)%patches],age=(this.time-p.time)/foamLife;
-      const glow=235*p.power*(1-age)**2;
-      wake._stamp(p.x,p.z,(.52+age*.83)*p.scale,glow,glow*.85,glow*.42,glow);
-    }
   }
 
-  step(dt,body,sea,drives,env){
+  step(dt,body,sea,drives){
     if(!(dt>0))return;
     this.time+=dt;
-    this._advance(dt,sea,env);
-    while(this.used&&this.time-this.foam[(this.next+patches-this.used)%patches].time>=foamLife)this.used--;
     this.jetIntensity=this.sternIntensity=0;
-    let rate=0,apexTime=0;
+    let flying=0;
     this.sources.length=drives.items.length;
     for(let i=0;i<drives.items.length;i++){
-      const s=this.sources[i]??=source();
+      const s=this.sources[i]??=outlet();
       this._source(s,drives.items[i],drives.units[i],drives.telemetry[i],body,sea);
-      rate+=s.rate+s.upRate;
-      apexTime=Math.max(apexTime,s.apexTime);
+      if(!s.power)continue;
+      const lofted=s.jet?parcels.jet:s.chop*(s.surface?parcels.surface:parcels.blades);
+      flying+=s.rate*(lofted*(2.2*s.apexTime+.2)+parcels.wash*.8);
       if(s.jet)this.jetIntensity=Math.max(this.jetIntensity,s.power);
       else this.sternIntensity=Math.max(this.sternIntensity,s.power);
     }
     this.intensity=Math.max(this.jetIntensity,this.sternIntensity);
-    // Give fast streams time to reach their apex even when several
-    // pumps share the fixed pool. Never drop an entire outlet.
-    const limit=Math.min(4050,capacity/Math.max(.5,Math.min(3,apexTime)*1.13));
-    const budget=Math.min(1,limit/Math.max(1,rate));
-    for(let i=0;i<this.sources.length;i++){
-      const s=this.sources[i];
-      s.credit+=s.rate*dt*budget;
-      const aft=Math.floor(s.credit);
-      s.credit-=aft;
-      // Accumulate between blade exits, including at low shaft speed.
-      // Bound the deferred count when the throttle changes abruptly.
-      s.upCredit+=s.upRate*dt*budget;
-      const passes=s.upRate&&s.pass<dt?1+Math.floor((dt-s.pass)/s.period):0;
-      const up=passes?Math.floor(s.upCredit):0;
-      s.upCredit=Math.min(s.upCredit-up,capacity/this.sources.length*.1);
-      const count=aft+up;
-      if(!count)continue;
-      this.reserve(count);
-      this._film(s,i);
-      this.fans.stern(s,i,dt,this.sources.length);
-      if(aft)this._emit(s,aft,dt);
-      if(up)this._emit(s,up,dt,passes);
-      this.emissions+=count;
-    }
+    // Give every outlet its share when many units run at once.
+    const budget=clamp(airborne/Math.max(1,flying),0,1);
+    this.sources.forEach((s,i)=>{
+      if(!s.power)return;
+      if(s.jet)this._jet(s,i,dt,budget);
+      else{this._wash(s,i,dt,budget);this._bladeFan(s,i,dt,budget)}
+      this._reverse(s,i,dt,budget);
+    });
   }
 }

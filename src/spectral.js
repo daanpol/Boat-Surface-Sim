@@ -1,239 +1,184 @@
-import * as T from 'three';
-import {getFFT} from './fft.js';
-import {resolutionDefaults} from './water-resolution.js';
+// The statistical wind sea below the user's Gerstner layers, from metre-long
+// chop down to capillary ripples. One physical spectrum is split over periodic
+// tiles, each wave length lives in exactly one of them. Everything here is pure
+// and runs in Node. gpu-water.js animates the result.
+const G=9.80665,TAU=2*Math.PI;
+const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+const smooth=(x,a,b)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 
-// Retain the original 128² exports for callers that supply their own tiles.
-export const {reversal,inverse}=getFFT(128);
-const tau=2*Math.PI;
-function sequence(seed){
-  return ()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)+.5)/4294967296;
+// Side of each tile in metres at 256 samples, its angle to the wind and its
+// random seed. The shortest wave of a tile has 3.2 samples, the longest fits
+// at least six times, so no tile shows a wave that repeats on its own. Odd
+// angles keep the seams of two tiles from ever lining up.
+const tiles=[
+  {span:150,  turn: .00,seed:0x1f35a7},
+  {span:28.8, turn: .61,seed:0x58c1e3},
+  {span:5.54, turn:-.83,seed:0x2b9d47},
+  {span:1.066,turn: 1.17,seed:0x73f009}
+];
+export const cascadeCount=tiles.length;
+const samplesPerWave=3.2;
+export function cascadeLayout(size=256){
+  const scale=size/256;
+  return tiles.map((t,i)=>({
+    span:t.span*scale,turn:t.turn,seed:t.seed,
+    shortest:samplesPerWave*t.span/256,
+    longest:i?samplesPerWave*tiles[i-1].span/256:t.span*scale/6
+  }));
 }
 
-// Short-wave detail for the Gerstner surface. Each independent cascade
-// evolves in its own wind-aligned material coordinates (+x downwind).
-// One unnormalised inverse FFT carries two real fields: elevation and
-// minus the divergence of a horizontal displacement of equal amplitude.
-function spectrum(N,span,seed,minLength,maxLength,spread){
-  const {reversal}=getFFT(N);
-  const old=sequence(seed),detail=sequence(seed^0x9e3779b9);
-  // Limit the shortest capillary waves to 3.2 mm. Each new octave has
-  // twice the frequency range and twice the sampling stride of the last.
-  // Reserve only the number of bins that fit in the sampled rectangles.
-  const low=span/maxLength,base=span/minLength,high=Math.min(base*N/128,span/.0032);
-  const radius=Math.floor(Math.min(high,base*2));
-  let capacity=(radius+1)*(2*radius+1);
-  for(let step=1;2*base*step<high;step*=2){
-    const tiles=Math.ceil(Math.min(4*base,high/step));
-    capacity+=2*tiles*(tiles+1);
-  }
-  const bins=new Float64Array(6*capacity);
-  let length=0,variance=0;
-  function add(x,y,r,rand,weight){
-    const k=tau*r/span;
-    const tail=1-T.MathUtils.smoothstep(r/high,.72,1);
-    const band=Math.exp(-((low/r)**4))*(N===128?tail:
-      1-T.MathUtils.smoothstep(r/base,.72,1)*(1-.42*tail));
-    const power=(.06+(x/r)**spread)*band/r**4;
-    const a=weight*Math.sqrt(-Math.log(rand())*power);
-    const phase=tau*rand();
-    // Deep-water gravity waves, with surface tension at the shortest scales.
-    const omega=Math.sqrt(9.80665*k+7.25e-5*k*k*k)*(rand()<.055?-1:1);
-    bins[length++]=2*(reversal[y&(N-1)]*N+reversal[x]);
-    bins[length++]=2*(reversal[(-y)&(N-1)]*N+reversal[(-x)&(N-1)]);
-    bins[length++]=a;bins[length++]=phase;bins[length++]=omega;bins[length++]=k*span/80;
-    // Exact discrete slope variance of a conjugate pair after differencing.
-    const sx=N/80*Math.sin(tau*x/N),sy=N/80*Math.sin(tau*y/N);
-    variance+=2*a*a*(sx*sx+sy*sy);
-  }
-  // Keep the two original random streams and iteration order unchanged.
-  for(let y=-radius;y<=radius;y++)for(let x=0;x<=radius;x++){
-    if(x===0&&y<=0)continue;
-    const r=Math.hypot(x,y);
-    if(r>Math.min(high,base*2)||r<low*.65)continue;
-    add(x,y,r,r<=base?old:detail,1);
-  }
-  // One jittered frequency per step × step tile in the half-plane, plus
-  // its conjugate. Multiply amplitude by sqrt(tile area) and roll off the
-  // high-frequency tail to avoid counting the next cascade twice.
-  for(let step=1;2*base*step<high;step*=2){
-    const min=2*base*step,max=Math.min(min*2,high);
-    const end=Math.ceil(max/step)*step;
-    const pick=sequence(seed^Math.imul(step,0x97229e29));
-    const rand=sequence(seed^Math.imul(step,0x6a09e667));
-    for(let j=-end;j<end;j+=step)for(let i=0;i<=end;i+=step){
-      const x=i+Math.floor(pick()*step),y=j+Math.floor(pick()*step);
-      if(x===0&&y<=0)continue;
-      const r=Math.hypot(x,y);
-      if(r<=min||r>max)continue;
-      add(x,y,r,rand,step*(2*base/r)**.75);
-    }
-  }
-  const scale=23/Math.sqrt(variance);
-  for(let i=2;i<length;i+=6)bins[i]*=scale;
-  return bins.subarray(0,length);
-}
+// Mean square slope of a sea without slicks. Cox and Munk 1954, from the
+// size of the sun's glitter on photographs.
+export const slopeVariance=wind=>.003+.00512*wind;
 
-function texture(N,data=new Uint8Array(N*N*4)){
-  const tex=new T.DataTexture(data,N,N);
-  tex.wrapS=tex.wrapT=T.RepeatWrapping;
-  tex.minFilter=T.LinearMipmapLinearFilter;tex.magFilter=T.LinearFilter;
-  tex.generateMipmaps=true;
-  return tex;
-}
-
-// The absolute simulation time is the only clock, including after a seek.
-// Retain legacy trig evaluation for exact low-resolution playback.
-const sine=Float32Array.from({length:8193},(_,i)=>Math.sin(i*tau/8192));
-
-// Decode texture - 128 / 255. RG are dimensionless slopes. Multiply B by
-// span / 80 for elevation in metres. A is signed surface compression.
-// Scaling all three by the same gain preserves the derivative relationship.
-function fill(data,bins,time,N,bytes){
-  const cells=N*N;
-  data.fill(0);
-  for(let i=0;i<bins.length;i+=6){
-    const a=bins[i],b=bins[i+1],amp=bins[i+2];
-    const phase=bins[i+3]-time*bins[i+4],k=bins[i+5];
-    let re,im;
-    if(N>=256){
-      const theta=phase*(8192/tau),j=Math.floor(theta),f=theta-j;
-      const si=j&8191,ci=(j+2048)&8191;
-      re=amp*(sine[ci]+f*(sine[ci+1]-sine[ci]));
-      im=amp*(sine[si]+f*(sine[si+1]-sine[si]));
-    }else{
-      re=amp*Math.cos(phase);im=amp*Math.sin(phase);
-    }
-    data[a]=re-k*im;data[a+1]=im+k*re;
-    data[b]=re+k*im;data[b+1]=k*re-im;
-  }
-  getFFT(N).inverse(data);
-  const scale=.5*N/80;
-  for(let y=0;y<2*cells;y+=2*N){
-    const top=(y+2*N)&(2*cells-1),bottom=(y-2*N)&(2*cells-1);
-    for(let x=0;x<2*N;x+=2){
-      const i=y+x,j=i*2;
-      const dx=data[y+((x+2)&(2*N-1))]-data[y+((x-2)&(2*N-1))];
-      const dy=data[top+x]-data[bottom+x];
-      bytes[j]=Math.min(255,Math.max(0,128.5+scale*dx));
-      bytes[j+1]=Math.min(255,Math.max(0,128.5+scale*dy));
-      bytes[j+2]=Math.min(255,Math.max(0,128.5+data[i]));
-      bytes[j+3]=Math.min(255,Math.max(0,128.5+data[i+1]));
-    }
-  }
-}
-
-export function makeBands(size){
-  const [big,mid,fine]=Array.isArray(size)?size:[size,size,size];
-  return [
-    spectrum(big,41,0xbeea2ac1,1.2,10,3.8),
-    spectrum(mid,8.3,0x632112bc,.20,1.9,2.4),
-    spectrum(fine,1.57,0xff75bb42,.04,.36,1.4)
-  ];
-}
-
-// The standalone build bundles this entry into a local worker. Only
-// completed, matching triples of RGBA tiles cross the thread boundary.
-// Their buffers are transferred, never copied or queued per display frame.
-export function startSpectralWorker(){
-  let bands,scratch;
-  self.onmessage=({data:{size,sizes=[size,size,size],time,arrays,speed=1}})=>{
-    bands??=makeBands(sizes);
-    scratch??=scratchViews(sizes);
-    arrays??=sizes.map(n=>new Uint8Array(n*n*4));
-    for(let i=0;i<3;i++)fill(scratch[i],bands[i],i===2?time*speed:time,sizes[i],arrays[i]);
-    self.postMessage({time,arrays,speed},arrays.map(a=>a.buffer));
+// Elfouhaily et al. 1997, "A unified directional spectrum for long and short
+// wind-driven waves". Returns the dimensionless curvature spectrum B(k), where
+// the height spectrum is B/k³, and the upwind to crosswind contrast. In light
+// air the formula is too rough, so it never exceeds the measured slopes.
+const KM=370,CM=Math.sqrt(2*G/KM);
+export const waveSpeed=k=>Math.sqrt(G/k*(1+(k/KM)**2));
+export function windSpectrum(wind){
+  const U=Math.max(wind,.2),friction=U*Math.sqrt(1e-3*(.81+.065*U));
+  const age=.84,kp=G*(age/U)**2,cp=Math.sqrt(G/kp);
+  const long=.5*.006*Math.sqrt(age)*cp;
+  const short=.5*CM*.01*Math.max(0,friction<CM?1+Math.log(friction/CM):1+3*Math.log(friction/CM));
+  const width=2*(.08*(1+4/age**3))**2,align=.13*friction/CM;
+  const raw=k=>{
+    const c=waveSpeed(k),r=Math.sqrt(k/kp);
+    const peak=Math.exp(-1.25*(kp/k)**2)*1.7**Math.exp(-((r-1)**2)/width);
+    return (long*peak*Math.exp(-age/Math.sqrt(10)*(r-1))+short*Math.exp(-.25*(k/KM-1)**2))/c;
+  };
+  let slope=0;
+  const n=160,from=Math.log(.02),step=(Math.log(2000)-from)/n;
+  for(let i=0;i<n;i++)slope+=raw(Math.exp(from+(i+.5)*step))*step;
+  const calm=Math.min(1,slopeVariance(U)/slope);
+  return k=>{
+    const c=waveSpeed(k);
+    return {B:raw(k)*calm,contrast:Math.tanh(.1733+4*(c/cp)**2.5+align*(CM/c)**2.5)};
   };
 }
 
-// Transforms run sequentially, so the three views can share one allocation.
-function scratchViews(sizes){
-  const n=Math.max(...sizes),data=new Float32Array(n*n*2);
-  return sizes.map(side=>data.subarray(0,side*side*2));
+// Which part of the sea the tiles have to supply. The Gerstner layers carry the
+// waves up to wave number `cut`. The boat feels only those, so the extra height
+// is held below `room` (significant height, metres) by dropping long waves.
+export function windSea({wind=0,wave=0,cut=0,spread=1,choppiness=.5}){
+  if(!(wind>0)&&!(wave>0))return {wind:0,low:0,fan:1,tail:0};
+  const room=.03+.30*wave+.004*wind;
+  return {wind:Math.max(wind,.6*Math.sqrt(wave)),low:Math.max(.30*cut,.22/room,.3),
+    fan:clamp(spread,.3,2),tail:choppiness-.5};
 }
 
-function createWorker(){
-  if(typeof __KEEL_SPECTRAL_WORKER__==='undefined'||typeof Worker==='undefined')return null;
-  let url;
-  try{
-    url=URL.createObjectURL(new Blob([__KEEL_SPECTRAL_WORKER__],{type:'text/javascript'}));
-    return new Worker(url);
-  }catch{return null}
-  finally{if(url)URL.revokeObjectURL(url)}
-}
-
-export class SpectralDetail{
-  constructor(size=resolutionDefaults.spectralResolution){
-    const sizes=this.sizes=Array.isArray(size)?size:[size,size,size];
-    for(const n of sizes)getFFT(n);
-    this.size=size=Math.max(...sizes);
-    this.ready=false;this.pending=false;
-    this.worker=size>=1024?createWorker():null;
-    this.background=!!this.worker;
-    // One neutral tile is shared until the first three worker outputs arrive.
-    const neutral=this.worker?new Uint8Array(4*size*size).fill(128):undefined;
-    this.maps=sizes.map(n=>texture(n,neutral?.subarray(0,n*n*4)));
-    [this.large,this.medium,this.fine]=this.maps;
-    if(this.worker){
-      for(const map of this.maps)map.needsUpdate=true;
-      this.worker.onmessage=({data})=>this._complete(data);
-      this.worker.onerror=e=>{
-        e.preventDefault();
-        if(this.disposed)return;
-        this.worker.terminate();this.worker=null;
-        this.background=this.pending=false;
-        if(!this.ready)for(const map of this.maps)map.image.data=new Uint8Array(4*map.image.width**2);
-        this.update(this.targetTime);
-      };
-      // The first draw may already have the actual simulation time.
-      queueMicrotask(()=>{if(this.targetTime===undefined)this.update(0)});
-    }else this.update(0);
-  }
-
-  update(time,anisotropy,{normalSpeed=this.targetSpeed??1}={}){
-    this.targetSpeed=normalSpeed;
-    if(this.disposed)return;
-    if(this.pending&&time<this.targetTime)this.rewound=true;
-    this.targetTime=time;
-    if(this.pending||(time===this.time&&this.speed===normalSpeed))return;
-    if(this.worker){
-      const arrays=this.spare;
-      this.spare=null;
-      this.pending=true;
-      this.worker.postMessage({size:this.size,sizes:this.sizes,time,arrays,speed:normalSpeed},arrays?.map(a=>a.buffer)??[]);
-    }else{
-      this.bands??=makeBands(this.sizes);
-      this.scratch??=scratchViews(this.sizes);
-      for(const [i,map] of this.maps.entries()){
-        fill(this.scratch[i],this.bands[i],i===2?time*normalSpeed:time,this.sizes[i],map.image.data);
-        map.needsUpdate=true;
-      }
-      this.speed=normalSpeed;this.time=time;this.ready=true;
+// Height variance per unit area of the wave number plane, tabulated over k:
+// the mean over all directions and the contrast between along and across.
+const cells=2048,first=Math.log(.01),scale=cells/(Math.log(4000)-first);
+export function density(sea){
+  const mean=new Float64Array(cells+1),contrast=new Float64Array(cells+1);
+  const spectrum=sea.wind?windSpectrum(sea.wind):null;
+  for(let i=0;i<=cells;i++){
+    const k=Math.exp(first+i/scale);
+    if(!spectrum){
+      // A flat calm is never a perfect mirror. Old ripples from everywhere.
+      mean[i]=4.5e-5*Math.exp(-((Math.log(k/7)/1.25)**2))/k**4;
+      continue;
     }
+    const s=spectrum(k);
+    const tail=Math.exp(1.1*sea.tail*smooth(Math.log(k),0,2.5));
+    mean[i]=s.B*tail*smooth(Math.log(k/sea.low),-.55,.35)/k**4;
+    // Gravity waves of the tail keep more order than the original fit gives
+    // them, as wave buoys and stereo photographs show.
+    const order=Math.max(s.contrast,.46*(1-smooth(Math.log(k/20),0,2)));
+    contrast[i]=Math.tanh(Math.atanh(Math.min(.98,order))/sea.fan);
   }
-
-  _complete({time,arrays,speed=1}){
-    if(this.disposed)return;
-    this.pending=false;
-    if(this.rewound){
-      // Never publish a tile from the previous trial after a reset.
-      this.rewound=false;this.spare=arrays;
-    }else{
-      if(this.ready)this.spare=this.maps.map(m=>m.image.data);
-      for(const [i,map] of this.maps.entries()){
-        map.image.data=arrays[i];
-        map.needsUpdate=true;
-      }
-      this.speed=speed;this.time=time;this.ready=true;
-    }
-    // Coalesce all frames received during the transform. A paused trial
-    // converges to the exact requested time, then consumes no worker CPU.
-    if(this.time!==this.targetTime||this.speed!==this.targetSpeed)this.update(this.targetTime);
-  }
-
-  dispose(){
-    this.disposed=true;
-    this.worker?.terminate();this.worker=this.spare=this.bands=this.scratch=null;
-    this.background=this.pending=false;
-    for(const map of this.maps)map.dispose();
-  }
+  // cos is the cosine between the wave vector and the wind. Six percent of the
+  // energy runs against the wind and makes the surface pulse in place instead
+  // of sliding past as one sheet.
+  return (k,cos)=>{
+    const i=clamp(Math.round((Math.log(k)-first)*scale),0,cells);
+    if(!spectrum)return mean[i]/TAU;
+    const forward=.06+.88*smooth(cos,-.35,.35);
+    return mean[i]*2*forward*(1+contrast[i]*(2*cos*cos-1))/TAU;
+  };
 }
+
+// Gaussian random numbers of one tile in wave vector order, drawn from the
+// centre outward in squares. A larger tile keeps the draws of a smaller one,
+// and no draw depends on the sea, so a slider changes the waves without a jump.
+const drawn=new Map();
+function gaussian(seed,N){
+  const id=seed+'/'+N;
+  if(drawn.has(id))return drawn.get(id);
+  const out=new Float32Array(2*N*N),half=N/2;
+  let state=seed;
+  const next=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)+.5)/4294967296;
+  const put=(i,j)=>{
+    const r=Math.sqrt(-2*Math.log(next())),a=TAU*next(),n=2*(((j+N)%N)*N+(i+N)%N);
+    out[n]=r*Math.cos(a);out[n+1]=r*Math.sin(a);
+  };
+  for(let r=1;r<half;r++)for(let i=-r;i<=r;i++){
+    put(i,-r);put(i,r);
+    if(i>-r&&i<r){put(-r,i);put(r,i)}
+  }
+  drawn.set(id,out);
+  return out;
+}
+
+// Random complex amplitudes of one tile at time zero, four numbers per wave
+// vector: its own amplitude and that of the opposite vector. Together with the
+// height variance and the slope variance along and across the wind.
+const bands=96;
+export function cascadeSpectrum(layer,size,sea){
+  const {span,turn,seed,shortest,longest}=layer;
+  const N=size,half=N/2,dk=TAU/span,noise=gaussian(seed,N),own=new Float32Array(2*N*N);
+  const at=density(sea),ct=Math.cos(turn),st=Math.sin(turn);
+  const top=TAU/shortest,bottom=TAU/longest,perBand=bands/Math.log(N);
+  const energyAt=new Float64Array(bands+1);
+  let along=0,across=0,height=0;
+  for(let j=1-half;j<half;j++)for(let i=1-half;i<half;i++){
+    const x=i*dk,z=j*dk,k=Math.sqrt(x*x+z*z);
+    if(k<bottom*.72||k>=top*1.18)continue;
+    const edge=Math.log(k/bottom),band=smooth(edge,-.30,.12)*(1-smooth(Math.log(k/top),-.12,.16));
+    const u=x*ct-z*st,c=x*st+z*ct,power=at(k,u/k)*band*dk*dk;
+    if(!(power>0))continue;
+    const amp=.5*Math.sqrt(power),n=2*(((j+N)%N)*N+(i+N)%N),a=noise[n],b=noise[n+1];
+    own[n]=a*amp;own[n+1]=b*amp;
+    const energy=2*amp*amp*(a*a+b*b);
+    height+=energy;along+=energy*u*u;across+=energy*c*c;
+    energyAt[clamp(Math.round(edge*perBand),0,bands)]+=energy*k*k;
+  }
+  const data=new Float32Array(4*N*N);
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+    const a=2*(j*N+i),b=2*(((N-j)%N)*N+(N-i)%N);
+    data[2*a]=own[a];data[2*a+1]=own[a+1];
+    data[2*a+2]=own[b];data[2*a+3]=own[b+1];
+  }
+  return {data,along,across,height,
+    ...footprint(energyAt,i=>bottom*Math.exp(i/perBand),span)};
+}
+
+// A pixel or a mip level averages the slopes over a width w. The lost share of
+// the slope variance rises from 0 to 1 over a few octaves of w. Fit the two
+// quarter points with a smoothstep in log2(w), so the shader knows how rough
+// the part is that it cannot see.
+function footprint(energy,k,span){
+  const total=energy.reduce((a,b)=>a+b,0),end=Math.log2(span);
+  if(!total)return {lostFrom:end-6,lostTo:end-3};
+  const lost=w=>{
+    let kept=0;
+    for(let i=0;i<energy.length;i++){
+      const x=.36*k(i)*w;
+      if(x<Math.PI)kept+=energy[i]*(x<1e-4?1:(Math.sin(x)/x)**2);
+    }
+    return 1-kept/total;
+  };
+  const solve=share=>{
+    let a=end-12,b=end+1;
+    for(let i=0;i<20;i++){const m=.5*(a+b);if(lost(2**m)<share)a=m;else b=m}
+    return .5*(a+b);
+  };
+  const low=solve(.25),step=(solve(.75)-low)/.3473;
+  return {lostFrom:low-.3264*step,lostTo:low+.6736*step};
+}
+
+// All tiles of a sea, ready for the graphics card, with their statistics.
+export const seaSpectra=(size,sea)=>
+  cascadeLayout(size).map(layer=>({...layer,...cascadeSpectrum(layer,size,sea)}));

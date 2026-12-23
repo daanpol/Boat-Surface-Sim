@@ -1,0 +1,185 @@
+"""Grow all plants of the kit and write them as compact elements.
+
+    python tools/blender/plants/build.py [--only mangrove_red,oak] [--out assets/plants]
+
+Needs numpy only, no Blender. Writes plants.json (names, sizes, counts) and plants.bin (deflated columns of small
+integers). src/world/plant-kit.js reads both. The order of the columns below is the file format.
+"""
+import argparse
+import json
+import math
+import os
+import sys
+import time
+import zlib
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import grow  # noqa: E402
+import species as S  # noqa: E402
+import tiles  # noqa: E402
+
+TILE_NAMES = list(tiles.TILES)
+
+
+def size_of(card):
+    t = tiles.TILES[card['tile']]
+    return card['size'] * t.w / t.h, card['size']
+
+
+def octahedron(v):
+    v = v / np.maximum(np.abs(v).sum(axis=1, keepdims=True), 1e-9)
+    x, y, z = v.T
+    sx, sz = np.where(x >= 0, 1, -1), np.where(z >= 0, 1, -1)
+    low = y < 0
+    return np.stack([np.where(low, (1 - np.abs(z)) * sx, x), np.where(low, (1 - np.abs(x)) * sz, z)], axis=1)
+
+
+def quaternion(axis, front):
+    """Rotation that takes card x, y, z to right, axis, front."""
+    right = np.cross(axis, front)
+    m = np.stack([right, axis, front], axis=2)
+    t = m[:, 0, 0] + m[:, 1, 1] + m[:, 2, 2]
+    q = np.zeros((len(m), 4))
+    for i, a in enumerate(m):
+        if t[i] > 0:
+            s = 0.5 / math.sqrt(t[i] + 1)
+            q[i] = [(a[2, 1] - a[1, 2]) * s, (a[0, 2] - a[2, 0]) * s, (a[1, 0] - a[0, 1]) * s, 0.25 / s]
+        else:
+            j = int(np.argmax([a[0, 0], a[1, 1], a[2, 2]]))
+            k, n = (j + 1) % 3, (j + 2) % 3
+            s = 2 * math.sqrt(max(1e-12, 1 + a[j, j] - a[k, k] - a[n, n]))
+            q[i, j] = 0.25 * s
+            q[i, k] = (a[k, j] + a[j, k]) / s
+            q[i, n] = (a[n, j] + a[j, n]) / s
+            q[i, 3] = (a[n, k] - a[k, n]) / s
+    return q
+
+
+class Columns:
+    def __init__(self):
+        self.data = bytearray()
+
+    def put(self, values, dtype, scale=1.0):
+        info = np.iinfo(dtype)
+        a = np.clip(np.round(np.asarray(values, np.float64) * scale), info.min, info.max).astype(dtype)
+        # Column by column: neighbours are alike, that is what deflate needs.
+        a = a.T if a.ndim == 2 else a
+        self.data += a.astype(np.dtype(dtype).newbyteorder('<')).tobytes()
+        while len(self.data) % 2:
+            self.data += b'\0'
+
+
+def write_open(cols, o):
+    cols.put(o[:, 0], np.uint8, 255)
+    cols.put(o[:, 1:], np.int8, 100)
+
+
+def encode(plant, cols):
+    """Append one plant. Returns its entry for plants.json."""
+    pts = [t['pts'] for t in plant.tubes] + [np.array([c['p'] for c in v]) for v in plant.cards.values() if v]
+    pts += [np.array([f['p'] + f['d'] * f['length'] for f in plant.fronds])] if plant.fronds else []
+    everything = np.concatenate(pts)
+    unit = float(np.abs(everything).max()) * 1.02 / 32767
+    start = len(cols.data)
+    tubes = plant.tubes
+    if tubes:
+        cols.put([len(t['pts']) for t in tubes], np.uint8)
+        cols.put([S.BARKS.index(t['bark']) for t in tubes], np.uint8)
+        cols.put([t['level'] + 4 * t['last'] for t in tubes], np.uint8)
+        cols.put([t['phase'] for t in tubes], np.uint8, 255)
+        cols.put([t['flutes'][0] for t in tubes], np.uint8)
+        cols.put([t['flutes'][1] for t in tubes], np.uint8, 255)
+        cols.put(np.concatenate([t['pts'] for t in tubes]), np.int16, 1 / unit)
+        cols.put(np.concatenate([t['radii'] for t in tubes]), np.uint16, 10000)
+        cols.put(np.concatenate([t['sway'] for t in tubes]), np.uint8, 255)
+        write_open(cols, np.concatenate([t['open'] for t in tubes]))
+    for lod in (0, 1, 2):
+        c = plant.cards[lod]
+        if not c:
+            continue
+        # Same tile next to each other, then from the foot up.
+        c.sort(key=lambda x: (TILE_NAMES.index(x['tile']), x['p'][1]))
+        cols.put(np.array([x['p'] for x in c]), np.int16, 1 / unit)
+        cols.put(quaternion(np.array([x['axis'] for x in c]), np.array([x['front'] for x in c])), np.int8, 127)
+        cols.put(octahedron(np.array([x['out'] for x in c])), np.int8, 127)
+        cols.put([x['size'] for x in c], np.uint16, 1000)
+        cols.put([TILE_NAMES.index(x['tile']) for x in c], np.uint8)
+        cols.put([x['sway'] for x in c], np.uint8, 255)
+        cols.put([x['phase'] for x in c], np.uint8, 255)
+        cols.put([x['tone'] for x in c], np.int8, 40)
+        cols.put([x['bent'] for x in c], np.uint8, 255)
+        write_open(cols, np.array([x['open'] for x in c]))
+    f = plant.fronds
+    if f:
+        cols.put(np.array([x['p'] for x in f]), np.int16, 1 / unit)
+        cols.put(np.array([x['d'] for x in f]), np.int8, 127)
+        cols.put([x['length'] for x in f], np.uint16, 1000)
+        cols.put([x['droop'] for x in f], np.uint8, 100)
+        cols.put([x['phase'] for x in f], np.uint8, 255)
+        cols.put([x['age'] for x in f], np.uint8, 255)
+        cols.put([x['width'] for x in f], np.uint8, 100)
+        cols.put([x['kind'] for x in f], np.uint8)
+        cols.put([x['roll'] for x in f], np.int8, 40)
+        write_open(cols, np.array([x['open'] for x in f]))
+    r = float(np.hypot(everything[:, 0], everything[:, 2]).max())
+    cards = [c for c in plant.cards[2] or plant.cards[1]]
+    reach = max((float(np.hypot(c['p'][0], c['p'][2])) + 0.42 * size_of(c)[1] for c in cards), default=r)
+    top = max([float(t['pts'][:, 1].max()) for t in tubes] + [float(c['p'][1] + c['axis'][1] * c['size'] * 0.45) for c in cards] +
+              [float((x['p'] + x['d'] * x['length'] * 0.8)[1]) for x in f])
+    return dict(offset=start, unit=unit, tubes=len(tubes), points=int(sum(len(t['pts']) for t in tubes)),
+                cards=[len(plant.cards[k]) for k in (0, 1, 2)], fronds=len(f), height=round(top, 2), radius=round(max(reach, 0.2), 2))
+
+
+def scaled(spec, k):
+    """A smaller or bigger plant of the same species has fewer or more leaves, not smaller ones."""
+    s = dict(spec)
+    for key in ('height', 'radius', 'trunk'):
+        if key in s:
+            s[key] = s[key] * (k if key == 'height' else k ** 0.8)
+    if 'clumps' in s:
+        s['clumps'] = max(8, int(round(s['clumps'] * k ** 1.5)))
+        s['clump_size'] = s['clump_size'] * k ** 0.25
+    elif s['grow'] is grow.shingled:
+        s['cards'] = tuple(int(round(n * k ** 1.4)) for n in s['cards'])
+    if 'fronds' in s and k < 0.8:
+        s['fronds'] = int(s['fronds'] * 0.85)
+    return s
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--only', default='')
+    ap.add_argument('--out', default=os.path.join(HERE, '..', '..', '..', 'assets', 'plants'))
+    args = ap.parse_args()
+    only = set(filter(None, args.only.split(',')))
+    cols, kit = Columns(), {}
+    t0 = time.time()
+    for name, spec in S.SPECIES.items():
+        if only and name not in only:
+            continue
+        variants = []
+        for seed, k in spec['variants']:
+            s = scaled(spec, k)
+            plant = s['grow'](np.random.default_rng(seed), s)
+            grow.openness(plant, s['lai'], size_of)
+            variants.append(encode(plant, cols))
+        kit[name] = dict(regions=spec['regions'], tint=spec.get('tint', [1, 1, 1]), vary=spec['vary'], gloss=spec.get('gloss', 1.0),
+                         wet=spec.get('wet', False), low=spec['grow'] in (grow.tufts, grow.pads), variants=variants)
+        v = variants[0]
+        print(f"{name:18s} {len(variants)} x  h {v['height']:5.1f}  r {v['radius']:4.1f}  tubes {v['tubes']:4d}  cards {v['cards']}  fronds {v['fronds']}", flush=True)
+    os.makedirs(args.out, exist_ok=True)
+    packed = zlib.compress(bytes(cols.data), 9)
+    with open(os.path.join(args.out, 'plants.bin'), 'wb') as f:
+        f.write(packed)
+    head = dict(version=1, barks=S.BARKS, tiles={n: [t.w, t.h, t.width] for n, t in tiles.TILES.items()}, blades=tiles.BLADES, species=kit,
+                clumps={k: v for k, v in S.CLUMPS.items() if all(m[0] in kit for m in v['mix'])})
+    with open(os.path.join(args.out, 'plants.json'), 'w', newline='\n') as f:
+        json.dump(head, f, separators=(',', ':'))
+    print(f'{len(kit)} species, {len(cols.data) / 1024:.0f} KiB raw, {len(packed) / 1024:.0f} KiB packed, {time.time() - t0:.0f} s')
+
+
+if __name__ == '__main__':
+    main()

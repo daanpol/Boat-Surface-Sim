@@ -1,5 +1,6 @@
 import {paintIslands,decodeIsland} from './atoll.js';
-import {DataTexture,RepeatWrapping,LinearMipmapLinearFilter,LinearFilter,MathUtils} from 'three';
+import {DataTexture,DataUtils,RepeatWrapping,ClampToEdgeWrapping,LinearMipmapLinearFilter,LinearFilter,MathUtils,
+  RGFormat,HalfFloatType} from 'three';
 
 // Bank relief and the island shelf occupy separate channels of the same
 // tile. Rendering, contact and wave propagation sample identical data.
@@ -77,79 +78,98 @@ export function bankElevation(x,z,depth,islands=false){
   return islands?Math.max(sand,islandHeight(x,z)):sand;
 }
 
+// A surveyed bed for one square of the world, plain data so that the wake worker
+// can hold a copy: {size, span, x, z, heights, shelter}. Heights are metres above
+// mean water level on texel centres, x east, z south. shelter is the share of
+// the incoming sea that reaches a place, 255 for all of it. Outside the square
+// the edge values continue.
+function readBed(field,{size:n,span:side,x,z},px,pz){
+  const u=MathUtils.clamp(((px-x)/side+.5)*n-.5,0,n-1),v=MathUtils.clamp(((pz-z)/side+.5)*n-.5,0,n-1);
+  const i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),k=j*n+i,a=u-i,b=v-j;
+  return (1-b)*((1-a)*field[k]+a*field[k+1])+b*((1-a)*field[k+n]+a*field[k+n+1]);
+}
+export const bedElevation=(bed,x,z)=>readBed(bed.heights,bed,x,z);
+export const bedShelter=(bed,x,z)=>bed.shelter?readBed(bed.shelter,bed,x,z)/255:1;
+export function bedTexture(bed){
+  const {size:n,span:side,x,z,heights,shelter}=bed;
+  if(!Number.isInteger(n)||n<2||heights?.length!==n*n||!(side>0)||![x,z].every(Number.isFinite)||
+     (shelter&&shelter.length!==n*n))throw Error('Invalid sea bed.');
+  const data=new Uint16Array(2*n*n),half=DataUtils.toHalfFloat;
+  for(let i=0;i<n*n;i++){
+    data[2*i]=half(MathUtils.clamp(heights[i],-500,500));
+    data[2*i+1]=half(shelter?shelter[i]/255:1);
+  }
+  const map=new DataTexture(data,n,n,RGFormat,HalfFloatType);
+  map.name='Sea bed';
+  map.wrapS=map.wrapT=ClampToEdgeWrapping;
+  map.minFilter=LinearMipmapLinearFilter;map.magFilter=LinearFilter;map.generateMipmaps=true;
+  map.needsUpdate=true;
+  return map;
+}
+
+// One sampler serves both beds. bedRect.z is zero for the repeating islands.
 export const bedGLSL=/* glsl */`
-vec2 bedUV(vec2 p){return (p+.5)/${span}.;}
+uniform sampler2D bedMap;
+uniform vec4 bedRect;
+uniform float shallows,bankDepth;
+uniform bool islandsOn;
+vec4 bedTexel(vec2 p,float lod){
+  return textureLod(bedMap,bedRect.z>0.?(p-bedRect.xy)*bedRect.z+.5:(p+.5)/${span}.,lod);
+}
 float islandY(float a){
   float b=a*255.;
   return b<80.?b*.25-24.:(b-80.)*.0625-4.;
 }
-float fieldY(vec4 t){
+float bedLevel(vec4 t){
+  if(bedRect.z>0.)return t.r;
   float y=-bankDepth-${relief}.*t.r;
   return islandsOn?max(y,islandY(t.a)):y;
 }
-float bedY(vec2 p){return fieldY(textureLod(bankMap,bedUV(p),0.));}
+float bedY(vec2 p){return bedLevel(bedTexel(p,0.));}
+float seaShare(vec2 p){return shallows>0.&&bedRect.z>0.?bedTexel(p,0.).g:1.;}
+// The demo islands end at 560 m. Ease into open water beyond, or their
+// repeated bed would flatten waves where nobody can see a shore.
+float seaDepth(vec2 p,float range){
+  if(shallows==0.)return 1.e6;
+  return -bedY(p)+(bedRect.z>0.?0.:60.*smoothstep(560.,820.,range));
+}
 `;
+
 export const bankGLSL=/* glsl */`
-uniform sampler2D bankMap,hullMask;
+uniform sampler2D hullMask,bedKind;
 uniform vec4 hullRect;
 uniform float lensActivity,causticGain;
-uniform float waterIOR,bankDepth,shallows;
-uniform bool islandsOn;
-uniform vec3 extinction;
+uniform vec3 seaAbsorb,seaScatter;
 ${bedGLSL}
-vec2 depthGradient(vec2 p,vec4 bed){
-  if(islandsOn && islandY(bed.a)>-bankDepth-${relief}.*bed.r){
-    vec2 h=vec2(.5,0.);
-    return vec2(bedY(p-h)-bedY(p+h),bedY(p-h.yx)-bedY(p+h.yx));
-  }
-  return (bed.gb*255.-128.)/128.;
-}
-// Dielectric Fresnel reflectance for unpolarised light. eta is the
-// incident index divided by the destination index, in either direction.
-float waterReflectance(float mu,float eta){
-  mu=clamp(mu,0.,1.);
-  float t2=1.-eta*eta*(1.-mu*mu);
-  if(t2<=0.)return 1.;
-  float t=sqrt(t2);
-  float s=(eta*mu-t)/(eta*mu+t);
-  float p=(mu-eta*t)/(mu+eta*t);
-  return .5*(s*s+p*p);
+vec3 bedNormal(vec2 p,float width){
+  float h=bedRect.z>0.?max(1.,.5*width):max(.5,.5*width);
+  return normalize(vec3(bedY(p-vec2(h,0.))-bedY(p+vec2(h,0.)),2.*h,bedY(p-vec2(0.,h))-bedY(p+vec2(0.,h))));
 }
 vec3 sunInWater(){
   return -refract(-keyDir,vec3(0.,1.,0.),1./waterIOR);
 }
-// Fast Newton intersection on steep downward rays from the air. Oblique
-// views under the surface can cross a channel wall before reaching the
-// nominal bottom. Search for the first crossing and refine the bracket.
-float traceBank(vec3 start,vec3 ray,float limit){
-  if(!islandsOn && start.y+bankDepth>0. && ray.y>=-.0001)return limit;
-  if(ray.y<-.54){
-    float d=max(.0,(start.y-bedY(start.xz))/-ray.y);
-    for(int i=0;i<4;i++){
-      vec3 p=start+ray*d;
-      vec4 b=textureLod(bankMap,bedUV(p.xz),0.);
-      float gap=p.y-fieldY(b);
-      vec2 grad=depthGradient(p.xz,b);
-      d=clamp(d+gap/max(.31,-ray.y-dot(grad,ray.xz)),0.,limit);
-    }
-    return min(d,limit);
+// Follow a ray to the bed. From above, a few corrections of the straight
+// distance are enough, the bed is flat compared with the ray. An oblique view
+// from under the surface can cross a channel wall first, so march there.
+float traceBed(vec3 start,vec3 ray,float limit){
+  if(ray.y<-.30){
+    float d=clamp((start.y-bedY(start.xz))/-ray.y,0.,limit);
+    for(int i=0;i<3;i++)d=clamp(mix(d,(start.y-bedY(start.xz+ray.xz*d))/-ray.y,.85),0.,limit);
+    return d;
   }
-  float d=0.;
-  float gap=start.y-bedY(start.xz);
+  float d=0.,gap=start.y-bedY(start.xz);
   for(int j=0;j<26;j++){
     float prev=d;
     // Bound the change in clearance by the vertical descent plus the
     // maximum slope along the horizontal projection of this ray.
-    float closing=max(.01,.66*length(ray.xz)-ray.y);
-    d=min(limit,d+max(.18,gap/closing));
+    d=min(limit,d+max(.18,gap/max(.01,.66*length(ray.xz)-ray.y)));
     vec3 loc=start+ray*d;
-    if(!islandsOn && loc.y>-bankDepth && ray.y>=0.)break;
     gap=loc.y-bedY(loc.xz);
     if(gap<=0.){
       for(int k=0;k<6;k++){
         float mid=.5*(prev+d);
-        vec3 sampleAt=start+ray*mid;
-        if(sampleAt.y<bedY(sampleAt.xz))d=mid;else prev=mid;
+        vec3 at=start+ray*mid;
+        if(at.y<bedY(at.xz))d=mid;else prev=mid;
       }
       return .5*(prev+d);
     }
@@ -191,36 +211,56 @@ float hullSun(vec2 entry,float path){
   cover+=textureLod(hullMask,uv+r.yx,0.).x+textureLod(hullMask,uv-r.yx,0.).x;
   return 1.-cover*.16;
 }
-vec3 sandRadiance(vec3 hit,float footprint,float sunlit){
-  vec2 p=hit.xz;
-  vec4 bed=textureLod(bankMap,bedUV(p),max(.0,log2(footprint)));
+// Share of sand, seagrass, rock and mud at a place. The survey knows them. The
+// demo islands grow a reef where the noise says so.
+vec4 bedCover(vec2 p,float footprint,vec4 bed,float depth){
+  if(bedRect.z>0.){
+    vec2 uv=(p-bedRect.xy)*bedRect.z+.5;
+    float lod=log2(max(1e-4,footprint*bedRect.z*float(textureSize(bedKind,0).x)));
+    vec4 k=textureLod(bedKind,uv,max(0.,lod));
+    return k/max(.01,dot(k,vec4(1.)));
+  }
   float level=max(0.,log2(footprint*14.));
   vec2 silt=textureLod(foamMap,mat2(.76,.65,-.65,.76)*p*.014,level).rb;
-  vec4 mottle=textureLod(foamMap,p*.052+.036*silt,level+1.).rgba;
-  vec2 detail=textureLod(foamMap,p*.217+mottle.rb*.058,level+2.8).rb;
-  float habitat=dot(vec4(textureLod(foamMap,p*.0064,level).b,silt,mottle.r),vec4(.48,.22,.13,.17));
-  float reef=smoothstep(.49,.65,habitat+.23*(detail.y-.5)+.055*bed.r);
-  reef*=smoothstep(.013,.29,bed.r+.23*(mottle.b-.46))*smoothstep(.7,3.8,-hit.y);
-  // Centimetre-scale sand ripples run across the tidal stream. Remove
-  // them when their projected period would alias.
-  vec2 grad=depthGradient(p,bed);
-  vec3 normal=normalize(vec3(grad.x,1.,grad.y));
-  float phase=dot(p,vec2(17.,-11.))+3.5*mottle.r+8.*silt.r+.72*detail.x;
-  float ridge=(sin(phase)+.32*sin(2.*phase))*(1.-smoothstep(.028,.15,footprint));
-  vec3 shell=vec3(1.,.876,.634)*(.86+.24*silt.r+.17*(mottle.b-.45)+.072*ridge);
-  vec3 coral=vec3(.118,.17,.126)*(.28+1.27*detail.x+.36*mottle.r);
-  vec3 sand=mix(shell,coral,reef);
-  vec3 L=sunInWater();
-  float sunPath=max(0.,-hit.y)/max(.2,L.y);
+  float mottle=textureLod(foamMap,p*.052+.036*silt,level+1.).r;
+  float habitat=dot(vec4(textureLod(foamMap,p*.0064,level).b,silt,mottle),vec4(.48,.22,.13,.17));
+  float reef=smoothstep(.49,.65,habitat+.055*bed.r)*smoothstep(.013,.29,bed.r)*smoothstep(.7,3.8,depth);
+  return vec4(1.-reef,.45*reef,.55*reef,0.);
+}
+// Radiance that leaves the bed, for an irradiance of the sun and of the sky just
+// under the surface. Detail finer than a pixel fades into its mean.
+vec3 bedRadiance(vec3 hit,float footprint,vec3 sunIn,vec3 skyIn){
+  vec2 p=hit.xz;
+  vec4 bed=bedTexel(p,0.);
+  float depth=max(0.,-hit.y),level=max(0.,log2(footprint*14.));
+  vec4 cover=bedCover(p,footprint,bed,depth);
+  vec4 coarse=textureLod(foamMap,mat2(.76,.65,-.65,.76)*p*.021,level-1.);
+  vec4 fine=textureLod(foamMap,p*.19+.05*coarse.rb,level+2.2);
+  vec4 grain=textureLod(foamMap,p.yx*1.31+.07*fine.rb,level+5.);
+  // Sand ripples run across the stream, about a hand apart. Longer ones
+  // cross the open flats.
+  float bend=2.6*coarse.r+3.4*coarse.b;
+  float phase=dot(p,vec2(31.,-19.))+7.*bend+1.1*fine.r,swell=dot(p,vec2(2.2,-3.7))+3.*bend;
+  float sharp=1.-smoothstep(.02,.09,footprint),wide=1.-smoothstep(.25,1.1,footprint);
+  float ripple=sharp*(sin(phase)+.3*sin(2.*phase))*.5*smoothstep(.35,.6,coarse.b)+.5*wide*sin(swell);
+  vec3 sand=vec3(.60,.53,.39)*(1.+.10*ripple+.22*(coarse.r-.5)+.16*(fine.b-.5)+.20*(grain.r-.5));
+  // Grass stands in clumps with bright sand holes between them.
+  float clump=.55*fine.r+.45*grain.b,hole=smoothstep(.60,.72,fine.b+.3*(coarse.b-.5));
+  vec3 grass=mix(vec3(.035,.055,.022)*(.35+1.3*clump),vec3(.46,.41,.30),.5*hole*sharp);
+  vec3 rock=vec3(.20,.165,.10)*(.30+.9*fine.r+.5*grain.r)*(1.-.45*smoothstep(.58,.75,grain.b));
+  vec3 mud=vec3(.33,.29,.20)*(.86+.28*coarse.r);
+  // Real borders are ragged, not blended.
+  vec4 edge=cover*(.6+.8*vec4(1.-clump,clump,fine.b,.5));
+  edge=mix(cover,edge*edge/max(1e-4,dot(edge*edge,vec4(1.))),1.-smoothstep(.3,2.,footprint));
+  vec3 albedo=edge.x*sand+edge.y*grass+edge.z*rock+edge.w*mud;
+  vec3 L=sunInWater(),n=bedNormal(p,footprint);
+  n=normalize(n+sharp*edge.x*.10*cos(phase)*vec3(31.,0.,-19.)/36.4);
+  float sunPath=depth/max(.2,L.y),mu=max(0.,dot(n,L))/max(.2,L.y);
+  vec3 diffuse=seaAbsorb+seaScatter;
   vec2 lens=p+L.xz*sunPath;
-  float direct=day*smoothstep(.01,.45,sun.y)*sunlit*hullSun(lens,sunPath);
-  float mu=max(0.,dot(normal,L));
-  float beam=mu*(1.-waterReflectance(keyDir.y,1./waterIOR));
-  vec3 incident=vec3(.006,.011,.023)+day*vec3(.19,.254,.32)+flash*vec3(.44,.55,.72);
-  if(direct*beam>.0001){
-    float focus=focusedLight(lens,sunPath,footprint/max(.35,mu));
-    incident+=direct*keyRGB*beam*focus;
-  }
-  return sand*incident*exp(-extinction*sunPath);
+  vec3 light=skyIn*exp(-1.2*diffuse*depth);
+  float direct=hullSun(lens,sunPath)*mu;
+  if(direct>.001)light+=sunIn*exp(-diffuse*sunPath)*direct*focusedLight(lens,sunPath,footprint/max(.35,mu));
+  return albedo*light*.31831;
 }
 `;
