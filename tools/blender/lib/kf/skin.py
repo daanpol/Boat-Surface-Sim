@@ -117,6 +117,16 @@ class Girth:
         uz = np.asarray(uz, float)
         return np.stack([self._at(uz), uz[:, 1]], 1)
 
+    def back(self, gz):
+        """(g, z) in metres to (u, z), to draw the outline of a chart in metres."""
+        gz = np.asarray(gz, float)
+        out = []
+        for g, z in gz:
+            row = self._at(np.stack([self.u, np.full(len(self.u), z)], 1))
+            k = np.argsort(row)
+            out.append((np.interp(g, row[k], self.u[k]), z))
+        return np.array(out)
+
 
 def sheet(S, us, zs, holes=(), gaps=(), splits=None, lines=(), keep=None, flip=False, centre=True):
     """Mesh S on the lines us x zs. All curves are (n, 2) arrays in (u, z).
@@ -451,13 +461,15 @@ def both(*meshes):
 
 # ---- the far proxy --------------------------------------------------------------------------------
 
-def closed(sections, material='proxy', colour=None):
+def closed(sections, material='proxy', colour=None, whole=False):
     """A closed low mesh from transverse rings: each section is (n, 3), starboard half from the keel to the deck
-    centre, with x = 0 or an open end that is joined to the port side. `colour(P) -> rgba` per vertex."""
+    centre, with x = 0 or an open end that is joined to the port side. whole: the sections are complete rings (a sponson
+    of a catamaran), an even number of points. `colour`: rgb or a function P -> rgba per vertex."""
     R = np.asarray(sections, float)
-    m, n = R.shape[:2]
-    ring = np.concatenate([R, (R * [-1, 1, 1])[:, ::-1]], 1)
-    k = 2 * n
+    m = len(R)
+    ring = R if whole else np.concatenate([R, (R * [-1, 1, 1])[:, ::-1]], 1)
+    k = ring.shape[1]
+    n = k // 2
     faces = [(a * k + i, a * k + (i + 1) % k, (a + 1) * k + (i + 1) % k, (a + 1) * k + i) for a in range(m - 1) for i in range(k)]
     P = ring.reshape(-1, 3)
     ends = []
@@ -465,7 +477,7 @@ def closed(sections, material='proxy', colour=None):
         base = a * k
         ends += [(base + i, base + i + 1, base + k - 2 - i, base + k - 1 - i) for i in range(n - 1)]
     N = np.zeros_like(P)
-    centre = R.mean(1) * [0, 1, 1]
+    centre = ring.mean(1)
     for f in faces + ends:
         a, b, c, d = (P[i] for i in f)
         N[list(f)] += np.cross(c - a, d - b)
@@ -474,5 +486,5 @@ def closed(sections, material='proxy', colour=None):
         N = -N
     mesh = Mesh(P, unit(N), faces + ends, materials=[material]).oriented()
     if colour is not None:
-        mesh.color = np.asarray(colour(P), float)
+        mesh.color = np.asarray(colour(P), float) if callable(colour) else np.tile([*colour[:3], 1.], (len(P), 1))
     return mesh
