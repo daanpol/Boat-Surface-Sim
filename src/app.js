@@ -794,7 +794,7 @@ function frame(now){
     land.temporal=cine.temporal;
     cine.render(renderer,sea,camera,group,displayState);
   }finally{cine.end(camera)}
-  sound.update({body,boat,drives,sea,env,camera,pilot,dt:real,paused:paused||modal.open,driveSpray});
+  sound.update({body,boat,drives,sea,env,camera,pilot,dt:real,paused:paused||modal.open,rate,course:trial?.course,place:courseScene?.sound});
   const card=$('wakeReadout');
   card.hidden=!contours||!env.interaction||depth>0;
   if(!card.hidden&&!active&&now-lastPanel>63){

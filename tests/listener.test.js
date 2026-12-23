@@ -1,108 +1,89 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {Vector3} from 'three';
-import {Listener} from '../src/listener.js';
+import {Quaternion,Vector3} from 'three';
+import {Scene} from '../src/audio/scene.js';
+import {Listener} from '../src/audio/listener.js';
+import {slots} from '../src/audio/slots.js';
 
-function setup(mode){
-  return {pilot:{mode,shot:{}},camera:{position:new Vector3(0,0,-18)},
-    body:{pos:new Vector3(),v:new Vector3(0,0,-40)},boat:{fleetId:'b24'},
-    env:{wind:3,windDirection:90},sea:{time:0,uniforms:{eyeDepth:{value:0}}}};
+function setup(mode,fleetId='b24'){
+  return {pilot:{mode,shot:{},input:{}},camera:{position:new Vector3(0,1.6,-60),quaternion:new Quaternion()},
+    body:{pos:new Vector3(),v:new Vector3(0,0,-40),q:new Quaternion(),cg:new Vector3(),mass:3000,stats:{surge:40,wetted:6}},
+    boat:{fleetId,length:9,beam:2.5,height:1.2,designDraft:.4},drives:{items:[],telemetry:[]},
+    env:{wind:3,windDirection:90,wave:.2,period:4},sea:{time:0,uniforms:{eyeDepth:{value:0}}},real:.1,rate:1};
 }
-const right=new Vector3(1,0,0);
-test('The two flyby cameras hear the pass, with no Doppler impulse on cuts or orbit drags',()=>{
-  for(const mode of [6,10]){
-    const mic=new Listener(), args=setup(mode);
-    const sample=()=>mic.sample(args,right);
-    assert.equal(sample().doppler,1);
-    args.sea.time+=.1;
-    const inbound=sample();
-    assert.ok(inbound.doppler>1.12);
-    assert.equal(inbound.airspeed,3);
-    assert.equal(inbound.cross,-1);
-    args.body.pos.z=-32;args.sea.time+=.1;
-    assert.ok(sample().doppler<.9);
-    args.pilot.shot={};args.camera.position.z=-200;args.sea.time+=.1;
-    assert.equal(sample().doppler,1);
-    args.pilot.mode=0;args.sea.time+=.1;args.camera.position.x=400;
-    assert.equal(sample().doppler,1);
+const bow=slots.bow*slots.width;
+
+test('A tripod hears the boat come and go, without a jump on a cut or an orbit drag',()=>{
+  for(const mode of [6,10,14]){
+    const scene=new Scene(),s=setup(mode);
+    const step=()=>{s.sea.time+=.1;return scene.frame(s,0)};
+    assert.equal(step().cut,1);
+    s.body.pos.z-=4;
+    let f=step();
+    assert.equal(f.cut,0);
+    // Closing at 40 m/s: the pitch rises by c/(c-v), 13 percent.
+    assert.ok(Math.abs(1-f.emitters[bow+2]/343-343/303)<.02,'closing '+f.emitters[bow+2]);
+    s.body.pos.z=-110;f=step();s.body.pos.z-=4;f=step();
+    assert.ok(Math.abs(1-f.emitters[bow+2]/343-343/383)<.02,'leaving '+f.emitters[bow+2]);
+    s.pilot.shot={};s.camera.position.z=-300;
+    f=step();
+    assert.equal(f.cut,1);assert.equal(f.emitters[bow+2],0);
   }
-});
-test('Helicopter wind follows its own airspeed, while the rider and the enclosed pilot have different shelter',()=>{
-  const mic=new Listener(), args=setup(11);
-  const sample=()=>mic.sample(args,right);
-  sample();
-  args.sea.time+=.1;args.camera.position.z-=4;args.pilot.shot.bank=-.08;
-  const follow=sample();
-  assert.ok(follow.airspeed>40);
-  assert.equal(follow.doppler,1);
-  assert.equal(follow.bank,-.8);
-  args.sea.time+=.1;
-  assert.equal(sample().airspeed,3);
-  args.pilot.mode=3;
-  const sheltered=sample();
-  args.boat.fleetId='aquarama';
-  const open=sample();
-  args.boat.fleetId='pwc';
-  const rider=sample();
-  assert.ok(sheltered.exposure<open.exposure&&open.exposure<rider.exposure);
-  assert.ok(sheltered.structure>open.structure&&open.structure>rider.structure);
+  const scene=new Scene(),s=setup(0);
+  s.camera.position.set(0,3,15);
+  s.sea.time+=.1;scene.frame(s,0);
+  s.sea.time+=.1;s.camera.position.set(15,3,0);
+  const f=scene.frame(s,0);
+  assert.equal(f.cut,0);
+  assert.ok(Math.abs(f.emitters[bow+2])<=5,'dragging the orbit does not bend the pitch');
 });
 
-if(process.env.CHROME)test('Offline camera mix separates hull resonance, slipstream and local rotor audio',async()=>{
-  const {chromium}=await import('playwright-core');
-  const {build}=await import('esbuild');
-  const bundle=await build({stdin:{resolveDir:process.cwd(),contents:`
-    export { MarineSound } from './src/sound.js';
-    export { Vector3, Quaternion } from 'three';
-  `},bundle:true,format:'iife',globalName:'audio',write:false});
-  const browser=await chromium.launch({executablePath:process.env.CHROME});
-  try{
-    const page=await browser.newPage();
-    await page.addScriptTag({content:bundle.outputFiles[0].text});
-    const result=await page.evaluate(async()=>{
-      const {MarineSound,Vector3,Quaternion}=window.audio;
-      const rate=32000, modes=[1,3,1,1,3,10,11,11,1,11,11,11,11];
-      window.AudioContext=class extends OfflineAudioContext {
-        constructor(){super(2,rate*modes.length,rate)}
-      };
-      const sound=new MarineSound();sound.unlock();
-      const ctx=sound.ctx;
-      const scene={
-        body:{pos:new Vector3(),v:new Vector3(),q:new Quaternion(),cg:new Vector3(),mass:1900,stats:{}},
-        boat:{length:7.3,fleetId:'b24'},dt:.05,pilot:{input:{throttle:1},mode:1,shot:{}},
-        camera:{position:new Vector3(0,2,6),quaternion:new Quaternion()},
-        sea:{time:0,uniforms:{eyeDepth:{value:0}}},
-        env:{wave:.4,wind:0,period:4,waterVolume:0,volume:.7},
-        drives:{items:[{type:'stern',x:0,y:0,z:3,hp:350,enabled:true}],telemetry:[{immersion:1,shaftWatts:261000}]}
-      };
-      const updates=Array.from({length:20*modes.length},(_,i)=>ctx.suspend(i/20).then(()=>{
-        const n=Math.floor(i/20);
-        scene.sea.time=i/20;
-        scene.pilot.mode=modes[n];
-        scene.env.engineVolume=n<2?.8:0;
-        scene.env.windVolume=n>=2&&n<=5?1:0;
-        scene.env.heliVolume=n>=6&&n!==7?.85:0;
-        scene.body.v.z=n===2?0:-38;
-        scene.sea.uniforms.eyeDepth.value=n===9?1:0;
-        scene.paused=n===10;
-        scene.env.volume=n===12?0:.7;
-        sound.update(scene);
-        return ctx.resume();
-      }));
-      const b=await ctx.startRendering();await Promise.all(updates);
-      const x=b.getChannelData(0),y=b.getChannelData(1);
-      const rms=x=>Math.sqrt(x.reduce((s,n)=>s+n*n,0)/x.length);
-      return modes.map((_,n)=>{
-        const start=(n+.5)*rate,z=x.slice(start,start+rate/2);
-        return {level:rms(z),treble:rms(z.map((v,i)=>i?v-z[i-1]:0))/Math.max(rms(z),1e-8),
-          stereo:rms(z.map((v,i)=>v-y[start+i])),peak:z.reduce((p,v)=>Math.max(p,Math.abs(v)),0)};
-      });
-    });
-    assert.ok(result.every(v=>Number.isFinite(v.peak)&&v.peak<1));
-    assert.ok(result[0].level>.025&&result[1].level>.025);
-    assert.ok(result[1].treble<result[0].treble*.6,'Closed canopy filters airborne exhaust');
-    assert.ok(result[3].level>.01&&result[4].level<result[3].level*.4,'Wind follows speed and shelter');
-    for(const n of [6,11])assert.ok(result[n].level>.02&&result[n].stereo>.004,'Aircraft must sound local and stereo');
-    for(const n of [2,5,7,8,9,10,12])assert.ok(result[n].level<1e-6,'Expected silence at second '+n);
-  }finally{await browser.close();}
+test('Wind follows the air at the ear, and each helm has its own shelter',()=>{
+  const ear=new Listener(),s=setup(11);
+  ear.sample(s);
+  s.sea.time+=.1;s.camera.position.z-=4;s.pilot.shot.bank=-.08;
+  const follow=ear.sample(s);
+  assert.ok(follow.airspeed>39&&follow.tracked);
+  assert.equal(follow.bank,-.8);
+  s.pilot.mode=6;s.sea.time+=.1;
+  const shore=ear.sample(s);
+  assert.ok(Math.abs(shore.airspeed-3)<1e-9);
+  assert.equal(shore.cross,-1);
+  s.pilot.mode=3;
+  const air={},solid={};
+  for(const id of ['b24','aquarama','pwc']){s.boat.fleetId=id;s.sea.time+=.1;const l=ear.sample(s);air[id]=l.exposure;solid[id]=l.solid}
+  assert.ok(air.b24<air.aquarama&&air.aquarama<air.pwc);
+  assert.ok(solid.b24>solid.aquarama&&solid.aquarama>solid.pwc);
+});
+
+test('A closed canopy dulls the water and lets the hull through, the shore hears no hull',()=>{
+  const frame=(mode,id)=>{const scene=new Scene(),s=setup(mode,id);s.camera.position.set(0,1.3,.5);scene.frame(s,0);s.sea.time+=.1;return scene.frame(s,0)};
+  const closed=frame(3,'b24'),open=frame(3,'pwc'),shore=frame(6,'pwc');
+  assert.ok(closed.emitters[bow]<.3*open.emitters[bow]);
+  assert.ok(closed.emitters[bow+6]<1000&&open.emitters[bow+6]>3000);
+  assert.ok(closed.hull.inside>open.hull.inside&&open.hull.inside>0);
+  assert.equal(shore.hull.inside,0);
+  assert.ok(closed.helmet===1&&shore.helmet===0);
+  assert.ok(closed.wind.hz<open.wind.hz&&closed.wind.gain<open.wind.gain);
+});
+
+test('Still air at the seat of the Riva up to 25 knots, a gale above',()=>{
+  const at=v=>{const scene=new Scene(),s=setup(3,'aquarama');s.env.wind=0;s.body.v.z=-v;s.body.stats.surge=v;scene.frame(s,0);s.sea.time+=.1;return scene.frame(s,0).wind.gain};
+  assert.ok(at(9)<.02*at(24));
+});
+
+test('A helicopter is heard at its own distance, from on board only from inside',()=>{
+  const scene=new Scene(),s=setup(1);
+  s.helicopter={pos:new Vector3(100,40,0),forward:new Vector3(0,0,-1),up:new Vector3(0,1,0),aboard:false,main:{blades:3,rpm:394},thrust:1.3,bank:.4,airspeed:30,climb:-3};
+  s.camera.position.set(0,3,0);
+  scene.frame(s,0);s.sea.time+=.1;
+  const far=scene.frame(s,0),o=slots.rotor*slots.width;
+  assert.ok(Math.abs(far.emitters[o+1]-Math.hypot(100,37))<6);
+  assert.equal(far.heli.inside,0);
+  assert.ok(Math.abs(far.heli.bladeHz-19.7)<.01);
+  const calm=new Scene();Object.assign(s.helicopter,{thrust:1,bank:0,climb:0});
+  assert.ok(calm.frame(s,0).heli.slap<.4*far.heli.slap);
+  s.pilot.mode=11;s.helicopter.aboard=true;s.sea.time+=.1;
+  const near=scene.frame(s,0);
+  assert.equal(near.heli.inside,1);assert.equal(near.emitters[o],0);
 });
