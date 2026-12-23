@@ -160,11 +160,17 @@ vec3 skyColor(vec3 ray) {
 //
 // airMedium: fog at sea level (1/m), its scale height (m), haze at sea level
 // (1/m), haze setting of the sky. airSun: irradiance of the sun at normal
-// incidence, airFill: mean radiance around a point in the air, airFog: the
-// glow of thick fog from within.
-export const airGLSL=/* glsl */`
+// incidence, airSky: of the sky on a level surface, airBody: radiance that
+// leaves deep water, airFill: mean radiance around a point in the air, airFog:
+// the glow of thick fog from within.
+export const airUniforms=/* glsl */`
+#ifndef KEEL_AIR
+#define KEEL_AIR
 uniform vec4 airMedium;
-uniform vec3 airSun,airFill,airFog;
+uniform vec3 airSun,airSky,airBody,airFill,airFog;
+#endif
+`;
+export const airGLSL=airUniforms+/* glsl */`
 // Mean density over a straight path between two heights.
 float airLayer(float h0,float h1,float scale){
   float a=max(h0,0.)/scale,b=max(h1,0.)/scale,d=b-a;

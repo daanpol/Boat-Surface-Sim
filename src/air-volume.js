@@ -185,7 +185,7 @@ export class AirVolume{
     this.camera=new T.OrthographicCamera(-1,1,1,-1,0,1);
     const U=value=>({value});
     // Shared with the final resolve, the water and anything translucent.
-    this.medium={airMedium:U(new T.Vector4(0,55,0,1)),airSun:U(new T.Vector3()),airFill:U(new T.Vector3()),airFog:U(new T.Vector3())};
+    this.medium={airMedium:U(new T.Vector4(0,55,0,1)),airSun:U(new T.Vector3()),airSky:U(new T.Vector3()),airBody:U(new T.Vector3()),airFill:U(new T.Vector3()),airFog:U(new T.Vector3())};
     const u=this.uniforms={...this.medium,...sunFieldUniforms,vapour:U(turbulence()),invProject:U(null),eyeToWorld:U(null),
       opaqueDepth:U(null),shaftPower:U(1),samples:U(20),
       // Read by the spray passes, which know the older names.
@@ -209,7 +209,7 @@ export class AirVolume{
     u.shaftPower.value=s.rays??1;
     airMedium.value.set(u.mistExt.value,u.heightScale.value,u.aerosolExt.value,s.haze??1);
     const {sun,sky,body}=light,high=Math.max(0,sea.uniforms.sun.value.y);
-    airSun.value.copy(sun);
+    airSun.value.copy(sun);this.medium.airSky.value.copy(sky);this.medium.airBody.value.copy(body);
     // Half the sphere sees the sky, the other half the sea.
     airFill.value.copy(sky).multiplyScalar(.159).addScaledVector(body,.5).addScaledVector(sun,.012*high);
     airFog.value.copy(sun).multiplyScalar(.42*high).add(sky).multiplyScalar(.27);
