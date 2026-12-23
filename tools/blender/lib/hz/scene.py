@@ -124,6 +124,7 @@ def duplicate(obj, name, linked=False, collection=None):
 
 def select(objs, active=None):
     vl = bpy.context.view_layer
+    vl.update()             # removed objects stay in the list as None until then
     for o in vl.objects:
         o.select_set(False)
     objs = list(objs)
